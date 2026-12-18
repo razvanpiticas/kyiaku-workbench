@@ -1,0 +1,219 @@
+# Kyiaku Workbench architecture
+
+## System Overview
+
+- Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
+- **Design status** — Planned system for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). The repository has no application source, manifests or lockfile yet. Product interfaces described below are contracts to verify with their owners.
+- **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
+- **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
+
+## L1: System Context
+
+```mermaid
+C4Context
+    title Kyiaku Workbench and its neighbours
+    Person(member, "Member", "New or returning builder, marketer or video creator")
+    Person(operator, "Scanner operator", "Mentat platform administrator")
+    System(wb, "Kyiaku Workbench", "Desktop and one per-user helper")
+    System_Ext(agent, "Claude Code or Codex", "Member account and model allowance")
+    System_Ext(identity, "Identity providers", "Product and provider sign-in")
+    System_Ext(products, "Mentat, Fuseki and Benevox", "Sites, project data, permissions and runs")
+    System_Ext(tools, "last30days and Treg", "Optional research")
+    System_Ext(alternates, "Plugins and scanner listener", "Independent executors")
+    System_Ext(distribution, "Release and publisher sources", "Signed releases and official tools")
+    Rel(member, wb, "Directs and reviews work")
+    Rel(operator, wb, "Chooses scanner handoff")
+    Rel(wb, agent, "Launches selected local profile")
+    Rel(wb, identity, "Starts sign-in")
+    Rel(wb, products, "Displays pages and coordinates runs")
+    Rel(agent, products, "Uses authorized product MCP tools")
+    Rel(agent, tools, "Uses connected tools")
+    Rel(alternates, products, "Claims work and reports results")
+    Rel(wb, distribution, "Verifies packages")
+```
+
+### External Integrations
+
+| Owner | Direction | Exchange | Boundary |
+| --- | --- | --- | --- |
+| Mentat | Both | Evidence, segments, all BI routines, world scanner | Web, product MCP and product APIs |
+| Fuseki | Both | Projects, work items, project routines and changes | Web, product MCP and product APIs |
+| Benevox | Both | Channels, content, routines and later frame context | Web, product MCP and product APIs |
+| Identity providers | Both | Separate realm, agent provider and MCP consent flows | Supported authorization flow, system browser where required |
+| Claude Code and Codex | Both | Interactive terminal or isolated single-job worker | Provider-supported profile and session configuration |
+| last30days and Treg | Outbound | Agent skill or plugin, hosted MCP respectively | Verify profile, runtime and grants independently of spending |
+| Independent plugins and dedicated listener | Indirect | Competing claims and recovery | Product authorities, no dependency on the desktop |
+| Publishers and release host | Inbound | Official installers and signed updates | Validate publisher, platform, integrity and requested changes |
+
+## L2: Subsystem Overview
+
+```mermaid
+flowchart LR
+    person([Member])
+    subgraph Desktop["Electron desktop"]
+        shell["Workspace UI"]
+        host["Desktop host"]
+        bridge["Interactive page tools"]
+        sites["Isolated product views"]
+    end
+    subgraph Local["Member processes"]
+        terminal["Interactive agent in real shell"]
+        helper["Per-user helper"]
+        worker["Isolated job agent"]
+    end
+    state[("Device settings")]
+    sessions[("Realm partitions")]
+    products["Product sites, MCP and APIs"]
+    person --> shell
+    shell <-->|"Typed IPC"| host
+    host <-->|"PTY"| terminal
+    terminal -->|"Session MCP"| bridge
+    bridge -->|"Approved CDP actions"| sites
+    host -->|"View lifecycle"| sites
+    host --> state
+    sites --> sessions
+    sites -->|"HTTPS"| products
+    terminal -->|"Product MCP"| products
+    host <-->|"Per-user IPC"| helper
+    helper -->|"Claim and report"| products
+    helper -->|"Authorized job"| worker
+    worker -->|"Scoped product access"| products
+```
+
+### Subsystem Responsibility Matrix
+
+| Planned subsystem | Responsibility | Owns | Publishes | Consumes | Technology |
+| --- | --- | --- | --- | --- | --- |
+| Workspace UI | Terminal, setup, approvals and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
+| Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
+| Interactive page tools | Resolve focus and mediate visible-page actions | Ephemeral session capabilities | Local MCP tools | Authorized session and selected view | TypeScript, MCP, CDP |
+| Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
+| Helper | Register device, check readiness and coordinate jobs | Device identity reference and recovery pointers | Availability and progress | Confirmed assignments and live claims | Per-user TypeScript process |
+| Job agent | Execute a single authorized operation | Isolated work context | Checkpoints and outcomes | Scoped tools and current instructions | Local Claude Code or Codex |
+
+- One pnpm workspace builds two independently running programs shipped together. The helper survives window closure. Desktop code owns page tools and can run without the helper.
+- Shared contracts describe messages. Product adapters declare the realm, exact allowed origins, supported focus addresses and available capabilities. Agent adapters own detection, installation, authentication and launch for each provider.
+- Add a product by registering its adapter and contract tests. Missing capabilities stay unavailable. A fourth product requires no change to the terminal, claim policy or existing realms.
+- Product services remain authoritative for records, memberships, method versions, schedule assignments, occurrence claims and history. Workbench keeps only local preferences and the references needed to reconnect.
+
+### Communication Patterns
+
+| From | To | Pattern | Transport | Purpose |
+| --- | --- | --- | --- | --- |
+| Local UI | Desktop host | Async request and reply | Narrow preload API | Start a session, approve a specific action or repair a tool |
+| Desktop host | UI | Bounded stream | Typed events | PTY output, progress, failure and cancellation |
+| Interactive agent | Page tools | Session-scoped request | Local MCP over stdio through a per-session bridge | Operate the visible site without exposing a debug port |
+| Page tools | Product view | Targeted command | Electron debugger attached to the bound web contents | Inspect, capture, navigate, click, type, scroll or outline |
+| Desktop host | Helper | Request, reply and status events | Per-user named pipe on Windows or Unix domain socket on macOS and Linux | Control opt-in, check version and show last contact |
+| Helper | Product owner | Durable claim and progress updates | Authenticated product API | Resolve due work, recover and report |
+
+### Authorization and window isolation
+
+- Distinguish the agent provider account, browser realm and product MCP grant in every readiness check. Use each provider’s supported authorization and storage. Never turn a browser cookie into an agent credential.
+- For each signed-in product, check the selected agent’s MCP access with a read-only request. Reuse valid profiles. Guide missing grants individually. Do not edit unrelated sessions or share the page bridge globally.
+- Carry product, account, organization where applicable, project or channel, and stable entity ID through every result. Resolve ambiguous names with the member. Require an explicit target before copying information between projects.
+- Product sites run in separate persistent [WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view) partitions with sandboxing, context isolation and Node disabled. Reserve privileged preload functions for the local UI. Validate IPC senders and restrict navigation per the [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security).
+- Issue page control only to an interactive launch. Bind each invocation to the initiating session, realm, visible document and current account. Invalidate stale handles on navigation, sign-out, tab replacement or session exit.
+- Use the [Electron debugger](https://www.electronjs.org/docs/latest/api/debugger) internally. Expose bounded operations. Exclude arbitrary scripts, raw debugging commands, credential fields and identity-provider screens from page tools and screenshots.
+- Require a trusted member confirmation tied to action, target and current revision for delete or publish. Enforce at the owning product mutation boundary as well as the desktop. Block an ambiguous action when the product cannot enforce approval. Page text cannot grant consent.
+- Keep provider and product secrets out of process arguments, prompts, event payloads, logs and telemetry. A background worker gets its own scoped configuration with no interactive bridge, PTY or browser storage.
+
+## Core Flows
+
+### Compare projects and show a change
+
+- A member asks the terminal agent to compare Mentat findings with the Fuseki backlog, then open a relevant Benevox item. The same flow works with a single product.
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant H as Desktop host
+    participant A as Interactive agent
+    participant P as Product MCP servers
+    participant B as Page tools
+    participant V as Product view
+    M->>H: Launch chosen profile and request comparison
+    H->>A: Start terminal with verified connections and local tools
+    loop Each requested product and project
+        A->>P: Read in the selected account and project
+        P-->>A: Authorized records or access gap
+    end
+    A-->>M: Report sources and missing access
+    opt Member requests a change
+        A->>P: Submit scoped edit with approval where required
+        P-->>A: Saved record and focus address
+        A->>B: show(webUrl)
+        B->>H: Validate destination and select allowed tab
+        H->>V: Navigate under the correct realm
+        V-->>B: Current document and matching data-entity
+        B->>V: Scroll and outline the unique record
+        B-->>A: Report reveal outcome separately from save
+    end
+```
+
+- Validate the origin, route and focus identity before switching views. Recheck the destination after redirects. Wait for the product to materialize the intended record, including virtualized rows.
+- If the write succeeded but the target is missing, ambiguous or stale, report the saved change and offer the validated link. Never replay a write to fix a reveal failure or highlight a nearby record.
+- Measure saved interactive runs and successful reveals separately. Count a reveal only when the intended identity is visible. Use the [delivery plan](../../product/delivery-plan.md) for positive and denied-access scenarios.
+
+### Run one scheduled occurrence
+
+- The member enables the helper, selects a routine and confirms the device, account, agent, time zone, permissions, costs and destination. Repair preserves choices and always returns to confirmation for new assignments.
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant D as Desktop
+    participant H as Helper
+    participant P as Product authority
+    participant X as Other device or plugin
+    participant W as Isolated agent
+    M->>D: Confirm a ready assignment
+    D->>P: Commit assignment after device registration
+    H->>P: Read current assignment, grants and instructions
+    par Competing requests
+        H->>P: Claim product occurrence
+    and
+        X->>P: Claim same occurrence
+    end
+    alt Helper owns the authorized start
+        P-->>H: One durable run identity and authority
+        H->>W: Launch only the confirmed job
+        W->>P: Checkpoint, wait for review or report
+        P-->>H: Recorded outcome and report link
+    else Already taken, complete or revoked
+        P-->>H: Existing state or denial
+        H-->>D: Show status without launching
+    end
+```
+
+- The product identifies an occurrence by the routine’s stable schedule identity and intended instant. Preserve the identity through transfer, restarts, daylight-saving changes and delayed retries. Deliberate manual requests have separate identities.
+- Before a start, atomically verify assignment, authorization and occurrence ownership in the product. Persist the start against that occurrence. Reject stale owners and late claims even after completion.
+- A claim alone cannot prove that a process launched. After an uncertain launch, reconcile the recorded run and worker status. Never launch a second fresh job on timeout. Resume saved work only through product-authorized recovery.
+- Change assignment only after the new executor is ready and the member confirms. Preserve history, instructions and time zone. If handoff fails, retain the previous assignment. Verify plugin participation before enabling transfer.
+- Pause, disable, sign-out, removal and revoked access prevent new starts. If asleep or offline, show the missed time and cause on return. Offer at most one catch-up per routine. Never drain a queue automatically.
+- Product approvals suspend unattended work. Use the normal inbox or report for progress, partial results and recovery instructions. A connection to Treg alone grants no spending authority.
+
+### Mentat scanner exception
+
+- [MEN-18](https://fuseki.dev/dashboard/items/MEN-18) owns the shared world scan. Keep management controls, tool discovery and API access restricted to platform administrators. Recheck before every start. Members and their agents read published results only.
+- Default to the current session without a listener. Explicit dashboard or agent handoff targets an enrolled desktop or the existing dedicated listener. Display queued, started and reported states separately.
+- Fetch the live operation and ordered procedures from Mentat MCP. Share the existing exclusive claim, checkpoints, stop action, retry policy, limits and final or partial reports. A desktop schedule cannot bypass the scanner claim.
+- Isolate public research from tenant context, project credentials and ordinary BI jobs. Keep metered scanner readers exclusive to the existing dedicated service. Never package private listener tooling or privileged credentials.
+
+## Tech Stack
+
+| Area | Planned choice | Version policy |
+| --- | --- | --- |
+| Workspace | pnpm, strict TypeScript | Pin the toolchain and commit a lockfile during scaffolding |
+| Desktop | Electron, React and Vite | Validate a compatible release set before locking |
+| Terminal | xterm.js and node-pty | Rebuild and verify native binaries per Electron ABI, platform and architecture |
+| Integration | Product MCP, local MCP and embedded CDP | Test supported agent profiles and the bundled Chromium version |
+| Verification | Vitest and Playwright | Pin with the first runnable test suite |
+
+## Key System Wide Architectural Decisions
+
+- No separate decision records exist yet. The approved design uses Clean Architecture with constructor injection for application services and functional React views.
+- One signed distribution updates the desktop and helper together. Check protocol compatibility before accepting new jobs. Preserve active work through coordinated shutdown or recovery.
+- On removal, unregister only Workbench startup and helper resources. Leave independently installed agents, profiles, credentials and plugin schedules intact.
+- Build releases on tags. Verify Windows signing, macOS signing and notarization, Linux packaging, publisher terms, integrity, browser redirects and restricted-device recovery on supported targets.
+- Release depends on real product contracts for authorization, focused navigation and durable claims. Track missing pieces in the owning project and link to KWB before declaring a flow complete.

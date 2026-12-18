@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "key": "KWB",
+    "name": "Workbench",
+    "portfolioKey": "KYIAKU"
+  },
+  "docsRoot": ".docs",
+  "productVision": {
+    "path": "",
+    "definitionVersion": null,
+    "savedToServerAtUtc": ""
+  },
+  "codingStandards": {
+    "path": ".docs/wiki/system-wide/coding-standards.md",
+    "definitionVersion": 3
+  },
+  "mocks": {
+    "root": "",
+    "sets": {}
+  },
+  "wiki": {
+    "systemWide": {
+      "architecture": ".docs/wiki/system-wide/architecture.md",
+      "structure": ".docs/wiki/system-wide/structure.md",
+      "testing": ".docs/wiki/system-wide/testing.md",
+      "decisions": [],
+      "otherDocs": [
+        ".docs/wiki/wiki-readme.md"
+      ]
+    },
+    "subsystems": {}
+  },
+  "discovery": {
+    "ignored": []
+  },
+  "onboarding": {
+    "productVisionDeclined": false,
+    "systemArchitectureDeclined": false,
+    "codingStandardsDeclined": false
+  },
+  "activity": {
+    "epic": "",
+    "feature": "",
+    "recent": [],
+    "implemented": []
+  },
+  "uiTesting": {
+    "baseUrl": "",
+    "requiresSignIn": null
+  },
+  "repository": {
+    "hasGit": true,
+    "remoteUrl": "https://github.com/razvanpiticas/kyiaku-workbench.git",
+    "defaultBranch": "main",
+    "github": {
+      "repository": "razvanpiticas/kyiaku-workbench"
+    },
+    "cicd": {
+      "provider": "none",
+      "workflows": [],
+      "checkedAtUtc": "2026-12-18T09:46:40.986Z"
+    }
+  }
+}

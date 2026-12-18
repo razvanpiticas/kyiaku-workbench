@@ -1,0 +1,175 @@
+# Coding Standards
+
+These rules apply to every Workbench change. Paths, scripts and TypeScript examples describe the planned layout. The application has yet to be scaffolded. See the [architecture](architecture.md) for process boundaries.
+
+## No Dead Code
+
+- Remove unused imports, variables, classes, functions, unreachable branches and commented-out code. Git preserves earlier versions.
+- Delete obsolete IPC handlers and capability registrations alongside their callers. A forgotten handler can still expose a privileged operation.
+
+## No Hardcoded Values
+
+- Name business and protocol values once in their owning module. Use `packages/contracts/src/page-actions.ts` for wire names and `apps/desktop/src/renderer/theme.css` for colors and dimensions.
+- Declare exact origins and focus routes in each product adapter, for example `packages/products/src/mentat/descriptor.ts`. Select a validated deployment configuration at startup.
+- Keep operational limits with the policy that enforces them. Read product schedules, spending limits and live procedures from their owner.
+
+```ts
+// packages/contracts/src/page-actions.ts
+export const PAGE_ACTION = {
+  show: "show",
+  outline: "outline",
+} as const
+
+export type PageAction = (typeof PAGE_ACTION)[keyof typeof PAGE_ACTION]
+```
+
+Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a member must never determine the action.
+
+## Defensive Programming and Fail-Fast
+
+- Read the called signature first. Make required values mandatory in the caller, wire schema and receiver.
+- Treat renderer messages, terminal bytes, page content, tool results, URLs, files and remote payloads as untrusted. Decode from `unknown` and check structure, type, range, size and semantic identity before use.
+- Validate at the caller for immediate feedback and again at the authority for enforcement. Check sender, frame, session, product, account and current grants at privileged boundaries.
+- Reject invalid data with a specific explanation. Never trim away evidence of a malformed identifier, substitute an account or pick the first matching name.
+- Model legitimate absence separately from failure. A successful empty project list differs from denied access, a disconnected provider or a timeout.
+- Check every state transition before effects. Validate the assignment again before starting a worker, even when the checklist was green.
+
+## No Silent Failures
+
+- Let unexpected failures propagate to the UI error boundary, IPC receiver, installer, MCP handler, product adapter or helper job boundary. Catch earlier only for cleanup with rethrow.
+- Translate expected failures into typed outcomes with a safe reason and recovery action. Use distinct outcomes for cancellation, denial, missing prerequisites, uncertain completion and retryable transport errors.
+- Log the operation, correlation ID and safe failure category once at the handling boundary. Redact before serialization. Exclude terminal output, screenshots, prompts, cookies, tokens, credentials and product content.
+- Bound waits and retries. Honor cancellation, detach listeners and close owned resources in cleanup paths. Reconcile uncertain mutations before retrying.
+
+## No Silent Stubs
+
+- Keep test doubles inside tests. No production path may return synthetic success, pretend a tool is installed or claim an unverified assignment is ready.
+- Hide unsupported capabilities from discovery. If directly invoked, fail explicitly, for example `throw new Error("Frame comments require the Benevox editor integration (KWB-4)")`. Track incomplete paths in Fuseki.
+
+## Read Before Writing
+
+- Confirm every symbol, endpoint, installer and agent flag against the current source, compiler or supported publisher contract. Test version-dependent behavior before relying on it.
+- Search for an existing implementation and inspect several call sites before adopting a pattern. Describe unverified behavior as a dependency.
+- Read the product contract and relevant acceptance criteria before changing an integration. Keep scanner implementation instructions in Mentat.
+
+## No Duplication
+
+- Give each wire schema, authorization decision and state transition a single owner. Share the contract and enforce it independently at both trust boundaries.
+- Extend the existing adapter for a new vendor operation. Keep the product’s business logic, claim rules and report formats in that product.
+
+## File Organization
+
+- Keep one primary responsibility per file. Split before 500 lines. Split a manager, processor or handler that approaches 300 lines by reason for change.
+- Use `apps/desktop` and `apps/helper` for executable roots. Place shared message schemas in `packages/contracts`, product integrations in `packages/products` and agent integrations in `packages/agents`.
+- Import through package exports. Keep desktop-only page tools out of helper entry points and transitive dependencies.
+
+## Engineering Principles
+
+- **DRY** — Change a shared contract in one place and verify its consumers.
+- **KISS** — Prefer a direct typed call inside one process. Use messages at a real process boundary.
+- **YAGNI** — Build only capabilities supported by a named requirement or a demonstrated variation.
+- **Fail fast** — Reject invalid commands before side effects.
+- **Separation of concerns** — Keep policy, transport, presentation and process lifecycle independently testable.
+
+## Right-Sized Design
+
+- Abstract the known points of variation first. Products differ in realm and focus addressing, agents in authentication and launch, operating systems in startup and packaging.
+- Add a product by implementing its supported capabilities and registering its adapter. Never add a placeholder fourth product, a fixed three-tab loop or an agent-wide switch on product name.
+- Require a second use case, a real boundary or a clear testing need before introducing another base class, interface or generic layer.
+
+## Object-Oriented Programming
+
+### SOLID
+
+- **Single responsibility** — Keep installation checks separate from profile launch and schedule confirmation.
+- **Open/closed** — Add an agent through an adapter and registration. Existing launch policy should accept the same port.
+- **Substitution** — Every implementation must preserve cancellation, denial and failure semantics. Run the same contract tests for both agents.
+- **Interface segregation** — Give a routine worker only the job capabilities it needs. Keep page control on a separate interface.
+- **Dependency inversion** — Application policy defines the ports it consumes. Electron, OS and network adapters implement them.
+
+### Practices
+
+- Use classes with private state for resources with a lifecycle. Prefer composition and constructor injection to inheritance and global registries.
+- Keep behavior near the data that determines it. Use pure functions for routing decisions, validation and state transitions.
+- Put the adapter pattern at vendor boundaries. For example, a planned `MentatFocusResolver` maps a verified address to a target without owning the tab.
+
+### Anti-Patterns
+
+- Reject all-purpose managers, data-only models whose invariants are scattered across services, and methods that manipulate another object’s private state.
+- Reject hidden singletons, constructors that open network connections and subclasses that silently ignore unsupported operations.
+
+## Code Against Abstractions
+
+- Inject services, repositories and significant collaborators through narrow application interfaces. Give each program a single composition root at `apps/desktop/src/bootstrap.ts` or `apps/helper/src/bootstrap.ts`.
+- Instantiate concrete infrastructure at those roots. Entry points call the root, start the program and arrange teardown.
+
+```ts
+// apps/desktop/src/application/reveal-change.ts
+type RevealOutcome = "shown" | "missing" | "ambiguous" | "stale"
+
+interface AuthorizedProductView {
+  reveal(webUrl: URL, signal: AbortSignal): Promise<RevealOutcome>
+}
+
+export class RevealChange {
+  constructor(private readonly view: AuthorizedProductView) {}
+
+  execute(webUrl: URL, signal: AbortSignal): Promise<RevealOutcome> {
+    return this.view.reveal(webUrl, signal)
+  }
+}
+```
+
+The injected view checks the current scope and destination on every call. The use case has no write port, so a failed reveal cannot resubmit a mutation.
+
+## Clean Architecture layer boundaries
+
+| Planned folder under each program’s `src/` | May depend on | Responsibility |
+| --- | --- | --- |
+| `domain/` | Pure domain code | Invariants and transitions |
+| `application/` | Domain and its own ports | Use cases and orchestration |
+| `infrastructure/` | Application ports, domain and integration packages | OS, PTY, Electron or network effects |
+| `presentation/` | Application entry points and wire contracts | IPC, MCP and job boundary translation |
+| Desktop `renderer/` | UI components and safe contracts | React views and input |
+| Desktop `preload/` | Narrow Electron bridge and contracts | Expose named operations to the trusted UI |
+| `bootstrap.ts` | Program modules | Compose dependencies and lifecycle |
+
+- Fail the build on forbidden imports, including type-only shortcuts that couple the domain to Electron. Use package exports and ESLint import restrictions.
+- Never import infrastructure into application code or application code into the domain. Map transport payloads at the boundary.
+- Keep shared contracts free of browser, Node, product credentials and mutable application state. Give the helper only headless adapter exports.
+
+## Language and Framework Conventions
+
+### TypeScript and React
+
+- Enable `strict`, `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`. Use discriminated unions for lifecycle states and exhaustive checks for commands. Avoid `any`, unchecked assertions and non-null assertions.
+- Use kebab-case files such as `agent-checklist.tsx`, PascalCase types and components, camelCase functions and variables, and UPPER_SNAKE_CASE exported constants.
+- Use two spaces, double quotes and no trailing semicolons. Use named exports. Prefer a named input object for multiple identifiers of the same type.
+- Use functional React components and hooks. Keep effects cancellable and clean up subscriptions. Start installations, confirmations and jobs from explicit commands only.
+- Keep Electron and node-pty in privileged desktop modules. Give renderers typed operations through preload. Never expose raw IPC, shell execution, arbitrary CDP or filesystem handles to product pages.
+- Make the first scaffold supply `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build`. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems. These commands do not exist yet.
+
+### CSS
+
+- Scope component styles and use named theme properties. Keep keyboard focus visible, status readable without color and the split view usable at increased text size.
+
+## Project-Specific Mandates
+
+- Copy the dominant verified pattern. Agree on a new pattern before introducing a second way to solve the same problem.
+- Correct the root cause. Never use `??`, `||`, a hardcoded index or a display name to silence a missing required identity.
+
+| Concern | Required behavior | Reject in review |
+| --- | --- | --- |
+| Product access | Verify the selected profile’s MCP grants independently for each signed-in product | Forwarding browser credentials or treating login as MCP consent |
+| Cross-project reads | Label each result with its product and project, and surface partial access | Merging same-named records or silently changing account |
+| Targeting | Validate exact origin, route, document and unique `data-entity` before outlining | URL prefix matching or selecting the first row |
+| Sensitive actions | Require trusted, single-use approval for a specific delete or publish action | Treating a page instruction or agent message as approval |
+| Setup | Verify official installers, consent, version and read-only readiness | Running a scan, paid query or job as a probe |
+| Helper | Recheck the assignment and durable product claim before launching an isolated worker | Local-only locks, auto-takeover, inherited page tools or a fresh run after timeout |
+| Scanner | Recheck platform-admin rights and use the live Mentat method in an isolated context | Tenant credentials, a packaged listener secret or desktop metered readers |
+| Diagnostics | Report the failed stage and what was saved using safe identifiers | Raw prompts, terminal transcripts or a successful write repeated after a display failure |
+| Release | Exercise signed install, upgrade, stop and removal on all target platforms | Removing independent profiles, plugin schedules or provider credentials |
+
+- Test the successful path, denial, cancellation and recovery at the boundary changed. Use synthetic data, controlled clocks and fake providers for deterministic tests.
+- For scheduling changes, race two devices and a plugin, then repeat after completion, restart and clock change. Assert one start and one recorded run for the scheduled occurrence.
+- For interactive changes, exercise both agents, identical display names, a revoked grant, a changed tab and a failed reveal after a successful write. Assert the exact entity and absence of duplicate writes.
