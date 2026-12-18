@@ -7,9 +7,9 @@
   },
   "docsRoot": ".docs",
   "productVision": {
-    "path": "",
-    "definitionVersion": null,
-    "savedToServerAtUtc": ""
+    "path": ".docs/product/product-vision.md",
+    "definitionVersion": 2,
+    "savedToServerAtUtc": "2026-12-18T15:14:10Z"
   },
   "codingStandards": {
     "path": ".docs/wiki/system-wide/coding-standards.md",
