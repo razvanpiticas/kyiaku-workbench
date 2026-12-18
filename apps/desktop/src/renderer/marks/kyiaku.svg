@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="66.5 77.5 312 337" width="312" height="337" role="img" aria-labelledby="t">
+  <title id="t">Kyiaku K</title>
+
+  <!--
+    The letterform is a stem plus two diagonal bands, both running at
+    dx/dy = 0.85 and both 60.5 wide measured horizontally, cut square against
+    the cap lines y = 134 and y = 362.
+
+    The arm and the leg are not mirror images. The arm's outer edge runs
+    unbroken from the cap line down past the junction until it reaches the
+    stem at y = 296.94 — that overshoot is what forms the small wedge under
+    the junction. The leg begins at the junction (226.6, 248), where its outer
+    edge meets the arm's, so it never reaches back behind the stem.
+  -->
+
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="48%" r="72%">
+      <stop offset="0" stop-color="#e94226"/>
+      <stop offset="1" stop-color="#ce2e14"/>
+    </radialGradient>
+
+    <path id="letter" d="M129.5 134H185V225.76L263 134H323.5L226.6 248L323.5 362H263L196.4 283.6L185 296.94V362H129.5Z"/>
+
+    <clipPath id="letterClip"><use href="#letter"/></clipPath>
+
+    <g id="grid">
+      <path d="M98.5 78.5V413.5M129.5 78.5V413.5M160.5 78.5V413.5M191.5 78.5V413.5M222.5 78.5V413.5M253.5 78.5V413.5M284.5 78.5V413.5M315.5 78.5V413.5M346.5 78.5V413.5"/>
+      <path d="M67.5 106.42H377.5M67.5 134.33H377.5M67.5 162.25H377.5M67.5 190.17H377.5M67.5 218.08H377.5M67.5 246H377.5M67.5 273.92H377.5M67.5 301.83H377.5M67.5 329.75H377.5M67.5 357.67H377.5M67.5 385.58H377.5"/>
+    </g>
+  </defs>
+
+  <rect x="66.5" y="77.5" width="312" height="337" fill="url(#bg)"/>
+
+  <g fill="none" stroke-linecap="square">
+    <use href="#grid" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5"/>
+    <rect x="67.5" y="78.5" width="310" height="335" stroke="#ffffff" stroke-width="1.8"/>
+  </g>
+
+  <use href="#letter" fill="#e2e0dc"/>
+
+  <g clip-path="url(#letterClip)">
+    <use href="#grid" fill="none" stroke="#000000" stroke-opacity="0.55" stroke-width="1.4"/>
+  </g>
+</svg>

@@ -2,6 +2,17 @@
 
 Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right.
 
+## Build and run
+
+Needs Node 24 and pnpm 9.
+
+```powershell
+pnpm install
+pnpm start
+```
+
+`pnpm package` builds the signed test installer for the current system in `artifacts/packages`. See [testing](.docs/wiki/system-wide/testing.md) for the checks.
+
 ## Approved workspace design
 
 [Focus](.impeccable/mocks/approved/workbench/index.html) is the approved mock for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Open the HTML file locally to try the workspace with sample data. All actions stay offline.

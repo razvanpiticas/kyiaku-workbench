@@ -1,0 +1,38 @@
+{
+  "name": "kyiaku-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.1",
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "type-check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "node packaging/build.ts",
+    "start": "pnpm build && electron apps/desktop",
+    "test:e2e": "pnpm build && playwright test --project=e2e",
+    "test:native": "playwright test --project=native",
+    "package": "pnpm build && node packaging/package.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/cli": "0.1.27",
+    "@playwright/test": "1.66.1",
+    "@stylistic/eslint-plugin": "6.1.0",
+    "@types/node": "24.19.5",
+    "@vitejs/plugin-react": "6.3.1",
+    "@workbench/agents": "workspace:*",
+    "@workbench/contracts": "workspace:*",
+    "@workbench/packaging": "workspace:*",
+    "@workbench/products": "workspace:*",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
+  }
+}

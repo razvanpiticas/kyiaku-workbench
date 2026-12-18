@@ -1,0 +1,42 @@
+import { execFile } from "node:child_process"
+import { existsSync } from "node:fs"
+import { chown, mkdir, readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { promisify } from "node:util"
+
+import { expect, test } from "@playwright/test"
+import { currentChannel } from "@workbench/packaging/channel"
+
+const run = promisify(execFile)
+const MEMBERS = ["/home/member", "/home/neighbour"]
+const ENTRY = `${currentChannel.startupEntry}.desktop`
+
+test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
+
+test("#39 removing the package takes its startup entries and keeps the agents", async () => {
+  for (const home of MEMBERS) await autostart(home, ENTRY)
+  await autostart("/home/member", "independent.desktop")
+  const agents = ["/home/member/.local/bin/claude", "/home/member/.local/bin/codex", "/home/member/.codex/config.toml"]
+  for (const file of agents) expect(existsSync(file), file).toBe(true)
+
+  await run("apt-get", ["remove", "-y", "workbench-test"])
+  expect(existsSync("/opt/Workbench Test")).toBe(false)
+  expect(existsSync("/usr/bin/workbench-test")).toBe(false)
+  expect(existsSync("/usr/share/applications/workbench-test.desktop")).toBe(false)
+  for (const home of MEMBERS) expect(existsSync(join(home, ".config", "autostart", ENTRY))).toBe(false)
+  expect(existsSync("/home/member/.config/autostart/independent.desktop")).toBe(true)
+  for (const file of agents) expect(existsSync(file), file).toBe(true)
+  const { stdout } = await run("runuser", ["-u", "member", "--", "/bin/bash", "-lc", "claude --version; codex --version"])
+  expect(stdout).toMatch(/\(Claude Code\)[\s\S]*codex-cli/)
+})
+
+/** Writes an entry as the member who owns the home folder. */
+async function autostart(home: string, name: string): Promise<void> {
+  const folder = join(home, ".config", "autostart")
+  const [, , uid, gid] = (await readFile("/etc/passwd", "utf8")).split("\n").map(line => line.split(":")).find(fields => fields[5] === home) ?? []
+  for (const path of [join(home, ".config"), folder]) {
+    await mkdir(path, { recursive: true })
+    await chown(path, Number(uid), Number(gid))
+  }
+  await writeFile(join(folder, name), "[Desktop Entry]\nType=Application\nName=Test\nExec=true\n")
+}

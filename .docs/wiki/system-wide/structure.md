@@ -2,17 +2,40 @@
 
 ## Directory Layout
 
+| Path | Holds |
+| --- | --- |
+| `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, or the helper when called with `--helper` |
+| `apps/desktop/src/bootstrap.ts` | Desktop composition root |
+| `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
+| `apps/helper/src/bootstrap.ts` | Helper entry. It answers one identity check today |
+| `packages/contracts/src/` | Zod schemas and types shared by every process |
+| `packages/agents/src/` | Detection, verified installation and sign-in for Claude Code and Codex, and read-only checks for last30days and Treg |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site |
+| `packaging/` | Build, package, signing, release manifest and removal hooks |
+| `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
+
 ## Subsystem Index
+
+No subsystem has its own guide yet.
 
 ## Shared Directories
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
+- `artifacts/` is ignored. It holds packages, generated installer hooks, test signing keys and test screenshots.
 
 ## Root Configuration
 
+- `pnpm-workspace.yaml` lists `apps/*`, `packages/*` and `packaging`. `.npmrc` shortens the pnpm store names because NSIS fails on paths over 260 characters.
+- `tsconfig.json` type-checks everything at once. Imports name the `.ts` file, so Node runs the packaging scripts without a build.
+- `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. `eslint.config.js` turns it on.
 - [PRODUCT.md](../../../PRODUCT.md) describes the product context. [DESIGN.md](../../../DESIGN.md) defines the approved shell and how it frames product websites.
 - `.fuseki/state.json` maps work items to approved mock paths. Impeccable stores shared design metadata in `.impeccable/`.
 
 ## System-Wide Naming Conventions
 
+- Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. Labels are chosen in the renderer.
+- Everything an installed Workbench owns by name comes from `packaging/channel.ts`. The test channel never shares a name with the released product.
+
 ## Special Directories
+
+- `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.

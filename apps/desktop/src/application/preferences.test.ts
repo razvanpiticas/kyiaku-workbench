@@ -1,0 +1,47 @@
+import type { Settings } from "@workbench/contracts"
+import { expect, test, vi } from "vitest"
+
+import { Preferences } from "./preferences.ts"
+
+const NEW: Settings = { schema: 1, deviceId: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", setup: "new", large: false, enabled: false }
+
+/** A disk that answers later, like a real one. */
+function slowStore() {
+  const written: Settings[] = []
+  return {
+    written,
+    failNext: false,
+    read: () => Promise.resolve(NEW),
+    async write(settings: Settings) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      if (this.failNext) {
+        this.failNext = false
+        throw new Error("disk full")
+      }
+      written.push(settings)
+    },
+  }
+}
+
+test("choices made before the first one is saved are all kept", async () => {
+  const store = slowStore()
+  const preferences = await Preferences.load(store, { publish: vi.fn(), failed: vi.fn() })
+  await Promise.all([preferences.select({ agent: "codex", profileId: "default" }), preferences.defer(), preferences.defer()])
+  expect(store.written.at(-1)).toMatchObject({ setup: "deferred", selected: { agent: "codex" } })
+  expect(store.written).toHaveLength(2)
+  expect(preferences.current).toEqual(store.written.at(-1))
+})
+
+test("a choice that couldn't be saved fails alone", async () => {
+  const store = slowStore()
+  const publish = vi.fn()
+  const failed = vi.fn()
+  const preferences = await Preferences.load(store, { publish, failed })
+  store.failNext = true
+  const lost = preferences.select({ agent: "codex", profileId: "default" })
+  const kept = preferences.defer()
+  expect(await lost).toEqual({ ok: false, error: { code: "denied", reason: expect.stringContaining("couldn't be saved"), recovery: "retry" } })
+  expect(failed).toHaveBeenCalledExactlyOnceWith(new Error("disk full"))
+  expect(await kept).toEqual({ ok: true, value: { ...NEW, setup: "deferred" } })
+  expect(publish).toHaveBeenCalledOnce()
+})

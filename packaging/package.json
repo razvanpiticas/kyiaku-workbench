@@ -1,0 +1,12 @@
+{
+  "name": "@workbench/packaging",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./channel": "./channel.ts",
+    "./release": "./release.ts",
+    "./remove": "./remove.ts"
+  },
+  "dependencies": { "@workbench/contracts": "workspace:*" }
+}

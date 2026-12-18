@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Design status** — Planned system for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). The repository has no application source, manifests or lockfile yet. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs and removal exist. Agent sessions, page tools, approvals, a running helper and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -118,6 +118,19 @@ flowchart LR
 - Require a trusted member confirmation tied to action, target and current revision for delete or publish. Enforce at the owning product mutation boundary as well as the desktop. Block an ambiguous action when the product cannot enforce approval. Page text cannot grant consent.
 - Keep provider and product secrets out of process arguments, prompts, event payloads, logs and telemetry. A background worker gets its own scoped configuration with no interactive bridge, PTY or browser storage.
 
+### Setup and distribution
+
+- `Setup` in `apps/desktop/src/application/setup.ts` runs one operation per tool. A repeated request joins the running one. After a cancelled or failed step it reads the computer again, so the row shows what is really installed. Leaving skips that check. A copy opened while the last one still stops makes it start again once.
+- `start` in `packages/agents/src/process.ts` starts every outside program. It stops waiting for output one second after the program ended, because a background program can hold it open. Every request to `codex app-server` ends when the step is cancelled or its time is up.
+- Every row names what its tool needs. A signed-in Codex without a working `app-server` is ready without an account name.
+- Every adapter lists the actions it supports. The window names a row's next step, and offers a button only when the adapter supports it. An unsupported request fails explicitly.
+- An installation needs a reviewed plan. The adapter reads the publisher's metadata again before it runs and stops when a checksum changed. It writes and removes a trial file in the install folder before any download. A start removes downloads that a crash left.
+- Claude Code: the release list must carry Anthropic's signature, checked against a key kept in the source, and the program must match its checksum before it runs and after it is installed. Windows and macOS also check the platform signature.
+- Codex: OpenAI's release host and GitHub must list the same checksums for the installer script and the package. Windows also checks the script's signature. The verified script checks the package itself. The Linux Sigstore bundle is not checked.
+- Publisher requests use their own in-memory Electron session. Product sites each use a persistent one.
+- The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
+
 ## Core Flows
 
 ### Compare projects and show a change
@@ -204,11 +217,11 @@ sequenceDiagram
 
 | Area | Planned choice | Version policy |
 | --- | --- | --- |
-| Workspace | pnpm, strict TypeScript | Pin the toolchain and commit a lockfile during scaffolding |
-| Desktop | Electron, React and Vite | Validate a compatible release set before locking |
+| Workspace | pnpm 9, TypeScript 6, Node 24 | Exact versions in each `package.json` and the lockfile. TypeScript 7 waits for typescript-eslint |
+| Desktop | Electron 45, React 19 and Vite 8 | Change together after the native smoke test |
 | Terminal | xterm.js and node-pty | Rebuild and verify native binaries per Electron ABI, platform and architecture |
 | Integration | Product MCP, local MCP and embedded CDP | Test supported agent profiles and the bundled Chromium version |
-| Verification | Vitest and Playwright | Pin with the first runnable test suite |
+| Verification | Vitest 5 and Playwright 1.66 | Pinned |
 
 ## Key System Wide Architectural Decisions
 

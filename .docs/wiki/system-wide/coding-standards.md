@@ -1,6 +1,6 @@
 # Coding Standards
 
-These rules apply to every Workbench change. Paths, scripts and TypeScript examples describe the planned layout. The application has yet to be scaffolded. See the [architecture](architecture.md) for process boundaries.
+These rules apply to every Workbench change. Some paths in the examples belong to features that are still planned. See the [architecture](architecture.md) for process boundaries.
 
 ## No Dead Code
 
@@ -124,7 +124,7 @@ The injected view checks the current scope and destination on every call. The us
 
 ## Clean Architecture layer boundaries
 
-| Planned folder under each program’s `src/` | May depend on | Responsibility |
+| Folder under each program’s `src/` | May depend on | Responsibility |
 | --- | --- | --- |
 | `domain/` | Pure domain code | Invariants and transitions |
 | `application/` | Domain and its own ports | Use cases and orchestration |
@@ -147,7 +147,7 @@ The injected view checks the current scope and destination on every call. The us
 - Use two spaces, double quotes and no trailing semicolons. Use named exports. Prefer a named input object for multiple identifiers of the same type.
 - Use functional React components and hooks. Keep effects cancellable and clean up subscriptions. Start installations, confirmations and jobs from explicit commands only.
 - Keep Electron and node-pty in privileged desktop modules. Give renderers typed operations through preload. Never expose raw IPC, shell execution, arbitrary CDP or filesystem handles to product pages.
-- Make the first scaffold supply `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build`. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems. These commands do not exist yet.
+- Keep `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` green. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems.
 
 ### CSS
 

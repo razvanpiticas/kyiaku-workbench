@@ -1,0 +1,212 @@
+import {
+  AGENT, ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
+  type Failure, type Profile, type Result, type Row, type RowEvent, type SetupAction, type SetupRequest, type Tool,
+} from "@workbench/contracts"
+
+import { SetupOperations } from "../domain/setup.ts"
+
+/** One tool on the checklist. Actions missing from `supported` are never offered. */
+export interface SetupTool {
+  readonly tool: Tool
+  readonly supported: readonly SetupAction[]
+  run(request: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Row>>
+}
+
+export interface SetupLog {
+  failure(entry: { operationId: string, tool: Tool, action: SetupAction, error: unknown }): void
+}
+
+interface SetupDependencies {
+  readonly device: string
+  readonly tools: readonly SetupTool[]
+  readonly log: SetupLog
+  readonly publish: (event: RowEvent) => void
+}
+
+interface Running {
+  readonly controller: AbortController
+  readonly outcome: Promise<Result<Row>>
+}
+
+export const PROBE_TIMEOUT_MS = 15_000
+const PREVIEW_TIMEOUT_MS = 30_000
+
+/** Only checks have a deadline. An installation watches its own transfers, and a member may take any time to sign in. */
+const DEADLINE_MS: Partial<Record<SetupAction, number>> = {
+  [SETUP_ACTION.probe]: PROBE_TIMEOUT_MS,
+  [SETUP_ACTION.preview]: PREVIEW_TIMEOUT_MS,
+}
+
+export class Setup {
+  readonly #operations = new SetupOperations()
+  readonly #running = new Map<string, Running>()
+  readonly #latest = new Map<string, RowEvent>()
+  readonly #tools: ReadonlyMap<Tool, SetupTool>
+  readonly #deps: SetupDependencies
+  readonly #leaving = new AbortController()
+
+  constructor(deps: SetupDependencies) {
+    this.#deps = deps
+    this.#tools = new Map(deps.tools.map(tool => [tool.tool, tool]))
+  }
+
+  async run(input: SetupRequest): Promise<Result<Row>> {
+    const request = { ...input, profile: ownerOf(input) }
+    const tool = this.#tools.get(request.tool)
+    if (!tool) return refusal("unsupported", `${TOOL_LABEL[request.tool]} isn't available in this version.`, "instructions")
+    if (request.action === SETUP_ACTION.cancel) return this.#cancel(request)
+    if (!tool.supported.includes(request.action)) {
+      return refusal("unsupported", `${TOOL_LABEL[request.tool]} doesn't support this step here.`, "instructions")
+    }
+
+    const admission = this.#operations.admit({
+      operationId: request.operationId,
+      device: this.#deps.device,
+      profile: profileKey(request.profile),
+      tool: request.tool,
+      action: request.action,
+    })
+    switch (admission.kind) {
+      case "joined":
+        return this.#outcomeOf(admission.operationId)
+      case "busy": {
+        const current = this.#latest.get(rowKey(request.profile, request.tool))
+        if (request.action === SETUP_ACTION.probe && current) return { ok: true, value: current.row }
+        return refusal("invalid", `Another ${TOOL_LABEL[request.tool]} step is still running.`, "retry")
+      }
+      case "started": {
+        const controller = new AbortController()
+        const outcome = this.#execute(tool, request, controller)
+        this.#running.set(request.operationId, { controller, outcome })
+        return outcome
+      }
+    }
+  }
+
+  replay(): RowEvent[] {
+    return [...this.#latest.values()]
+  }
+
+  async dispose(): Promise<void> {
+    const running = [...this.#running.values()]
+    this.#leaving.abort()
+    for (const { controller } of running) controller.abort()
+    await Promise.allSettled(running.map(({ outcome }) => outcome))
+  }
+
+  async #cancel(request: SetupRequest): Promise<Result<Row>> {
+    const running = this.#running.get(request.operationId)
+    if (running) {
+      running.controller.abort()
+      return running.outcome
+    }
+    const latest = this.#latest.get(rowKey(request.profile, request.tool))
+    return latest ? { ok: true, value: latest.row } : refusal("stale", "That step already ended.", "retry")
+  }
+
+  #outcomeOf(operationId: string): Promise<Result<Row>> {
+    const running = this.#running.get(operationId)
+    if (!running) throw new Error(`Operation ${operationId} was admitted without running`)
+    return running.outcome
+  }
+
+  async #execute(tool: SetupTool, request: SetupRequest, controller: AbortController): Promise<Result<Row>> {
+    const previous = this.#latest.get(rowKey(request.profile, request.tool))?.row
+    this.#publish(tool, request, {
+      ...idle(previous, request.tool),
+      status: request.action === SETUP_ACTION.probe ? ROW_STATUS.checking : ROW_STATUS.working,
+    })
+    try {
+      const result = await this.#attempt(tool, request, controller.signal)
+      if (result.ok) {
+        this.#publish(tool, request, result.value)
+        return result
+      }
+      const actual = request.action === SETUP_ACTION.probe
+        ? idle(previous, request.tool)
+        : await this.#reconcile(tool, request, previous)
+      this.#publish(tool, request, {
+        ...actual,
+        status: result.error.code === "cancelled" ? ROW_STATUS.cancelled : ROW_STATUS.failed,
+      }, result.error)
+      return result
+    } finally {
+      this.#operations.release(request.operationId)
+      this.#running.delete(request.operationId)
+    }
+  }
+
+  async #attempt(tool: SetupTool, request: SetupRequest, cancelled: AbortSignal): Promise<Result<Row>> {
+    const deadline = new AbortController()
+    const limit = DEADLINE_MS[request.action]
+    const timer = limit === undefined ? undefined : setTimeout(() => deadline.abort(), limit)
+    try {
+      const result = await tool.run(request, AbortSignal.any([cancelled, deadline.signal]), row => {
+        if (this.#operations.accepts(request.operationId) && !cancelled.aborted) this.#publish(tool, request, row)
+      })
+      if (result.ok) return result
+      return this.#interrupted(cancelled, deadline.signal) ?? result
+    } catch (error) {
+      const interrupted = this.#interrupted(cancelled, deadline.signal)
+      if (interrupted) return interrupted
+      this.#deps.log.failure({ operationId: request.operationId, tool: request.tool, action: request.action, error })
+      return refusal("uncertain", "The step stopped unexpectedly.", "retry")
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  #interrupted(cancelled: AbortSignal, deadline: AbortSignal): Result<Row> | undefined {
+    if (cancelled.aborted) return refusal("cancelled", "Cancelled", "retry")
+    if (deadline.aborted) return refusal("timeout", "Check timed out", "retry")
+    return undefined
+  }
+
+  /** An interrupted step may have changed the computer, so the row shows what is there now. Leaving doesn't wait for that. */
+  async #reconcile(tool: SetupTool, request: SetupRequest, previous: Row | undefined): Promise<Row> {
+    const probe = { ...request, action: SETUP_ACTION.probe }
+    const result = await this.#attempt(tool, probe, this.#leaving.signal)
+    return result.ok ? result.value : idle(previous, request.tool)
+  }
+
+  #publish(tool: SetupTool, request: SetupRequest, row: Row, failure?: Failure): void {
+    const event: RowEvent = {
+      type: "row",
+      profile: request.profile,
+      operationId: request.operationId,
+      action: request.action,
+      row,
+      supported: [...tool.supported],
+      ...(failure && { failure }),
+    }
+    this.#latest.set(rowKey(request.profile, request.tool), event)
+    this.#deps.publish(event)
+  }
+}
+
+function idle(row: Row | undefined, tool: Tool): Row {
+  return {
+    tool,
+    status: ROW_STATUS.checking,
+    prerequisites: row?.prerequisites ?? [],
+    ...(row?.version !== undefined && { version: row.version }),
+    ...(row?.accountLabel !== undefined && { accountLabel: row.accountLabel }),
+  }
+}
+
+function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"]): { ok: false, error: Failure } {
+  return { ok: false, error: { code, reason, recovery } }
+}
+
+/** An agent's own row always describes that agent, whichever one is selected. */
+function ownerOf({ tool, profile }: SetupRequest): Profile {
+  return tool === AGENT.claudeCode || tool === AGENT.codex ? { ...profile, agent: tool } : profile
+}
+
+function profileKey(profile: Profile): string {
+  return `${profile.agent}/${profile.profileId}`
+}
+
+function rowKey(profile: Profile, tool: Tool): string {
+  return `${profileKey(profile)}/${tool}`
+}

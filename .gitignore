@@ -229,6 +229,8 @@ PublishScripts/
 *.snupkg
 # The packages folder can be ignored because of Package Restore
 **/[Pp]ackages/*
+# Workbench keeps its shared libraries in packages/.
+!/packages/*
 # except build/, which is used as an MSBuild target.
 !**/[Pp]ackages/build/
 # Uncomment if necessary however generally it will be regenerated when needed
@@ -444,3 +446,6 @@ test-results/
 .env.*
 !.env.example
 !.env.*.example
+
+# Workbench build output
+dist/

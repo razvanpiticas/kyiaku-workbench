@@ -1,0 +1,61 @@
+.setup{overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--split) transparent}
+.sheet{width:min(100%,900px);margin:0 auto;padding:clamp(24px,5vh,56px) var(--edge) 40px}
+.sheet>h1{font-size:1.75em;line-height:1.2;font-weight:600;letter-spacing:-.012em;text-wrap:balance}
+.sheet b{font-weight:600;color:var(--text)}
+.computer{margin-top:.35em;color:var(--dim)}
+.picker{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:1.6em 0 .4em;color:var(--dim)}
+.picker p span{margin-left:.6em}
+.picker fieldset{display:flex;margin:0;padding:3px;border:1px solid var(--split);border-radius:8px;background:var(--title)}
+.picker legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.picker label{position:relative;cursor:pointer}
+.picker input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.picker label span{display:block;padding:5px 16px;border-radius:6px;color:var(--dim)}
+.picker input:hover+span{color:var(--text)}
+.picker input:checked+span{background:var(--selected);color:var(--text);font-weight:600;box-shadow:inset 0 1px var(--lift)}
+.picker input:focus-visible+span{outline:2px solid var(--focus)}
+.sheet section>h2{margin:1.55em 0 .3em;font-size:.94em;font-weight:500;color:var(--quiet)}
+.sheet ul{list-style:none;margin:0;padding:0}
+.sheet section>ul{border-top:1px solid var(--rule)}
+.row{
+  display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(0,1.5fr) minmax(110px,auto) minmax(112px,auto);
+  align-items:center;gap:0 18px;padding:9px 0;border-bottom:1px solid var(--rule);min-height:54px
+}
+.row strong{font-weight:600;font-size:1.06em}
+.detail{color:var(--quiet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{display:flex;align-items:center;gap:9px;color:var(--dim);white-space:nowrap}
+.state::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;border:1px solid var(--strong)}
+[data-status=ready] .state::before{background:var(--success);border-color:var(--success)}
+[data-status=installed] .state::before{background:var(--strong)}
+[data-status=working] .state::before{background:var(--line);border-color:var(--line)}
+[data-status=failed] .state::before{border-color:var(--line)}
+.needs{grid-column:1/-1;color:var(--quiet);font-size:.94em}
+.action{justify-self:end}
+.next{display:inline-flex;align-items:center;min-height:32px;padding:0 11px;color:var(--quiet)}
+.row progress{grid-column:1/-1;appearance:none;width:100%;height:2px;margin-top:9px;border:0;background:var(--rule)}
+.row progress::-webkit-progress-bar{background:var(--rule)}
+.row progress::-webkit-progress-value{background:var(--line)}
+.failure{grid-column:1/-1;margin-top:3px;color:var(--text)}
+.review{grid-column:1/-1;margin:12px 0 8px;padding:1.2em 1.38em 1.38em;border:1px solid var(--strong);border-radius:8px;background:linear-gradient(115deg,var(--lift),transparent 66%),var(--panel)}
+.review:focus{outline:none}
+.review:focus-visible{outline:2px solid var(--focus)}
+.review h3{font-size:1.25em;font-weight:600;letter-spacing:-.01em}
+.review dl{margin:.8em 0 0}
+.review dl>div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding:4px 0}
+.review dt{color:var(--quiet)}
+.review dd{margin:0;overflow-wrap:anywhere}
+.review .choices{display:flex;justify-content:flex-end;gap:12px;margin-top:1.2em}
+.review .choices button{min-width:130px;min-height:2.5em}
+.sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}
+.sheet footer .failure{flex:1 1 20em;margin:0}
+.sheet footer button{min-height:2.5em;padding:0 18px}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:745px){
+  .row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}
+  .detail,.needs{order:3;grid-column:1;white-space:normal}
+  .action{order:4}
+  .state{justify-self:end}
+  .row progress,.failure,.review{order:5}
+  .review{padding:1em}
+  .review dl>div{grid-template-columns:1fr;gap:0}
+  .review .choices button{min-width:0;flex:1}
+}
