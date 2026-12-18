@@ -1,0 +1,18 @@
+{
+  "extends": "../../../../../../benevox/src/clients/web/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../../../../../../benevox/src/clients/web",
+    "outDir": "./.site-types",
+    "noEmit": false,
+    "incremental": false,
+    "emitDeclarationOnly": true,
+    "declaration": true
+  },
+  "include": [
+    "../../../../../../benevox/src/clients/web/components/studio/videos/video-table.tsx",
+    "../../../../../../benevox/src/clients/web/components/studio/videos/video-filters.tsx",
+    "../../../../../../benevox/src/clients/web/components/studio/shared/studio-page-header.tsx",
+    "../../../../../../benevox/src/clients/web/components/ui/button.tsx",
+    "../../../../../../benevox/src/clients/web/types/next-auth.d.ts"
+  ]
+}

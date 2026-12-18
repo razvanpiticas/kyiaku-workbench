@@ -1,4 +1,4 @@
-# Kyiaku Workbench
+# Workbench
 
 **Work with one agent across the products you use.** From the Workbench terminal, ask Claude Code or Codex to read across projects through the MCP servers of products you’re signed into and have authorized. The same agent can drive the sites beside you and show exactly what it changed.
 

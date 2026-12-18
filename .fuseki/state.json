@@ -16,8 +16,18 @@
     "definitionVersion": 3
   },
   "mocks": {
-    "root": "",
-    "sets": {}
+    "root": ".impeccable/mocks",
+    "sets": {
+      "workbench": {
+        "path": ".impeccable/mocks/approved/workbench",
+        "model": ".impeccable/mocks/approved/workbench/model.md",
+        "status": "approved",
+        "items": [
+          "KWB-2"
+        ],
+        "definitionVersion": 1
+      }
+    }
   },
   "wiki": {
     "systemWide": {

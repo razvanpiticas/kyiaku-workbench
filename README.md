@@ -1,2 +1,11 @@
-# kyiaku-workbench
-Desktop app for Mentat, Fuseki and Benevox
+# Workbench
+
+Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right.
+
+## Approved workspace design
+
+[Focus](.impeccable/mocks/approved/workbench/index.html) is the approved mock for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Open the HTML file locally to try the workspace with sample data. All actions stay offline.
+
+[Design guide](DESIGN.md) · [Mock source and checks](.impeccable/mocks/approved/workbench/source/README.md) · [Product vision](.docs/product/product-vision.md)
+
+![Focus with a console result connected to its matching Benevox video](.impeccable/mocks/approved/workbench/shots/workspace-ready.png)

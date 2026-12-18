@@ -1,0 +1,10 @@
+:root{--font-sans:Geist,sans-serif;--font-geist-mono:monospace}
+body{font-family:Geist,sans-serif}
+button:not(:disabled){cursor:pointer}
+a{overflow-wrap:anywhere}
+td:first-child{white-space:normal;overflow-wrap:anywhere}
+[data-slot="table-container"]{scrollbar-width:thin}
+[data-traced]{outline:1px solid var(--trace);outline-offset:-1px;background-color:color-mix(in srgb,var(--trace) 5%,var(--background))}
+[data-traced] a{text-decoration:underline;text-decoration-color:var(--trace);text-underline-offset:4px;text-decoration-thickness:1px}
+[data-traced]:is(article){padding-inline:12px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}

@@ -424,4 +424,23 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Local Fuseki settings and Impeccable sessions
 .fuseki/local.json
+.impeccable/questions/
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/build/
+.impeccable/review/
+.impeccable/mocks/decision/
+
+# TypeScript and Playwright output
+*.tsbuildinfo
+.playwright-cli/
+playwright-report/
+test-results/
+
+# Local environment overrides
+.env.*
+!.env.example
+!.env.*.example

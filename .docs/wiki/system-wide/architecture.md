@@ -1,4 +1,4 @@
-# Kyiaku Workbench architecture
+# Workbench architecture
 
 ## System Overview
 
@@ -11,10 +11,10 @@
 
 ```mermaid
 C4Context
-    title Kyiaku Workbench and its neighbours
+    title Workbench and its neighbours
     Person(member, "Member", "New or returning builder, marketer or video creator")
     Person(operator, "Scanner operator", "Mentat platform administrator")
-    System(wb, "Kyiaku Workbench", "Desktop and one per-user helper")
+    System(wb, "Workbench", "Desktop and one per-user helper")
     System_Ext(agent, "Claude Code or Codex", "Member account and model allowance")
     System_Ext(identity, "Identity providers", "Product and provider sign-in")
     System_Ext(products, "Mentat, Fuseki and Benevox", "Sites, project data, permissions and runs")

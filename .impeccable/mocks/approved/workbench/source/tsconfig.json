@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "paths": {
+      "class-variance-authority": ["../../../../../../benevox/src/clients/web/node_modules/class-variance-authority"],
+      "@/*": [
+          "./.site-types/*"
+      ]
+    }
+  },
+  "include": [
+    "apps",
+    "preview"
+  ]
+}
