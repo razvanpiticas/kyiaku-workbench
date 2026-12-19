@@ -161,6 +161,22 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
   })
 
+  await test.step("#34 Routines reads what Mentat and Fuseki have scheduled", async () => {
+    await window.getByRole("button", { name: "Routines", exact: true }).click()
+    const list = window.getByRole("region", { name: "Routines on this computer" })
+    const rows = list.getByRole("listitem")
+    await expect(list.getByText("Checking…")).toBeHidden({ timeout: 30_000 })
+    await expect(rows.first().or(list.getByText("No routines available"))).toBeVisible()
+    // Neither product failed, refused the agent or counts as not connected.
+    await expect(list.getByRole("alert")).toHaveCount(0)
+    await expect(list.getByText("in Settings to see its routines.")).toHaveCount(0)
+    const names = await rows.evaluateAll(items => items.map(item => item.querySelector("strong")?.textContent ?? ""))
+    expect(names.every(name => /^(Mentat|Fuseki) · .+ · .+/.test(name))).toBe(true)
+    test.info().annotations.push(...WITH_AGENTS.map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
+    await picture(browser, app, window, undefined, "34-routines")
+    await window.getByRole("button", { name: "Workspace", exact: true }).click()
+  })
+
   await test.step("#21 the sites' own controls", async () => {
     await tab("Benevox").click()
     const site = await siteOf(app, BENEVOX)

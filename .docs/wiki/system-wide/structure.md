@@ -7,10 +7,10 @@
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, or the helper when called with `--helper` |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
-| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it |
+| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation and sign-in for Claude Code and Codex, and read-only checks for last30days and Treg |
-| `packages/products/src/` | Origin, sign-in realm and label of each product site, and how agents get access to Mentat and Fuseki |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, and the routines they can read there |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 

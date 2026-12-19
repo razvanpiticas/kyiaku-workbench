@@ -77,8 +77,10 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** Missing until this computer was read once. */
     device: deviceSchema.optional(),
     failure: failureSchema.optional(),
-    /** Why a product's routines are missing from the list. */
-    unread: failureSchema.optional(),
+    /** The products are still being asked for their routines. */
+    reading: z.boolean(),
+    /** One reason for each product whose routines are missing from the list. */
+    unread: z.array(failureSchema),
   }),
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>

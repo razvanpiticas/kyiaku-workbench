@@ -228,13 +228,33 @@ test("an open window follows the helper only while it is turned on", async () =>
   expect(pc.events).toHaveLength(ended)
 })
 
-test("routines come from their products, and stopping leaves them as they are", async () => {
-  const rows: Routine[] = [{ id: "1", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2026-12-20T02:00:00.000Z" }, { id: "2", label: "Mentat · New", selected: false }]
-  const { presence, last } = computer({ routines: [
-    { read: () => Promise.resolve({ ok: true, value: rows }) },
-    { read: () => Promise.resolve({ ok: false, error: { code: "denied", reason: "Fuseki: Access denied", recovery: "connect" } }) },
-  ] })
-  expect(await presence.enable()).toMatchObject({ value: { routines: rows } })
-  expect(last()?.unread).toMatchObject({ reason: "Fuseki: Access denied" })
-  expect(await presence.stop()).toMatchObject({ value: { routines: rows } })
+const ROWS: Routine[] = [{ id: "1", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2026-12-20T02:00:00.000Z" }, { id: "2", label: "Mentat · New", selected: false }]
+const read = (...answers: Result<readonly Routine[]>[]): RoutineSource => ({ read: () => Promise.resolve(answers.length > 1 ? answers.shift() as never : answers[0] as never) })
+const refused = (reason: string) => ({ ok: false, error: { code: "denied", reason, recovery: "connect" } }) as const
+
+test("routines come from their products when somebody looks, and stopping leaves them as they are", async () => {
+  const { pc, presence, last } = computer({ routines: [read({ ok: true, value: ROWS }), read(refused("Fuseki")), read(refused("Another"))] })
+  expect(await presence.enable()).toMatchObject({ value: { routines: [] } })
+  expect(last()).toMatchObject({ reading: false, unread: [] })
+  await presence.run("status")
+  await vi.waitFor(() => expect(last()).toMatchObject({ reading: false, device: { routines: ROWS } }))
+  expect(last()?.unread.map(({ reason }) => reason)).toEqual(["Fuseki", "Another"])
+  expect(await presence.stop()).toMatchObject({ value: { routines: ROWS } })
+  expect(last()).toMatchObject({ device: { routines: ROWS, enabled: false } })
+  expect(pc.failures).toEqual([])
+})
+
+test("a slow product delays nothing about the helper, and only the newest answer counts", async () => {
+  const answers = [Promise.withResolvers<Result<readonly Routine[]>>(), Promise.withResolvers<Result<readonly Routine[]>>()]
+  let asked = 0
+  const { presence, last } = computer({ routines: [{ read: () => answers[asked++]?.promise ?? Promise.reject(new Error("asked too often")) }] })
+  expect(await presence.run("status")).toMatchObject({ ok: true })
+  expect(last()).toMatchObject({ working: false, reading: true, device: { routines: [] } })
+  expect(await presence.enable()).toMatchObject({ ok: true })
+  await presence.run("status")
+  answers[1]?.resolve({ ok: true, value: ROWS })
+  await vi.waitFor(() => expect(last()?.reading).toBe(false))
+  answers[0]?.resolve({ ok: true, value: [] })
+  await vi.advanceTimersByTimeAsync(10)
+  expect(last()).toMatchObject({ reading: false, device: { routines: ROWS } })
 })

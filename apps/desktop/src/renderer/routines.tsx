@@ -1,6 +1,7 @@
-import { DEVICE_ACTION, type Device, type DeviceAction, type DeviceEvent, type Routine } from "@workbench/contracts"
+import { DEVICE_ACTION, type Device, type DeviceAction, type DeviceEvent, type Failure, type Routine } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
 
+import { failureText, isAccessDenied } from "./failure.ts"
 import { Review } from "./review.tsx"
 
 interface RoutinesProps {
@@ -49,10 +50,7 @@ export function Routines({ computer, event }: RoutinesProps) {
       </section>
       <section aria-labelledby="routines">
         <h2 id="routines">Routines on this computer</h2>
-        {event?.unread && <p className="failure" role="alert">{event.unread.reason}</p>}
-        {device && (device.routines.length > 0
-          ? <ul>{device.routines.map(routine => <RoutineRow key={routine.id} routine={routine} />)}</ul>
-          : !event?.unread && <p className="none">No routines available</p>)}
+        {event && device && <RoutineList routines={device.routines} reading={event.reading} unread={event.unread} />}
       </section>
       <p className="spoken" role="status">{event && spoken(event)}</p>
     </div>
@@ -116,10 +114,32 @@ export function BackgroundConsent({ enable, close }: { enable: () => void, close
   </Review>
 }
 
+interface RoutineListProps {
+  readonly routines: readonly Routine[]
+  readonly reading: boolean
+  readonly unread: readonly Failure[]
+}
+
+/** A product that failed is named beside the others' rows. One the agent was never connected to is no failure. */
+function RoutineList({ routines, reading, unread }: RoutineListProps) {
+  const failed = unread.filter(failure => failure.recovery !== "connect" || isAccessDenied(failure))
+  const unconnected = unread.filter(failure => !failed.includes(failure))
+  return <>
+    {routines.length > 0 && <ul>{routines.map(routine => <RoutineRow key={routine.id} routine={routine} />)}</ul>}
+    {reading && <p className="none">{WORKING.status}</p>}
+    {!reading && routines.length === 0 && failed.length === 0 && <p className="none">No routines available</p>}
+    {failed.length > 0 && <div className="problem" role="alert">
+      <div>{failed.map(failure => <p key={failure.reason}>{failureText(failure)}</p>)}</div>
+      {failed.some(({ recovery }) => recovery === "retry") && <button type="button" className="outlined" aria-disabled={reading} onClick={() => !reading && ask(DEVICE_ACTION.status)}>Retry</button>}
+    </div>}
+    {!reading && unconnected.map(({ reason }) => <p className="none" key={reason}>{reason}</p>)}
+  </>
+}
+
 function RoutineRow({ routine }: { routine: Routine }) {
   return <li className="row routine">
     <strong>{routine.label}</strong>
-    <span className="detail">{routine.selected && routine.nextUtc !== undefined && <>Next <LocalTime utc={routine.nextUtc} /></>}</span>
+    <span className="detail">{routine.nextUtc !== undefined && <>Next <LocalTime utc={routine.nextUtc} /></>}</span>
     <span className="state" data-on={routine.selected}>{routine.selected ? "On" : "Off"}</span>
   </li>
 }

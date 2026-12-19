@@ -241,9 +241,9 @@ test("Routines works from the keyboard at every width, and shows what a product 
   await expect(question).toBeHidden()
   await expect(helper(window).getByRole("button", { name: "Enable" })).toBeFocused()
 
-  // No product adapter reports routines yet, so the test sends the host's message itself.
+  // Nothing can choose this computer for a routine yet, so the test sends the host's message itself.
   const event: DeviceEvent = {
-    type: "device", action: "status", working: false,
+    type: "device", action: "status", working: false, reading: false, unread: [],
     device: {
       id: crypto.randomUUID(), name: hostname(), protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: new Date().toISOString(),
       routines: [

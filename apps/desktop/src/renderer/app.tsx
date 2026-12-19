@@ -1,4 +1,4 @@
-import { AGENT, DEFAULT_PROFILE_ID, type Profile } from "@workbench/contracts"
+import { FIRST_PROFILE } from "@workbench/contracts"
 import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -9,9 +9,6 @@ import { Routines } from "./routines.tsx"
 import { Workspace } from "./workspace.tsx"
 
 type Screen = "workspace" | "routines" | "tools"
-
-/** Shown until the member picks an agent. Nothing is saved or started for it. */
-const FIRST_PROFILE: Profile = { agent: AGENT.claudeCode, profileId: DEFAULT_PROFILE_ID }
 
 export function App() {
   const state = useWorkbench()

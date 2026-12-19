@@ -2,6 +2,7 @@ import { createServer } from "node:net"
 
 import type { ElectronApplication, Page } from "@playwright/test"
 
+import { answerFromBrowser, openSettings } from "./access.ts"
 import { expect, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const CONNECTED = ".status .connected"
@@ -11,23 +12,9 @@ async function press(site: Page | undefined, selector: string): Promise<void> {
   await site?.evaluate(target => document.querySelector<HTMLElement>(target)?.click(), selector)
 }
 
-async function openSettings(window: Page): Promise<void> {
-  await window.getByRole("button", { name: "Settings" }).click()
-  await expect(window.getByRole("heading", { name: "Agents and tools" })).toBeVisible()
-}
-
 /** Names of the cookies one product's site keeps on this computer. */
 function cookies(app: ElectronApplication, product: string): Promise<string[]> {
   return app.evaluate(async ({ session }, id) => (await session.fromPartition(`persist:${id}`).cookies.get({})).map(({ name }) => name), product)
-}
-
-/** Plays the member's browser: the realm sends it back to the address in the page that Workbench opened. */
-async function answerFromBrowser(page: string, answer: Readonly<Record<string, string>> = { code: "code" }): Promise<number> {
-  const request = new URL(page).searchParams
-  const callback = new URL(request.get("redirect_uri") ?? "")
-  const issuer = page.slice(0, page.indexOf("/protocol/"))
-  callback.search = new URLSearchParams({ state: request.get("state") ?? "", iss: issuer, ...answer }).toString()
-  return (await fetch(callback)).status
 }
 
 test("#12 the product offers its own sign-in, and only admitted products count as connected", async ({ products, start }) => {

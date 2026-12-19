@@ -1,4 +1,4 @@
-import { checkAgentAccess, PRODUCTS, renewGrant, requestGrant } from "@workbench/products"
+import { checkAgentAccess, PRODUCTS, readRoutines, renewGrant, requestGrant } from "@workbench/products"
 import { expect, test } from "vitest"
 
 import { ProductRealm } from "../fixtures/product-realm.ts"
@@ -11,11 +11,12 @@ function realm(id: string) {
   if (!access) throw new Error(`${id} gives agents no access`)
   const check = (accessToken: string) =>
     checkAgentAccess(access, { accessToken, version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
+  const routines = () => readRoutines(access, { accessToken: "token", version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
   const connect = async (answer: Record<string, string> = {}) => {
     const request = await requestGrant(access, { again: false, fetch: fake.fetch })
     return request.finish(new URLSearchParams({ code: "code", state: request.state, iss: access.issuer, ...answer }))
   }
-  return { fake, access, check, connect }
+  return { fake, access, check, connect, routines }
 }
 
 test("agents get access to Mentat and Fuseki only", () => {
@@ -75,4 +76,36 @@ test("a lost connection isn't a refusal", async () => {
   const { access } = realm("fuseki")
   const lost = () => Promise.reject(new TypeError("offline"))
   await expect(checkAgentAccess(access, { accessToken: "token", version: "1", fetch: lost, signal: AbortSignal.timeout(5000) })).rejects.toThrow()
+})
+
+const NIGHTLY = { name: "Nightly", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
+
+test.each(PRODUCTS_FOR_AGENTS)("%s: routines come from every project, in order and with reads alone", async id => {
+  const { fake, routines } = realm(id)
+  expect(await routines()).toEqual([])
+  // More projects than one page, and than are asked at once.
+  fake.pageSize = 3
+  fake.routines = Array.from({ length: 8 }, (_, index) => ({ ...NIGHTLY, project: `Project ${index}`, isEnabled: index !== 1 }))
+  const found = await routines()
+  if (found === "denied") throw new Error("Denied")
+  expect(found.map(({ project }) => project)).toEqual(fake.routines.map(({ project }) => project))
+  expect(new Set(found.map(routine => routine.id)).size).toBe(8)
+  expect(found[1]).toEqual({ ...NIGHTLY, project: "Project 1", isEnabled: false, id: expect.any(String) })
+  expect(new Set(fake.calls.flatMap(({ tool }) => tool ?? []))).toEqual(new Set([...id === "mentat" ? ["list_portfolios"] : [], "list_projects", "list_routines"]))
+})
+
+test("fuseki: an archived project has no routines to run", async () => {
+  const { fake, routines } = realm("fuseki")
+  fake.routines = [{ ...NIGHTLY, project: "Old" }, { ...NIGHTLY, project: "Current" }]
+  fake.archived = "Old"
+  expect(await routines()).toMatchObject([{ project: "Current" }])
+})
+
+test.each(PRODUCTS_FOR_AGENTS)("%s: a refused or failed read never looks like an empty list", async id => {
+  const { fake, routines } = realm(id)
+  fake.routines = [{ ...NIGHTLY, project: "Project" }]
+  fake.brokenTool = "list_routines"
+  await expect(routines()).rejects.toThrow("list_routines answered UPSTREAM_UNAVAILABLE")
+  fake.agent = "noOrganisation"
+  expect(await routines()).toBe("denied")
 })

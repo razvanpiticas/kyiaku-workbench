@@ -4,10 +4,10 @@ import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
-import { PRODUCTS } from "@workbench/products"
+import { PRODUCTS, type Fetch } from "@workbench/products"
 import { app, dialog, session, shell, type BrowserWindow, type Session } from "electron"
 
 import { Preferences } from "./application/preferences.ts"
@@ -17,6 +17,8 @@ import { Setup } from "./application/setup.ts"
 import { AccessTool } from "./infrastructure/access/access-tool.ts"
 import { BrowserSignIn } from "./infrastructure/access/browser-answer.ts"
 import { GrantStore } from "./infrastructure/access/grant-store.ts"
+import { LiveGrants } from "./infrastructure/access/live-grants.ts"
+import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
 import { systemVault } from "./infrastructure/access/system-vault.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
@@ -81,6 +83,7 @@ async function compose(): Promise<void> {
       failed: error => console.error(`saving settings failed: ${safeCause(error)}`),
     },
   )
+  const access = createAgentAccess(join(data, "access"), session.fromPartition(ACCESS_PARTITION))
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -96,8 +99,12 @@ async function compose(): Promise<void> {
       folder: data,
     }),
     link: new LocalHelperLink(new HelperFolder(data)),
-    // No product reports its routines to Workbench yet.
-    routines: [],
+    routines: PRODUCTS.flatMap(({ id, label, agentAccess }) => agentAccess ? [new ProductRoutines({ id, label, agentAccess }, {
+      ...access,
+      profile: () => preferences.current.selected ?? FIRST_PROFILE,
+      now: () => new Date(),
+      failed: (product, error) => console.error(`reading the routines of ${product} failed: ${safeCause(error)}`),
+    })] : []),
     now: () => new Date(),
     publish,
     failed: (action, error) => console.error(`background ${action} failed: ${safeCause(error)}`),
@@ -107,7 +114,7 @@ async function compose(): Promise<void> {
     tools: [
       ...createAgentTools(host),
       new HelperTool({ ...program, version: app.getVersion(), cwd: neutralFolder }, presence),
-      ...createAccessTools(join(data, "access"), session.fromPartition(ACCESS_PARTITION)),
+      ...createAccessTools(access),
     ],
     publish,
     log: {
@@ -155,15 +162,25 @@ async function compose(): Promise<void> {
   await restored
 }
 
-/** The products an agent can get its own access to. Their sign-ins share one browser, so only one waits at a time. */
-function createAccessTools(folder: string, network: Session): AccessTool[] {
-  const deps = {
-    grants: new GrantStore(folder, systemVault, error => console.error(`reading an agent's access failed: ${safeCause(error)}`)),
-    browser: new BrowserSignIn(),
-    fetch: (url: string | URL, init?: RequestInit) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),
-    openExternal: (url: string) => shell.openExternal(url),
+interface AgentAccessLine {
+  readonly grants: LiveGrants
+  readonly fetch: Fetch
+  readonly version: string
+}
+
+/** What every use of an agent's access shares: its grants, and requests that carry nothing of the member's sign-ins. */
+function createAgentAccess(folder: string, network: Session): AgentAccessLine {
+  const store = new GrantStore(folder, systemVault, error => console.error(`reading an agent's access failed: ${safeCause(error)}`))
+  return {
+    grants: new LiveGrants(store),
+    fetch: (url, init) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),
     version: app.getVersion(),
   }
+}
+
+/** The products an agent can get its own access to. Their sign-ins share one browser, so only one waits at a time. */
+function createAccessTools(access: AgentAccessLine): AccessTool[] {
+  const deps = { ...access, browser: new BrowserSignIn(), openExternal: (url: string) => shell.openExternal(url) }
   return PRODUCTS.flatMap(({ id, agentAccess }) => agentAccess ? [new AccessTool(toolSchema.parse(id), agentAccess, deps)] : [])
 }
 

@@ -53,6 +53,9 @@ export const profileSchema = z.strictObject({
 })
 export type Profile = z.infer<typeof profileSchema>
 
+/** Used until the member picks an agent. Nothing is saved or started for it. */
+export const FIRST_PROFILE: Profile = { agent: AGENT.claudeCode, profileId: DEFAULT_PROFILE_ID }
+
 export const planSchema = z.strictObject({
   id: z.uuid(),
   publisher: z.string().min(1),

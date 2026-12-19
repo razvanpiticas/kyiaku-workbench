@@ -1,7 +1,7 @@
 import { join } from "node:path"
 
 import { ESLint } from "eslint"
-import { expect, test } from "vitest"
+import { beforeAll, expect, test } from "vitest"
 
 const RULE = "workbench/boundaries"
 const eslint = new ESLint({ cwd: import.meta.dirname })
@@ -12,6 +12,9 @@ async function refused(file: string, code: string): Promise<boolean> {
   expect(messages.filter(({ fatal }) => fatal)).toEqual([])
   return messages.some(({ ruleId }) => ruleId === RULE)
 }
+
+// The first file also loads ESLint and TypeScript, which takes long on a busy computer.
+beforeAll(() => refused("apps/desktop/src/domain/x.ts", ""), 60_000)
 
 const all = (specifier: string) => `export * from "${specifier}"`
 

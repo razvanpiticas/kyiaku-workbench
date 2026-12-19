@@ -145,7 +145,10 @@ The helper only waits and checks in. `apps/helper` has no code that starts an ag
 - **Conversation** — Node can't name the account behind a pipe or socket. Both sides prove that they know the secret with a fresh random number each. A stranger gets one random number.
 - **Availability** — An answer means available, a closed address means unavailable. A helper that says nothing counts as available for 90 seconds after its last check-in. It checks in every 30 seconds.
 - **No window** — `main.ts` never lets Electron get ready in helper mode, so Chromium doesn't start. An idle helper takes about 55 MB.
-- **Routines** — `RoutineSource` is the read-only port for product routines. No product adapter fills it yet, so the page shows "No routines available".
+- **Routines** — `ProductRoutines` in `apps/desktop/src/infrastructure/access/` fills the read-only port `RoutineSource` for Mentat and Fuseki. It uses the selected agent's own access and free reads. Benevox gives agents no access, so it has no rows.
+- **When routines are read** — Each visit to the page asks the products, apart from the helper's state, for at most 15 seconds. A product that fails is named beside the other's rows.
+- **Next time** — Products store a cron line and a time zone. `nextTime` in `packages/products` works out the time, and leaves it out for a routine that its product switched off.
+- **Off on this computer** — Every routine shows as off, because nothing can choose a computer for a routine yet. The product's own switch is for everyone, so it never counts as that choice.
 
 On Linux, package removal looks only in `~/.config/autostart`. A member with another `XDG_CONFIG_HOME` keeps an entry that starts nothing, because `TryExec` finds no program.
 
@@ -160,6 +163,7 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - A page that shows nothing for 30 seconds, or comes with a server error, counts as interrupted. Reload asks again for the same address. A sign-in starts over, because a page that answered a form can't be loaded again.
 - Google and GitHub don't sign a member in inside another program. Workbench stops those buttons before the realm sees them, so the form on screen keeps working, and offers the member's own browser. Products have no way to hand that session back, so the tab stays signed out.
 - `AccessTool` in `apps/desktop/src/infrastructure/access/` is one row of the checklist for each agent and product. It signs in through the member's browser with PKCE, the product's registered client and its fixed local address, port 8125 for Mentat and 8123 for Fuseki. Only one sign-in waits at a time. A busy port is a failure with Retry.
+- `LiveGrants` renews a grant for one use at a time, because a renewal may end the grant before it. Settings and Routines both go through it.
 - Each pair keeps its own refresh token in `access/`, protected by the system's own storage. Linux without a keyring connects nothing. The agent's profile is never changed.
 - Ready means that `server_info` listed the read tool and one free read answered. Access denied means that the product refused the pair. Reconnect then lets the member choose another account.
 

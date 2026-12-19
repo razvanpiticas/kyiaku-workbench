@@ -1,6 +1,7 @@
-import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Failure, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
+import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
 import { useRef, useState } from "react"
 
+import { failureText, isAccessDenied } from "./failure.ts"
 import { Review } from "./review.tsx"
 import { BackgroundConsent } from "./routines.tsx"
 
@@ -52,11 +53,6 @@ const STEP: Readonly<Partial<Record<SetupAction, Next>>> = {
   [SETUP_ACTION.test]: "test",
 }
 
-/** The product itself refused this pair. Connecting again, perhaps with another account, is the way on. */
-function isAccessDenied(failure: Failure | undefined): boolean {
-  return failure?.code === "denied" && failure.recovery === "connect"
-}
-
 export function statusText({ row, action, failure }: RowEvent): string {
   switch (row.status) {
     case ROW_STATUS.checking: return "Checking…"
@@ -69,10 +65,7 @@ export function statusText({ row, action, failure }: RowEvent): string {
     case ROW_STATUS.disconnected: return "Disconnected"
     case ROW_STATUS.ready: return "Ready"
     case ROW_STATUS.cancelled: return "Cancelled"
-    case ROW_STATUS.failed: {
-      if (!failure) return "Failed"
-      return isAccessDenied(failure) ? `Access denied. ${failure.reason}` : failure.reason
-    }
+    case ROW_STATUS.failed: return failure ? failureText(failure) : "Failed"
   }
 }
 
