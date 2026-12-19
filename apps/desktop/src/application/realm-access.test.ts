@@ -379,15 +379,15 @@ test("a page counts as on screen only while the member sees it, confirmed and lo
 test("a visit needs a signed-in member, selects the tab and waits for the new page", async () => {
   const { access, views, change } = realms()
   const limit = AbortSignal.timeout(5000)
-  expect(await access.visit("mentat", "https://mentat.business/dashboard", limit)).toMatchObject({ ok: false, error: { recovery: "signIn" } })
+  expect(await access.visit("mentat", "https://mentat.business/dashboard", "agent", limit)).toMatchObject({ ok: false, error: { recovery: "signIn" } })
   for (const product of ["mentat", "fuseki"]) {
     await access.signIn(product)
     change(product, { load: "ready", landing: "content" })
     await settled()
   }
   access.place(ROOM)
-  const visit = access.visit("mentat", "https://mentat.business/dashboard/work", limit)
-  expect(views.visit).toHaveBeenCalledExactlyOnceWith("mentat", "https://mentat.business/dashboard/work")
+  const visit = access.visit("mentat", "https://mentat.business/dashboard/work", "agent", limit)
+  expect(views.visit).toHaveBeenCalledExactlyOnceWith("mentat", "https://mentat.business/dashboard/work", "agent")
   expect(access.state.active).toBe("mentat")
   let there = false
   const waiting = Promise.all([visit, access.seen("mentat", limit)]).then(() => { there = true })
@@ -431,7 +431,7 @@ test("a page with unsaved changes stays open and usable, and the visit says why"
   change("mentat", { load: "ready", landing: "content" })
   await settled()
   access.place(ROOM)
-  const visit = () => access.visit("mentat", "https://mentat.business/dashboard/work", AbortSignal.timeout(1000))
+  const visit = () => access.visit("mentat", "https://mentat.business/dashboard/work", "member", AbortSignal.timeout(1000))
   const refused = visit()
   change("mentat", { load: "ready", stayed: true })
   expect(await refused).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("unsaved changes") } })

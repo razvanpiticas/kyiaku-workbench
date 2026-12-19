@@ -1,5 +1,6 @@
 import type { AgentAccess } from "./access.ts"
 import type { AgentActions } from "./agent-actions.ts"
+import type { RecordFocus } from "./focus.ts"
 
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
@@ -20,6 +21,8 @@ export interface ProductDescriptor {
   readonly agentAccess?: AgentAccess
   /** What an agent may do there, with the product's tools and on its site. */
   readonly agentActions: AgentActions
+  /** How a record of the product is addressed and found on its pages. */
+  readonly focus: RecordFocus
 }
 
 /** What a page of the site says about the member. Nothing is said by a page that only passes the member on. */

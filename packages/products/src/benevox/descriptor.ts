@@ -1,4 +1,5 @@
 import type { ProductDescriptor } from "../descriptor.ts"
+import { benevoxFocus } from "./focus.ts"
 
 export const benevox: ProductDescriptor = {
   id: "benevox",
@@ -20,4 +21,5 @@ export const benevox: ProductDescriptor = {
       "PUT gateway.benevox.dev/studio/me/selection",
     ],
   },
+  focus: benevoxFocus,
 }

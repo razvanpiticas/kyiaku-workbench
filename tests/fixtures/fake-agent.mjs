@@ -9,6 +9,8 @@ import { runReal } from "./real-agent.mjs"
 
 const [agent, stateFile, ...args] = process.argv.slice(2)
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
+/** Questions of a test that were taken already. */
+const answered = new Set()
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
 const { version, signedIn = false, email = "member@example.test", plugins = [], treg = "none", delayMs = 0, background = false, appServer: hasAppServer = true, ignores = [], servers = [], real } = state()
@@ -172,7 +174,9 @@ async function answerTest(tools) {
   for (const file of (await readdir(dirname(stateFile))).filter(name => name.startsWith(prefix))) {
     const ask = join(dirname(stateFile), file)
     const taken = ask.replace(".ask-", ".taken-")
-    // Only one round gets each question.
+    // Only one round gets each question. On a busy Windows two renames of the same file can both succeed.
+    if (answered.has(file)) continue
+    answered.add(file)
     if (await rename(ask, taken).then(() => false, () => true)) continue
     const { tool, input } = JSON.parse(await readFile(taken, "utf8"))
     const answer = await tools

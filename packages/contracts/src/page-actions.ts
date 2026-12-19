@@ -9,6 +9,7 @@ export const PAGE_ACTION = {
   click: "click",
   type: "type",
   scroll: "scroll",
+  show: "show",
 } as const
 export type PageAction = (typeof PAGE_ACTION)[keyof typeof PAGE_ACTION]
 
@@ -40,6 +41,9 @@ export const pageInputSchema = {
   }),
   [PAGE_ACTION.scroll]: z.strictObject({
     deltaY: z.int().min(-MAX_SCROLL).max(MAX_SCROLL).describe("Pixels to scroll down. A negative number scrolls up."),
+  }),
+  [PAGE_ACTION.show]: z.strictObject({
+    webUrl: z.url({ protocol: /^https$/ }).max(MAX_ADDRESS).describe("The address of one record's own page: a Mentat canvas entry, a Fuseki work item or a Benevox video."),
   }),
 } as const
 

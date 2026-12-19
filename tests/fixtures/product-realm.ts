@@ -30,6 +30,17 @@ export interface FakeProject {
   readonly forbidden?: boolean
 }
 
+/** One record with a page of its own. */
+export interface FakeRecord {
+  readonly title: string
+  /** The product refuses it, or has lost it since its address was given out. */
+  readonly gone?: "missing" | "forbidden"
+  /** The only project that has it. Every project does otherwise. */
+  readonly project?: string
+  /** Body of its page once it was drawn. Otherwise one element carries the record's id. */
+  readonly draws?: string
+}
+
 interface Answer {
   readonly status?: number
   readonly headers?: Readonly<Record<string, string>>
@@ -48,7 +59,9 @@ interface ToolRequest {
   readonly projectId?: string
   readonly projectKey?: string
   readonly referenceCode?: string
-  readonly title?: string
+  readonly title?: string | null
+  readonly entryId?: string
+  readonly bodyMarkdown?: string
   readonly pageNumber?: number
 }
 
@@ -90,14 +103,18 @@ export class ProductRealm {
   brokenTool: string | undefined
   /** Name of a tool that runs, while its answer gets lost on the way. */
   lost: string | undefined
-  /** Body of every page under /dashboard. */
+  /** Body of every page under /dashboard that isn't a record's own. */
   page = "<h1>Product page</h1>"
+  /** Records by the id in their address. An agent's change adds its own. */
+  readonly records = new Map<string, FakeRecord>()
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
   /** Seconds until an agent's token ends. */
   expiresIn = 300
   readonly calls: Call[] = []
+  /** The project that the member looked at last, as the site remembers it. */
+  #chosen: string | undefined
   /** Refresh tokens handed out so far. Only the latest one works. */
   #tokens = 0
 
@@ -110,6 +127,17 @@ export class ProductRealm {
   /** The tool that makes an ordinary change, which takes a project and a title. */
   get change(): string {
     return this.product.id === "mentat" ? "add_entry" : "create_work_item"
+  }
+
+  /** Every ordinary change this product takes from an agent. */
+  get changes(): string[] {
+    return this.product.id === "mentat" ? [this.change, "update_entry"] : [this.change, "update_work_item", "add_comment"]
+  }
+
+  /** The address of a record as the product hands it out. */
+  addressOf(entity: string): string {
+    const path = { mentat: `business-intelligence/entries/${entity}?project=${this.projects[0]?.id}`, fuseki: `items/${entity}`, benevox: `studio/videos/${entity}` }
+    return `${this.product.origin}/dashboard/${path[this.product.id as keyof typeof path]}`
   }
 
   /** Answers like the network would. */
@@ -127,9 +155,33 @@ export class ProductRealm {
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
     if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: "site-token" })
     if (address === membership) return this.#membership()
+    if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url, body)
     if (url.origin === origin) return this.#site(url)
+    if (url.origin === new URL(membership).origin) return this.#record(decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1)), url)
     return { status: 404 }
+  }
+
+  /** What the site's own service says about one record. */
+  #record(entity: string, { pathname }: URL): Answer {
+    const { title, gone, project } = this.records.get(entity) ?? { gone: "missing" }
+    if (gone === "forbidden") return { status: 403 }
+    if (project !== undefined && !pathname.includes(`/projects/${project}/`)) return { status: 404 }
+    // Only Fuseki calls a missing record a broken rule.
+    if (gone === "missing") return { status: this.product.id === "fuseki" ? 409 : 404 }
+    return json({ [this.product.id === "benevox" ? "displayTitle" : "title"]: title })
+  }
+
+  /** Like the real sites, the page arrives empty and draws its record a moment later. */
+  #ownPage(entity: string): Answer {
+    const record = this.records.get(entity)
+    const elsewhere = record?.project !== undefined && record.project !== this.#project
+    const content = !record || record.gone || elsewhere ? "<h1>There is no such record</h1>" : record.draws ?? `<main data-entity="${entity}"><h1>${record.title}</h1><p>Own page</p></main>`
+    return html(`<div id="app">Loading</div><script>setTimeout(() => { document.getElementById("app").innerHTML = ${JSON.stringify(content).replaceAll("<", "\\u003c")} }, 200)</script>`)
+  }
+
+  get #project(): string | undefined {
+    return this.#chosen ?? this.projects[0]?.id
   }
 
   #membership(): Answer {
@@ -143,7 +195,8 @@ export class ProductRealm {
   }
 
   #site(url: URL): Answer {
-    const { origin, identity } = this.product
+    const { origin, identity, focus } = this.product
+    const record = focus.recordAt(url)
     // Like the real sites, which send a doubled slash on to the plain address.
     if (url.pathname.startsWith("//")) return { status: 308, headers: { location: url.pathname.replace(/^\/+/, "/") } }
     switch (url.pathname) {
@@ -156,7 +209,10 @@ export class ProductRealm {
       case "/dashboard/export": return { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=export.csv" }, body: "a,b" }
       default:
         if (this.member === "signedOut") return redirect(`${origin}/login`)
-        return this.member === "noOrganisation" ? redirect(`${origin}/onboarding`) : html(this.page)
+        if (this.member === "noOrganisation") return redirect(`${origin}/onboarding`)
+        // An address with a project makes it the one that the site remembers.
+        this.#chosen = url.searchParams.get("project") ?? this.#chosen
+        return record ? this.#ownPage(record.entity) : html(this.page)
     }
   }
 
@@ -216,6 +272,9 @@ export class ProductRealm {
       ...mentat ? [described("get_history", [project, "recordId"], READS)] : [],
       described(this.change, [project, "title"], CHANGES),
       ...mentat
+        ? [described("update_entry", [project, "entryId", "title"], CHANGES)]
+        : [described("update_work_item", ["referenceCode", "title"], CHANGES), described("add_comment", ["referenceCode", "bodyMarkdown"], CHANGES)],
+      ...mentat
         ? [described("delete_entry", [project], { readOnlyHint: false, destructiveHint: true }), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
         : [described("delete_work_item", ["referenceCode"], { readOnlyHint: false, destructiveHint: true }), described("close_sprint", [project], CHANGES)],
       described("purge", [project]),
@@ -223,13 +282,23 @@ export class ProductRealm {
     ]
   }
 
-  #use(tool: string, { projectId, projectKey, referenceCode, title = "" }: ToolRequest): { value: unknown, isError: boolean } {
+  #use(tool: string, { projectId, projectKey, referenceCode, entryId, title }: ToolRequest): { value: unknown, isError: boolean } {
     const key = projectId ?? projectKey ?? referenceCode?.split("-")[0]
     const project = this.projects.find(({ id }) => id === key)
     if (!project) return { value: { code: "CONFLICT", message: `There is no project '${key}' in this organisation` }, isError: true }
     if (project.forbidden) return { value: { code: "FORBIDDEN", message: `${project.records.length} records in ${project.name}` }, isError: true }
-    if (tool === this.change) this.changed.push(title)
-    return { value: { records: tool === this.change ? [title] : project.records }, isError: false }
+    if (!this.changes.includes(tool)) return { value: { records: project.records }, isError: false }
+    const mentat = this.product.id === "mentat"
+    const number = this.records.size + 1
+    const entity = (mentat ? entryId : referenceCode) ?? (mentat ? uuid(number) : `${project.id}-${number}`)
+    const name = title ?? this.records.get(entity)?.title ?? ""
+    this.changed.push(name)
+    if (tool === "add_comment") return { value: { commentId: uuid(number), bodyMarkdown: "Said" }, isError: false }
+    this.records.set(entity, { ...this.records.get(entity), title: name })
+    const value = mentat
+      ? { id: entity, referenceCode: `CS-${number}`, title: name, webUrl: this.addressOf(entity), canvasVersion: number }
+      : { body: { referenceCode: entity, title: name }, version: number }
+    return { value, isError: false }
   }
 
   /** The shapes of the real servers. This one speaks an older version of the protocol, which wraps a bare list. */
@@ -278,7 +347,7 @@ export class ProductRealm {
       return content({ name: "Product", endpoint: "/mcp", tools: this.agent === "noPermission" ? [] : ["server_info", "list_projects", "list_portfolios", "list_routines"] })
     }
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
-    if (tool === "list_work_items" || tool === "get_work_item" || tool === this.change) {
+    if (tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {
       const { value, isError } = this.#use(tool, message.params?.arguments?.request ?? {})
       if (tool === this.lost) return { status: 502 }
       return content(value, isError)

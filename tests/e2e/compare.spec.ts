@@ -133,7 +133,10 @@ test("#22 no tool beside the reads and ordinary changes is offered or runs", asy
 
   // A change that takes nothing away goes through once, with the name of its project.
   expect(dataOf(await computer.ask("codex", "fuseki_create_work_item", { request: { projectKey: "KWB", title: "KWB-5 test" } })))
-    .toEqual({ product: "Fuseki", project: "Workbench", outcome: "answered", answer: { records: ["KWB-5 test"] } })
+    .toEqual({
+      product: "Fuseki", project: "Workbench", outcome: "answered", webUrl: "https://fuseki.dev/dashboard/items/KWB-1",
+      answer: { body: { referenceCode: "KWB-1", title: "KWB-5 test" }, version: 1 },
+    })
   expect(products.fuseki.changed).toEqual(["KWB-5 test"])
 })
 

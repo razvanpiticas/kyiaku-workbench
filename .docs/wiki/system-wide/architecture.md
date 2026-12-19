@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, tools for the page and the products inside a session, the idle helper and removal exist. Showing saved changes, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, tools for the page and the products inside a session, showing saved changes in place, the idle helper and removal exist. Approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -86,7 +86,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | Workspace UI | Terminal, setup, approvals and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
 | Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
-| Interactive page tools | Resolve focus, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the agent's own grants | TypeScript, MCP, CDP |
+| Interactive page tools | Show records in place, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the agent's own grants | TypeScript, MCP, CDP |
 | Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
 | Helper | Register device, check readiness and coordinate jobs | Device identity reference and recovery pointers | Availability and progress | Confirmed assignments and live claims | Per-user TypeScript process |
 | Job agent | Execute a single authorized operation | Isolated work context | Checkpoints and outcomes | Scoped tools and current instructions | Local Claude Code or Codex |
@@ -203,6 +203,20 @@ Each session has a tool server named `workbench`. Its tools use the page on scre
 
 A server in the member's profile whose own script holds the product's address can't be recognised, so it stays on. A program that the agent starts itself can still ask the agent's memory or use a token it finds elsewhere. Workbench can't prevent that, and the products can't recognise it.
 
+### Showing saved changes
+
+After an agent changed a record, its page opens beside the terminal, the record is outlined, and one line joins it to its title in the console.
+
+- **Receipts** — `GrantedSource` reads the product's own answer to a change with `saved` in each product's `focus.ts`, and never the terminal's text. The console lists the receipts of the latest session below the terminal, at most 100. Benevox gives agents no tools, so only `show` opens its videos.
+- **Addresses** — `recordPage` in `packages/products/src/focus.ts` accepts only the exact own page of a Mentat canvas entry, a Fuseki work item or a Benevox video, and rebuilds it from its ids. Anything else is called untrusted and never opens.
+- **The mark** — Each product puts `data-entity` with the id from the address on the record. The wiki of each product describes it as a contract. Workbench looks at nothing else on a page. Elements under `aria-hidden="true"` don't count, because a list stays behind an open dialog.
+- **Finding a record** — `RevealChange` in `apps/desktop/src/application/reveal-change.ts` always loads the record's own address. The sites don't hear of changes from outside, and their lists may filter, page or leave out the row. No list address shows every record for sure, so there is no "Show in list" command.
+- **What the product says** — Before the page opens, `ProductRecords` asks the product for the record as the member who is signed in to its site. 403 is "Access denied", and the page stays closed. A missing record opens its page, where the site explains it. Fuseki and Benevox don't tell missing and hidden apart, so Workbench says missing. A Mentat address without its project is looked up in the project that the member chose last, as the site does. Once the product has a record, `RevealChange` keeps the full address of it for the rest of the session. Every result of that record opens there, whatever project was chosen since and however somebody names the record next.
+- **Nothing to outline** — Two matches that stay for a second are "No unique match". A page without a mark for 15 seconds says that the record can't be marked. If the product couldn't be asked before, Workbench asks again first, and says so when it still gets no answer. A later single match is still outlined. If the tab leaves the record's own page before the record was found, the receipt says that another page was opened in its place.
+- **Drawing** — `RecordOverlay` runs `mark-script.ts` in a JavaScript world that the site can't see. It draws the outline and the website's half of the line above the page, takes no clicks and changes no element of the site. The outline stops where a menu, notice or fixed bar of the site covers the record, and the line ends where the record can be seen. The window draws the other half up to the divider in `connector.ts`. Each side tells the other when its end is out of view, and then neither half is drawn. The shown result stays in view of its list when sizes or results change, unless the member scrolled it away. Only the next record that opens scrolls the list again.
+- **Order** — Changes open one after another, in turn with the session's page tools. A record that the member chooses comes first, and changes saved before that choice stay in the list without opening.
+- **Failures** — A page with unsaved changes stays, and the receipt says so. Workbench never repeats a change to fix its display.
+
 ## Core Flows
 
 ### Compare projects and show a change
@@ -230,12 +244,11 @@ sequenceDiagram
         A->>B: Submit scoped edit with approval where required
         B->>P: Pass on once
         P-->>A: Saved record and focus address, through the page tools
-        A->>B: show(webUrl)
-        B->>H: Validate destination and select allowed tab
+        B->>H: Validate the record's address and select its tab
         H->>V: Navigate under the correct realm
         V-->>B: Current document and matching data-entity
         B->>V: Scroll and outline the unique record
-        B-->>A: Report reveal outcome separately from save
+        B-->>M: Receipt in the console, with the line or the reason
     end
 ```
 

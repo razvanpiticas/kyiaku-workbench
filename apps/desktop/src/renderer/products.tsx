@@ -1,6 +1,6 @@
 import type { Product, Site } from "@workbench/contracts"
 import { Plus, RotateCw } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState, type RefObject } from "react"
 
 import mentat from "./marks/mentat.svg"
 
@@ -9,10 +9,19 @@ interface WebsiteProps {
   readonly sites: readonly Site[]
   readonly active: string | undefined
   readonly unsaved: string | undefined
+  /** The receipt whose record is being opened. */
+  readonly opening: string | undefined
+  readonly pane: RefObject<HTMLDivElement | null>
 }
 
-export function Website({ products, sites, active, unsaved }: WebsiteProps) {
+export function Website({ products, sites, active, unsaved, opening, pane }: WebsiteProps) {
   const [choosing, setChoosing] = useState(false)
+  const [opened, setOpened] = useState(opening)
+  if (opening !== opened) {
+    setOpened(opening)
+    // The record would open behind the offer to sign in.
+    if (opening !== undefined) setChoosing(false)
+  }
   const site = sites.find(({ product }) => product === active)
   // A product that refused the account leaves nothing behind but the offer to sign in again.
   const open = products.filter(({ id }) => sites.some(({ product, access }) => product === id && access !== "denied"))
@@ -48,7 +57,7 @@ export function Website({ products, sites, active, unsaved }: WebsiteProps) {
     </div>
     {showChoice
       ? <SignInChoice first={open.length === 0} products={closed} denied={denied} signIn={signIn} />
-      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} />}
+      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} pane={pane} />}
   </section>
 }
 
@@ -77,9 +86,10 @@ interface SitePaneProps {
   readonly site: Site
   readonly label: string
   readonly unsaved: string | undefined
+  readonly pane: RefObject<HTMLDivElement | null>
 }
 
-function SitePane({ site, label, unsaved }: SitePaneProps) {
+function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
   if (site.access === "ended") {
     return <div className="choice">
       <h1>Your {label} session ended.</h1>
@@ -103,7 +113,7 @@ function SitePane({ site, label, unsaved }: SitePaneProps) {
         <p role="status">Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.</p>
       </div>}
     </div>
-    <SiteSlot>
+    <SiteSlot pane={pane}>
       {loading && <p role="status">Loading {label}…</p>}
       {site.load === "failed" && !site.refused && <div role="alert">
         <h1>Couldn’t load {label}</h1>
@@ -126,10 +136,9 @@ function refusalText({ name, signingIn }: NonNullable<Site["refused"]>, label: s
 }
 
 /** Keeps the host's website view exactly over this element, and hides it when the element goes away. */
-function SiteSlot({ children }: { children: React.ReactNode }) {
-  const slot = useRef<HTMLDivElement>(null)
+function SiteSlot({ pane, children }: { pane: RefObject<HTMLDivElement | null>, children: React.ReactNode }) {
   useEffect(() => {
-    const element = slot.current
+    const element = pane.current
     if (!element) return
     const place = () => {
       const { left, top, right, bottom } = element.getBoundingClientRect()
@@ -145,8 +154,8 @@ function SiteSlot({ children }: { children: React.ReactNode }) {
       window.removeEventListener("resize", place)
       void window.workbench.place(null)
     }
-  }, [])
-  return <div className="slot" ref={slot}>{children}</div>
+  }, [pane])
+  return <div className="slot" ref={pane}>{children}</div>
 }
 
 function Mark({ product }: { product: string }) {

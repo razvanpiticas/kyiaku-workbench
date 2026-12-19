@@ -21,6 +21,8 @@ const bridge: WorkbenchBridge = {
   home: product => ipcRenderer.invoke(CHANNEL.home, product),
   browse: product => ipcRenderer.invoke(CHANNEL.browse, product),
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
+  show: operationId => ipcRenderer.invoke(CHANNEL.show, operationId),
+  join: visible => ipcRenderer.invoke(CHANNEL.join, visible),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))
     ipcRenderer.on(CHANNEL.event, receive)

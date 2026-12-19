@@ -15,6 +15,9 @@ export interface ViewChange {
   readonly stayed?: true
 }
 
+/** Who asked for a page. What the page then sends by itself counts as theirs. */
+export type Actor = "agent" | "member"
+
 export interface SiteViews {
   /**
    * Opens the product's own page in its isolated view and reports every change of state. `onHeld` hears true when a
@@ -28,7 +31,7 @@ export interface SiteViews {
   /** Opens the product's first page in the same view. */
   home(product: string): void
   /** Opens another page of the product in the same view. */
-  visit(product: string, address: string): void
+  visit(product: string, address: string, by: Actor): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
   place(bounds: Bounds | undefined): void
@@ -101,6 +104,11 @@ export class RealmAccess {
       ...(this.#active !== undefined && { active: this.#active }),
       ...(this.#unsaved !== undefined && { unsaved: this.#unsaved }),
     }
+  }
+
+  /** True for a product that confirmed the member, whatever its page shows. */
+  admits(product: string): boolean {
+    return this.#sites.get(product)?.access === "member"
   }
 
   /** The product whose page the member sees at this moment, once it confirmed the member and its page is there. */
@@ -180,12 +188,12 @@ export class RealmAccess {
   }
 
   /** Opens a page in the product's own tab, selects it and waits for the page. Only a product that the member uses has one. */
-  async visit(product: string, address: string, signal: AbortSignal): Promise<Result<Site>> {
-    if (this.#sites.get(product)?.access !== "member") return notOpen()
+  async visit(product: string, address: string, by: Actor, signal: AbortSignal): Promise<Result<Site>> {
+    if (!this.admits(product)) return notOpen()
     this.#stayed.delete(product)
     // Whoever waits for the new page must not take the old one for it.
     this.#change(product, { load: "loading" })
-    this.#deps.views.visit(product, address)
+    this.#deps.views.visit(product, address, by)
     const selected = this.#select(product)
     await this.settled(product, signal)
     return this.takeStayed(product) ? { ok: false, error: UNSAVED_CHANGES } : selected

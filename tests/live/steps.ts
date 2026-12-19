@@ -1,7 +1,7 @@
 import type { Browser, ElectronApplication, Page } from "@playwright/test"
 
 import { expect, row, views } from "../e2e/workbench.ts"
-import { signInWith, type LiveProduct } from "./accounts.ts"
+import { LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
 
 export const SCREENS = "artifacts/screens/live"
 
@@ -43,4 +43,21 @@ export async function connectAgentTo(browser: Browser, window: Page, product: Li
   await page.getByText("You can close this page and return to Workbench.").waitFor()
   await context.close()
   await expect(row(window, product.id)).toContainText(/Ready.*Test/, { timeout: 30_000 })
+}
+
+/** Stops and notes every request to the products' services that isn't a read. `passes` names one that the site can't do without. Workbench's own guard uses the step before. */
+export async function refuseWrites(app: ElectronApplication, passes = ""): Promise<() => Promise<string[]>> {
+  await app.evaluate(({ session }, [partitions, allowed]) => {
+    const writes: string[] = []
+    Object.assign(globalThis, { writes })
+    for (const partition of partitions) {
+      session.fromPartition(partition).webRequest.onBeforeSendHeaders(({ method, url }, decide) => {
+        const { host, pathname } = new URL(url)
+        const write = host.startsWith("gateway.") && !["GET", "HEAD", "OPTIONS"].includes(method)
+        if (write) writes.push(`${method} ${host}${pathname}`)
+        decide({ cancel: write && `${method} ${host}${pathname}` !== allowed })
+      })
+    }
+  }, [LIVE_PRODUCTS.map(({ id }) => `persist:${id}`), passes] as const)
+  return () => app.evaluate(() => (globalThis as unknown as { writes: string[] }).writes)
 }

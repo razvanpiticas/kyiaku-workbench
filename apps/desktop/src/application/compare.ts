@@ -1,5 +1,7 @@
 import type { Failure, Result, SourceRequest } from "@workbench/contracts"
 
+import type { SavedChange } from "./reveal-change.ts"
+
 export interface SourceProject {
   /** What the product's requests name the project by. */
   readonly id: string
@@ -18,6 +20,8 @@ export interface SourceAnswer {
   /** The product understood the call and said no, for example because a record is missing. */
   readonly refused: boolean
   readonly answer: unknown
+  /** Present after a change that the product confirmed. */
+  readonly saved?: Omit<SavedChange, "project">
 }
 
 /** One product, used with the access of the session's own agent. */
@@ -44,7 +48,8 @@ interface Origin {
 }
 
 export type SourceResult = Origin & (
-  | { readonly outcome: "answered" | "refused", readonly answer: unknown }
+  /** `webUrl` is the own page of the record that was changed. */
+  | { readonly outcome: "answered" | "refused", readonly answer: unknown, readonly webUrl?: string }
   | { readonly outcome: "denied" | "missing" | "failed", readonly reason: string }
   | { readonly outcome: "ambiguous", readonly reason: string, readonly choices: readonly SourceProject[] }
 )
@@ -66,9 +71,12 @@ export const ACCESS_DENIED = "Access denied"
 /** Reads the products a session's agent has access to, and names the product and project of every answer. */
 export class Compare {
   readonly #sources: readonly ProductSource[]
+  readonly #onSaved: (change: SavedChange) => void
 
-  constructor(sources: readonly ProductSource[]) {
+  /** `onSaved` hears of every change of a record that its product confirmed, once. */
+  constructor(sources: readonly ProductSource[], onSaved: (change: SavedChange) => void) {
     this.#sources = sources
+    this.#onSaved = onSaved
   }
 
   /** The tools of every product that answers. A product without access, or out of reach, hides none of the others. */
@@ -102,8 +110,12 @@ export class Compare {
     const result = await source.call(name, args, signal)
     const id = source.projectOf(name, args)
     // A project nobody can name keeps the id it was asked for by.
-    const origin = { product: source.label, ...(id !== undefined && { project: await source.projectName(id, signal) ?? id }) }
-    return { ...origin, ...outcomeOf(result) }
+    const project = id === undefined ? undefined : await source.projectName(id, signal) ?? id
+    const saved = result.ok ? result.value.saved : undefined
+    if (saved) this.#onSaved({ ...saved, ...(project !== undefined && { project }) })
+    return {
+      product: source.label, ...(project !== undefined && { project }), ...outcomeOf(result), ...(saved && { webUrl: saved.webUrl }),
+    }
   }
 
   /** Reads every source on its own, so one that says no leaves the others' answers alone. */

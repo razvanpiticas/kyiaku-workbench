@@ -1,10 +1,10 @@
-import { chromium, type ElectronApplication } from "@playwright/test"
+import { chromium } from "@playwright/test"
 import { PRODUCTS } from "@workbench/products"
 
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, siteOf } from "./steps.ts"
+import { connectAgentTo, picture, refuseWrites, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -15,23 +15,6 @@ const [MENTAT, FUSEKI, BENEVOX] = LIVE_PRODUCTS
 interface Listing { readonly sources: readonly { readonly product: string, readonly outcome: string, readonly projects?: readonly { readonly id: string, readonly name: string }[] }[] }
 interface Compared { readonly sources: readonly { readonly product: string, readonly project?: string, readonly outcome: string, readonly reason?: string, readonly answer?: unknown }[] }
 interface Reading { readonly product: string, readonly address: string, readonly text: string, readonly scrollTop: number, readonly stopped?: string }
-
-/** Stops and notes every request to the products' services that isn't a read. Workbench's own guard uses the step before. */
-async function refuseWrites(app: ElectronApplication): Promise<() => Promise<string[]>> {
-  await app.evaluate(({ session }, partitions) => {
-    const writes: string[] = []
-    Object.assign(globalThis, { writes })
-    for (const partition of partitions) {
-      session.fromPartition(partition).webRequest.onBeforeSendHeaders(({ method, url }, decide) => {
-        const { host, pathname } = new URL(url)
-        const write = host.startsWith("gateway.") && !["GET", "HEAD", "OPTIONS"].includes(method)
-        if (write) writes.push(`${method} ${host}${pathname}`)
-        decide({ cancel: write })
-      })
-    }
-  }, LIVE_PRODUCTS.map(({ id }) => `persist:${id}`))
-  return () => app.evaluate(() => (globalThis as unknown as { writes: string[] }).writes)
-}
 
 // Codex has its own access to both products here. Claude Code has none to Fuseki, which is the denied source.
 for (const agent of [...AGENTS].reverse()) {

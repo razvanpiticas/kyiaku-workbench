@@ -1,4 +1,4 @@
-import { TOOL, type DeviceEvent, type HostEvent, type Product, type RowEvent, type Session, type Settings, type Site, type Tool, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type DeviceEvent, type HostEvent, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -22,6 +22,10 @@ interface WorkbenchState {
   readonly activeSite: string | undefined
   /** Why the open sites aren't saved for the next start. */
   readonly unsavedSites: string | undefined
+  /** The records of the latest session, oldest first. */
+  readonly receipts: readonly Receipt[]
+  /** The record that is outlined on its site. */
+  readonly trace: Trace | undefined
 }
 
 const INITIAL: WorkbenchState = {
@@ -35,6 +39,8 @@ const INITIAL: WorkbenchState = {
   sites: [],
   activeSite: undefined,
   unsavedSites: undefined,
+  receipts: [],
+  trace: undefined,
 }
 
 /** Mirrors the host's state. The window never decides what is installed or connected. */
@@ -70,5 +76,9 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, device: event }
     case "sites":
       return { ...state, sites: event.open, activeSite: event.active, unsavedSites: event.unsaved }
+    case "receipts":
+      return { ...state, receipts: event.receipts }
+    case "trace":
+      return { ...state, trace: event.trace }
   }
 }

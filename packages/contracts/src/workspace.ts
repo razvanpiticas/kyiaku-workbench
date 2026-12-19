@@ -1,9 +1,9 @@
 import { z } from "zod"
 
+import { receiptSchema, traceSchema } from "./change.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
+import { productIdSchema, productSchema } from "./product.ts"
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
-
-const PRODUCT_ID = /^[a-z]+$/
 
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
@@ -14,7 +14,7 @@ export const settingsSchema = z.strictObject({
   /** The member agreed to background routines on this computer. */
   enabled: z.boolean(),
   /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */
-  products: z.array(z.string().regex(PRODUCT_ID)).default([]),
+  products: z.array(productIdSchema).default([]),
   /** The helper's last check-in before it was turned off. While it is on, the helper records its own. */
   lastSeenUtc: z.iso.datetime().optional(),
 })
@@ -42,14 +42,6 @@ export const terminalAcknowledgeSchema = z.strictObject({ terminal: z.uuid(), ch
 
 /** A link a program printed. Only web pages open. */
 export const linkSchema = z.url({ protocol: /^https?$/ })
-
-export const productIdSchema = z.string().regex(PRODUCT_ID)
-
-export const productSchema = z.strictObject({
-  id: productIdSchema,
-  label: z.string().min(1),
-})
-export type Product = z.infer<typeof productSchema>
 
 export const siteSchema = z.strictObject({
   product: productIdSchema,
@@ -113,6 +105,10 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** One reason for each product whose routines are missing from the list. */
     unread: z.array(failureSchema),
   }),
+  /** The records of the latest session, oldest first. */
+  z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema) }),
+  /** The one record that is outlined at this moment. Missing while the member can't see it. */
+  z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
@@ -138,6 +134,8 @@ export const CHANNEL = {
   home: "workbench:home",
   browse: "workbench:browse",
   place: "workbench:place",
+  show: "workbench:show",
+  join: "workbench:join",
   ready: "workbench:ready",
   event: "workbench:event",
 } as const
@@ -170,6 +168,10 @@ export interface WorkbenchBridge {
   /** Opens the product in the member's own browser. */
   browse(product: string): Promise<void>
   place(bounds: Bounds | null): Promise<void>
+  /** Opens the record of one receipt on its product's site and outlines it. The receipt says how it went. */
+  show(operationId: string): Promise<void>
+  /** Says whether the console's end of the line is on screen, so that the website draws its part only then. */
+  join(visible: boolean): Promise<void>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
 }

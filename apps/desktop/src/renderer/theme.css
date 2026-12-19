@@ -9,7 +9,7 @@
   --panel:#1b1b1a;--strong:#807567;--line:#fa5d41;--action:#ca3923;--action-hover:#d33c25;--action-border:#ed563c;--hover:#fff1ce0e;
   --popup:#232322;--text-scale:1;
   --success:#a3dc69;--accent:#ff795c;--focus:#ff957d;--ink:#fffcf6;--grain:.057;--lift:#fff4db0b;
-  --selection:#833a2e;
+  --selection:#833a2e;--saved:#212e1f;
   --fuseki:#af99fd;--benevox:#ff9870;
   --left:clamp(436px,36vw,740px);--edge:clamp(17px,1.8vw,32px);
   --terminal:clamp(.895rem,1.135vw,1.14rem);--toolbar:clamp(46px,3.2vw,54px);
@@ -92,6 +92,29 @@ nav [aria-current] svg{color:var(--accent)}
 .terminal .xterm-viewport{overflow:hidden;background:none}
 .console:has(.terminal-pane){padding-right:10px;padding-bottom:10px}
 .start{align-self:stretch}
+/* What the products confirmed stands apart from the terminal, which can print anything. */
+.receipts{
+  flex:none;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
+  max-height:min(17em,46%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent
+}
+.receipts li{padding-top:12px;overflow-wrap:anywhere}
+.receipts p{margin:0}
+.operation,.receipts small,.result,.receipts .note{position:relative;display:block;padding-left:2em}
+.operation::before{content:"";position:absolute;left:.55em;top:.5em;width:.47em;height:.47em;border-radius:50%;background:var(--dim)}
+.operation strong{color:var(--text);font-weight:500}
+.receipts small{padding-left:3.28em;color:var(--quiet);font-size:.98em}
+.receipts small::before{content:"";position:absolute;left:2.18em;top:.22em;width:.66em;height:.62em;border-left:1px solid var(--quiet);border-bottom:1px solid var(--quiet)}
+.result{margin-top:6px}
+.result svg{position:absolute;left:.28em;top:.2em;width:1.1em;height:1.1em;stroke-width:2.4;color:var(--success)}
+.console .result button{
+  display:block;position:relative;width:calc(100% + 2em);min-height:0;margin:5px 0 0 -2em;padding:3px 0 5px 2em;border-radius:0;
+  text-align:left;white-space:normal;letter-spacing:inherit;background:none
+}
+.console .result.saved button{background:var(--saved)}
+.result button span{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:5px;text-decoration-thickness:1px}
+.result button:hover{color:var(--accent)}
+.receipts .note{margin-top:4px;color:var(--text)}
+.thread{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;fill:none;stroke:var(--line);stroke-width:1}
 .terminal-pane+.start{margin-top:1em;padding-top:1.2em;border-top:1px solid var(--rule)}
 .refusal{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.65em 0 1.2em}
 .console .refusal p{margin:0;color:var(--text)}

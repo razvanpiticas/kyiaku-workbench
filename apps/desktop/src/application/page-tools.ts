@@ -1,6 +1,7 @@
 import type { Failure, Product, Result } from "@workbench/contracts"
 
 import { UNSAVED_CHANGES, type RealmAccess } from "./realm-access.ts"
+import type { RevealChange, SavedChange } from "./reveal-change.ts"
 
 /** Where the page on screen is. */
 export interface PageView {
@@ -54,6 +55,7 @@ export interface PageDrivers {
 interface PageToolsDependencies {
   readonly realms: Pick<RealmAccess, "onScreen" | "interrupted" | "visit" | "settled" | "seen" | "takeStayed">
   readonly drivers: PageDrivers
+  readonly reveals: Pick<RevealChange, "save" | "showSaved" | "showAddress">
   /** The product and exact page an agent may open, or nothing for any other address. */
   readonly findPage: (webUrl: string) => { readonly product: string, readonly address: string } | undefined
   readonly log: { failure(error: unknown): void }
@@ -133,7 +135,7 @@ export class PageTools {
       const { realms, findPage } = this.#deps
       const page = findPage(webUrl)
       if (!page) return refusal("denied", "Untrusted address. Only pages of the product sites open here.", "review")
-      const visit = await realms.visit(page.product, page.address, limit)
+      const visit = await realms.visit(page.product, page.address, "agent", limit)
       if (!visit.ok) return visit
       // Another screen of Workbench may cover the site. The page stays open behind it, but nobody sees it.
       await realms.seen(page.product, AbortSignal.any([limit, AbortSignal.timeout(APPEAR_MS)])).catch(() => limit.throwIfAborted())
@@ -156,6 +158,24 @@ export class PageTools {
       await site.value.driver.scroll(deltaY, limit)
       await pause(REACTION_MS, limit)
       return this.#look(limit)
+    })
+  }
+
+  /** Outlines the record of an address for the member, and answers what the page shows then. */
+  show(webUrl: string, signal: AbortSignal): Promise<Result<PageReport>> {
+    return this.#inTurn(signal, async limit => {
+      const shown = await this.#deps.reveals.showAddress(webUrl, limit)
+      return shown.ok ? this.#look(limit) : shown
+    })
+  }
+
+  /** Puts a confirmed change into the console at once. Its record opens after everything that was asked for before it. */
+  saved(change: SavedChange): void {
+    if (this.#ended.signal.aborted) return
+    const operationId = this.#deps.reveals.save(change)
+    void this.#inTurn(this.#ended.signal, async limit => {
+      await this.#deps.reveals.showSaved(operationId, limit)
+      return { ok: true, value: undefined }
     })
   }
 

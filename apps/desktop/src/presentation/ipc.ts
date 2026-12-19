@@ -9,6 +9,7 @@ import { z } from "zod"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
+import type { RevealChange } from "../application/reveal-change.ts"
 import type { Session } from "../application/session.ts"
 import type { Setup } from "../application/setup.ts"
 import type { Terminals } from "../application/terminals.ts"
@@ -21,6 +22,7 @@ interface IpcDependencies {
   readonly preferences: Preferences
   readonly presence: Presence
   readonly realms: RealmAccess
+  readonly reveals: RevealChange
   readonly session: Session
   readonly terminals: Terminals
   readonly openInstructions: (tool: Tool) => Promise<void>
@@ -31,7 +33,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, session, terminals } = deps
+  const { window, setup, preferences, presence, realms, reveals, session, terminals } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -65,6 +67,8 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.home, productIdSchema, product => realms.home(product))
   handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
+  handle(CHANNEL.show, z.uuid(), operationId => reveals.choose(operationId))
+  handle(CHANNEL.join, z.boolean(), visible => reveals.join(visible))
   handle(CHANNEL.ready, nothing, () => {
     send({ type: "computer", name: deps.computer, products: [...realms.products] })
     send({ type: "window", fullscreen: window.isFullScreen() })
@@ -73,6 +77,7 @@ export function registerIpc(deps: IpcDependencies): void {
     if (session.latest) send({ type: "session", session: session.latest })
     send(presence.state)
     send({ type: "sites", ...realms.state })
+    send({ type: "receipts", receipts: reveals.receipts })
   })
 }
 

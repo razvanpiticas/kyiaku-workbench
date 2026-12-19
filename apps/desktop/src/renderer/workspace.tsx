@@ -1,11 +1,13 @@
-import { AGENT, TOOL_LABEL, type Agent, type Failure, type Product, type Session, type Settings, type Site } from "@workbench/contracts"
+import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Failure, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 import { Menu } from "./menu.tsx"
 import { Website } from "./products.tsx"
+import { Receipts } from "./receipts.tsx"
 import type { Starting } from "./start.ts"
 import { Terminal } from "./terminal.tsx"
+import { Thread } from "./thread.tsx"
 
 interface WorkspaceProps {
   readonly products: readonly Product[]
@@ -14,13 +16,17 @@ interface WorkspaceProps {
   readonly unsaved: string | undefined
   readonly settings: Settings
   readonly session: Session | undefined
+  readonly receipts: readonly Receipt[]
+  readonly trace: Trace | undefined
   readonly starting: Starting
   readonly openTools: () => void
 }
 
 /** The console stays left and the website right at every width. */
-export function Workspace({ products, sites, active, unsaved, settings, session, starting, openTools }: WorkspaceProps) {
+export function Workspace({ products, sites, active, unsaved, settings, session, receipts, trace, starting, openTools }: WorkspaceProps) {
   const { selected, large } = settings
+  const title = useRef<HTMLSpanElement>(null)
+  const pane = useRef<HTMLDivElement>(null)
   const [unsavedSize, setUnsavedSize] = useState<string>()
   const enlarge = async () => {
     setUnsavedSize(undefined)
@@ -51,6 +57,7 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         {shown && <Terminal key={shown.id} id={shown.id} label={`${TOOL_LABEL[shown.profile.agent]} terminal`} />}
         {agent && !running && <StartPanel agent={agent} ended={shown} starting={starting} openTools={openTools} />}
         {running && starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} />}
+        {receipts.length > 0 && <Receipts receipts={receipts} traced={trace?.operationId} source={title} />}
       </div>
       <div className="status">
         <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} /></div>
@@ -59,7 +66,8 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
       </div>
     </section>
-    <Website products={products} sites={sites} active={active} unsaved={unsaved} />
+    <Website products={products} sites={sites} active={active} unsaved={unsaved} opening={receipts.find(({ reveal }) => reveal === REVEAL.opening)?.operationId} pane={pane} />
+    {trace && trace.product === active && <Thread trace={trace} source={title} pane={pane} />}
   </main>
 }
 

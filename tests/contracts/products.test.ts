@@ -116,7 +116,7 @@ test.each(PRODUCTS_FOR_AGENTS)("%s: an agent is offered the reads and changes on
   const tools = await listTools(product, options())
   if (tools === "denied") throw new Error("Denied")
   const mentat = id === "mentat"
-  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual([fake.change])
+  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual(fake.changes)
   expect(tools.filter(({ reads }) => reads).map(({ name }) => name).sort()).toEqual([
     ...mentat ? ["get_history"] : [], "get_insight", "get_work_item", ...mentat ? ["list_portfolios"] : [], "list_projects", "list_routines", "list_work_items", "server_info",
   ])

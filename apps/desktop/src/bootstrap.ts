@@ -15,6 +15,7 @@ import { PageTools } from "./application/page-tools.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
+import { RevealChange } from "./application/reveal-change.ts"
 import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
@@ -37,6 +38,8 @@ import { SessionLinks, type SessionServer } from "./infrastructure/session/sessi
 import { FileSettingsStore } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
 import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
+import { RecordOverlay } from "./infrastructure/views/overlay.ts"
+import { ProductRecords } from "./infrastructure/views/product-records.ts"
 import { RealmMemberships } from "./infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "./infrastructure/views/realm-view.ts"
 import { Bridge } from "./presentation/bridge.ts"
@@ -149,11 +152,18 @@ async function compose(): Promise<void> {
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
   })
+  const reveals = new RevealChange({
+    realms,
+    records: new ProductRecords(PRODUCTS),
+    marks: new RecordOverlay(views, error => console.error(`outlining a record failed: ${safeCause(error)}`)),
+    publish,
+    failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
+  })
 
   const links = new SessionLinks({
     folder: join(data, "sessions"),
     program,
-    server: profile => serveSession(profile, { access, realms, views }),
+    server: profile => serveSession(profile, { access, realms, reveals, views }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
@@ -163,7 +173,10 @@ async function compose(): Promise<void> {
     tools: links,
     preferences,
     folder: sessionFolder,
-    publish: current => publish({ type: "session", session: current }),
+    publish: current => {
+      if (current.exitCode === undefined) reveals.clear()
+      publish({ type: "session", session: current })
+    },
     observed: (profile, row) => setup.observe(profile, row),
     log: { failure: ({ agent, error }) => console.error(`${agent} session failed: ${safeCause(error)}`) },
   })
@@ -176,6 +189,7 @@ async function compose(): Promise<void> {
     preferences,
     presence,
     realms,
+    reveals,
     session,
     terminals,
     openLink: url => shell.openExternal(url),
@@ -222,26 +236,29 @@ function createAgentAccess(folder: string, network: ElectronSession): AgentAcces
 interface SessionParts {
   readonly access: AgentAccessLine
   readonly realms: RealmAccess
+  readonly reveals: RevealChange
   readonly views: RealmViews
 }
 
 /** The tools of one session: the page the member sees, and the products its own agent has access to. */
-function serveSession(profile: Profile, { access, realms, views }: SessionParts): SessionServer {
-  const sources = PRODUCTS.flatMap(({ id, label, agentAccess, agentActions }) => agentAccess ? [new GrantedSource({
+function serveSession(profile: Profile, { access, realms, reveals, views }: SessionParts): SessionServer {
+  const sources = PRODUCTS.flatMap(({ agentAccess, ...product }) => agentAccess ? [new GrantedSource({
     ...access,
-    product: { id, label, agentAccess, agentActions },
+    product: { ...product, agentAccess },
     profile,
     failed: (product, error) => console.error(`using ${product} for an agent failed: ${safeCause(error)}`),
   })] : [])
+  const pages = new PageTools({
+    realms,
+    drivers: new SiteDebuggers(views),
+    reveals,
+    findPage: webUrl => agentPage(PRODUCTS, webUrl),
+    log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
+  })
   const bridge = new Bridge({
     version: access.version,
-    pages: new PageTools({
-      realms,
-      drivers: new SiteDebuggers(views),
-      findPage: webUrl => agentPage(PRODUCTS, webUrl),
-      log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
-    }),
-    compare: new Compare(sources),
+    pages,
+    compare: new Compare(sources, change => pages.saved(change)),
     failed: error => console.error(`a session's tools failed: ${safeCause(error)}`),
   })
   const unwatch = access.grants.watch(({ profile: { agent }, product }) => {

@@ -1,0 +1,94 @@
+/** Room between a title and its line. */
+const GAP = 12
+/** The least of the line that stays in the console. */
+const STUB = 6
+/** Ends that nearly meet get a straight line. */
+const STRAIGHT = 4
+
+interface Ends {
+  /** Where the title ends, and the middle of its last line. */
+  readonly title: { readonly x: number, readonly y: number }
+  /** The left edge of the website. */
+  readonly edge: number
+  /** The height where the website's part goes on. */
+  readonly middle: number
+}
+
+/** The console's part of the line: from the title to the divider, and along it when the record is higher or lower. */
+export function consoleLine({ title, edge, middle }: Ends): string {
+  const x = Math.round(Math.min(title.x + GAP, edge - STUB))
+  const y = Math.abs(title.y - middle) < STRAIGHT ? middle : Math.floor(title.y) + 0.5
+  const divider = edge - 0.5
+  return y === middle ? `M${x} ${y}H${edge}` : `M${x} ${y}H${divider}V${middle}H${edge}`
+}
+
+/** The last line of a title, which can take several. Nothing comes back when the list cuts it off. */
+export function endInView(title: HTMLElement, list: HTMLElement): DOMRect | undefined {
+  const end = [...title.getClientRects()].at(-1)
+  const clip = list.getBoundingClientRect()
+  return end && end.top >= clip.top - 1 && end.bottom <= clip.bottom + 1 ? end : undefined
+}
+
+interface ConnectorParts {
+  readonly line: SVGPathElement
+  readonly title: HTMLElement
+  /** Cuts off the titles that were scrolled away. */
+  readonly list: HTMLElement
+  readonly pane: HTMLElement
+  /** Height of the record's middle from the top of the website. */
+  readonly middle: () => number
+  /** Hears whether the title is on screen, whenever that changes. */
+  readonly onVisible: (visible: boolean) => void
+}
+
+/** Draws the console's part of the line and keeps it between its two ends, until `stop`. */
+export function drawConnector({ line, title, list, pane, middle, onVisible }: ConnectorParts): { update: () => void, stop: () => void } {
+  let frame = 0
+  let visible = false
+  const tell = (next: boolean) => {
+    if (next === visible) return
+    visible = next
+    onVisible(next)
+  }
+  const draw = () => {
+    const path = pathNow()
+    if (path === undefined) line.removeAttribute("d")
+    else line.setAttribute("d", path)
+    tell(path !== undefined)
+  }
+  const pathNow = () => {
+    const end = endInView(title, list)
+    if (!end) return undefined
+    const y = (end.top + end.bottom) / 2
+    // An open menu covers the title.
+    if (!title.contains(document.elementFromPoint(end.right - 1, y))) return undefined
+    const { left, top, bottom } = pane.getBoundingClientRect()
+    // The host places the website on whole pixels.
+    const height = Math.round(top) + middle()
+    return height > bottom ? undefined : consoleLine({ title: { x: end.right, y }, edge: Math.round(left), middle: height })
+  }
+  /** Any number of changes costs one look per frame. */
+  const update = () => {
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(draw)
+  }
+  const sizes = new ResizeObserver(update)
+  for (const element of [title, list, pane]) sizes.observe(element)
+  const menus = new MutationObserver(update)
+  for (const bar of document.querySelectorAll(".tools")) menus.observe(bar, { childList: true, subtree: true })
+  window.addEventListener("resize", update)
+  document.addEventListener("scroll", update, true)
+  update()
+  return {
+    update,
+    stop: () => {
+      cancelAnimationFrame(frame)
+      sizes.disconnect()
+      menus.disconnect()
+      window.removeEventListener("resize", update)
+      document.removeEventListener("scroll", update, true)
+      line.removeAttribute("d")
+      tell(false)
+    },
+  }
+}

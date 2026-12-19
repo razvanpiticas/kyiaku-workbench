@@ -2,10 +2,13 @@ import type { Product, Result, Site } from "@workbench/contracts"
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { PageTools, type PageDriver } from "./page-tools.ts"
+import type { RecordPage, SavedChange } from "./reveal-change.ts"
 
 const FUSEKI: Product = { id: "fuseki", label: "Fuseki" }
 const VIEW = { address: "https://fuseki.dev/dashboard", title: "Work", width: 800, height: 600, scrollTop: 0, scrollHeight: 600 }
 const signal = new AbortController().signal
+const ITEM: RecordPage = { product: "fuseki", label: "Fuseki", entity: "KWB-7", webUrl: "https://fuseki.dev/dashboard/items/KWB-7", missing: "This item is missing." }
+const CHANGE: SavedChange = { webUrl: ITEM.webUrl, title: "First launch", verb: "Created", fields: ["title"] }
 
 let shown: Product | undefined
 let interrupted: Product | undefined
@@ -22,6 +25,11 @@ const driver = {
   takeStopped: vi.fn<PageDriver["takeStopped"]>(),
 }
 const release = vi.fn()
+const reveals = {
+  save: vi.fn((_change: SavedChange) => "operation"),
+  showSaved: vi.fn((_operation: string, _signal: AbortSignal) => Promise.resolve()),
+  showAddress: vi.fn((_webUrl: string): Promise<Result<RecordPage>> => Promise.resolve({ ok: true, value: ITEM })),
+}
 const failure = vi.fn()
 const visited: Site = { product: "fuseki", access: "member", load: "loading" }
 const realms = {
@@ -39,7 +47,7 @@ beforeEach(() => {
   interrupted = undefined
   document = "doc-1 /dashboard"
   tools = new PageTools({
-    realms, drivers: { open: () => driver, release }, log: { failure },
+    realms, reveals, drivers: { open: () => driver, release }, log: { failure },
     findPage: webUrl => webUrl.startsWith("https://fuseki.dev/") ? { product: "fuseki", address: webUrl } : undefined,
   })
 })
@@ -186,4 +194,40 @@ test("an unexpected error keeps its details, and a cancelled action says so", as
   expect(text(result)).not.toContain("path")
   expect(failure).toHaveBeenCalledOnce()
   expect(await tools.read(AbortSignal.abort())).toMatchObject({ error: { code: "cancelled" } })
+})
+
+test("a saved change is in the console at once, and its record opens after what the agent asked for before it", async () => {
+  const order: string[] = []
+  driver.read.mockImplementationOnce(async () => {
+    await new Promise(resolve => setTimeout(resolve, 20))
+    order.push("read")
+    return { text: "", complete: true }
+  })
+  reveals.showSaved.mockImplementation(async operation => {
+    await new Promise(resolve => setTimeout(resolve, 5))
+    order.push(operation)
+  })
+  reveals.save.mockReturnValueOnce("first").mockReturnValueOnce("second")
+  driver.scroll.mockImplementationOnce(() => {
+    order.push("scroll")
+    return Promise.resolve()
+  })
+  const read = tools.read(signal)
+  tools.saved(CHANGE)
+  tools.saved(CHANGE)
+  expect(reveals.save).toHaveBeenCalledTimes(2)
+  await Promise.all([read, tools.scroll(1, signal)])
+  expect(order).toEqual(["read", "first", "second", "scroll"])
+})
+
+test("show answers what the page shows, or why the member can't see the record", async () => {
+  expect(await tools.show(ITEM.webUrl, signal)).toMatchObject({ ok: true, value: { product: "Fuseki", address: VIEW.address } })
+  reveals.showAddress.mockResolvedValueOnce({ ok: false, error: { code: "invalid", reason: "No unique match", recovery: "review" } })
+  expect(await tools.show(ITEM.webUrl, signal)).toMatchObject({ ok: false, error: { reason: "No unique match" } })
+})
+
+test("a change that is confirmed after the session ended stays out of the next one's console", async () => {
+  await tools.close()
+  tools.saved(CHANGE)
+  expect(reveals.save).not.toHaveBeenCalled()
 })

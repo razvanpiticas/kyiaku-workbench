@@ -35,6 +35,8 @@ class TerminalViews {
       case "settings":
       case "sites":
       case "device":
+      case "receipts":
+      case "trace":
         return
     }
   }

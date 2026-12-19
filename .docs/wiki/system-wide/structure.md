@@ -10,7 +10,7 @@
 | `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, and `conversation` for its sessions too. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and read-only checks for last30days and Treg |
-| `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, the only tools and site requests they get, and the routines they can read there |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, the only tools and site requests they get, the routines they can read there, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 

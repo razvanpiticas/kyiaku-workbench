@@ -2,9 +2,11 @@ import type { Bounds } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
-import type { SiteViews, ViewChange } from "../../application/realm-access.ts"
+import type { Actor, SiteViews, ViewChange } from "../../application/realm-access.ts"
 import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 import { RequestGuard } from "./request-guard.ts"
+import { SiteConnection } from "./site-connection.ts"
+import { partitionOf } from "./site-session.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
 const ERR_ABORTED = -3
@@ -21,6 +23,7 @@ interface OpenView {
   readonly product: ProductDescriptor
   readonly view: WebContentsView
   readonly guard: RequestGuard
+  readonly connection: SiteConnection
   /** The last page of the product that was asked for, so a reload can ask again for one that never came. */
   page: URL
   /** False until the first page is there, and after a failed load, so the trusted window can explain. */
@@ -33,6 +36,7 @@ export interface SitePage {
   readonly product: ProductDescriptor
   readonly contents: WebContents
   readonly guard: RequestGuard
+  readonly connection: SiteConnection
 }
 
 /** Product sites in separate sandboxed views. Nothing from Workbench runs inside them. */
@@ -66,7 +70,7 @@ export class RealmViews implements SiteViews {
       // The site's own background work can outlive its view.
       if (this.#views.get(id)?.guard === guard) onHeld(held)
     })
-    const entry: OpenView = { product, view, guard, page: new URL(product.home), hasPage: false, wait: undefined }
+    const entry: OpenView = { product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product.home), hasPage: false, wait: undefined }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
     view.setVisible(false)
@@ -109,10 +113,11 @@ export class RealmViews implements SiteViews {
     load(entry)
   }
 
-  visit(id: string, address: string): void {
+  visit(id: string, address: string, by: Actor): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
-    entry.guard.agentOpens()
+    if (by === "agent") entry.guard.agentOpens()
+    else entry.guard.memberOpens()
     entry.page = new URL(address)
     load(entry)
   }
@@ -120,7 +125,7 @@ export class RealmViews implements SiteViews {
   /** The open page of a product, for the tools that work on it. */
   page(id: string): SitePage | undefined {
     const entry = this.#views.get(id)
-    return entry && { product: entry.product, contents: entry.view.webContents, guard: entry.guard }
+    return entry && { product: entry.product, contents: entry.view.webContents, guard: entry.guard, connection: entry.connection }
   }
 
   show(id: string | undefined): void {
@@ -251,11 +256,6 @@ export class RealmViews implements SiteViews {
 function isAway({ product, page }: OpenView): boolean {
   const landing = landingOf(product, page)
   return landing !== "signIn" && landing !== "passing" && page.href !== new URL(product.home).href
-}
-
-/** The only browser storage a product's site can reach. */
-export function partitionOf(product: string): string {
-  return `persist:${product}`
 }
 
 function load({ product, page, view }: OpenView): void {

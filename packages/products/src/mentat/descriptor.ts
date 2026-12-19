@@ -1,6 +1,7 @@
 import type { ProductDescriptor } from "../descriptor.ts"
 import { mentatAccess } from "./access.ts"
 import { mentatActions } from "./agent-actions.ts"
+import { mentatFocus } from "./focus.ts"
 
 export const mentat: ProductDescriptor = {
   id: "mentat",
@@ -13,4 +14,5 @@ export const mentat: ProductDescriptor = {
   toolServer: "https://mcp.mentat.business",
   agentAccess: mentatAccess,
   agentActions: mentatActions,
+  focus: mentatFocus,
 }

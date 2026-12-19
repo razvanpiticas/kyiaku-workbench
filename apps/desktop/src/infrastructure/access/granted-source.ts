@@ -1,16 +1,16 @@
 import type { Failure, Profile, Result } from "@workbench/contracts"
 import {
-  callTool, listTools, readProjects,
-  type AgentAccess, type AgentProduct, type Fetch, type ProductProject, type ProductTool, type ToolAnswer,
+  callTool, listTools, readProjects, recordPage,
+  type AgentAccess, type Fetch, type ProductDescriptor, type ProductProject, type ProductTool, type ToolAnswer,
 } from "@workbench/products"
 import { z } from "zod"
 
-import type { ProductSource } from "../../application/compare.ts"
+import type { ProductSource, SourceAnswer } from "../../application/compare.ts"
 import { Link } from "./link.ts"
 import type { LiveGrants } from "./live-grants.ts"
 
 interface GrantedSourceDependencies {
-  readonly product: AgentProduct & { readonly id: string, readonly label: string }
+  readonly product: ProductDescriptor & { readonly agentAccess: AgentAccess }
   /** The agent whose access is used. */
   readonly profile: Profile
   readonly grants: LiveGrants
@@ -94,7 +94,7 @@ export class GrantedSource implements ProductSource {
     return { request: { ...(fields.has(projectField) && { [projectField]: id }), ...request } }
   }
 
-  async call(name: string, args: Request, signal: AbortSignal): Promise<Result<ToolAnswer>> {
+  async call(name: string, args: Request, signal: AbortSignal): Promise<Result<SourceAnswer>> {
     if (!this.#tools) {
       const tools = await this.tools(signal)
       if (!tools.ok) return tools
@@ -108,7 +108,18 @@ export class GrantedSource implements ProductSource {
     if (!answer.ok && !tool.reads && ["offline", "timeout", "uncertain"].includes(answer.error.code)) {
       return refusal("uncertain", `${this.label} didn't confirm the change. Read the record before trying again.`, "review")
     }
-    return answer
+    return answer.ok && !tool.reads && !answer.value.refused ? { ok: true, value: this.#withRecord(name, args, answer.value) } : answer
+  }
+
+  /** The change went through whether or not its record can be named, so the agent's answer stays the same. */
+  #withRecord(tool: string, args: Request, value: ToolAnswer): SourceAnswer {
+    const { product } = this.#deps
+    const request = argumentsSchema.safeParse(args).data?.request ?? {}
+    const saved = product.focus.saved?.({ tool, request, answer: value.answer })
+    const record = saved && recordPage([product], saved.webUrl)
+    if (record) return { ...value, saved: { ...saved, webUrl: record.webUrl } }
+    this.#deps.failed(this.product, new Error(`${tool} answered without a record`))
+    return value
   }
 
   async #use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {

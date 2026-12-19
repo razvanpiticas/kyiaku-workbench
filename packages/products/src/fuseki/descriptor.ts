@@ -1,6 +1,7 @@
 import type { ProductDescriptor } from "../descriptor.ts"
 import { fusekiAccess } from "./access.ts"
 import { fusekiActions } from "./agent-actions.ts"
+import { fusekiFocus } from "./focus.ts"
 
 export const fuseki: ProductDescriptor = {
   id: "fuseki",
@@ -13,4 +14,5 @@ export const fuseki: ProductDescriptor = {
   toolServer: "https://mcp.fuseki.dev",
   agentAccess: fusekiAccess,
   agentActions: fusekiActions,
+  focus: fusekiFocus,
 }

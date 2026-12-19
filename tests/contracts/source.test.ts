@@ -41,8 +41,7 @@ function access() {
 }
 
 function product() {
-  const { id, label, agentActions } = realm.product
-  return { id, label, agentAccess: access(), agentActions }
+  return { ...realm.product, agentAccess: access() }
 }
 
 async function connect(): Promise<void> {
@@ -166,4 +165,19 @@ test("the project is put only where a tool takes it", () => {
   expect(source.argumentsFor(tool(["projectKey"]), project, { query: "x" })).toEqual({ request: { projectKey: "KWB", query: "x" } })
   expect(source.argumentsFor(tool(["referenceCode"]), project, { referenceCode: "KWB-1" })).toEqual({ request: { referenceCode: "KWB-1" } })
   expect(source.argumentsFor({ ...tool([]), inputSchema: { type: "object" } }, project, {})).toEqual({})
+})
+
+test("a confirmed change names its record from the product's own answer, and a refused one or a read names none", async () => {
+  await connect()
+  const change = (tool: string, request: object) => source.call(tool, { request }, signal)
+  const saved = { webUrl: "https://fuseki.dev/dashboard/items/KWB-1", title: "KWB-5 test" }
+  expect(await change("create_work_item", { projectKey: "KWB", title: "KWB-5 test", descriptionMarkdown: null }))
+    .toMatchObject({ ok: true, value: { saved: { ...saved, verb: "Created", fields: ["title"] } } })
+  expect(await change("add_comment", { referenceCode: "KWB-1", bodyMarkdown: "Said" }))
+    .toMatchObject({ ok: true, value: { saved: { webUrl: saved.webUrl, title: "KWB-1", verb: "Commented on", fields: [] } } })
+  const refused = await change("create_work_item", { projectKey: "NONE", title: "x" })
+  expect(refused).toMatchObject({ ok: true, value: { refused: true } })
+  expect(refused).not.toHaveProperty("value.saved")
+  expect(await read()).not.toHaveProperty("value.saved")
+  expect(failed).not.toHaveBeenCalled()
 })

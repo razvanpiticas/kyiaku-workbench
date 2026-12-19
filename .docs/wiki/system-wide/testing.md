@@ -18,7 +18,7 @@ The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md)
 - `*.test.ts` beside the source covers one module. A test gets 30 seconds, because many start real programs.
 - `tests/contracts/` runs the same suite against every adapter.
 - `tests/e2e/` uses the built app. Test names start with the scenario number from [KWB-5](https://fuseki.dev/dashboard/items/KWB-5).
-- `tests/live/` signs in to the real sites and agent servers. It only reads. `agents.spec.ts` does so through an agent's session.
+- `tests/live/` signs in to the real sites and agent servers. `agents.spec.ts` uses an agent's session. Both that and `sites.spec.ts` only read. `focus.spec.ts` creates and edits two Fuseki items titled "KWB-5 test" in a test project for each agent, and names them in its annotations. Agents can't delete, so the items stay.
 - `tests/native/` uses real packages. Files ending in `.linux.spec.ts` run only in the container.
 
 ## Test Structure
@@ -51,7 +51,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 
 - Fakes live under `tests/`. The app has no test switch.
 - `servePublishers` in `tests/e2e/workbench.ts` answers requests inside one Electron session. An address without an answer fails like a lost connection. End-to-end tests start the app with a dead proxy, so none of them reaches a live site.
-- `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `member`, `agent`, `broken`, `routines` and `brokenTool` fields choose what the product answers. Its agent server speaks an older version of the protocol than the live ones, so `packages/products/src/routines.test.ts` covers the newer answers. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. `slow` of `RealmServer` delays an answer whose request already took effect. The `products` fixture connects it to the app and can cut the connection.
+- `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `records` have their own pages, which draw `data-entity` a moment after they loaded. A record with a `project` is missing in every other one. Its `member`, `agent`, `broken`, `routines` and `brokenTool` fields choose what the product answers. Its agent server speaks an older version of the protocol than the live ones, so `packages/products/src/routines.test.ts` covers the newer answers. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. `slow` of `RealmServer` delays an answer whose request already took effect. The `products` fixture connects it to the app and can cut the connection.
 - `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
 - `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. It starts the session's tool server with the settings it was given, like the real agent. `ask` of `Computer` uses a tool through it.
 - `tests/fixtures/real-agent.mjs` runs a real agent without an account. Codex calls tools without its model. A local server plays the model of Claude Code and asks for the tool that the test names. The lists of tool servers and plugins come from the real program too.
@@ -66,6 +66,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - A successful installation is proven only in the container. The Windows and macOS signature checks of a finished download have no end-to-end run.
 - A revoked membership and a refused agent are proven only with `ProductRealm`. The test logins can't lose their access. The live test replaces Mentat's membership answer to prove that the real site then asks for a new sign-in.
 - Error pages are proven only with `ProductRealm`.
+- The test login gets no tool that changes a Mentat entry. Showing a Mentat change by itself is proven with `ProductRealm`, and its record and outline on the live site with `show`.
 - The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
 - A completed provider sign-in and a conversation with a real model have never run, because no test account exists. The container opens real sessions with a token and a key that were never tried.
 - macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent is checked.
@@ -79,6 +80,9 @@ Windows native tests read and press real windows through `tests/native/window.ps
 
 ## Common Patterns
 
+- `expectLine` in `tests/e2e/line.ts` compares both halves of the line with the record and reads their colour from the page itself.
+- Mentat draws an entry only after `PUT /me/selection` went through. A test that stops this request sees an empty page.
+- Fuseki takes two new items with the same title for one repeated request. Give the second its title with an update.
 - Never run an installed agent from a test, even with an isolated profile. Claude Code updates the program it was started from, and stopping it in the middle leaves the member without the command. Copy the program and set `DISABLE_AUTOUPDATER=1`.
 - `claude mcp list` starts the programs of a profile when its folder is trusted. Read `claude plugin list --json` and the profile file instead.
 - Never press Enter in a new Codex session on Windows. Its first question starts a setup that needs an administrator.

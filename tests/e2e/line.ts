@@ -1,0 +1,69 @@
+import type { ElectronApplication, Page } from "@playwright/test"
+
+import { expect, slotOf } from "./workbench.ts"
+
+export const changes = (window: Page) => window.getByRole("list", { name: "Changes" }).getByRole("listitem")
+export const path = async (window: Page) => await window.locator(".thread path").getAttribute("d", { timeout: 100 }).catch(() => null)
+
+/** Colour of points on the live page of the visible site, in its own pixels. */
+function colours(app: ElectronApplication, points: readonly (readonly [number, number])[]): Promise<string[]> {
+  return app.evaluate(async ({ BrowserWindow }, at) => {
+    const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(child => "webContents" in child && child.getVisible())
+    const image = await (view as Electron.WebContentsView).webContents.capturePage()
+    const { width } = image.getSize(1)
+    const scale = width / (view?.getBounds().width ?? width)
+    const pixels = image.toBitmap()
+    return at.map(([x, y]) => {
+      const start = (Math.floor(y * scale) * width + Math.floor(x * scale)) * 4
+      return [pixels[start + 2], pixels[start + 1], pixels[start]].join()
+    })
+  }, points)
+}
+const LINE = "250,93,65"
+
+/** Which points of the site carry the outline or the line. On a screen with half pixels the edges of a line are paler than its middle. */
+export async function areDrawn(app: ElectronApplication, points: readonly (readonly [number, number])[]): Promise<boolean[]> {
+  const around = [-0.5, 0, 0.5, 1].flatMap(x => [-0.5, 0, 0.5, 1].map(y => [x, y] as const))
+  const found = await colours(app, points.flatMap(([x, y]) => around.map(([right, down]) => [x + right, y + down] as const)))
+  return points.map((_, index) => found.slice(index * around.length, (index + 1) * around.length).includes(LINE))
+}
+
+/** What the browser itself says is in view of an element. */
+const visiblePart = (element: Element) => new Promise<{ x: number, y: number, height: number }>(resolve => {
+  new IntersectionObserver(([entry], observer) => {
+    observer.disconnect()
+    const { x, y, height } = entry?.intersectionRect ?? new DOMRect()
+    resolve({ x, y, height })
+  }).observe(element)
+})
+
+/** Where the record is on the site, and proof that the two halves of one line lead from its title to it. */
+export async function expectLine(app: ElectronApplication, window: Page, site: Page, title: string, record: string): Promise<void> {
+  // A live site draws its record only after several requests.
+  await expect.poll(() => path(window), { timeout: 40_000 }).toMatch(/^M/)
+  const marked = site.locator(record)
+  await expect(async () => {
+    const [box, slot, d, end] = await Promise.all([
+      marked.evaluate(visiblePart), slotOf(window), path(window),
+      window.getByRole("button", { name: title }).last().locator("span").evaluate(element => {
+        const { right, top, bottom } = [...element.getClientRects()].at(-1) ?? new DOMRect()
+        return { right, middle: (top + bottom) / 2 }
+      }),
+    ])
+    const [, x, y] = /^M([\d.]+) ([\d.]+)/.exec(d ?? "") ?? []
+    const height = Number(/(?:V([\d.]+))?H[\d.]+$/.exec(d ?? "")?.[1] ?? y) - slot.y
+    expect(Number(x)).toBeGreaterThan(Math.min(end.right, slot.x - 7))
+    expect(Number(x)).toBeLessThan(slot.x)
+    expect(Math.abs(Number(y) - end.middle)).toBeLessThan(4)
+    expect(Math.abs(height - (box.y + box.height / 2))).toBeLessThan(1.5)
+    expect(d?.endsWith(`H${slot.x}`)).toBe(true)
+    // The website's half runs level from its edge to the outline.
+    expect(await areDrawn(app, [[2, height], [Math.max(box.x - 3, 2), height], [box.x, box.y + 8]])).toEqual([true, true, true])
+  }).toPass({ timeout: 10_000 })
+}
+
+/** Neither half is drawn. The outline may stay when only the title is gone. */
+export async function expectNoLine(app: ElectronApplication, window: Page): Promise<void> {
+  await expect.poll(() => path(window)).toBeNull()
+  await expect.poll(async () => (await colours(app, Array.from({ length: 60 }, (_, index) => [2, index * 10 + 5] as const))).includes(LINE)).toBe(false)
+}

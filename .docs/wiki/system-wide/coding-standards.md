@@ -16,8 +16,8 @@ These rules apply to every Workbench change. Some paths in the examples belong t
 ```ts
 // packages/contracts/src/page-actions.ts
 export const PAGE_ACTION = {
+  click: "click",
   show: "show",
-  outline: "outline",
 } as const
 
 export type PageAction = (typeof PAGE_ACTION)[keyof typeof PAGE_ACTION]
@@ -105,22 +105,20 @@ Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a mem
 
 ```ts
 // apps/desktop/src/application/reveal-change.ts
-type RevealOutcome = "shown" | "missing" | "ambiguous" | "stale"
-
-interface AuthorizedProductView {
-  reveal(webUrl: URL, signal: AbortSignal): Promise<RevealOutcome>
+export interface RecordMarks {
+  follow(record: RecordPage, onSight: (sight: Sight) => void): void
+  join(visible: boolean): void
+  clear(): void
 }
 
 export class RevealChange {
-  constructor(private readonly view: AuthorizedProductView) {}
-
-  execute(webUrl: URL, signal: AbortSignal): Promise<RevealOutcome> {
-    return this.view.reveal(webUrl, signal)
+  constructor(deps: { readonly realms: OpenPages, readonly records: Records, readonly marks: RecordMarks }) {
+    // …
   }
 }
 ```
 
-The injected view checks the current scope and destination on every call. The use case has no write port, so a failed reveal cannot resubmit a mutation.
+The injected parts check the current account and address on every call. The use case has no write port, so a failed reveal cannot resubmit a mutation.
 
 ## Clean Architecture layer boundaries
 

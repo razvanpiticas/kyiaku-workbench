@@ -61,6 +61,8 @@ export function App() {
       unsaved={state.unsavedSites}
       settings={settings}
       session={session}
+      receipts={state.receipts}
+      trace={state.trace}
       starting={starting}
       openTools={() => show("tools")}
     />}
