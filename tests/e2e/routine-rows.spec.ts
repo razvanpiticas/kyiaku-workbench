@@ -68,6 +68,18 @@ test("#34 #36 Routines lists what the products scheduled, read with the selected
   await expect(rows).toHaveCount(3)
   await expect(list.getByRole("alert")).toHaveCount(0)
 
+  // Products that never answer are each named, and hold nothing else up.
+  products.server.silent = /mcp\./
+  await window.getByRole("button", { name: "Workspace", exact: true }).click()
+  await openRoutines(window)
+  await expect(list).toContainText("Checking…")
+  await expect(list.getByRole("alert")).toContainText("Mentat didn't answer in time.", { timeout: 20_000 })
+  await expect(list.getByRole("alert")).toContainText("Fuseki didn't answer in time.")
+  await window.screenshot({ path: "artifacts/screens/routines-timeout.png" })
+  products.server.silent = undefined
+  await list.getByRole("button", { name: "Retry" }).click()
+  await expect(rows).toHaveCount(3)
+
   // Settings and Routines check the same access at the same time, and it survives.
   for (let visit = 0; visit < 4; visit += 1) {
     await openSettings(window)

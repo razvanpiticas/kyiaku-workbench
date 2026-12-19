@@ -59,7 +59,7 @@
 .helper .review{flex:1 0 100%;margin:0}
 .helper .review p,.row .review p{margin-top:.5em;color:var(--dim)}
 .problem{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;color:var(--dim)}
-.none{padding:14px 0;border-top:1px solid var(--rule);color:var(--dim)}
+.unread,.none{padding:14px 0;border-top:1px solid var(--rule);color:var(--dim)}
 .routine{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
 [aria-disabled=true],[aria-disabled=true]:hover{cursor:default;color:var(--quiet);background:none}
 .sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}

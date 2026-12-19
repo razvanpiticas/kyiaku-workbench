@@ -46,7 +46,8 @@ export class ProductRoutines implements RoutineSource {
       return routines === "denied" ? refusal(accessDenied(label, live.grant.account)) : { ok: true, value: routines.map(routine => this.#row(routine)) }
     } catch (error) {
       const expected = link.failure(label)
-      if (expected) return refusal(expected)
+      // Two products share one list here, so a timeout names its own.
+      if (expected) return refusal(expected.code === "timeout" ? { ...expected, reason: `${label} didn't answer in time.` } : expected)
       if (!signal.aborted) failed(id, error)
       return refusal({ code: "uncertain", reason: `The routines of ${label} couldn't be read.`, recovery: "retry" })
     }

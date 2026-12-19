@@ -128,7 +128,7 @@ function RoutineList({ routines, reading, unread }: RoutineListProps) {
     {routines.length > 0 && <ul>{routines.map(routine => <RoutineRow key={routine.id} routine={routine} />)}</ul>}
     {reading && <p className="none">{WORKING.status}</p>}
     {!reading && routines.length === 0 && failed.length === 0 && <p className="none">No routines available</p>}
-    {failed.length > 0 && <div className="problem" role="alert">
+    {failed.length > 0 && <div className="problem unread" role="alert">
       <div>{failed.map(failure => <p key={failure.reason}>{failureText(failure)}</p>)}</div>
       {failed.some(({ recovery }) => recovery === "retry") && <button type="button" className="outlined" aria-disabled={reading} onClick={() => !reading && ask(DEVICE_ACTION.status)}>Retry</button>}
     </div>}
