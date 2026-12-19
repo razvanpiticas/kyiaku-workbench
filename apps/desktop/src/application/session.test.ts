@@ -13,7 +13,7 @@ type Launch = SessionAgent["launch"]
 const ready = (file: string): Launch => () => Promise.resolve({ ok: true, value: { file, args: [], env: {}, cwd: "/checks" } })
 
 /** A check that ends only when its signal does. */
-const endless = (): Launch => vi.fn<Launch>(signal => new Promise((_resolve, reject) => {
+const endless = (): Launch => vi.fn<Launch>((_link, signal) => new Promise((_resolve, reject) => {
   signal.addEventListener("abort", () => reject(signal.reason))
 }))
 
@@ -34,7 +34,21 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
   const begin = vi.fn((_profile: Profile): Promise<Result<Settings>> => Promise.resolve({
     ok: true, value: { schema: 1, deviceId: "", setup: "continued", large: false, enabled: false, products: [] },
   }))
+  const links = { open: 0, closed: 0 }
+  const tools = {
+    open: vi.fn((_profile: Profile) => {
+      links.open += 1
+      return Promise.resolve({
+        link: { file: "workbench", args: [], variable: { name: "V", value: "v" }, folder: "/link", secretFolder: "/link/secret" },
+        close: () => {
+          links.closed += 1
+          return Promise.resolve()
+        },
+      })
+    }),
+  }
   const session = new Session({
+    tools,
     agents: Object.entries(launches).map(([tool, launch]) => ({ tool: tool as Agent, launch })),
     terminals: { run },
     preferences: { begin },
@@ -43,7 +57,7 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
     observed: (profile, row) => observed.push([profile, row]),
     log: { failure: entry => failures.push(entry) },
   })
-  return { session, events, failures, observed, order, run, begin, exit: (code: number) => exit(code) }
+  return { session, events, failures, observed, order, run, begin, tools, links, exit: (code: number) => exit(code) }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -69,7 +83,7 @@ test("an agent that isn't ready starts nothing and changes no setting", async ()
 test("what the check found is passed on, also when it refuses", async () => {
   const row: Row = { tool: "codex", status: "installed", prerequisites: [] }
   const { session, observed } = sessionWith({
-    codex: (_signal, report) => {
+    codex: (_link, _signal, report) => {
       report(row)
       return Promise.resolve({ ok: false, error: signedOut })
     },
@@ -169,7 +183,7 @@ test("a settings file that can't be written keeps the agent from starting", asyn
 })
 
 test("a check that never answers ends with Retry, and an unexpected error is logged without its details", async () => {
-  const silent = sessionWith({ codex: signal => Promise.reject(signal.reason) })
+  const silent = sessionWith({ codex: (_link, signal) => Promise.reject(signal.reason) })
   // AbortSignal.timeout runs on the real clock, so the test hands out one that already ended.
   const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort())
   const waiting = silent.session.start(codex)
@@ -191,4 +205,40 @@ test("leaving closes the agent, and nothing starts afterwards", async () => {
   expect(order).toEqual(["open claude", "close claude"])
   expect(await session.start(claude)).toMatchObject({ ok: false, error: { code: "cancelled" } })
   expect(order).toHaveLength(2)
+})
+
+test("the session's tools open before the agent and are cut off when it ends, however it ends", async () => {
+  const { session, links, tools, exit, events } = sessionWith({ "claude-code": ready("claude"), codex: ready("codex") })
+  await session.start(claude)
+  expect(tools.open).toHaveBeenCalledExactlyOnceWith(claude)
+  expect(links).toEqual({ open: 1, closed: 0 })
+  exit(0)
+  await vi.waitFor(() => expect(events).toHaveLength(2))
+  expect(links).toEqual({ open: 1, closed: 1 })
+  await session.start(claude)
+  await session.start(codex)
+  expect(links).toEqual({ open: 3, closed: 2 })
+  await session.dispose()
+  expect(links).toEqual({ open: 3, closed: 3 })
+})
+
+test("a start that comes to nothing leaves no way in", async () => {
+  const refused = sessionWith({ codex: () => Promise.resolve({ ok: false, error: signedOut }) })
+  await refused.session.start(codex)
+  expect(refused.links).toEqual({ open: 1, closed: 1 })
+  const broken = sessionWith({ codex: () => Promise.reject(new Error()) })
+  await broken.session.start(codex)
+  expect(broken.links).toEqual({ open: 1, closed: 1 })
+  const unsaved = sessionWith({ codex: ready("codex") })
+  unsaved.begin.mockResolvedValueOnce({ ok: false, error: signedOut })
+  await unsaved.session.start(codex)
+  expect(unsaved.links).toEqual({ open: 1, closed: 1 })
+})
+
+test("without its tools an agent doesn't start", async () => {
+  const { session, tools, run, failures } = sessionWith({ codex: ready("codex") })
+  tools.open.mockRejectedValueOnce(new Error("no pipe"))
+  expect(await session.start(codex)).toMatchObject({ ok: false, error: { code: "uncertain", recovery: "retry" } })
+  expect(run).not.toHaveBeenCalled()
+  expect(failures).toHaveLength(1)
 })

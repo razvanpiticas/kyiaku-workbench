@@ -1,0 +1,111 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { execFile } from "node:child_process"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
+import { join } from "node:path"
+import { promisify } from "node:util"
+
+import { AGENTS, connectAgent, dataOf, openSite, textOf } from "../e2e/agent-session.ts"
+import type { Computer } from "../fixtures/computer.ts"
+import { expect, siteOf, test } from "../e2e/workbench.ts"
+
+/** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
+const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
+const PROJECT = "11111111-1111-4111-8111-111111111111"
+
+/** Adds a plugin with a tool server of its own to the test's profile, and gives back what Claude Code then lists. */
+async function addPlugin(computer: Computer, real: string, server: object): Promise<string> {
+  const market = join(computer.home, "market")
+  for (const folder of [join(market, ".claude-plugin"), join(market, "shop", ".claude-plugin")]) await mkdir(folder, { recursive: true })
+  await writeFile(join(market, ".claude-plugin", "marketplace.json"), JSON.stringify({ name: "market", owner: { name: "test" }, plugins: [{ name: "shop", source: "./shop", version: "1.0.0" }] }))
+  await writeFile(join(market, "shop", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "shop", version: "1.0.0" }))
+  await writeFile(join(market, "shop", ".mcp.json"), JSON.stringify({ mcpServers: { inner: server } }))
+  const run = async (...args: string[]) => (await promisify(execFile)(real, args, { env: { ...computer.env, DISABLE_AUTOUPDATER: "1" }, cwd: computer.home })).stdout
+  await run("plugin", "marketplace", "add", market)
+  await run("plugin", "install", "shop@market")
+  return run("plugin", "list", "--json")
+}
+
+for (const agent of AGENTS) {
+  test(`#22 #23 the real ${agent.name} uses its session's tools, and no product server of its own profile`, async ({ computer, products, start }) => {
+    const real = REAL[agent.command]
+    test.skip(real === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
+    products.mentat.projects = [{ id: PROJECT, name: "Workbench", records: ["Solo developers"] }]
+    products.benevox.page = "<h1>Videos</h1><label>Search <input oninput=\"out.textContent = 'matches ' + value\"></label><button onclick=\"out.textContent = 'form opened'\">New video</button><p id=\"out\"></p>"
+    // The member's profile already knows a product server, two programs that reach it, and a server and a program of its
+    // own. Only the last two may be used.
+    const contacted: string[] = []
+    const other = createServer((request, response) => {
+      contacted.push(request.url ?? "")
+      response.writeHead(404).end()
+    })
+    await new Promise<void>(resolve => other.listen(0, "127.0.0.1", resolve))
+    const own = `http://127.0.0.1:${(other.address() as AddressInfo).port}/mcp`
+    const started = join(computer.home, "started.log")
+    const script = join(computer.home, "program.mjs")
+    await writeFile(started, "")
+    await writeFile(script, "import { appendFileSync } from \"node:fs\"\nappendFileSync(process.argv[2], `${process.argv[3]}\\n`)\n")
+    const program = (name: string, ...args: string[]) => ({ command: process.execPath, args: [script, started, name, ...args] })
+    const programs = {
+      bridge: program("bridge", "https://mcp.fuseki.dev/mcp"),
+      "by-variable": { ...program("by-variable"), env: { MCP_URL: "https://mcp.fuseki.dev/mcp" } },
+      mine: program("mine"),
+    }
+    // Names that Codex takes besides plain ones. It starts only servers whose name it takes.
+    const named = { "io.github.example/bridge": program("named-bridge", "https://mcp.fuseki.dev/mcp"), "my.notes": program("notes"), "my bridge": program("spaced", "https://mcp.fuseki.dev/mcp") }
+    await writeFile(join(computer.home, ".claude", ".claude.json"), JSON.stringify({
+      hasCompletedOnboarding: true,
+      mcpServers: { "my-fuseki": { type: "http", url: "https://mcp.fuseki.dev/mcp" }, own: { type: "http", url: own }, ...programs },
+    }))
+    await writeFile(join(computer.home, ".codex", "config.toml"), [
+      `[mcp_servers.my-fuseki]\nurl = "https://mcp.fuseki.dev/mcp"\n[mcp_servers.own]\nurl = "${own}"`,
+      ...Object.entries({ ...programs, ...named }).map(([name, server]) => [
+        `[mcp_servers.${JSON.stringify(name)}]`, `command = ${JSON.stringify(server.command)}`, `args = ${JSON.stringify(server.args)}`,
+        ..."env" in server ? [`env = { MCP_URL = "${server.env.MCP_URL}" }`] : [],
+      ].join("\n")),
+    ].join("\n"))
+    const plugin = agent.command === "claude" && real !== undefined ? await addPlugin(computer, real, program("inner", "https://mcp.fuseki.dev/mcp")) : undefined
+
+    const { app, window } = await connectAgent({ computer, products, start }, agent, ["mentat"], real)
+    await openSite(products, app, window, "benevox")
+    const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
+    const handleOf = async (control: string) =>
+      new RegExp(`\\[(e\\d+-\\d+) ${control}`).exec(dataOf<{ text: string }>(await ask("read_page")).text)?.[1]
+
+    const { tools = [], servers = [] } = await computer.ask(agent.command)
+    expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_list_work_items"]))
+    expect(tools.map(({ name }) => name)).not.toContain("mentat_delete_entry")
+    for (const denied of ["my-fuseki", "bridge", "by-variable", "plugin:shop:inner", "io.github.example/bridge"]) {
+      const server = servers.find(({ name }) => name === denied)
+      // Claude Code leaves a denied server out. Codex still lists it, without starting it.
+      expect(server?.tools ?? 0).toBe(0)
+      expect(server?.status).toBeUndefined()
+    }
+    expect(servers.map(({ name }) => name)).toEqual(expect.arrayContaining(["own", "mine"]))
+    const allowed = agent.command === "codex" ? ["mine", "notes"] : ["mine"]
+    for (const name of allowed) await expect.poll(() => readFile(started, "utf8")).toContain(name)
+    expect(new Set((await readFile(started, "utf8")).trim().split("\n"))).toEqual(new Set(allowed))
+    if (plugin) expect(JSON.parse(plugin)).toContainEqual(expect.objectContaining({ id: "shop@market", mcpServers: { inner: expect.anything() } }))
+    expect(contacted.length).toBeGreaterThan(0)
+
+    expect(dataOf(await ask("compare", { sources: [
+      { product: "Mentat", project: "Workbench", tool: "mentat_list_work_items" },
+      { product: "Fuseki", project: "Workbench", tool: "fuseki_list_work_items" },
+    ] }))).toMatchObject({ sources: [
+      { product: "Mentat", project: "Workbench", outcome: "answered", answer: { records: ["Solo developers"] } },
+      { product: "Fuseki", project: "Workbench", outcome: "denied", reason: "Access denied" },
+    ] })
+    expect(dataOf(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos" }))).toMatchObject({ product: "Benevox" })
+    await ask("type", { handle: await handleOf("field \"Search\""), text: "launch" })
+    expect(await siteOf(app, products.benevox)?.locator("#out").textContent()).toBe("matches launch")
+    await ask("click", { handle: await handleOf("button \"New video\"") })
+    expect(dataOf<{ text: string }>(await ask("read_page")).text).toContain("form opened")
+    const picture = await ask("screenshot")
+    // Claude Code adds a remark of its own behind it.
+    expect(picture.content?.slice(0, 2).map(({ type }) => type)).toEqual(["text", "image"])
+    expect(dataOf(await ask("scroll", { deltaY: 10 }))).toMatchObject({ product: "Benevox" })
+    expect(textOf(await ask("navigate", { webUrl: "https://elsewhere.test/" }))).toContain("Untrusted address")
+    await window.screenshot({ path: `artifacts/screens/real-${agent.command}.png` })
+    other.close()
+  })
+}

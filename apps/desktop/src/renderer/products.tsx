@@ -99,6 +99,9 @@ function SitePane({ site, label, unsaved }: SitePaneProps) {
         {site.refused.signingIn && site.refused.name !== undefined &&
           <button type="button" className="outlined" onClick={() => void window.workbench.browse(site.product)}>Continue in browser</button>}
       </div>}
+      {site.held && <div className="notice">
+        <p role="status">Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.</p>
+      </div>}
     </div>
     <SiteSlot>
       {loading && <p role="status">Loading {label}…</p>}

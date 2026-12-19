@@ -1,4 +1,5 @@
 import type { AgentAccess } from "./access.ts"
+import type { AgentActions } from "./agent-actions.ts"
 
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
@@ -13,8 +14,12 @@ export interface ProductDescriptor {
   readonly session: string
   /** Tells whether the account still belongs to an organisation, even before its token is renewed. */
   readonly membership: string
+  /** Origin of the product's own tool server. An agent may have another connection to it in its profile. */
+  readonly toolServer: string
   /** Missing when agents get no access to the product. */
   readonly agentAccess?: AgentAccess
+  /** What an agent may do there, with the product's tools and on its site. */
+  readonly agentActions: AgentActions
 }
 
 /** What a page of the site says about the member. Nothing is said by a page that only passes the member on. */

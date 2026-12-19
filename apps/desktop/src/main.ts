@@ -1,12 +1,20 @@
-import { HELPER_COMMAND, HELPER_SWITCH } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, SESSION_SWITCH } from "@workbench/contracts"
 import { app } from "electron"
 
 import { registerLocalScheme } from "./infrastructure/local-page.ts"
 
 const helperAt = process.argv.indexOf(HELPER_SWITCH)
 const helperCommand = helperAt === -1 ? undefined : process.argv[helperAt + 1]
+const sessionAt = process.argv.indexOf(SESSION_SWITCH)
 
-if (helperAt === -1) {
+if (sessionAt !== -1) {
+  const { relaySession } = await import("./infrastructure/session/session-relay.ts")
+  // Like the helper, it waits here and never opens a window or starts Chromium.
+  app.exit(await relaySession(process.argv[sessionAt + 1]).then(() => 0, (error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    return 1
+  }))
+} else if (helperAt === -1) {
   registerLocalScheme()
   const { startDesktop } = await import("./bootstrap.ts")
   // Electron becomes ready only after this module finished loading, so nothing here may wait for it.

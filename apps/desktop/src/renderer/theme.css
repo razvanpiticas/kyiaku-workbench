@@ -145,6 +145,9 @@ nav [aria-current] svg{color:var(--accent)}
 }
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}
+  /* The narrowest console still holds the longest agent name and the button after it. */
+  .left .dropdown.start>button{gap:6px;padding-right:4px}
+  .left .dropdown.end>button{padding:0 5px}
   nav::before{display:none}
   .choice button{white-space:normal;text-align:left;gap:8px;padding:6px 10px}
 }

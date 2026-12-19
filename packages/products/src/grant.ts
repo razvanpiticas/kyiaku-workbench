@@ -20,6 +20,8 @@ export type Grant = z.infer<typeof grantSchema>
 export interface LiveGrant {
   readonly grant: Grant
   readonly accessToken: string
+  /** Seconds until the token ends. */
+  readonly expiresIn: number
 }
 
 export interface GrantRequest {
@@ -96,6 +98,8 @@ function toLiveGrant(tokens: OAuthTokens): LiveGrant {
   return {
     grant: grantSchema.parse({ refreshToken: tokens.refresh_token, account: name ?? email ?? sub }),
     accessToken: tokens.access_token,
+    // A token without a lifetime is good for the next request only.
+    expiresIn: tokens.expires_in ?? 0,
   }
 }
 

@@ -6,8 +6,10 @@ import type { Environment } from "./host.ts"
 const MAX_OUTPUT = 1024 * 1024
 /** How long output may still arrive after a program ended. */
 const DRAIN_MS = 1000
-/** The only characters Workbench itself passes to a Windows command shim. */
-const SHIM_ARGUMENT = /^[\w@./:=-]+$/
+/** Arguments that a Windows command shim reads unchanged without quotes. */
+const PLAIN_ARGUMENT = /^[\w@./:=-]+$/
+/** What cmd.exe reads even inside quotes, or what would end them. */
+const UNQUOTABLE = /["%\r\n]|\\$/
 
 export interface Command {
   readonly file: string
@@ -58,13 +60,15 @@ function launch(command: Command): ChildProcess {
 
 /** How cmd.exe starts a program. npm installs agents as .cmd files, which nothing else can start. */
 export function windowsShell({ file, args, env }: Command): { readonly file: string, readonly args: string } {
-  for (const arg of args) {
-    if (!SHIM_ARGUMENT.test(arg)) throw new Error(`Unsafe argument for ${file}`)
-  }
+  const words = args.map(arg => {
+    if (PLAIN_ARGUMENT.test(arg)) return arg
+    if (arg === "" || UNQUOTABLE.test(arg)) throw new Error(`Unsafe argument for ${file}`)
+    return `"${arg}"`
+  })
   if (file.includes("\"") || file.includes("%")) throw new Error("Unsafe command path")
   return {
     file: readVariable(env, "ComSpec") ?? "cmd.exe",
-    args: `/d /s /c "${[`"${file}"`, ...args].join(" ")}"`,
+    args: `/d /v:off /s /c "${[`"${file}"`, ...words].join(" ")}"`,
   }
 }
 

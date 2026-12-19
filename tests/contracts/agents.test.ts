@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process"
-import { chmod, readdir } from "node:fs/promises"
+import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { createAgents, createProfileTools, type AgentHost } from "@workbench/agents"
-import type { Agent, Row, SetupAction, SetupRequest, Tool } from "@workbench/contracts"
+import type { Agent, Row, SessionLink, SetupAction, SetupRequest, Tool } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, describe, test, vi } from "vitest"
 
 import { Computer } from "../fixtures/computer.ts"
@@ -15,6 +15,7 @@ let routes: Routes
 let requested: string[]
 /** The checklist gives up on a check after this long. */
 const PROBE_LIMIT_MS = 15_000
+const SECRET = "5".repeat(64)
 const openExternal = vi.fn<AgentHost["openExternal"]>()
 const terminal = vi.fn<AgentHost["terminal"]>()
 
@@ -41,6 +42,7 @@ function host(): AgentHost {
     neutralFolder: computer.home,
     downloadFolder: join(computer.data, "downloads"),
     version: "0.1.0",
+    productServers: ["https://mcp.mentat.business", "https://mcp.fuseki.dev"],
   }
 }
 
@@ -75,7 +77,18 @@ async function denyWriting(folder: string): Promise<() => Promise<void>> {
 async function launch(tool: Agent, report: (row: Row) => void = () => undefined) {
   const found = createAgents(host()).find(candidate => candidate.tool === tool)
   if (!found) throw new Error(`No adapter for ${tool}`)
-  return found.launch(new AbortController().signal, report)
+  return found.launch(await link(), new AbortController().signal, report)
+}
+
+/** What a session gives an agent to reach its tools. The path holds what real folders can hold. */
+async function link(): Promise<SessionLink> {
+  const folder = join(computer.home, "O'Brien & sons")
+  const secretFolder = join(folder, "secret")
+  await mkdir(secretFolder, { recursive: true })
+  return {
+    file: join(folder, "Workbench.exe"), args: ["--session", "\\\\.\\pipe\\one"],
+    variable: { name: "WORKBENCH_SESSION", value: SECRET }, folder, secretFolder,
+  }
 }
 
 async function previewed(tool: Tool, agentHost = host()) {
@@ -113,9 +126,10 @@ describe.each([
     expect(rows).toMatchObject([{ tool, status: "installed", version }])
     await computer.install(command, { version, signedIn: true })
     const started = await launch(tool)
-    expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command), args: tool === "codex" ? ["--no-daemon"] : [] } })
-    // The session gets the profile that was checked.
-    expect(started.ok && started.value.env).toEqual({ ...computer.env })
+    expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command) } })
+    // The session gets the profile that was checked. Only Codex is told the secret there, and passes it on by name.
+    expect(started.ok && started.value.env).toEqual({ ...computer.env, ...(tool === "codex" && { WORKBENCH_SESSION: SECRET }) })
+    expect(JSON.stringify(started.ok && started.value.args)).not.toContain(SECRET)
   })
 
   test("signing in again is skipped when the member already did it elsewhere", async () => {
@@ -216,7 +230,7 @@ describe("Codex sign-in", () => {
     const running = adapter("codex").run("signIn", { signal: controller.signal })
     running.catch(() => undefined)
     const last = method === "account/login/cancel" ? "account/login/start" : method
-    await expect.poll(() => computer.calls("codex").catch(() => []), { timeout: 5000 }).toContain(`codex app-server ${last}`)
+    await expect.poll(() => computer.calls("codex").catch(() => []), { timeout: PROBE_LIMIT_MS }).toContain(`codex app-server ${last}`)
     controller.abort()
     await expect(running).rejects.toThrow()
   })
@@ -235,6 +249,17 @@ describe("Codex sign-in", () => {
     await expect(adapter("codex").run("signIn", { signal: controller.signal })).rejects.toThrow()
     expect(await computer.calls("codex")).toContain("codex app-server account/login/cancel")
   })
+})
+
+// Setup calls an agent many times, so a slow start of the stand-in ends tests by their time limit.
+test.each(["claude", "codex"])("the stand-in for %s answers a short call without loading the client of a session's tools", async command => {
+  const fixtures = join(import.meta.dirname, "..", "fixtures")
+  for (const file of ["fake-agent.mjs", "real-agent.mjs"]) await copyFile(join(fixtures, file), join(computer.home, file))
+  const state = join(computer.home, "state.json")
+  await writeFile(state, JSON.stringify({ version: "1.0.0" }))
+  // Nothing outside Node can be loaded from this folder.
+  const { stdout } = await promisify(execFile)(process.execPath, [join(computer.home, "fake-agent.mjs"), command, state, "--version"])
+  expect(stdout).toContain("1.0.0")
 })
 
 describe("Claude Code sign-in", () => {
@@ -282,4 +307,81 @@ describe.each(["claude-code", "codex"] as const)("optional tools in the %s profi
     await computer.install(command, { version: "1.0.0", treg: "needs-authentication" })
     expect(await adapter("treg").run("probe", { agent })).toMatchObject({ value: { status: "disconnected" } })
   })
+})
+
+test("Claude Code gets its session's tools from a private file, and no product server besides", async () => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const started = await launch("claude-code")
+  if (!started.ok) throw new Error(started.error.reason)
+  const [first, servers = "", second, settings = "", ...more] = started.value.args
+  expect([first, second, more]).toEqual(["--mcp-config", "--settings", []])
+  expect(servers).toContain(join("secret", "servers.json"))
+  expect(JSON.parse(await readFile(servers, "utf8"))).toEqual({
+    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", "\\\\.\\pipe\\one"], env: { WORKBENCH_SESSION: SECRET } } },
+  })
+  expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
+    deniedMcpServers: [{ serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
+  })
+  // The member's own profile stays as it was.
+  expect(await readdir(join(computer.home, ".claude"))).toEqual([])
+})
+
+test("Claude Code loses the programs of its profile and plugins that reach a product, and no other", async () => {
+  const bridge = { command: "npx", args: ["-y", "mcp-remote", "https://mcp.fuseki.dev/mcp"] }
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, servers: [{ name: "inner", ...bridge }, { name: "other", command: "node", args: ["x.js"] }] })
+  const profile = join(computer.home, ".claude", ".claude.json")
+  const servers = {
+    bridge, "by variable": { type: "stdio", command: "node", args: ["b.js"], env: { MCP_URL: "https://mcp.mentat.business/mcp" } },
+    web: { type: "http", url: "https://mcp.fuseki.dev/mcp" }, own: { command: "npx", args: ["mcp-remote", "https://treg.to/mcp/"] },
+  }
+  await writeFile(profile, JSON.stringify({ mcpServers: servers, projects: { "C:/work": { mcpServers: { here: { command: "fuseki", args: ["mcp.fuseki.dev"] } } }, "C:/plain": {} } }))
+  const started = await launch("claude-code")
+  if (!started.ok) throw new Error(started.error.reason)
+  const { deniedMcpServers } = JSON.parse(await readFile(started.value.args[3] ?? "", "utf8")) as { deniedMcpServers: unknown[] }
+  expect(deniedMcpServers.slice(2)).toEqual([
+    { serverCommand: ["npx", "-y", "mcp-remote", "https://mcp.fuseki.dev/mcp"] }, { serverCommand: ["node", "b.js"] }, { serverCommand: ["fuseki", "mcp.fuseki.dev"] },
+    { serverName: "plugin:inner:inner" },
+  ])
+  await writeFile(profile, "{ broken")
+  expect(await launch("claude-code")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("Claude Code profile"), recovery: "retry" } })
+})
+
+test("Codex gets its session's tools on the command line, and the product servers of its profile are off", async () => {
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, treg: "connected", servers: [
+    { name: "my-fuseki", url: "https://mcp.fuseki.dev/mcp" },
+    { name: "similar", url: "https://mcp.fuseki.dev.example.test/mcp" },
+    { name: "bridge", command: "npx", args: ["mcp-remote", "https://mcp.fuseki.dev/mcp"] },
+    { name: "by-variable", command: "C:\\tools\\node.exe", args: ["b.js"], env: { MCP_URL: "https://mcp.mentat.business/mcp" } },
+    { name: "io.github.example/fuseki", url: "https://mcp.fuseki.dev/mcp" },
+    { name: "own", command: "npx", args: ["mcp-remote", "https://treg.to/mcp/"] },
+    // Codex lists it and never starts it.
+    { name: "my fuseki", url: "https://mcp.fuseki.dev/mcp" },
+  ] })
+  const started = await launch("codex")
+  if (!started.ok) throw new Error(started.error.reason)
+  const file = join(computer.home, "O'Brien & sons", "Workbench.exe").replaceAll("\\", "/")
+  expect(started.value.args).toEqual(["--no-daemon", ...[
+    `mcp_servers={${[
+      "'my-fuseki'={url='''https://mcp.fuseki.dev/mcp''',enabled=false}",
+      "'bridge'={command='''npx''',enabled=false}",
+      `'by-variable'={command='''${process.platform === "win32" ? "C:/tools/node.exe" : "C:\\tools\\node.exe"}''',enabled=false}`,
+      "'io.github.example/fuseki'={url='''https://mcp.fuseki.dev/mcp''',enabled=false}",
+    ].join()}}`,
+    `mcp_servers.workbench.command='''${file}'''`,
+    "mcp_servers.workbench.args=['''--session''','''//./pipe/one''']",
+    "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
+  ].flatMap(setting => ["-c", setting])])
+  expect(await readdir(join(computer.home, ".codex"))).toEqual([])
+})
+
+test.each(["my.server", "io.github.example/notes", "a:b@c", "my server", "it's"])("Codex starts with a tool server called %s in its profile", async name => {
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers: [{ name, command: "node", args: ["notes.mjs"] }] })
+  const started = await launch("codex")
+  if (!started.ok) throw new Error(started.error.reason)
+  expect(started.value.args.join(" ")).not.toContain(name)
+})
+
+test("Codex doesn't start while its other product connections can't be read", async () => {
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers: [{ name: "neither an address nor a program" }] })
+  expect(await launch("codex")).toMatchObject({ ok: false, error: { code: "invalid", recovery: "retry" } })
 })

@@ -1,5 +1,5 @@
 import type { AgentAccess } from "../access.ts"
-import { readMentatRoutines } from "./routines.ts"
+import { readMentatProjects, readMentatRoutines } from "./routines.ts"
 
 export const mentatAccess: AgentAccess = {
   endpoint: "https://mcp.mentat.business/mcp",
@@ -8,4 +8,7 @@ export const mentatAccess: AgentAccess = {
   callback: "http://127.0.0.1:8125/callback",
   read: { name: "list_portfolios", arguments: { request: { pageSize: 1 } } },
   routines: readMentatRoutines,
+  projects: readMentatProjects,
+  projectField: "projectId",
+  ignoresProject: ["get_history"],
 }

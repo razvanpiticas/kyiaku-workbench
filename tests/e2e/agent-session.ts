@@ -1,0 +1,66 @@
+import type { ElectronApplication, Page } from "@playwright/test"
+
+import type { Computer, ToolReply } from "../fixtures/computer.ts"
+import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
+import { answerFromBrowser } from "./access.ts"
+import { expect, recordBrowser, row, screen, views, type Products, type Workbench } from "./workbench.ts"
+
+export const AGENTS = [
+  { command: "claude", name: "Claude Code", version: CLAUDE_VERSION },
+  { command: "codex", name: "Codex", version: CODEX_VERSION },
+] as const
+export type TestAgent = (typeof AGENTS)[number]
+
+type ProductId = "mentat" | "fuseki" | "benevox"
+
+/** The answer as data. Every tool of a session answers one JSON text, unless it refused. */
+export function dataOf<T>({ content, failed }: ToolReply): T {
+  if (failed !== undefined) throw new Error(failed)
+  return JSON.parse(content?.[0]?.text ?? "") as T
+}
+
+export const textOf = ({ content, failed }: ToolReply): string => content?.map(({ text }) => text).join("\n") ?? failed ?? ""
+
+/** Installs an agent and lets the member connect it to the products a test names. */
+export async function connectAgent(
+  { computer, products, start }: { computer: Computer, products: Products, start: () => Promise<Workbench> },
+  agent: TestAgent, connected: readonly ("mentat" | "fuseki")[], real?: string,
+): Promise<Workbench> {
+  await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
+  const workbench = await start()
+  const { app, window } = workbench
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  await window.getByRole("radio", { name: agent.name }).click()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Settings" }).click()
+  for (const product of connected) {
+    // Only a product whose site the member uses offers Connect.
+    await window.getByRole("button", { name: "Workspace", exact: true }).click()
+    await openSite(products, app, window, product)
+    await window.getByRole("button", { name: "Settings" }).click()
+    const before = (await opened()).length
+    await row(window, product).getByRole("button", { name: "Connect" }).click()
+    await expect.poll(async () => (await opened()).length).toBe(before + 1)
+    await answerFromBrowser((await opened())[before] ?? "")
+    await expect(row(window, product)).toContainText(/Ready.*Test/)
+  }
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, `${agent.name} terminal`)).toContainText("> ")
+  return workbench
+}
+
+/** Signs the member in to a fake product and waits for its page. */
+export async function openSite(products: Products, app: ElectronApplication, window: Page, product: ProductId): Promise<void> {
+  products[product].member = "member"
+  await products.serve(app, product)
+  const { label } = products[product].product
+  const signIn = window.getByRole("button", { name: `Sign in to ${label}` })
+  const another = window.getByRole("button", { name: "Sign in to another product" })
+  await expect(signIn.or(another).first()).toBeVisible()
+  if (!await signIn.isVisible()) await another.click()
+  await signIn.click()
+  await expect(window.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true")
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toContain(products[product].product.origin)
+}

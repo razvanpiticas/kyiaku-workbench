@@ -123,6 +123,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   const { app, window } = await start()
   const site = await openVideos(products, app, window, true)
   const terminal = screen(window, "Claude Code terminal")
+  await expect(terminal).toContainText("> ")
   await expect(window.locator(".status")).toHaveText("Claude Code ready1 product connected")
   await expect(window.locator(".left .tools")).toContainText("Claude Code")
   const pid = await computer.session("claude")

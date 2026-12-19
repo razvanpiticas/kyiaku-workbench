@@ -4,13 +4,13 @@
 
 | Path | Holds |
 | --- | --- |
-| `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, or the helper when called with `--helper` |
+| `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, the helper when called with `--helper`, or an agent's link to its session with `--session` |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
-| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it. Both write files with its `whole-file` export |
+| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, and `conversation` for its sessions too. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and read-only checks for last30days and Treg |
-| `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, and the routines they can read there |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, the only tools and site requests they get, and the routines they can read there |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 
@@ -34,7 +34,7 @@ No subsystem has its own guide yet.
 
 ## System-Wide Naming Conventions
 
-- Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. Labels are chosen in the renderer.
+- Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. The tools a session offers come from `page-actions.ts` beside it. Labels are chosen in the renderer.
 - Everything an installed Workbench owns by name comes from `packaging/channel.ts`. The test channel never shares a name with the released product.
 
 ## Special Directories

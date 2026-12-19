@@ -1,10 +1,10 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { expect, test } from "vitest"
 
-import { run, type Command } from "./process.ts"
+import { run, windowsShell, type Command } from "./process.ts"
 
 const node = (script: string): Command => ({ file: process.execPath, args: ["-e", script], env: process.env, cwd: tmpdir() })
 const alive = (pid: number) => {
@@ -54,4 +54,19 @@ test("a program left running in the background doesn't hold back the result", as
 
 test("a missing program rejects", async () => {
   await expect(run({ ...node(""), file: "workbench-no-such-program" }, new AbortController().signal)).rejects.toThrow("ENOENT")
+})
+
+test.skipIf(process.platform !== "win32")("a Windows command shim gets every argument as it was", async () => {
+  const script = join(tmpdir(), `workbench shim ${process.pid}.cmd`)
+  await writeFile(script, "@ECHO off\r\nnode -e \"console.log(JSON.stringify(process.argv.slice(1)))\" -- %*\r\n")
+  const args = ["plain", "with space", "C:\\it's\\here", "a='''//./pipe/x y'''", "[b, c]", "a&b|c>d<e^f!g(h)"]
+  try {
+    expect(JSON.parse((await run({ ...node(""), file: script, args }, AbortSignal.timeout(10_000))).stdout)).toEqual(args)
+  } finally {
+    await rm(script)
+  }
+})
+
+test.each(["say \"x\"", "%PATH%", "line\nbreak", "ends with\\", ""])("an argument that cmd.exe would read itself is refused: %j", argument => {
+  expect(() => windowsShell({ ...node(""), args: [argument] })).toThrow("Unsafe argument")
 })

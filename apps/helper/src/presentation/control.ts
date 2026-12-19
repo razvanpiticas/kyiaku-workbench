@@ -58,8 +58,8 @@ export class Control {
     const { secret, presence } = this.#deps
     const next = receive(socket)
     const hello = helperHelloSchema.parse(await next())
-    const nonces = { desktop: hello.nonce, helper: createNonce() }
-    await send(socket, { nonce: nonces.helper })
+    const nonces = { desktop: hello.nonce, other: createNonce() }
+    await send(socket, { nonce: nonces.other })
     const { request, proof } = helperRequestSchema.parse(await next())
     if (!isProven(proof, secret, "desktop", nonces, request)) throw new Error("The caller isn't this member's Workbench")
     const status = await presence.checkIn()

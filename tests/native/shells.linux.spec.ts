@@ -20,6 +20,9 @@ const SHELLS = [
   { shell: "/bin/tcsh", profile: ".login", text: "echo hello\nsetenv CODEX_HOME '/it is/codex'\n" },
 ]
 
+/** Codex gets its settings in this notation, which every shell has to leave alone. */
+const SETTING = "a=['''--x''','''/it's $HOME/`b`''']"
+
 const original = { ...process.env }
 let home: string
 test.beforeEach(async () => { home = await mkdtemp(join(tmpdir(), "workbench-shell-")) })
@@ -66,19 +69,20 @@ for (const { what, end } of [
 for (const shell of new Set(SHELLS.map(({ shell }) => shell))) {
   test(`#10 ${shell} starts an agent in a terminal and ends with it`, async () => {
     const file = join(home, "it's an agent")
-    await writeFile(file, "#!/bin/sh\nread word\necho \"$1 $word $TERM $(stty size) $MARK\"\nexit 4\n")
+    await writeFile(file, "#!/bin/sh\nread word\necho \"$1 $word $TERM $(stty size) $MARK\"\necho \"$3\"\nexit 4\n")
     await chmod(file, 0o755)
     process.env = { ...original, HOME: home, SHELL: shell }
     let text = ""
     const exitCode = await new Promise<number>(resolve => {
       const program = startProgram(
-        { file, args: ["--no-daemon"], env: { ...process.env, MARK: "from-profile" }, cwd: home },
+        { file, args: ["--no-daemon", "-c", SETTING], env: { ...process.env, MARK: "from-profile" }, cwd: home },
         { columns: 50, rows: 20 },
         { output: data => { text += data }, ended: resolve },
       )
       program.write("hello\r")
     })
     expect(text).toContain("--no-daemon hello xterm-256color 20 50 from-profile")
+    expect(text).toContain(SETTING)
     expect(exitCode).toBe(4)
   })
 }

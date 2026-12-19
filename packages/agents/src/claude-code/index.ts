@@ -3,6 +3,7 @@ import { AGENT } from "@workbench/contracts"
 import type { AgentProvider } from "../agent-adapter.ts"
 import { CLAUDE_SIGN_IN, signInToClaude } from "./auth.ts"
 import { claudePrerequisites, prepareClaude } from "./install.ts"
+import { launchClaude } from "./launch.ts"
 import { probeClaude } from "./probe.ts"
 
 export const claudeCode: AgentProvider = {
@@ -12,5 +13,5 @@ export const claudeCode: AgentProvider = {
   prepare: prepareClaude,
   signInMethods: CLAUDE_SIGN_IN,
   signIn: signInToClaude,
-  launchArguments: [],
+  launch: launchClaude,
 }

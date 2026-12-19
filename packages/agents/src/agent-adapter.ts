@@ -3,13 +3,13 @@ import { isDeepStrictEqual } from "node:util"
 
 import {
   ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
-  type Agent, type Plan, type Result, type Row, type SetupAction, type SetupRequest, type SignInMethod,
+  type Agent, type Plan, type Result, type Row, type SetupAction, type SessionLink, type SetupRequest, type SignInMethod,
 } from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
 import { findAgent } from "./find-agent.ts"
 import { currentPlatform, type AgentHost, type Platform } from "./host.ts"
-import type { Command } from "./process.ts"
+import type { AgentCommand, Command } from "./process.ts"
 
 export interface PreparedInstall {
   readonly plan: Omit<Plan, "id">
@@ -35,6 +35,13 @@ export interface SignInRequest {
   runInTerminal(command: Command): Promise<void>
 }
 
+export interface LaunchRequest {
+  readonly host: AgentHost
+  readonly command: AgentCommand
+  readonly link: SessionLink
+  readonly signal: AbortSignal
+}
+
 /** What differs between agents. */
 export interface AgentProvider {
   readonly tool: Agent
@@ -46,8 +53,8 @@ export interface AgentProvider {
   /** Empty when the provider's own page offers every choice. */
   readonly signInMethods: readonly SignInOption[]
   signIn(request: SignInRequest): Promise<void>
-  /** What an interactive session adds to the plain command. */
-  readonly launchArguments: readonly string[]
+  /** The interactive session: the link to its own tools, and no other connection to the products. The profile stays as it is. */
+  launch(request: LaunchRequest): Promise<Command>
 }
 
 export class AgentAdapter {
@@ -83,7 +90,7 @@ export class AgentAdapter {
   }
 
   /** Checks the agent again, reports what it found and answers the verified program that starts an interactive session. */
-  launch(signal: AbortSignal, report: (row: Row) => void): Promise<Result<Command>> {
+  launch(link: SessionLink, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Command>> {
     return settle(async () => {
       const row = await this.#probe(signal)
       report(row)
@@ -95,7 +102,7 @@ export class AgentAdapter {
       if (status !== ROW_STATUS.ready) {
         throw new SetupFailure("denied", `${TOOL_LABEL[this.tool]} is signed out.`, "signIn")
       }
-      return { ...command, args: this.#provider.launchArguments }
+      return this.#provider.launch({ host: this.#host, command, link, signal })
     })
   }
 

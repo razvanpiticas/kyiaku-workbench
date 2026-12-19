@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, the idle helper and removal exist. Page tools, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, tools for the page and the products inside a session, the idle helper and removal exist. Showing saved changes, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -73,7 +73,7 @@ flowchart LR
     host --> state
     sites --> sessions
     sites -->|"HTTPS"| products
-    terminal -->|"Product MCP"| products
+    bridge -->|"Product MCP"| products
     host <-->|"Per-user IPC"| helper
     helper -->|"Claim and report"| products
     helper -->|"Authorized job"| worker
@@ -86,7 +86,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | Workspace UI | Terminal, setup, approvals and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
 | Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
-| Interactive page tools | Resolve focus and mediate visible-page actions | Ephemeral session capabilities | Local MCP tools | Authorized session and selected view | TypeScript, MCP, CDP |
+| Interactive page tools | Resolve focus, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the agent's own grants | TypeScript, MCP, CDP |
 | Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
 | Helper | Register device, check readiness and coordinate jobs | Device identity reference and recovery pointers | Availability and progress | Confirmed assignments and live claims | Per-user TypeScript process |
 | Job agent | Execute a single authorized operation | Isolated work context | Checkpoints and outcomes | Scoped tools and current instructions | Local Claude Code or Codex |
@@ -166,7 +166,7 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - A page that shows nothing for 30 seconds counts as interrupted. A server error is named instead. Reload asks again for the same address, and "Go to home page" leaves a page that stays broken. A sign-in starts over, because a page that answered a form can't be loaded again.
 - Google and GitHub don't sign a member in inside another program. Workbench stops those buttons before the realm sees them, so the form on screen keeps working, and offers the member's own browser. Products have no way to hand that session back, so the tab stays signed out.
 - `AccessTool` in `apps/desktop/src/infrastructure/access/` is one row of the checklist for each agent and product. It signs in through the member's browser with PKCE, the product's registered client and its fixed local address, port 8125 for Mentat and 8123 for Fuseki. Only one sign-in waits at a time. A busy port is a failure with Retry.
-- `LiveGrants` renews a grant for one use at a time, because a renewal may end the grant before it. Settings and Routines both go through it.
+- `LiveGrants` renews a grant for one use at a time, because a renewal may end the grant before it. Settings, Routines and sessions all go through it. A renewal that began is always kept: ending the session or the check doesn't stop it, and Workbench waits up to 15 seconds for it before it closes.
 - Each pair keeps its own refresh token in `access/`, protected by the system's own storage. Linux without a keyring connects nothing. The agent's profile is never changed.
 - Ready means that `server_info` listed the read tool and one free read answered. Access denied means that the product refused the pair. Reconnect then lets the member choose another account.
 
@@ -177,8 +177,31 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - `apps/desktop/src/infrastructure/pty.ts` starts the agent in the member's shell, which the agent then replaces. The session ends with the agent. Closing Workbench closes the terminal and ends what is attached to it. A program the agent detached keeps running, as after closing any terminal. Codex fetches its plugin list that way on Windows. Ending everything an agent started could stop its own update halfway, which leaves the member without the command.
 - On Windows node-pty uses the console host it ships. The one in Windows stays behind after each session, and closing it starts a second copy of the packaged program.
 - Codex starts with `--no-daemon`. Otherwise it leaves a server running after the session.
+- In full screen the first Escape leaves it, also from the terminal. The next one reaches the agent.
 - A session works in the `workspace` folder of Workbench's app data. Claude Code asks to trust the home folder again on every start.
 - The window keeps each terminal outside React, so its program keeps drawing while the member looks at another screen.
+
+### Session tools
+
+Each session has a tool server named `workbench`. Its tools use the page on screen, and Mentat and Fuseki with the access that the member gave this agent.
+
+- **Link** — `SessionLinks` in `apps/desktop/src/infrastructure/session/` opens a private pipe or socket for each session. The agent starts the Workbench program with `--session`. That copy proves that it knows the session's secret, checks that the window knows it too, and then only passes bytes on. The same conversation protects the helper.
+- **Secret** — Every session gets a new one. Claude Code reads it from a file, because it hands its own environment to every program it starts. The file is gone as soon as the agent connected. Codex gets it as a variable and is told only the name. The secret never stands in an argument.
+- **End** — The secret and every connection end with the agent. Nothing that was still being read comes out.
+- **Other product connections** — A session can't use the product servers in the member's own profile. Claude Code gets a deny list for this session. Codex gets each one switched off by name. The names stand in one value, because Codex splits the name of a setting at every dot. `product-bridge.ts` in `packages/agents/src/` also finds local programs that are told to reach a product, such as `npx mcp-remote`, by the address in their arguments and variables. The profile stays as it was. If its servers can't be read, the session doesn't start.
+- **Page tools** — `PageTools` in `apps/desktop/src/application/page-tools.ts` works on the page that the member sees, after the product confirmed the member. It checks the page again before an answer leaves. A handle counts for the latest reading of the same address only. A site may keep its controls and change only the query, for example for the next record.
+- **What a page gives** — `page-script.ts` collects the visible text and controls in a JavaScript world that the site can't see. Covered and hidden text stays out. Fields for passwords, codes and cards have no name, value or handle, and no picture is taken while one is visible, also inside an embedded page. An embedded page of another site can't be checked, so there is no picture while one is visible.
+- **Limits** — One answer holds at most 64 KB of text, 256 controls and a 4 MB picture.
+- **Addresses** — `isOpenToAgents` in `packages/products/src/site-agent.ts` opens the content and public pages of the three sites. Sign-in pages and `/api` stay closed, because the session address there answers with the member's token. `navigate` asks before it opens a page. Every tool asks again about the page that is there, because a link or a redirect can lead elsewhere. Only HTML pages count.
+- **Unsaved changes** — A page that refuses to be left stays open, and `navigate` and `click` say why. Nobody's input is thrown away.
+- **What an agent may do** — `agent-actions.ts` beside each product descriptor names it: the reading tools, the ordinary changes and the few requests a site sends by itself, such as the one that renews the session. Every other tool and request is refused, also one that a product adds later. Each change names its tool together with the requests that the site sends for the same change. Ordinary means creating and editing a Mentat canvas entry, customer segments included, and creating, editing, commenting on and moving a Fuseki work item. Benevox has no ordinary change, so an agent looks around there and saves nothing. `tests/fixtures/product-surface.json` lists every tool and writing route of the three products, and its test fails on one that nobody decided about.
+- **Requests of a site** — The site can't tell the agent from the member. `RequestGuard` applies the list while the agent was the last to use the page, and for two seconds after it. A page that the agent opened counts as used by it. A page that signs the member in doesn't, because agents can't use it. The refusal names the request and says that the member has to do it.
+- **The member's own changes** — They pass, with one exception. A change that comes within two seconds of an agent's action is stopped even after the member pressed something, because it may still be the agent's. The website pane then says so and asks the member to make the change again. A press while the agent's own click, typing or scrolling is still under way counts as the agent's, so a change it causes is stopped without this message.
+- **Product tools** — `listTools` in `packages/products/src/proxy.ts` offers a reading tool only when it is on the list and the product marks it read-only. Reading tools stay off the list when they return something secret, such as the private link of an unpublished article, or belong to the operator of Mentat's scanner.
+- **Answers** — `Compare` in `apps/desktop/src/application/compare.ts` puts the product and project on every answer. `compare` uses only tools that keep to one project, because any other answer could belong to another one. `ignoresProject` in `access.ts` names the tools that take a project and then go by another id, such as Mentat's `get_history`. Their answers carry no project's name. "Access denied" means that the product said so or the agent has no grant. Fuseki doesn't tell a hidden project from a missing one, so Workbench calls both missing.
+- **Lost answers** — When the answer to a change gets lost, the agent hears that nobody knows whether it arrived. Workbench never sends it again.
+
+A server in the member's profile whose own script holds the product's address can't be recognised, so it stays on. A program that the agent starts itself can still ask the agent's memory or use a token it finds elsewhere. Workbench can't prevent that, and the products can't recognise it.
 
 ## Core Flows
 
@@ -197,13 +220,16 @@ sequenceDiagram
     M->>H: Launch chosen profile and request comparison
     H->>A: Start terminal with verified connections and local tools
     loop Each requested product and project
-        A->>P: Read in the selected account and project
-        P-->>A: Authorized records or access gap
+        A->>B: Read in the selected account and project
+        B->>P: Pass on with the agent's own grant
+        P-->>B: Authorized records or access gap
+        B-->>A: Answer under its product and project
     end
     A-->>M: Report sources and missing access
     opt Member requests a change
-        A->>P: Submit scoped edit with approval where required
-        P-->>A: Saved record and focus address
+        A->>B: Submit scoped edit with approval where required
+        B->>P: Pass on once
+        P-->>A: Saved record and focus address, through the page tools
         A->>B: show(webUrl)
         B->>H: Validate destination and select allowed tab
         H->>V: Navigate under the correct realm

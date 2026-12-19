@@ -65,6 +65,8 @@ export const siteSchema = z.strictObject({
   away: z.boolean().optional(),
   /** The last page the view refused to open, by its host or its provider's name. Mail links and blank pages have neither. */
   refused: z.strictObject({ name: z.string().min(1).optional(), signingIn: z.boolean() }).optional(),
+  /** A change that may have been the member's own was stopped, because an agent used the page a moment before. */
+  held: z.literal(true).optional(),
 })
 export type Site = z.infer<typeof siteSchema>
 

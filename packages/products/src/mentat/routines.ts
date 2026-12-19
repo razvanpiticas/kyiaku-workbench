@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import type { ProductProject } from "../access.ts"
 import { fromEach, listOf, type ProductRoutine } from "../routines.ts"
 import type { CallTool } from "../tools.ts"
 
@@ -9,11 +10,15 @@ const PAGE_SIZE = 200
 const pageSchema = z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string() })), totalCount: z.int() })
 const routinesSchema = listOf(z.object({ id: z.uuid(), name: z.string(), schedule: z.string(), timeZone: z.string(), isEnabled: z.boolean() }))
 
-/** Mentat lists routines one project at a time, and projects one portfolio at a time. */
-export async function readMentatRoutines(call: CallTool): Promise<ProductRoutine[]> {
+/** Mentat lists projects one portfolio at a time. */
+export async function readMentatProjects(call: CallTool): Promise<ProductProject[]> {
   const portfolios = await allPages(call, "list_portfolios", {})
-  const projects = await fromEach(portfolios, ({ id }) => allPages(call, "list_projects", { portfolioId: id }))
-  return fromEach(projects, async ({ id, name }) => {
+  return fromEach(portfolios, ({ id }) => allPages(call, "list_projects", { portfolioId: id }))
+}
+
+/** Mentat lists routines one project at a time. */
+export async function readMentatRoutines(call: CallTool): Promise<ProductRoutine[]> {
+  return fromEach(await readMentatProjects(call), async ({ id, name }) => {
     const routines = routinesSchema.parse(await call("list_routines", { request: { projectId: id } }))
     return routines.map(routine => ({ ...routine, project: name }))
   })

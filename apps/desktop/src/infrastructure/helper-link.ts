@@ -66,7 +66,7 @@ async function converse(socket: Socket, { secret, deviceId }: Enrolment, request
   const next = receive(socket)
   const nonce = createNonce()
   await send(socket, { protocol: HELPER_PROTOCOL, nonce })
-  const nonces = { desktop: nonce, helper: helperChallengeSchema.parse(await next()).nonce }
+  const nonces = { desktop: nonce, other: helperChallengeSchema.parse(await next()).nonce }
   await send(socket, { request, proof: prove(secret, "desktop", nonces, request) })
   const { status, proof } = helperReplySchema.parse(await next())
   if (!isProven(proof, secret, "helper", nonces, status)) throw new Error("The answer isn't from this member's helper")

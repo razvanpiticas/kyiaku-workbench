@@ -7,13 +7,18 @@ const PRODUCTS = [{ id: "mentat", label: "Mentat" }, { id: "fuseki", label: "Fus
 
 function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
   const listeners = new Map<string, (change: ViewChange) => void>()
+  const held = new Map<string, (held: boolean) => void>()
   const shown: (string | undefined)[] = []
   const views = {
-    open: vi.fn<SiteViews["open"]>((product, onChange) => { listeners.set(product, onChange) }),
+    open: vi.fn<SiteViews["open"]>((product, onChange, onHeld) => {
+      listeners.set(product, onChange)
+      held.set(product, onHeld)
+    }),
     close: vi.fn<SiteViews["close"]>(),
     forget: vi.fn<SiteViews["forget"]>(() => Promise.resolve()),
     reload: vi.fn<SiteViews["reload"]>(),
     home: vi.fn<SiteViews["home"]>(),
+    visit: vi.fn<SiteViews["visit"]>(),
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
   }
@@ -27,6 +32,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
   return {
     access, views, listener, read, standings,
     change: (product: string, change: ViewChange) => listeners.get(product)?.(change),
+    hold: (product: string, isHeld: boolean) => held.get(product)?.(isHeld),
     shown: () => shown.at(-1),
     site: (product: string): Site | undefined => access.state.open.find(site => site.product === product),
   }
@@ -341,4 +347,101 @@ test("a kept sign-in that ended still says so, whatever error the page came with
   change("mentat", { load: "ready", landing: "content", status: 429 })
   await settled()
   expect(site("mentat")).toEqual({ product: "mentat", access: "ended", load: "ready" })
+})
+
+const ROOM = { x: 0, y: 0, width: 10, height: 10 }
+
+test("a page counts as on screen only while the member sees it, confirmed and loaded", async () => {
+  const { access, change } = realms()
+  await access.signIn("mentat")
+  access.place(ROOM)
+  change("mentat", { load: "ready", landing: "signIn" })
+  expect(access.onScreen).toBeUndefined()
+  change("mentat", { load: "ready", landing: "content" })
+  expect(access.onScreen).toBeUndefined()
+  await settled()
+  expect(access.onScreen).toEqual({ id: "mentat", label: "Mentat" })
+  change("mentat", { load: "loading" })
+  expect([access.onScreen, access.interrupted]).toEqual([undefined, undefined])
+  change("mentat", { load: "failed", status: 503 })
+  expect([access.onScreen, access.interrupted]).toEqual([undefined, { id: "mentat", label: "Mentat" }])
+  access.place(undefined)
+  expect(access.interrupted).toBeUndefined()
+  access.place(ROOM)
+  change("mentat", { load: "ready", landing: "content" })
+  access.place(undefined)
+  expect([access.onScreen, access.interrupted]).toEqual([undefined, undefined])
+  access.place(ROOM)
+  await access.signIn("fuseki")
+  expect(access.onScreen).toBeUndefined()
+})
+
+test("a visit needs a signed-in member, selects the tab and waits for the new page", async () => {
+  const { access, views, change } = realms()
+  const limit = AbortSignal.timeout(5000)
+  expect(await access.visit("mentat", "https://mentat.business/dashboard", limit)).toMatchObject({ ok: false, error: { recovery: "signIn" } })
+  for (const product of ["mentat", "fuseki"]) {
+    await access.signIn(product)
+    change(product, { load: "ready", landing: "content" })
+    await settled()
+  }
+  access.place(ROOM)
+  const visit = access.visit("mentat", "https://mentat.business/dashboard/work", limit)
+  expect(views.visit).toHaveBeenCalledExactlyOnceWith("mentat", "https://mentat.business/dashboard/work")
+  expect(access.state.active).toBe("mentat")
+  let there = false
+  const waiting = Promise.all([visit, access.seen("mentat", limit)]).then(() => { there = true })
+  await settled()
+  expect(there).toBe(false)
+  change("mentat", { load: "ready", landing: "content" })
+  await waiting
+  expect(await visit).toMatchObject({ ok: true })
+  change("mentat", { load: "loading" })
+  const given = new AbortController()
+  const stopped = access.settled("mentat", given.signal)
+  given.abort(new Error("given up"))
+  await expect(stopped).rejects.toThrow("given up")
+})
+
+test("a change that was held back is reported until one goes through or another page is asked for", async () => {
+  const { access, listener, change, hold, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  hold("mentat", true)
+  expect(site("mentat")).toMatchObject({ access: "member", load: "ready", held: true })
+  const before = listener.publish.mock.calls.length
+  hold("mentat", true)
+  expect(listener.publish).toHaveBeenCalledTimes(before)
+  hold("mentat", false)
+  expect(site("mentat")).not.toHaveProperty("held")
+
+  hold("mentat", true)
+  change("mentat", { load: "loading" })
+  expect(site("mentat")).not.toHaveProperty("held")
+  // The page before it may have tried to save while it was left.
+  hold("mentat", true)
+  change("mentat", { load: "ready", landing: "content" })
+  expect(site("mentat")).toMatchObject({ load: "ready", held: true })
+})
+
+test("a page with unsaved changes stays open and usable, and the visit says why", async () => {
+  const { access, change, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  access.place(ROOM)
+  const visit = () => access.visit("mentat", "https://mentat.business/dashboard/work", AbortSignal.timeout(1000))
+  const refused = visit()
+  change("mentat", { load: "ready", stayed: true })
+  expect(await refused).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("unsaved changes") } })
+  expect(site("mentat")).toMatchObject({ access: "member", load: "ready" })
+  expect(access.onScreen).toEqual({ id: "mentat", label: "Mentat" })
+  const saved = visit()
+  change("mentat", { load: "ready", landing: "content" })
+  expect(await saved).toMatchObject({ ok: true })
+  // A link on the page leads nowhere for the same reason.
+  expect(access.takeStayed("mentat")).toBe(false)
+  change("mentat", { load: "ready", stayed: true })
+  expect([access.takeStayed("mentat"), access.takeStayed("mentat")]).toEqual([true, false])
 })

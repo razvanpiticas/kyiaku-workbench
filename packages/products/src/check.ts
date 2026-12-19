@@ -10,7 +10,7 @@ const serverInfoSchema = z.object({ tools: z.array(z.string()) })
 
 /** Reads once with the agent's own access. It calls no tool that writes or costs anything. */
 export function checkAgentAccess({ endpoint, read }: AgentAccess, options: ToolOptions): Promise<"ready" | "denied"> {
-  return withTools(endpoint, options, async call => {
+  return withTools(endpoint, options, async ({ call }) => {
     const { tools } = serverInfoSchema.parse(await call(SERVER_INFO))
     if (!tools.includes(read.name)) return "denied"
     await call(read.name, read.arguments)

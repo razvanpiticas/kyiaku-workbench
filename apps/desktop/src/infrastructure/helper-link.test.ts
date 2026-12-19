@@ -27,7 +27,8 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   await link.ask("stop", signal)
-  await Promise.all(running)
+  // A helper that was closed while it started may have ended with an error.
+  await Promise.allSettled(running)
   await rm(data, { recursive: true, force: true, maxRetries: 5 })
 })
 
@@ -109,7 +110,7 @@ test("a caller without the secret learns a random number and nothing else", asyn
   await send(stranger, { protocol: 1, nonce: desktop })
   const { nonce } = await next() as { nonce: string }
   expect(nonce).toMatch(/^[0-9a-f]{64}$/)
-  await send(stranger, { request: "stop", proof: prove("0".repeat(64), "desktop", { desktop, helper: nonce }, "stop") })
+  await send(stranger, { request: "stop", proof: prove("0".repeat(64), "desktop", { desktop, other: nonce }, "stop") })
   await expect(next()).rejects.toThrow()
 
   // A proof made for one request doesn't carry another.
@@ -117,7 +118,7 @@ test("a caller without the secret learns a random number and nothing else", asyn
   const answer = receive(changed)
   await send(changed, { protocol: 1, nonce: desktop })
   const challenge = await answer() as { nonce: string }
-  await send(changed, { request: "stop", proof: prove((await enrolment()).secret, "desktop", { desktop, helper: challenge.nonce }, "status") })
+  await send(changed, { request: "stop", proof: prove((await enrolment()).secret, "desktop", { desktop, other: challenge.nonce }, "status") })
   await expect(answer()).rejects.toThrow()
 
   for (const message of ["not json\n", `${JSON.stringify({ protocol: 2, nonce: desktop })}\n`, "x".repeat(10_000)]) {

@@ -21,6 +21,15 @@ export interface FakeRoutine {
   readonly isEnabled: boolean
 }
 
+/** A project with the records that a read of it answers. */
+export interface FakeProject {
+  readonly id: string
+  readonly name: string
+  readonly records: readonly string[]
+  /** The product refuses this project although it names it. Only Mentat tells a project like that apart. */
+  readonly forbidden?: boolean
+}
+
 interface Answer {
   readonly status?: number
   readonly headers?: Readonly<Record<string, string>>
@@ -38,6 +47,8 @@ export interface Call {
 interface ToolRequest {
   readonly projectId?: string
   readonly projectKey?: string
+  readonly referenceCode?: string
+  readonly title?: string
   readonly pageNumber?: number
 }
 
@@ -45,6 +56,19 @@ const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padSt
 const ACCOUNT = "agent@example.test"
 const json = (value: unknown, status = 200): Answer => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) })
 const html = (body: string): Answer => ({ headers: { "content-type": "text/html; charset=utf-8" }, body: `<!doctype html><title>Product</title>${body}` })
+/** A tool the way both servers describe theirs. */
+const described = (name: string, fields: readonly string[], annotations?: object) => ({
+  name, description: `${name} does what it says.`, ...(annotations && { annotations }),
+  inputSchema: {
+    type: "object",
+    ...(fields.length > 0 && {
+      properties: { request: { type: "object", properties: Object.fromEntries(fields.map(field => [field, { type: "string" }])) } },
+      required: ["request"],
+    }),
+  },
+})
+const READS = { readOnlyHint: true, destructiveHint: false }
+const CHANGES = { readOnlyHint: false, destructiveHint: false }
 const redirect = (location: string): Answer => ({ status: 302, headers: { location } })
 
 /** Stands in for one product: its site, its sign-in realm and its agent server. */
@@ -54,17 +78,25 @@ export class ProductRealm {
   agent: Agent = "ready"
   /** What every project of the product has scheduled. A project without one isn't listed. */
   routines: readonly FakeRoutine[] = []
+  /** Projects with records, beside those that have routines. */
+  projects: readonly FakeProject[] = []
+  /** Titles an agent changed, in order. */
+  readonly changed: string[] = []
   /** Projects on one page, which is how Mentat lists them. */
   pageSize = 200
   /** Name of a project that is archived. Only Fuseki has any. */
   archived: string | undefined
   /** Name of a tool that fails. */
   brokenTool: string | undefined
+  /** Name of a tool that runs, while its answer gets lost on the way. */
+  lost: string | undefined
   /** Body of every page under /dashboard. */
   page = "<h1>Product page</h1>"
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
+  /** Seconds until an agent's token ends. */
+  expiresIn = 300
   readonly calls: Call[] = []
   /** Refresh tokens handed out so far. Only the latest one works. */
   #tokens = 0
@@ -73,6 +105,11 @@ export class ProductRealm {
     const product = PRODUCTS.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
     this.product = product
+  }
+
+  /** The tool that makes an ordinary change, which takes a project and a title. */
+  get change(): string {
+    return this.product.id === "mentat" ? "add_entry" : "create_work_item"
   }
 
   /** Answers like the network would. */
@@ -107,10 +144,13 @@ export class ProductRealm {
 
   #site(url: URL): Answer {
     const { origin, identity } = this.product
+    // Like the real sites, which send a doubled slash on to the plain address.
+    if (url.pathname.startsWith("//")) return { status: 308, headers: { location: url.pathname.replace(/^\/+/, "/") } }
     switch (url.pathname) {
       case "/login":
-        // The real page also starts the sign-in from a script.
-        return html(`<script>location.replace("${identity.origin}${identity.path}auth")</script>`)
+        // The real page also starts the sign-in from a script, with a request that isn't a read.
+        return html(`<script>fetch("/api/auth/signin/keycloak", { method: "POST" }).then(() => location.replace("${identity.origin}${identity.path}auth"))</script>`)
+      case "/api/auth/signin/keycloak": return json({ url: `${identity.origin}${identity.path}auth` })
       case "/onboarding": return html("<h1>Create your organisation</h1>")
       case "/": return html("<h1>Public page</h1>")
       case "/dashboard/export": return { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=export.csv" }, body: "a,b" }
@@ -158,7 +198,38 @@ export class ProductRealm {
     }
     this.#tokens += 1
     const claims = Buffer.from(JSON.stringify({ sub: "agent", preferred_username: ACCOUNT })).toString("base64url")
-    return json({ access_token: `header.${claims}.signature`, token_type: "Bearer", expires_in: 300, refresh_token: `refresh-${this.#tokens}` })
+    return json({ access_token: `header.${claims}.signature`, token_type: "Bearer", expires_in: this.expiresIn, refresh_token: `refresh-${this.#tokens}` })
+  }
+
+  /** Reads, ordinary changes and what an agent must never get, the last two because Workbench doesn't know them. */
+  #tools() {
+    const mentat = this.product.id === "mentat"
+    const project = mentat ? "projectId" : "projectKey"
+    return [
+      described("server_info", [], READS),
+      ...mentat ? [described("list_portfolios", ["pageSize"], READS)] : [],
+      described("list_projects", mentat ? ["portfolioId"] : [], READS),
+      described("list_routines", [project], READS),
+      described("list_work_items", [project], READS),
+      described("get_work_item", ["referenceCode"], READS),
+      described("get_insight", ["recordId"], READS),
+      ...mentat ? [described("get_history", [project, "recordId"], READS)] : [],
+      described(this.change, [project, "title"], CHANGES),
+      ...mentat
+        ? [described("delete_entry", [project], { readOnlyHint: false, destructiveHint: true }), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
+        : [described("delete_work_item", ["referenceCode"], { readOnlyHint: false, destructiveHint: true }), described("close_sprint", [project], CHANGES)],
+      described("purge", [project]),
+      described("get_access_token", [], READS),
+    ]
+  }
+
+  #use(tool: string, { projectId, projectKey, referenceCode, title = "" }: ToolRequest): { value: unknown, isError: boolean } {
+    const key = projectId ?? projectKey ?? referenceCode?.split("-")[0]
+    const project = this.projects.find(({ id }) => id === key)
+    if (!project) return { value: { code: "CONFLICT", message: `There is no project '${key}' in this organisation` }, isError: true }
+    if (project.forbidden) return { value: { code: "FORBIDDEN", message: `${project.records.length} records in ${project.name}` }, isError: true }
+    if (tool === this.change) this.changed.push(title)
+    return { value: { records: tool === this.change ? [title] : project.records }, isError: false }
   }
 
   /** The shapes of the real servers. This one speaks an older version of the protocol, which wraps a bare list. */
@@ -171,8 +242,11 @@ export class ProductRealm {
     switch (tool) {
       case "list_portfolios": return page([{ id: uuid(0), name: "Portfolio" }])
       case "list_projects":
-        if (mentat) return page(projects.map((name, index) => ({ id: uuid(index), name })))
-        return bare(projects.map((name, index) => ({ projectId: uuid(index), key: `P${index}`, name, archivedAtUtc: name === this.archived ? "2026-01-01T00:00:00+00:00" : null })))
+        if (mentat) return page([...projects.map((name, index) => ({ id: uuid(index), name })), ...this.projects.map(({ id, name }) => ({ id, name }))])
+        return bare([
+          ...projects.map((name, index) => ({ projectId: uuid(index), key: `P${index}`, name, archivedAtUtc: name === this.archived ? "2026-01-01T00:00:00+00:00" : null })),
+          ...this.projects.map(({ id, name }) => ({ projectId: uuid(0), key: id, name, archivedAtUtc: null })),
+        ])
       case "list_routines": {
         const project = projects.find((_name, index) => mentat ? projectId === uuid(index) : projectKey === `P${index}`)
         return bare(this.routines.flatMap(({ project: owner, ...routine }, index) =>
@@ -198,11 +272,19 @@ export class ProductRealm {
     if (message.method === "initialize") {
       return answer({ protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "Product", version: "1" } })
     }
+    if (message.method === "tools/list") return answer({ tools: this.agent === "noPermission" ? [] : this.#tools() })
+    if ((this.agent === "forbidden" && tool !== undefined) || (this.agent === "noPermission" && tool !== undefined && tool !== "server_info")) return refuse(-32600, "Access forbidden: This tool requires authorization.")
     if (tool === "server_info") {
-      if (this.agent === "forbidden") return refuse(-32600, "Access forbidden: This tool requires authorization.")
       return content({ name: "Product", endpoint: "/mcp", tools: this.agent === "noPermission" ? [] : ["server_info", "list_projects", "list_portfolios", "list_routines"] })
     }
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
+    if (tool === "list_work_items" || tool === "get_work_item" || tool === this.change) {
+      const { value, isError } = this.#use(tool, message.params?.arguments?.request ?? {})
+      if (tool === this.lost) return { status: 502 }
+      return content(value, isError)
+    }
+    // The id alone decides, whatever else the request says.
+    if (tool === "get_insight" || tool === "get_history") return content({ records: ["A record of another project"] })
     if (tool !== undefined) return content(this.#list(tool, message.params?.arguments?.request ?? {}))
     return refuse(-32601, "Method not found")
   }
@@ -214,6 +296,8 @@ export class RealmServer {
   readonly #realms: readonly ProductRealm[]
   /** Requests whose address matches stay unanswered. */
   silent: RegExp | undefined
+  /** Requests whose address matches take effect at once, and their answers take this long. */
+  slow: { readonly match: RegExp, readonly milliseconds: number } | undefined
   /** Addresses of the requests that stayed unanswered. */
   readonly unanswered: string[] = []
 
@@ -227,6 +311,7 @@ export class RealmServer {
           return
         }
         const { status = 200, headers = {}, body: text } = await this.#answer(request.method ?? "GET", address, body)
+        if (this.slow?.match.test(address)) await new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds))
         response.writeHead(status, { ...headers }).end(text)
       })
     })
@@ -250,7 +335,7 @@ export class RealmServer {
   async #answer(method: string, address: string, body: string): Promise<Answer> {
     for (const realm of this.#realms) {
       const { origin, identity, membership, agentAccess } = realm.product
-      const mine = [origin, `${identity.origin}${identity.path}`, membership, agentAccess?.endpoint]
+      const mine = [origin, `${identity.origin}${identity.path}`, new URL(membership).origin, agentAccess?.endpoint]
       if (mine.some(prefix => prefix !== undefined && address.startsWith(prefix))) return realm.answer(method, address, body)
     }
     return { status: 404 }

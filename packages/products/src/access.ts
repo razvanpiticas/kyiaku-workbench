@@ -1,6 +1,13 @@
 import type { ProductRoutine } from "./routines.ts"
 import type { CallTool } from "./tools.ts"
 
+/** A project as its product addresses it. */
+export interface ProductProject {
+  /** What a request names the project by. */
+  readonly id: string
+  readonly name: string
+}
+
 /** How an agent gets its own access to a product's tools, apart from the member's website sign-in. */
 export interface AgentAccess {
   readonly endpoint: string
@@ -13,4 +20,12 @@ export interface AgentAccess {
   readonly read: { readonly name: string, readonly arguments: Readonly<Record<string, unknown>> }
   /** Collects the routines of every project the account can see, with free reads alone. */
   readonly routines: (call: CallTool) => Promise<ProductRoutine[]>
+  /** Lists every project the account can see, with free reads alone. */
+  readonly projects: (call: CallTool) => Promise<ProductProject[]>
+  /** The field of a request that names its project. */
+  readonly projectField: string
+  /** Reads the project out of an address or code in the request when the field is missing. */
+  readonly projectOf?: (request: Readonly<Record<string, unknown>>) => string | undefined
+  /** Tools that take a project and then go by another id alone, so the project says nothing about their answer. */
+  readonly ignoresProject?: readonly string[]
 }

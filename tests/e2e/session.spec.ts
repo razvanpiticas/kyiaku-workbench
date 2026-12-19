@@ -177,7 +177,7 @@ test("#11 Set up later gives up a start that is still being checked", async ({ c
   // Longer than the whole check would have taken.
   await window.waitForTimeout(5000)
   await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
-  expect(await computer.calls("claude")).not.toContain("claude ")
+  expect((await computer.calls("claude")).filter(call => call.includes("--mcp-config"))).toEqual([])
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
 })
 
@@ -199,7 +199,7 @@ test("#10 switching agents can be cancelled while the other one is checked", asy
   await window.waitForTimeout(5000)
   await expect(status).toHaveText("Claude Code ready")
   expect(alive(pid)).toBe(true)
-  expect(await computer.calls("codex")).not.toContain("codex --no-daemon")
+  expect((await computer.calls("codex")).filter(call => call.includes("--no-daemon"))).toEqual([])
 })
 
 test("#10 the agent menu stays beside an open website at every width", async ({ computer, products, start }) => {
@@ -214,7 +214,14 @@ test("#10 the agent menu stays beside an open website at every width", async ({ 
     await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
     const left = window.locator(".left")
     await expect.poll(async () => Math.abs(await site() - ((await left.boundingBox())?.width ?? 0))).toBeLessThan(1)
-    await window.getByRole("button", { name: "Choose agent" }).click()
+    // The longest name leaves the last button of the console whole, and is itself not cut off.
+    const agentName = window.getByRole("button", { name: "Choose agent" })
+    await expect(agentName).toHaveText("Claude Code")
+    const [consoleBox, options, name] = await Promise.all([left, window.getByRole("button", { name: "Console options" }), agentName].map(part => part.boundingBox()))
+    expect((options?.x ?? 0) + (options?.width ?? 0)).toBeLessThan(consoleBox?.width ?? 0)
+    expect(options?.x ?? 0).toBeGreaterThanOrEqual((name?.x ?? 0) + (name?.width ?? 0))
+    expect(await agentName.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true)
+    await agentName.click()
     const menu = await window.locator(".popup").boundingBox()
     if (!menu) throw new Error("The menu isn't open")
     expect(menu.x).toBeGreaterThanOrEqual(0)

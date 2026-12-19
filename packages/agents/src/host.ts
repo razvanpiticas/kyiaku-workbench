@@ -16,6 +16,8 @@ export interface AgentHost {
   /** Private folder for downloads. */
   readonly downloadFolder: string
   readonly version: string
+  /** Origins of the product tool servers. A session reaches them through Workbench, and through nothing in the profile. */
+  readonly productServers: readonly string[]
 }
 
 export interface Platform {

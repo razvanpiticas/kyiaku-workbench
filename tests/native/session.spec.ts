@@ -21,6 +21,9 @@ test("#10 the installed Workbench brings its own terminal and closes it cleanly"
     await expect(screen(window, "Claude Code terminal")).toContainText(`Claude Code ${CLAUDE_VERSION}`)
     await window.keyboard.type("hello\r")
     await expect(screen(window, "Claude Code terminal")).toContainText("you said hello")
+    // The installed program is also the link between the agent and the window.
+    const answer = await computer.ask("claude", "current_view")
+    expect(answer).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("No product page is on screen") }] })
     expect(await children(await app.evaluate(() => process.pid))).toContain("OpenConsole.exe")
     await window.screenshot({ path: "artifacts/screens/win-installed-session.png" })
     const session = await computer.session("claude")

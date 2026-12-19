@@ -1,0 +1,170 @@
+import type { Failure, Result, SourceRequest } from "@workbench/contracts"
+
+export interface SourceProject {
+  /** What the product's requests name the project by. */
+  readonly id: string
+  readonly name: string
+}
+
+export interface SourceTool {
+  readonly name: string
+  readonly description: string
+  readonly inputSchema: Readonly<Record<string, unknown>>
+  /** False for a tool that changes something. */
+  readonly reads: boolean
+}
+
+export interface SourceAnswer {
+  /** The product understood the call and said no, for example because a record is missing. */
+  readonly refused: boolean
+  readonly answer: unknown
+}
+
+/** One product, used with the access of the session's own agent. */
+export interface ProductSource {
+  readonly product: string
+  readonly label: string
+  /** Only the tools an agent may use without asking the member. */
+  tools(signal: AbortSignal): Promise<Result<readonly SourceTool[]>>
+  projects(signal: AbortSignal): Promise<Result<readonly SourceProject[]>>
+  /** Nothing comes back for a project that this account doesn't see. */
+  projectName(id: string, signal: AbortSignal): Promise<string | undefined>
+  /** The id of the project that a call is about, when its arguments say so in a way the tool reads. */
+  projectOf(tool: string, args: Readonly<Record<string, unknown>>): string | undefined
+  /** Puts the project into a request, if the tool takes one. */
+  argumentsFor(tool: SourceTool, project: SourceProject, request: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>>
+  call(tool: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<Result<SourceAnswer>>
+}
+
+/** Where an answer comes from. Every answer carries it, so two projects with the same records stay apart. */
+interface Origin {
+  readonly product: string
+  /** Missing when the answer isn't about a single project. */
+  readonly project?: string
+}
+
+export type SourceResult = Origin & (
+  | { readonly outcome: "answered" | "refused", readonly answer: unknown }
+  | { readonly outcome: "denied" | "missing" | "failed", readonly reason: string }
+  | { readonly outcome: "ambiguous", readonly reason: string, readonly choices: readonly SourceProject[] }
+)
+
+export interface SourceListing {
+  readonly product: string
+  readonly outcome: "ready" | "denied" | "failed"
+  readonly reason?: string
+  readonly projects?: readonly SourceProject[]
+}
+
+/** A tool as the session offers it. Its name starts with the product. */
+export interface OfferedTool extends SourceTool {
+  readonly label: string
+}
+
+export const ACCESS_DENIED = "Access denied"
+
+/** Reads the products a session's agent has access to, and names the product and project of every answer. */
+export class Compare {
+  readonly #sources: readonly ProductSource[]
+
+  constructor(sources: readonly ProductSource[]) {
+    this.#sources = sources
+  }
+
+  /** The tools of every product that answers. A product without access, or out of reach, hides none of the others. */
+  async tools(signal: AbortSignal): Promise<OfferedTool[]> {
+    const offers = await Promise.all(this.#sources.map(async source => {
+      const tools = await source.tools(signal)
+      return tools.ok ? tools.value.map(tool => ({ ...tool, name: offeredName(source, tool.name), label: source.label })) : []
+    }))
+    return offers.flat()
+  }
+
+  /** What each product gives this agent, and why one gives nothing. */
+  list(signal: AbortSignal): Promise<SourceListing[]> {
+    return Promise.all(this.#sources.map(async source => {
+      const projects = await source.projects(signal)
+      if (projects.ok) return { product: source.label, outcome: "ready" as const, projects: projects.value }
+      return { product: source.label, ...refusal(projects.error) }
+    }))
+  }
+
+  /** True for the name of a product's tool, offered or not. */
+  has(tool: string): boolean {
+    return this.#sourceOf(tool) !== undefined
+  }
+
+  /** Calls one tool of one product. */
+  async call(tool: string, args: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<SourceResult> {
+    const source = this.#sourceOf(tool)
+    if (!source) throw new Error(`No product offers ${tool}`)
+    const name = tool.slice(prefixOf(source).length)
+    const result = await source.call(name, args, signal)
+    const id = source.projectOf(name, args)
+    // A project nobody can name keeps the id it was asked for by.
+    const origin = { product: source.label, ...(id !== undefined && { project: await source.projectName(id, signal) ?? id }) }
+    return { ...origin, ...outcomeOf(result) }
+  }
+
+  /** Reads every source on its own, so one that says no leaves the others' answers alone. */
+  read(requests: readonly SourceRequest[], signal: AbortSignal): Promise<SourceResult[]> {
+    return Promise.all(requests.map(request => this.#readOne(request, signal)))
+  }
+
+  async #readOne({ product, project, tool: name, request }: SourceRequest, signal: AbortSignal): Promise<SourceResult> {
+    const source = this.#sources.find(candidate => same(candidate.label, product))
+    if (!source) return { product, project, outcome: "missing", reason: `No connected product is called ${product}.` }
+    const asked = { product: source.label, project }
+    const projects = await source.projects(signal)
+    if (!projects.ok) return { ...asked, ...refusal(projects.error) }
+    const exact = projects.value.filter(({ id }) => same(id, project))
+    const matches = exact.length > 0 ? exact : projects.value.filter(candidate => same(candidate.name, project))
+    const [match] = matches
+    if (!match) return { ...asked, outcome: "missing", reason: `${source.label} shows this account no project called ${project}.` }
+    if (matches.length > 1) {
+      return { ...asked, outcome: "ambiguous", reason: "Several projects have this name. Ask the member which one, then use its id.", choices: matches }
+    }
+    const origin = { product: source.label, project: match.name }
+    const tools = await source.tools(signal)
+    if (!tools.ok) return { ...origin, ...refusal(tools.error) }
+    const tool = tools.value.find(candidate => name === offeredName(source, candidate.name) && candidate.reads)
+    if (!tool) return { ...origin, outcome: "failed", reason: `${source.label} has no read-only tool called ${name}.` }
+    const args = source.argumentsFor(tool, match, request)
+    const about = source.projectOf(tool.name, args)
+    // Nobody could tell whether the answer belongs to the project it would carry the name of.
+    if (about === undefined) {
+      return { ...origin, outcome: "failed", reason: `${name} doesn't keep to one project, so its answer can't be put under one. Call it on its own instead.` }
+    }
+    // The answer would carry the name of a project it isn't about.
+    if (!same(about, match.id)) {
+      return { ...origin, outcome: "failed", reason: "The request names another project than the source does." }
+    }
+    return { ...origin, ...outcomeOf(await source.call(tool.name, args, signal)) }
+  }
+
+  #sourceOf(tool: string): ProductSource | undefined {
+    return this.#sources.find(source => tool.startsWith(prefixOf(source)))
+  }
+}
+
+function prefixOf({ product }: ProductSource): string {
+  return `${product}_`
+}
+
+function offeredName(source: ProductSource, tool: string): string {
+  return `${prefixOf(source)}${tool}`
+}
+
+function outcomeOf(result: Result<SourceAnswer>) {
+  if (!result.ok) return refusal(result.error)
+  const { refused, answer } = result.value
+  return { outcome: refused ? "refused" as const : "answered" as const, answer }
+}
+
+function refusal({ code, reason }: Failure) {
+  return code === "denied" ? { outcome: "denied" as const, reason: ACCESS_DENIED } : { outcome: "failed" as const, reason }
+}
+
+function same(one: string, other: string): boolean {
+  return one.toLowerCase() === other.toLowerCase()
+}

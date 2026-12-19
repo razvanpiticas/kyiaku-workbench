@@ -1,4 +1,4 @@
-import type { Agent, Failure, Profile, Result, Row, Session as SessionState, Settings } from "@workbench/contracts"
+import type { Agent, Failure, Profile, Result, Row, Session as SessionState, SessionLink, Settings } from "@workbench/contracts"
 
 import { PROBE_TIMEOUT_MS } from "./setup.ts"
 import type { TerminalCommand, Terminals } from "./terminals.ts"
@@ -7,12 +7,24 @@ import type { TerminalCommand, Terminals } from "./terminals.ts"
 export interface SessionAgent {
   readonly tool: Agent
   /** Refuses an agent that isn't installed or signed in at this moment, and reports what it found either way. */
-  launch(signal: AbortSignal, report: (row: Row) => void): Promise<Result<TerminalCommand>>
+  launch(link: SessionLink, signal: AbortSignal, report: (row: Row) => void): Promise<Result<TerminalCommand>>
+}
+
+/** The tools that only one session's agent can use. */
+export interface SessionTools {
+  open(profile: Profile): Promise<OpenSessionTools>
+}
+
+export interface OpenSessionTools {
+  readonly link: SessionLink
+  /** Cuts off everyone who used the link. It never works again. */
+  close(): Promise<void>
 }
 
 interface SessionDependencies {
   readonly agents: readonly SessionAgent[]
   readonly terminals: Pick<Terminals, "run">
+  readonly tools: SessionTools
   readonly preferences: { begin(profile: Profile): Promise<Result<Settings>> }
   /** The folder the agent works in. */
   readonly folder: string
@@ -84,25 +96,43 @@ export class Session {
       const saved = await this.#deps.preferences.begin(profile)
       return saved.ok ? { ok: true, value: running } : saved
     }
-    const command = await this.#check(profile, cancelled)
+    const checked = await this.#check(profile, cancelled)
+    if (!checked.ok) return checked
+    const { command, tools } = checked.value
+    const refused = await this.#makeRoom(profile, cancelled)
+    if (refused) {
+      await tools.close()
+      return refused
+    }
+    return { ok: true, value: this.#open(profile, command, tools) }
+  }
+
+  /** Nothing comes back once the new agent can take its place. */
+  async #makeRoom(profile: Profile, cancelled: AbortSignal): Promise<Result<never> | undefined> {
     if (cancelled.aborted) return CANCELLED
-    if (!command.ok) return command
     const saved = await this.#deps.preferences.begin(profile)
     if (!saved.ok) return saved
     if (cancelled.aborted) return CANCELLED
     // Only now is it certain that the new agent can take the place of the old one.
     await this.#end()
-    if (cancelled.aborted) return CANCELLED
-    return { ok: true, value: this.#open(profile, command.value) }
+    return cancelled.aborted ? CANCELLED : undefined
   }
 
-  async #check(profile: Profile, cancelled: AbortSignal): Promise<Result<TerminalCommand>> {
+  async #check(profile: Profile, cancelled: AbortSignal): Promise<Result<{ command: TerminalCommand, tools: OpenSessionTools }>> {
     const agent = this.#deps.agents.find(({ tool }) => tool === profile.agent)
     if (!agent) throw new Error(`No agent ${profile.agent}`)
     const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS)
+    const limit = AbortSignal.any([deadline, cancelled])
+    let tools: OpenSessionTools | undefined
     try {
-      return await agent.launch(AbortSignal.any([deadline, cancelled]), row => this.#deps.observed(profile, row))
+      tools = await this.#deps.tools.open(profile)
+      limit.throwIfAborted()
+      const command = await agent.launch(tools.link, limit, row => this.#deps.observed(profile, row))
+      if (command.ok) return { ok: true, value: { command: command.value, tools } }
+      await tools.close()
+      return cancelled.aborted ? CANCELLED : command
     } catch (error) {
+      await tools?.close()
       if (cancelled.aborted) return CANCELLED
       if (deadline.aborted) return refusal("timeout", "Check timed out", "retry")
       this.#deps.log.failure({ agent: profile.agent, error })
@@ -110,7 +140,7 @@ export class Session {
     }
   }
 
-  #open(profile: Profile, command: TerminalCommand): SessionState {
+  #open(profile: Profile, command: TerminalCommand, tools: OpenSessionTools): SessionState {
     const session: SessionState = { id: crypto.randomUUID(), profile }
     const controller = new AbortController()
     this.#publish(session)
@@ -119,7 +149,8 @@ export class Session {
         if (!controller.signal.aborted) this.#deps.log.failure({ agent: profile.agent, error })
         return -1
       })
-      .then(exitCode => {
+      .then(async exitCode => {
+        await tools.close()
         if (this.#running?.session.id === session.id) this.#running = undefined
         this.#publish({ ...session, exitCode })
       })

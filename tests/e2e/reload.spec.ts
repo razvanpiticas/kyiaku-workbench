@@ -143,7 +143,7 @@ test("#29 Reload website starts a sign-in over after a refused password", async 
   await window.getByRole("button", { name: "Reload website" }).click()
   await expect.poll(heading).toBe("Sign in")
   await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
-  expect(products.mentat.calls.filter(({ method }) => method === "POST")).toHaveLength(1)
+  expect(products.mentat.calls.filter(({ url }) => url.endsWith("/authenticate"))).toHaveLength(1)
 })
 
 test("#29 a page that stays broken leads back to the product's home page", async ({ products, start }) => {

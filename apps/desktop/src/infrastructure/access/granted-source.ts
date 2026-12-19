@@ -1,0 +1,144 @@
+import type { Failure, Profile, Result } from "@workbench/contracts"
+import {
+  callTool, listTools, readProjects,
+  type AgentAccess, type AgentProduct, type Fetch, type ProductProject, type ProductTool, type ToolAnswer,
+} from "@workbench/products"
+import { z } from "zod"
+
+import type { ProductSource } from "../../application/compare.ts"
+import { Link } from "./link.ts"
+import type { LiveGrants } from "./live-grants.ts"
+
+interface GrantedSourceDependencies {
+  readonly product: AgentProduct & { readonly id: string, readonly label: string }
+  /** The agent whose access is used. */
+  readonly profile: Profile
+  readonly grants: LiveGrants
+  readonly fetch: Fetch
+  readonly version: string
+  readonly failed: (product: string, error: unknown) => void
+}
+
+type Request = Readonly<Record<string, unknown>>
+interface Call { readonly accessToken: string, readonly version: string, readonly fetch: Fetch, readonly signal: AbortSignal }
+
+const CALL_TIMEOUT_MS = 60_000
+
+const argumentsSchema = z.object({ request: z.record(z.string(), z.unknown()) })
+/** Every product tool with arguments takes them in one object. */
+const requestFieldsSchema = z.object({
+  properties: z.object({ request: z.object({ properties: z.record(z.string(), z.unknown()) }) }),
+})
+
+/** One product's tools, used with the access the member gave this agent. Workbench holds the token, never the agent. */
+export class GrantedSource implements ProductSource {
+  readonly product: string
+  readonly label: string
+  readonly #access: AgentAccess
+  readonly #deps: GrantedSourceDependencies
+  #tools: ReadonlyMap<string, ProductTool> | undefined
+  #projects: readonly ProductProject[] | undefined
+
+  constructor(deps: GrantedSourceDependencies) {
+    this.product = deps.product.id
+    this.label = deps.product.label
+    this.#access = deps.product.agentAccess
+    this.#deps = deps
+  }
+
+  /** What was read under an earlier access says nothing about the present one. */
+  forget(): void {
+    this.#tools = undefined
+    this.#projects = undefined
+  }
+
+  async tools(signal: AbortSignal): Promise<Result<readonly ProductTool[]>> {
+    const tools = await this.#use(signal, options => listTools(this.#deps.product, options))
+    if (tools.ok) this.#tools = new Map(tools.value.map(tool => [tool.name, tool]))
+    return tools
+  }
+
+  async projects(signal: AbortSignal): Promise<Result<readonly ProductProject[]>> {
+    const projects = await this.#use(signal, options => readProjects(this.#access, options))
+    if (projects.ok) this.#projects = projects.value
+    return projects
+  }
+
+  /** Reads the list again for a project that isn't in the last one, because it may be new. */
+  async projectName(id: string, signal: AbortSignal): Promise<string | undefined> {
+    const find = () => this.#projects?.find(project => project.id.toLowerCase() === id.toLowerCase())?.name
+    const known = find()
+    if (known !== undefined) return known
+    await this.projects(signal)
+    return find()
+  }
+
+  projectOf(name: string, args: Request): string | undefined {
+    if (this.#access.ignoresProject?.includes(name)) return undefined
+    const parsed = argumentsSchema.safeParse(args)
+    if (!parsed.success) return undefined
+    const tool = this.#tools?.get(name)
+    const fields = tool && fieldsOf(tool)
+    // The product ignores a field its tool doesn't have, so such a field says nothing about the answer. A tool that
+    // isn't known gives no answer, and its request stands as it was made.
+    const request = tool ? Object.fromEntries(Object.entries(parsed.data.request).filter(([field]) => fields?.has(field))) : parsed.data.request
+    const named = request[this.#access.projectField]
+    // The record itself decides when a request names both.
+    return this.#access.projectOf?.(request) ?? (typeof named === "string" ? named : undefined)
+  }
+
+  argumentsFor(tool: ProductTool, { id }: ProductProject, request: Request): Request {
+    const { projectField } = this.#access
+    const fields = fieldsOf(tool)
+    if (!fields) return {}
+    return { request: { ...(fields.has(projectField) && { [projectField]: id }), ...request } }
+  }
+
+  async call(name: string, args: Request, signal: AbortSignal): Promise<Result<ToolAnswer>> {
+    if (!this.#tools) {
+      const tools = await this.tools(signal)
+      if (!tools.ok) return tools
+    }
+    const tool = this.#tools?.get(name)
+    if (!tool) {
+      return refusal("unsupported", `An agent can't use ${name} of ${this.label} here. The member has to do that in ${this.label}.`, "instructions")
+    }
+    const answer = await this.#use(signal, options => callTool(this.#deps.product, tool, args, options))
+    // Nobody knows whether a change arrived when its answer didn't.
+    if (!answer.ok && !tool.reads && ["offline", "timeout", "uncertain"].includes(answer.error.code)) {
+      return refusal("uncertain", `${this.label} didn't confirm the change. Read the record before trying again.`, "review")
+    }
+    return answer
+  }
+
+  async #use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
+    const { grants, profile, version } = this.#deps
+    const link = new Link(this.#deps.fetch, signal)
+    link.limit(CALL_TIMEOUT_MS)
+    try {
+      const accessToken = await grants.token({ profile, product: this.product }, this.#access, link)
+      if (accessToken === undefined) return this.#denied()
+      const answer = await work({ accessToken, version, fetch: link.fetch, signal: link.signal })
+      return answer === "denied" ? this.#denied() : { ok: true, value: answer }
+    } catch (error) {
+      const expected = link.failure(this.label)
+      if (expected) return { ok: false, error: expected }
+      if (!signal.aborted) this.#deps.failed(this.product, error)
+      return refusal("uncertain", `${this.label} couldn't be asked.`, "retry")
+    }
+  }
+
+  #denied(): { ok: false, error: Failure } {
+    return refusal("denied", `This agent has no access to ${this.label}.`, "connect")
+  }
+}
+
+/** The names a tool's request can have. Nothing comes back for a tool that takes no request. */
+function fieldsOf({ inputSchema }: ProductTool): ReadonlySet<string> | undefined {
+  const parsed = requestFieldsSchema.safeParse(inputSchema)
+  return parsed.success ? new Set(Object.keys(parsed.data.properties.request.properties)) : undefined
+}
+
+function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"]): { ok: false, error: Failure } {
+  return { ok: false, error: { code, reason, recovery } }
+}

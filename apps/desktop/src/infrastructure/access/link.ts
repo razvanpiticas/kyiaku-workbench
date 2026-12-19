@@ -35,13 +35,30 @@ export class Link {
   readonly fetch: Fetch = async (url, init) => {
     const signal = init?.signal ? AbortSignal.any([init.signal, this.#signal]) : this.#signal
     try {
-      const response = await this.#fetch(url, { ...init, signal })
-      if (response.status >= SERVER_ERROR) this.#lost = true
-      return response
+      return await this.#send(url, { ...init, signal })
     } catch (error) {
       if (!signal.aborted) this.#lost = true
       throw error
     }
+  }
+
+  /** For requests whose answer still counts when nobody waits for the step any more. They have a time limit of their own. */
+  apart(milliseconds: number): Fetch {
+    const signal = AbortSignal.timeout(milliseconds)
+    return async (url, init) => {
+      try {
+        return await this.#send(url, { ...init, signal })
+      } catch (error) {
+        this.#lost = true
+        throw error
+      }
+    }
+  }
+
+  async #send(url: string | URL, init: RequestInit): Promise<Response> {
+    const response = await this.#fetch(url, init)
+    if (response.status >= SERVER_ERROR) this.#lost = true
+    return response
   }
 }
 

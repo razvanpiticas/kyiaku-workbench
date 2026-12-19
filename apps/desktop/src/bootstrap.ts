@@ -4,12 +4,14 @@ import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgents, createProfileTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
-import { PRODUCTS, type Fetch } from "@workbench/products"
+import { agentPage, PRODUCTS, type Fetch } from "@workbench/products"
 import { app, dialog, session as electronSession, shell, type BrowserWindow, type Session as ElectronSession } from "electron"
 
+import { Compare } from "./application/compare.ts"
+import { PageTools } from "./application/page-tools.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
@@ -18,6 +20,7 @@ import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { AccessTool } from "./infrastructure/access/access-tool.ts"
 import { BrowserSignIn } from "./infrastructure/access/browser-answer.ts"
+import { GrantedSource } from "./infrastructure/access/granted-source.ts"
 import { GrantStore } from "./infrastructure/access/grant-store.ts"
 import { LiveGrants } from "./infrastructure/access/live-grants.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
@@ -30,10 +33,13 @@ import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
 import { startProgram } from "./infrastructure/pty.ts"
+import { SessionLinks, type SessionServer } from "./infrastructure/session/session-links.ts"
 import { FileSettingsStore } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
+import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
 import { RealmMemberships } from "./infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "./infrastructure/views/realm-view.ts"
+import { Bridge } from "./presentation/bridge.ts"
 import { registerIpc, sendEvent } from "./presentation/ipc.ts"
 
 /** Publisher metadata and downloads stay apart from every product's browser storage. */
@@ -78,6 +84,7 @@ async function compose(): Promise<void> {
     neutralFolder,
     downloadFolder: join(data, "downloads"),
     version: app.getVersion(),
+    productServers: PRODUCTS.map(({ toolServer }) => toolServer),
   }
   await removeLeftDownloads(host.downloadFolder).catch((error: unknown) => {
     // An installer that outlived Workbench may still hold its file. The next start tries again.
@@ -131,24 +138,34 @@ async function compose(): Promise<void> {
         console.error(`setup ${action} ${tool} ${operationId} failed: ${safeCause(error)}`),
     },
   })
-  const session = new Session({
-    agents,
-    terminals,
-    preferences,
-    folder: sessionFolder,
-    publish: current => publish({ type: "session", session: current }),
-    observed: (profile, row) => setup.observe(profile, row),
-    log: { failure: ({ agent, error }) => console.error(`${agent} session failed: ${safeCause(error)}`) },
-  })
+  const views = new RealmViews(window, PRODUCTS)
   const realms = new RealmAccess({
     products: PRODUCTS.map(({ id, label }) => ({ id, label })),
-    views: new RealmViews(window, PRODUCTS),
+    views,
     memberships: new RealmMemberships(PRODUCTS),
     listener: {
       publish: state => publish({ type: "sites", ...state }),
       keep: products => preferences.keep(products),
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
+  })
+
+  const links = new SessionLinks({
+    folder: join(data, "sessions"),
+    program,
+    server: profile => serveSession(profile, { access, realms, views }),
+    failed: error => console.error(`a session link failed: ${safeCause(error)}`),
+  })
+  await links.clear()
+  const session = new Session({
+    agents,
+    terminals,
+    tools: links,
+    preferences,
+    folder: sessionFolder,
+    publish: current => publish({ type: "session", session: current }),
+    observed: (profile, row) => setup.observe(profile, row),
+    log: { failure: ({ agent, error }) => console.error(`${agent} session failed: ${safeCause(error)}`) },
   })
 
   registerIpc({
@@ -175,7 +192,10 @@ async function compose(): Promise<void> {
   })
   installApplicationMenu()
 
-  manageLifetime(window, () => Promise.all([setup.dispose(), session.dispose(), presence.dispose()]))
+  manageLifetime(window, async () => {
+    await Promise.all([setup.dispose(), session.dispose(), presence.dispose()])
+    await access.grants.settled()
+  })
   presence.watch()
   void presence.refresh()
   const restored = realms.restore(preferences.current.products)
@@ -196,6 +216,45 @@ function createAgentAccess(folder: string, network: ElectronSession): AgentAcces
     grants: new LiveGrants(store),
     fetch: (url, init) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),
     version: app.getVersion(),
+  }
+}
+
+interface SessionParts {
+  readonly access: AgentAccessLine
+  readonly realms: RealmAccess
+  readonly views: RealmViews
+}
+
+/** The tools of one session: the page the member sees, and the products its own agent has access to. */
+function serveSession(profile: Profile, { access, realms, views }: SessionParts): SessionServer {
+  const sources = PRODUCTS.flatMap(({ id, label, agentAccess, agentActions }) => agentAccess ? [new GrantedSource({
+    ...access,
+    product: { id, label, agentAccess, agentActions },
+    profile,
+    failed: (product, error) => console.error(`using ${product} for an agent failed: ${safeCause(error)}`),
+  })] : [])
+  const bridge = new Bridge({
+    version: access.version,
+    pages: new PageTools({
+      realms,
+      drivers: new SiteDebuggers(views),
+      findPage: webUrl => agentPage(PRODUCTS, webUrl),
+      log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
+    }),
+    compare: new Compare(sources),
+    failed: error => console.error(`a session's tools failed: ${safeCause(error)}`),
+  })
+  const unwatch = access.grants.watch(({ profile: { agent }, product }) => {
+    if (agent !== profile.agent) return
+    sources.find(source => source.product === product)?.forget()
+    bridge.toolsChanged()
+  })
+  return {
+    serve: caller => bridge.serve(caller),
+    close: () => {
+      unwatch()
+      return bridge.close()
+    },
   }
 }
 

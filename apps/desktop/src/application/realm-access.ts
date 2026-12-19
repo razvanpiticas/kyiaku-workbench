@@ -11,17 +11,24 @@ export interface ViewChange {
   readonly away?: boolean
   /** Present when a new page opened. */
   readonly landing?: Landing
+  /** The page on screen has unsaved changes and didn't make room for another one. */
+  readonly stayed?: true
 }
 
 export interface SiteViews {
-  /** Opens the product's own page in its isolated view and reports every change of state. */
-  open(product: string, onChange: (change: ViewChange) => void): void
+  /**
+   * Opens the product's own page in its isolated view and reports every change of state. `onHeld` hears true when a
+   * change that may be the member's was stopped, and false once one of the member's went through.
+   */
+  open(product: string, onChange: (change: ViewChange) => void, onHeld: (held: boolean) => void): void
   close(product: string): void
   /** Closes the view and removes everything its site keeps on this computer, the sign-in included. */
   forget(product: string): Promise<void>
   reload(product: string): void
   /** Opens the product's first page in the same view. */
   home(product: string): void
+  /** Opens another page of the product in the same view. */
+  visit(product: string, address: string): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
   place(bounds: Bounds | undefined): void
@@ -33,6 +40,13 @@ export type Standing = "signedIn" | "signedOut" | "refused"
 export interface Memberships {
   /** Rejects when the product can't be reached. */
   read(product: string): Promise<Standing>
+}
+
+/** Why a page stays although somebody wanted to open another one in its place. */
+export const UNSAVED_CHANGES: Failure = {
+  code: "invalid",
+  reason: "The page on screen has unsaved changes, so it stays open. The member has to save or discard them first.",
+  recovery: "review",
 }
 
 interface RealmState {
@@ -66,7 +80,13 @@ export class RealmAccess {
   readonly #checks = new Map<string, number>()
   /** Ends once the session of a refused account is gone. */
   readonly #forgetting = new Map<string, Promise<void>>()
+  /** Each waits for a state that a later change may bring. */
+  readonly #waiting = new Set<() => void>()
+  /** Products whose page refused to make room for another one, until somebody asks. */
+  readonly #stayed = new Set<string>()
   #active: string | undefined
+  /** False while the window covers the site with another screen. */
+  #placed = false
   #unsaved: string | undefined
 
   constructor(deps: RealmDependencies) {
@@ -81,6 +101,22 @@ export class RealmAccess {
       ...(this.#active !== undefined && { active: this.#active }),
       ...(this.#unsaved !== undefined && { unsaved: this.#unsaved }),
     }
+  }
+
+  /** The product whose page the member sees at this moment, once it confirmed the member and its page is there. */
+  get onScreen(): Product | undefined {
+    return this.#inSight("ready")
+  }
+
+  /** The product whose page the member would see now if it had loaded. */
+  get interrupted(): Product | undefined {
+    return this.#inSight("failed")
+  }
+
+  #inSight(load: Site["load"]): Product | undefined {
+    const site = this.#active === undefined ? undefined : this.#sites.get(this.#active)
+    if (!this.#placed || site?.access !== "member" || site.load !== load) return undefined
+    return this.products.find(({ id }) => id === site.product)
   }
 
   /** Brings back the products the member signed in to, each only after the product confirmed the member. */
@@ -143,8 +179,66 @@ export class RealmAccess {
     return { ok: true, value: site }
   }
 
+  /** Opens a page in the product's own tab, selects it and waits for the page. Only a product that the member uses has one. */
+  async visit(product: string, address: string, signal: AbortSignal): Promise<Result<Site>> {
+    if (this.#sites.get(product)?.access !== "member") return notOpen()
+    this.#stayed.delete(product)
+    // Whoever waits for the new page must not take the old one for it.
+    this.#change(product, { load: "loading" })
+    this.#deps.views.visit(product, address)
+    const selected = this.#select(product)
+    await this.settled(product, signal)
+    return this.takeStayed(product) ? { ok: false, error: UNSAVED_CHANGES } : selected
+  }
+
+  /** True once after the product's page refused to be left because of unsaved changes. */
+  takeStayed(product: string): boolean {
+    return this.#stayed.delete(product)
+  }
+
+  /** Resolves once the product's tab shows a page or says why it can't. */
+  settled(product: string, signal: AbortSignal): Promise<void> {
+    return this.#until(() => {
+      const site = this.#sites.get(product)
+      return site === undefined || (site.load !== "loading" && site.access !== "checking")
+    }, signal)
+  }
+
+  /** Resolves once the member sees this product's page. */
+  seen(product: string, signal: AbortSignal): Promise<void> {
+    return this.#until(() => this.onScreen?.id === product, signal)
+  }
+
   place(bounds: Bounds | undefined): void {
+    this.#placed = bounds !== undefined
     this.#deps.views.place(bounds)
+    this.#wake()
+  }
+
+  #until(reached: () => boolean, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(signal.reason)
+    if (reached()) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const end = () => {
+        this.#waiting.delete(check)
+        signal.removeEventListener("abort", abort)
+      }
+      const abort = () => {
+        end()
+        reject(signal.reason)
+      }
+      const check = () => {
+        if (!reached()) return
+        end()
+        resolve()
+      }
+      signal.addEventListener("abort", abort, { once: true })
+      this.#waiting.add(check)
+    })
+  }
+
+  #wake(): void {
+    for (const check of [...this.#waiting]) check()
   }
 
   #select(product: string): Result<Site> {
@@ -156,7 +250,7 @@ export class RealmAccess {
   }
 
   #openView(product: string): void {
-    this.#deps.views.open(product, change => this.#follow(product, change))
+    this.#deps.views.open(product, change => this.#follow(product, change), held => this.#hold(product, held))
   }
 
   /** Goes on only after the product itself answered that it admits the member. */
@@ -206,14 +300,26 @@ export class RealmAccess {
     return check
   }
 
-  #follow(product: string, { load, refused, landing, status, away }: ViewChange): void {
+  #follow(product: string, { load, refused, landing, status, away, stayed }: ViewChange): void {
     const site = this.#sites.get(product)
     if (!site) throw new Error(`${product} reported a page without a tab`)
+    if (stayed) this.#stayed.add(product)
     // The error of a page that opened all the same is on that page.
     const problem = load === "failed" ? { ...(status !== undefined && { status }), ...(away && { away }) } : {}
-    this.#sites.set(product, { product, access: site.access, load, ...(refused && { refused }), ...problem })
+    // A page may try to save while it is left, so what was held back then stays on record for the next page.
+    const held = load !== "loading" && site.held
+    this.#sites.set(product, { product, access: site.access, load, ...(refused && { refused }), ...(held && { held }), ...problem })
     if (landing) this.#land(product, site.access, landing, status)
     else this.#announce()
+  }
+
+  #hold(product: string, held: boolean): void {
+    const site = this.#sites.get(product)
+    if (!site) throw new Error(`${product} reported a change without a tab`)
+    if (held === (site.held ?? false)) return
+    const { held: _held, ...rest } = site
+    this.#sites.set(product, { ...rest, ...(held && { held }) })
+    this.#announce()
   }
 
   #land(product: string, access: Site["access"], landing: Landing, status: number | undefined): void {
@@ -317,6 +423,7 @@ export class RealmAccess {
     const visible = active?.access === "member" || active?.access === "signIn"
     this.#deps.views.show(visible ? active.product : undefined)
     this.#deps.listener.publish(this.state)
+    this.#wake()
   }
 }
 

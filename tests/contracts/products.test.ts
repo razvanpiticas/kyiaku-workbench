@@ -1,4 +1,4 @@
-import { checkAgentAccess, PRODUCTS, readRoutines, renewGrant, requestGrant } from "@workbench/products"
+import { callTool, checkAgentAccess, listTools, PRODUCTS, readProjects, readRoutines, renewGrant, requestGrant } from "@workbench/products"
 import { expect, test } from "vitest"
 
 import { ProductRealm } from "../fixtures/product-realm.ts"
@@ -11,12 +11,13 @@ function realm(id: string) {
   if (!access) throw new Error(`${id} gives agents no access`)
   const check = (accessToken: string) =>
     checkAgentAccess(access, { accessToken, version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
-  const routines = () => readRoutines(access, { accessToken: "token", version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
+  const routines = () => readRoutines(access, options())
   const connect = async (answer: Record<string, string> = {}) => {
     const request = await requestGrant(access, { again: false, fetch: fake.fetch })
     return request.finish(new URLSearchParams({ code: "code", state: request.state, iss: access.issuer, ...answer }))
   }
-  return { fake, access, check, connect, routines }
+  const options = () => ({ accessToken: "token", version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
+  return { fake, product: { agentAccess: access, agentActions: fake.product.agentActions }, access, check, connect, routines, options }
 }
 
 test("agents get access to Mentat and Fuseki only", () => {
@@ -108,4 +109,37 @@ test.each(PRODUCTS_FOR_AGENTS)("%s: a refused or failed read never looks like an
   await expect(routines()).rejects.toThrow("list_routines answered UPSTREAM_UNAVAILABLE")
   fake.agent = "noOrganisation"
   expect(await routines()).toBe("denied")
+})
+
+test.each(PRODUCTS_FOR_AGENTS)("%s: an agent is offered the reads and changes on the list, and no tool that the product added since", async id => {
+  const { fake, product, options } = realm(id)
+  const tools = await listTools(product, options())
+  if (tools === "denied") throw new Error("Denied")
+  const mentat = id === "mentat"
+  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual([fake.change])
+  expect(tools.filter(({ reads }) => reads).map(({ name }) => name).sort()).toEqual([
+    ...mentat ? ["get_history"] : [], "get_insight", "get_work_item", ...mentat ? ["list_portfolios"] : [], "list_projects", "list_routines", "list_work_items", "server_info",
+  ])
+  for (const name of ["delete_entry", "delete_work_item", "close_sprint", "create_routine", "purge", "get_access_token"]) {
+    const tool = { name, description: "", inputSchema: {}, reads: true }
+    expect(() => callTool(product, tool, {}, options())).toThrow("isn't for agents")
+  }
+  expect(fake.calls.flatMap(({ tool }) => tool ?? [])).toEqual([])
+})
+
+test.each(PRODUCTS_FOR_AGENTS)("%s: an answer, the product's own refusal and a denial stay apart", async id => {
+  const { fake, product, access, options } = realm(id)
+  fake.projects = [{ id: "ONE", name: "One", records: ["first"] }, { id: "TWO", name: "Two", records: ["hidden"], forbidden: true }]
+  const tool = { name: "list_work_items", description: "", inputSchema: {}, reads: true }
+  const read = (project: string) => callTool(product, tool, { request: { [access.projectField]: project } }, options())
+  expect(await read("ONE")).toEqual({ refused: false, answer: { records: ["first"] } })
+  expect(await read("NONE")).toMatchObject({ refused: true, answer: { code: "CONFLICT" } })
+  expect(await read("TWO")).toBe("denied")
+  for (const agent of ["noPermission", "forbidden", "noOrganisation"] as const) {
+    fake.agent = agent
+    expect(await read("ONE")).toBe("denied")
+    expect(await readProjects(access, options())).toBe("denied")
+  }
+  fake.agent = "noPermission"
+  expect(await listTools(product, options())).toBe("denied")
 })

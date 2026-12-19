@@ -1,0 +1,44 @@
+import { once } from "node:events"
+import { createReadStream } from "node:fs"
+import { connect, type Socket } from "node:net"
+
+import { SESSION_PROTOCOL, SESSION_VARIABLE, sessionChallengeSchema } from "@workbench/contracts"
+import { ANSWER_TIMEOUT_MS, createNonce, isProven, prove, receive, send } from "@workbench/helper/conversation"
+
+import { ATTACH } from "./session-gate.ts"
+
+/**
+ * The program an agent starts as its tool server. It proves to the window that it belongs to the running session, and then
+ * only passes bytes on. It ends with the agent or with the session, whichever comes first.
+ */
+export async function relaySession(address: string | undefined): Promise<void> {
+  const secret = process.env[SESSION_VARIABLE]
+  if (address === undefined || !secret) throw new Error("This program belongs to an agent that Workbench started")
+  const socket = connect(address)
+  const limit = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
+  const giveUp = () => socket.destroy()
+  limit.addEventListener("abort", giveUp, { once: true })
+  try {
+    await once(socket, "connect")
+    await introduce(socket, secret)
+  } catch {
+    throw new Error("The Workbench session of this agent has ended")
+  } finally {
+    limit.removeEventListener("abort", giveUp)
+  }
+  // Electron replaces the standard input of a Windows program with an empty one. The real one is still there.
+  createReadStream("", { fd: 0 }).pipe(socket)
+  socket.pipe(process.stdout)
+  await once(socket, "close")
+}
+
+async function introduce(socket: Socket, secret: string): Promise<void> {
+  const next = receive(socket)
+  const nonce = createNonce()
+  await send(socket, { protocol: SESSION_PROTOCOL, nonce })
+  const challenge = sessionChallengeSchema.parse(await next())
+  const nonces = { desktop: challenge.nonce, other: nonce }
+  // Nothing from the agent may reach a program that only pretends to be the window.
+  if (!isProven(challenge.proof, secret, "desktop", nonces, ATTACH)) throw new Error("Nobody trustworthy answered")
+  await send(socket, { proof: prove(secret, "session", nonces, ATTACH) })
+}

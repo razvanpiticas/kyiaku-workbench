@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -14,11 +15,26 @@ export interface FakeAgent {
   readonly background?: boolean
   /** False for a Codex without `codex app-server`. */
   readonly appServer?: boolean
+  /** A copy of the real program, which then runs the session and lists its tool servers. Everything else, the sign-in included, stays made up. */
+  readonly real?: string
+  /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. */
+  readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>> }[]
   /** Requests `codex app-server` never answers. */
   readonly ignores?: readonly string[]
 }
 
 type Command = "claude" | "codex"
+
+/** An answer as the agent got it. */
+export interface ToolReply {
+  readonly content?: readonly { readonly type: string, readonly text?: string, readonly data?: string, readonly mimeType?: string }[]
+  readonly isError?: boolean
+  readonly tools?: readonly { readonly name: string, readonly description?: string }[]
+  /** Every tool server a real agent knows in this session. */
+  readonly servers?: readonly { readonly name: string, readonly status?: string, readonly runtimeStatus?: string | null, readonly tools?: number }[]
+  /** The tools could no longer be reached. */
+  readonly failed?: string
+}
 
 const windows = process.platform === "win32"
 const FAKE = join(import.meta.dirname, "fake-agent.mjs")
@@ -90,6 +106,27 @@ export class Computer {
   /** The process of the last interactive session. */
   async session(command: Command): Promise<number> {
     return Number(await readFile(`${this.#state(command)}.session`, "utf8"))
+  }
+
+  /** Lets the running agent use one of its session's tools, the way a model would. Without a tool it lists them. */
+  async ask(command: Command, tool?: string, input: object = {}): Promise<ToolReply> {
+    const id = randomUUID()
+    const answer = `${this.#state(command)}.answer-${id}`
+    const draft = `${this.#state(command)}.draft-${id}`
+    await writeFile(draft, JSON.stringify({ tool, input }))
+    await rename(draft, `${this.#state(command)}.ask-${id}`)
+    const until = Date.now() + 60_000
+    while (!existsSync(answer)) {
+      if (Date.now() > until) throw new Error(`${tool ?? "The list of tools"} got no answer`)
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    return JSON.parse(await readFile(answer, "utf8")) as ToolReply
+  }
+
+  /** How the running agent was told to reach its session's tools, and what else the session turned off. */
+  async link(command: Command): Promise<{ args: string[], secret: string, settings: Record<string, unknown> }> {
+    const server = JSON.parse(await readFile(`${this.#state(command)}.server`, "utf8")) as { args: string[], secret: string }
+    return { ...server, settings: JSON.parse(await readFile(`${this.#state(command)}.settings`, "utf8")) as Record<string, unknown> }
   }
 
   async calls(command: Command): Promise<string[]> {

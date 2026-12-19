@@ -1,5 +1,7 @@
 export * from "./device.ts"
 export * from "./helper.ts"
+export * from "./page-actions.ts"
 export * from "./release.ts"
+export * from "./session-bridge.ts"
 export * from "./setup.ts"
 export * from "./workspace.ts"

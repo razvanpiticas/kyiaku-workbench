@@ -1,9 +1,10 @@
 import type { Bounds } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
-import { session, WebContentsView, type BrowserWindow, type Session } from "electron"
+import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
 import type { SiteViews, ViewChange } from "../../application/realm-access.ts"
 import { leaveFullscreenOnEscape } from "../fullscreen.ts"
+import { RequestGuard } from "./request-guard.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
 const ERR_ABORTED = -3
@@ -19,12 +20,19 @@ type Listener = (change: ViewChange) => void
 interface OpenView {
   readonly product: ProductDescriptor
   readonly view: WebContentsView
+  readonly guard: RequestGuard
   /** The last page of the product that was asked for, so a reload can ask again for one that never came. */
   page: URL
   /** False until the first page is there, and after a failed load, so the trusted window can explain. */
   hasPage: boolean
   /** Runs while a page is awaited. */
   wait: NodeJS.Timeout | undefined
+}
+
+export interface SitePage {
+  readonly product: ProductDescriptor
+  readonly contents: WebContents
+  readonly guard: RequestGuard
 }
 
 /** Product sites in separate sandboxed views. Nothing from Workbench runs inside them. */
@@ -40,7 +48,7 @@ export class RealmViews implements SiteViews {
     this.#products = products
   }
 
-  open(id: string, onChange: Listener): void {
+  open(id: string, onChange: Listener, onHeld: (held: boolean) => void): void {
     const product = this.#products.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
     this.close(id)
@@ -54,7 +62,11 @@ export class RealmViews implements SiteViews {
     })
     denyPermissions(view.webContents.session)
     leaveFullscreenOnEscape(this.#window, view.webContents)
-    const entry: OpenView = { product, view, page: new URL(product.home), hasPage: false, wait: undefined }
+    const guard = new RequestGuard(product, view.webContents, held => {
+      // The site's own background work can outlive its view.
+      if (this.#views.get(id)?.guard === guard) onHeld(held)
+    })
+    const entry: OpenView = { product, view, guard, page: new URL(product.home), hasPage: false, wait: undefined }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
     view.setVisible(false)
@@ -81,7 +93,8 @@ export class RealmViews implements SiteViews {
   reload(id: string): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
-    const { product, hasPage, view: { webContents } } = entry
+    const { product, hasPage, guard, view: { webContents } } = entry
+    guard.memberOpens()
     // A page that answered a form, like a refused password, can't be asked for again. Chromium would wait for a
     // confirmation that Electron never shows.
     if (hasPage && !isSignIn(product, new URL(webContents.getURL()))) webContents.reload()
@@ -91,8 +104,23 @@ export class RealmViews implements SiteViews {
   home(id: string): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
+    entry.guard.memberOpens()
     entry.page = new URL(entry.product.home)
     load(entry)
+  }
+
+  visit(id: string, address: string): void {
+    const entry = this.#views.get(id)
+    if (!entry) throw new Error(`${id} has no open view`)
+    entry.guard.agentOpens()
+    entry.page = new URL(address)
+    load(entry)
+  }
+
+  /** The open page of a product, for the tools that work on it. */
+  page(id: string): SitePage | undefined {
+    const entry = this.#views.get(id)
+    return entry && { product: entry.product, contents: entry.view.webContents, guard: entry.guard }
   }
 
   show(id: string | undefined): void {
@@ -167,6 +195,11 @@ export class RealmViews implements SiteViews {
         webContents.stop()
       }, PAGE_WAIT_MS)
       change({ load: "loading" })
+    })
+    // Electron asks nobody and keeps the page, and no navigation ever starts.
+    webContents.on("will-prevent-unload", () => {
+      entry.page = new URL(webContents.getURL())
+      change({ load: "ready", stayed: true })
     })
     webContents.on("did-navigate", (_event, _address, code) => {
       if (code < ERROR) return

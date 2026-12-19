@@ -1,5 +1,6 @@
 import type { ProductDescriptor } from "../descriptor.ts"
 import { fusekiAccess } from "./access.ts"
+import { fusekiActions } from "./agent-actions.ts"
 
 export const fuseki: ProductDescriptor = {
   id: "fuseki",
@@ -9,5 +10,7 @@ export const fuseki: ProductDescriptor = {
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/fuseki/" },
   session: "https://fuseki.dev/api/auth/session",
   membership: "https://gateway.fuseki.dev/tenancy/me",
+  toolServer: "https://mcp.fuseki.dev",
   agentAccess: fusekiAccess,
+  agentActions: fusekiActions,
 }

@@ -20,7 +20,7 @@ const AT_ONCE = 6
 
 /** Every routine this account can see. It only reads. */
 export function readRoutines({ endpoint, routines }: AgentAccess, options: ToolOptions): Promise<ProductRoutine[] | "denied"> {
-  return withTools(endpoint, options, routines)
+  return withTools(endpoint, options, ({ call }) => routines(call))
 }
 
 /** An answer that is a bare list. Over older versions of the protocol, which allow only objects, the servers wrap it. */
