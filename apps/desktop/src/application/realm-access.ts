@@ -6,6 +6,9 @@ export type Landing = "content" | "public" | "signIn" | "noAccess"
 export interface ViewChange {
   readonly load: Site["load"]
   readonly refused?: NonNullable<Site["refused"]>
+  /** The HTTP error the page came with. */
+  readonly status?: number
+  readonly away?: boolean
   /** Present when a new page opened. */
   readonly landing?: Landing
 }
@@ -17,6 +20,8 @@ export interface SiteViews {
   /** Closes the view and removes everything its site keeps on this computer, the sign-in included. */
   forget(product: string): Promise<void>
   reload(product: string): void
+  /** Opens the product's first page in the same view. */
+  home(product: string): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
   place(bounds: Bounds | undefined): void
@@ -87,7 +92,7 @@ export class RealmAccess {
     }
     this.#active = products[0]
     this.#announce()
-    await Promise.all(products.map(product => this.#admit(product, () => this.#openView(product))))
+    await Promise.all(products.map(product => this.#admit(product, () => this.#openView(product), () => this.#end(product))))
   }
 
   /** Shows the product's own sign-in, or its first page when the member is already signed in. */
@@ -115,12 +120,26 @@ export class RealmAccess {
   reload(product: string): Result<Site> {
     const site = this.#sites.get(product)
     if (!site || site.access === "ended" || site.access === "denied") return notOpen()
-    if (site.access === "checking") {
-      this.#change(product, { load: "loading" })
-      void this.#admit(product, () => this.#openView(product))
-    } else {
+    if (site.access !== "checking") {
       this.#deps.views.reload(product)
+    } else if (this.#kept.has(product)) {
+      this.#change(product, { load: "loading" })
+      void this.#admit(product, () => this.#openView(product), () => this.#end(product))
+    } else {
+      // Nobody is confirmed yet, so the product decides again whether it opens its sign-in.
+      this.#startCheck(product)
+      this.#change(product, { load: "loading" })
+      this.#openView(product)
     }
+    return { ok: true, value: site }
+  }
+
+  /** The way out of a page that keeps failing. */
+  home(product: string): Result<Site> {
+    const site = this.#sites.get(product)
+    // An unconfirmed product starts with its first page anyway.
+    if (!site || site.access === "ended" || site.access === "denied" || site.access === "checking") return this.reload(product)
+    this.#deps.views.home(product)
     return { ok: true, value: site }
   }
 
@@ -141,20 +160,19 @@ export class RealmAccess {
   }
 
   /** Goes on only after the product itself answered that it admits the member. */
-  async #admit(product: string, proceed: () => void): Promise<void> {
+  async #admit(product: string, proceed: () => void, signedOut: () => void, status?: number): Promise<void> {
     const standing = await this.#ask(product)
     switch (standing) {
       case undefined:
         return
       case "unknown":
-        this.#closeView(product)
-        this.#change(product, { load: "failed" })
+        this.#fail(product, status)
         return
       case "signedIn":
         proceed()
         return
       case "signedOut":
-        this.#end(product)
+        signedOut()
         return
       case "refused":
         this.#deny(product)
@@ -188,16 +206,17 @@ export class RealmAccess {
     return check
   }
 
-  #follow(product: string, { load, refused, landing }: ViewChange): void {
+  #follow(product: string, { load, refused, landing, status, away }: ViewChange): void {
     const site = this.#sites.get(product)
     if (!site) throw new Error(`${product} reported a page without a tab`)
-    const { refused: _, ...rest } = site
-    this.#sites.set(product, { ...rest, load, ...(refused && { refused }) })
-    if (landing) this.#land(product, site.access, landing)
+    // The error of a page that opened all the same is on that page.
+    const problem = load === "failed" ? { ...(status !== undefined && { status }), ...(away && { away }) } : {}
+    this.#sites.set(product, { product, access: site.access, load, ...(refused && { refused }), ...problem })
+    if (landing) this.#land(product, site.access, landing, status)
     else this.#announce()
   }
 
-  #land(product: string, access: Site["access"], landing: Landing): void {
+  #land(product: string, access: Site["access"], landing: Landing, status: number | undefined): void {
     // Whatever is still being asked was about the page before this one.
     this.#startCheck(product)
     const restoring = access === "checking" && this.#kept.has(product)
@@ -212,7 +231,12 @@ export class RealmAccess {
         }
         // The site may still open for an account that was removed, so its page waits for the product's answer.
         this.#change(product, { access: "checking" })
-        void this.#admit(product, () => this.#welcome(product))
+        void this.#admit(product, () => this.#welcome(product), () => {
+          if (restoring) this.#end(product)
+          // The product answered a stranger with an error in place of its sign-in. No session ended.
+          else if (status !== undefined) this.#fail(product, status)
+          else this.#change(product, { access: "signIn" })
+        }, status)
         return
       case "public":
         this.#change(product, { access: open })
@@ -241,6 +265,12 @@ export class RealmAccess {
       void this.#save()
     }
     this.#change(product, { access: "member" })
+  }
+
+  /** Nothing can be shown. Reload asks again. */
+  #fail(product: string, status: number | undefined): void {
+    this.#closeView(product)
+    this.#change(product, { load: "failed", ...(status !== undefined && { status }) })
   }
 
   /** The kept sign-in no longer works. The tab stays and offers a new one. */
@@ -273,10 +303,12 @@ export class RealmAccess {
     this.#announce()
   }
 
-  #change(product: string, change: Partial<Pick<Site, "access" | "load">>): void {
+  #change(product: string, change: Partial<Pick<Site, "access" | "load" | "status">>): void {
     const site = this.#sites.get(product)
     if (!site) throw new Error(`${product} changed without a tab`)
-    this.#sites.set(product, { ...site, ...change })
+    // What failed before says nothing about another load.
+    const { status: _status, away: _away, ...rest } = site
+    this.#sites.set(product, { ...(change.load === undefined ? site : rest), ...change })
     this.#announce()
   }
 

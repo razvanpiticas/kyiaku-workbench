@@ -7,6 +7,8 @@ import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
 const ERR_ABORTED = -3
+/** Statuses from here on mean that the server refused or failed. The page that comes with one may be the product's own. */
+const ERROR = 400
 /** Statuses from here on mean that the server failed. Its page, if it sent one, isn't the product's. */
 const SERVER_ERROR = 500
 /** A page that shows nothing by then counts as interrupted. */
@@ -86,6 +88,13 @@ export class RealmViews implements SiteViews {
     else load(entry)
   }
 
+  home(id: string): void {
+    const entry = this.#views.get(id)
+    if (!entry) throw new Error(`${id} has no open view`)
+    entry.page = new URL(entry.product.home)
+    load(entry)
+  }
+
   show(id: string | undefined): void {
     this.#shown = id
     this.#arrange()
@@ -128,22 +137,28 @@ export class RealmViews implements SiteViews {
     }
     // Chromium finishes loading its own error page too, and that must not look like the site.
     let failed = false
-    const fail = () => {
+    const fail = (status?: number) => {
       failed = true
       awaiting = false
-      change({ load: "failed" })
+      change({ load: "failed", away: isAway(entry), ...(status !== undefined && { status }) })
     }
+    /** The error that came with the page on screen. */
+    let status: number | undefined
     const land = (address: string) => {
       const landing = landingOf(product, new URL(address))
-      // The site is still working out where the member belongs.
-      if (landing === "passing") return
+      if (landing === "passing") {
+        // The site is still working out where the member belongs, unless that step itself was refused.
+        if (status !== undefined) fail(status)
+        return
+      }
       if (landing === "content") void webContents.session.cookies.flushStore()
-      change({ load: "ready", landing })
+      change({ load: "ready", landing, ...(status !== undefined && { status }) })
     }
 
     webContents.on("did-start-navigation", details => {
       if (!details.isMainFrame || details.isSameDocument) return
       failed = false
+      status = undefined
       awaiting = true
       follow(details.url)
       clearTimeout(entry.wait)
@@ -153,9 +168,11 @@ export class RealmViews implements SiteViews {
       }, PAGE_WAIT_MS)
       change({ load: "loading" })
     })
-    webContents.on("did-navigate", (_event, _address, status) => {
-      if (status < SERVER_ERROR) return
-      fail()
+    webContents.on("did-navigate", (_event, _address, code) => {
+      if (code < ERROR) return
+      status = code
+      if (code < SERVER_ERROR) return
+      fail(code)
       webContents.stop()
     })
     webContents.on("dom-ready", () => {
@@ -166,6 +183,7 @@ export class RealmViews implements SiteViews {
       if (!isMainFrame || failed) return
       const from = landingOf(product, entry.page)
       follow(address)
+      status = undefined
       if (landingOf(product, entry.page) !== from) land(address)
     })
     webContents.on("did-fail-load", (_event, code, _description, _address, isMainFrame) => {
@@ -175,7 +193,7 @@ export class RealmViews implements SiteViews {
       // A download ends the navigation without a word and leaves the page that was there.
       if (awaiting && !webContents.isLoadingMainFrame()) change({ load: entry.hasPage ? "ready" : "failed" })
     })
-    webContents.on("render-process-gone", fail)
+    webContents.on("render-process-gone", () => fail())
     webContents.on("will-navigate", details => {
       if (mayOpen(product, details.url) && providerOf(product, details.url) === undefined) return
       details.preventDefault()
@@ -194,6 +212,12 @@ export class RealmViews implements SiteViews {
       return { action: "deny" }
     })
   }
+}
+
+/** True when the first page is another one than the page that was asked for. A sign-in starts there anyway. */
+function isAway({ product, page }: OpenView): boolean {
+  const landing = landingOf(product, page)
+  return landing !== "signIn" && landing !== "passing" && page.href !== new URL(product.home).href
 }
 
 /** The only browser storage a product's site can reach. */

@@ -36,6 +36,10 @@ export const siteSchema = z.strictObject({
    */
   access: z.enum(["checking", "signIn", "member", "ended", "denied"]),
   load: z.enum(["loading", "ready", "failed"]),
+  /** The HTTP error the product answered with in place of its page. A failed load without one lost its connection. */
+  status: z.int().min(400).max(599).optional(),
+  /** The page that failed isn't the product's first one, so that one may still open. */
+  away: z.boolean().optional(),
   /** The last page the view refused to open, by its host or its provider's name. Mail links and blank pages have neither. */
   refused: z.strictObject({ name: z.string().min(1).optional(), signingIn: z.boolean() }).optional(),
 })
@@ -98,6 +102,7 @@ export const CHANNEL = {
   signIn: "workbench:sign-in",
   open: "workbench:open",
   reload: "workbench:reload",
+  home: "workbench:home",
   browse: "workbench:browse",
   place: "workbench:place",
   ready: "workbench:ready",
@@ -117,6 +122,8 @@ export interface WorkbenchBridge {
   signIn(product: string): Promise<Result<Site>>
   open(product: string): Promise<Result<Site>>
   reload(product: string): Promise<Result<Site>>
+  /** Leaves the page for the product's first one. */
+  home(product: string): Promise<Result<Site>>
   /** Opens the product in the member's own browser. */
   browse(product: string): Promise<void>
   place(bounds: Bounds | null): Promise<void>

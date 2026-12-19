@@ -46,6 +46,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
+  handle(CHANNEL.home, productIdSchema, product => realms.home(product))
   handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
   handle(CHANNEL.ready, nothing, () => {

@@ -13,6 +13,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     close: vi.fn<SiteViews["close"]>(),
     forget: vi.fn<SiteViews["forget"]>(() => Promise.resolve()),
     reload: vi.fn<SiteViews["reload"]>(),
+    home: vi.fn<SiteViews["home"]>(),
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
   }
@@ -288,4 +289,56 @@ test("unknown products and tabs that aren't open are refused", async () => {
   expect(access.reload("mentat")).toMatchObject({ ok: false })
   expect(views.open).not.toHaveBeenCalled()
   expect(views.reload).not.toHaveBeenCalled()
+})
+
+test("a page that keeps failing can be left for the product's first one", async () => {
+  const { access, views, change, site } = realms()
+  expect(access.home("mentat")).toMatchObject({ ok: false })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  change("mentat", { load: "failed", status: 500, away: true })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "failed", status: 500, away: true })
+  expect(access.home("mentat")).toMatchObject({ ok: true })
+  expect(views.home).toHaveBeenCalledExactlyOnceWith("mentat")
+  change("mentat", { load: "loading" })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "loading" })
+})
+
+test("an error in place of the first page is named, and never ends a session that never began", async () => {
+  const { access, views, change, site } = realms({ mentat: "signedOut" })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content", status: 429 })
+  await settled()
+  expect(site("mentat")).toEqual({ product: "mentat", access: "checking", load: "failed", status: 429 })
+  expect(views.close).toHaveBeenCalledWith("mentat")
+
+  // Reload and the way home both let the product decide again, with nothing asked about a session.
+  access.reload("mentat")
+  expect(site("mentat")).toEqual({ product: "mentat", access: "checking", load: "loading" })
+  expect(views.open).toHaveBeenCalledTimes(2)
+  access.home("mentat")
+  expect(views.open).toHaveBeenCalledTimes(3)
+  expect(views.home).not.toHaveBeenCalled()
+  await settled()
+  change("mentat", { load: "ready", landing: "signIn" })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "signIn", load: "ready" })
+})
+
+test("a first page that comes although nobody is signed in is shown as the product sent it", async () => {
+  const { access, change, shown, site } = realms({ mentat: "signedOut" })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  expect(site("mentat")).toEqual({ product: "mentat", access: "signIn", load: "ready" })
+  expect(shown()).toBe("mentat")
+})
+
+test("a kept sign-in that ended still says so, whatever error the page came with", async () => {
+  const { access, change, site, standings } = realms()
+  await access.restore(["mentat"])
+  standings["mentat"] = "signedOut"
+  change("mentat", { load: "ready", landing: "content", status: 429 })
+  await settled()
+  expect(site("mentat")).toEqual({ product: "mentat", access: "ended", load: "ready" })
 })

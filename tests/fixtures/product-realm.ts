@@ -62,8 +62,9 @@ export class ProductRealm {
   brokenTool: string | undefined
   /** Body of every page under /dashboard. */
   page = "<h1>Product page</h1>"
-  /** Requests whose address matches get a server error with a page of its own. */
+  /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
+  brokenStatus = 503
   readonly calls: Call[] = []
   /** Refresh tokens handed out so far. Only the latest one works. */
   #tokens = 0
@@ -86,7 +87,7 @@ export class ProductRealm {
     const { origin, identity, session, membership, agentAccess } = this.product
     if (address === agentAccess?.endpoint) return this.#mcp(method, address, body)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
-    if (this.broken?.test(address)) return { ...html("<h1>503 Service Unavailable</h1>"), status: 503 }
+    if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
     if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: "site-token" })
     if (address === membership) return this.#membership()
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url, body)

@@ -12,6 +12,7 @@ const bridge: WorkbenchBridge = {
   signIn: product => ipcRenderer.invoke(CHANNEL.signIn, product),
   open: product => ipcRenderer.invoke(CHANNEL.open, product),
   reload: product => ipcRenderer.invoke(CHANNEL.reload, product),
+  home: product => ipcRenderer.invoke(CHANNEL.home, product),
   browse: product => ipcRenderer.invoke(CHANNEL.browse, product),
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
   subscribe: listener => {

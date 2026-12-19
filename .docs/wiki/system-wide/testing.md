@@ -56,7 +56,7 @@ They need Microsoft Edge, which plays the member's own browser with an empty pro
 
 - A successful installation is proven only in the container. The Windows and macOS signature checks of a finished download have no end-to-end run.
 - A revoked membership and a refused agent are proven only with `ProductRealm`. The test logins can't lose their access. The live test replaces Mentat's membership answer to prove that the real site then asks for a new sign-in.
-- Server errors are proven only with `ProductRealm`.
+- Error pages are proven only with `ProductRealm`.
 - The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
 - macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent is checked.
 - No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.

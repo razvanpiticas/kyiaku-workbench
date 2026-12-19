@@ -104,8 +104,11 @@ function SitePane({ site, label, unsaved }: SitePaneProps) {
       {loading && <p role="status">Loading {label}…</p>}
       {site.load === "failed" && !site.refused && <div role="alert">
         <h1>Couldn’t load {label}</h1>
-        <p>The connection was interrupted. Try loading the page again.</p>
-        <button type="button" className="outlined" onClick={() => void window.workbench.reload(site.product)}>Reload</button>
+        <p>{site.status === undefined ? "The connection was interrupted." : `${label} answered with error ${site.status}.`} Try loading the page again.</p>
+        <div className="ways">
+          <button type="button" className="outlined" onClick={() => void window.workbench.reload(site.product)}>Reload</button>
+          {site.away && <button type="button" className="outlined" onClick={() => void window.workbench.home(site.product)}>Go to home page</button>}
+        </div>
       </div>}
     </SiteSlot>
   </div>

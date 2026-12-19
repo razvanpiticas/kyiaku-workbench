@@ -145,3 +145,78 @@ test("#29 Reload website starts a sign-in over after a refused password", async 
   await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
   expect(products.mentat.calls.filter(({ method }) => method === "POST")).toHaveLength(1)
 })
+
+test("#29 a page that stays broken leads back to the product's home page", async ({ products, start }) => {
+  products.fuseki.member = "member"
+  products.fuseki.page = "<h1>Product page</h1><a href='/dashboard/items/FUS-1'>Item</a>"
+  products.fuseki.broken = /items/
+  products.fuseki.brokenStatus = 500
+  const { app, window } = await start()
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
+  const failed = window.getByRole("heading", { name: "Couldn’t load Fuseki" })
+  await expect(failed).toBeVisible()
+  await expect(window.getByText("Fuseki answered with error 500. Try loading the page again.")).toBeVisible()
+  const asked = () => products.fuseki.calls.filter(({ url }) => url.endsWith("/items/FUS-1")).length
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect.poll(asked).toBe(2)
+  await expect(failed).toBeVisible()
+  await window.screenshot({ path: "artifacts/screens/reload-home.png" })
+
+  await window.getByRole("button", { name: "Go to home page" }).click()
+  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
+  await expect(failed).toBeHidden()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  expect(asked()).toBe(2)
+
+  // With the home page broken too, it would only repeat Reload.
+  products.fuseki.broken = /dashboard/
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await expect(failed).toBeVisible()
+  await expect(window.getByRole("button", { name: "Go to home page" })).toHaveCount(0)
+})
+
+for (const [where, broken] of [["the first page", /\/dashboard/], ["the way to the sign-in", /\/login/], ["every address", /mentat/]] as const) {
+  test(`#12 #29 an error on ${where} is named to somebody who never signed in, and never called an ended session`, async ({ computer, products, start }) => {
+    products.mentat.broken = broken
+    products.mentat.brokenStatus = 429
+    const { app, window } = await start()
+    await products.serve(app, "mentat")
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+    await expect(window.getByRole("heading", { name: "Couldn’t load Mentat" })).toBeVisible()
+    await expect(window.getByText("Mentat answered with error 429. Try loading the page again.")).toBeVisible()
+    await expect(window.getByText("Your Mentat session ended.")).toHaveCount(0)
+    await window.screenshot({ path: "artifacts/screens/reload-refused-first-page.png" })
+    expect((await views(app)).filter(({ visible }) => visible)).toEqual([])
+    expect(await computer.settings()).toMatchObject({ products: [] })
+    await window.getByRole("button", { name: "Reload", exact: true }).click()
+    await expect(window.getByText("Mentat answered with error 429. Try loading the page again.")).toBeVisible()
+
+    products.mentat.broken = undefined
+    await window.getByRole("button", { name: "Reload", exact: true }).click()
+    await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
+    await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+    await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+    await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  })
+}
+
+test("#28 an error page that the site shows a signed-in member stays on screen", async ({ products, start }) => {
+  products.fuseki.member = "member"
+  products.fuseki.page = "<h1>Product page</h1><a href='/dashboard/items/FUS-1'>Item</a>"
+  products.fuseki.broken = /items/
+  products.fuseki.brokenStatus = 404
+  const { app, window } = await start()
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
+  await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Error 404")
+  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+})
