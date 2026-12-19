@@ -1,29 +1,28 @@
-import { REVEAL, type Receipt } from "@workbench/contracts"
+import { REVEAL, type LatestOpening, type Receipt } from "@workbench/contracts"
 import { Check } from "lucide-react"
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { useEffect, useRef, type RefObject } from "react"
 
 import { keepInView } from "./keep-in-view.ts"
 
 interface ReceiptsProps {
   readonly receipts: readonly Receipt[]
+  readonly latest: LatestOpening | undefined
   /** The receipt whose record is outlined. Its title is where the line starts. */
   readonly traced: string | undefined
   readonly source: RefObject<HTMLSpanElement | null>
 }
 
 /** What the session's agent saved, as the products confirmed it. Nothing here comes from the terminal. */
-export function Receipts({ receipts, traced, source }: ReceiptsProps) {
+export function Receipts({ receipts, latest, traced, source }: ReceiptsProps) {
   const list = useRef<HTMLOListElement>(null)
-  const opening = receipts.find(({ reveal }) => reveal === REVEAL.opening)?.operationId
-  const [last, setLast] = useState({ opening, latest: opening, turn: 0 })
-  if (opening !== last.opening) setLast(opening === undefined ? { ...last, opening } : { opening, latest: opening, turn: last.turn + 1 })
-  const shown = receipts.find(({ operationId }) => operationId === last.latest) ?? receipts.at(-1)
+  const shown = receipts.find(({ operationId }) => operationId === latest?.operationId) ?? receipts.at(-1)
   // Each opening brings its result into view once. What happens to the result afterwards doesn't.
   useEffect(() => {
     const item = list.current?.querySelector<HTMLElement>(`[data-operation="${shown?.operationId}"]`)
     const title = item?.querySelector<HTMLElement>("button span")
-    return list.current && item && title ? keepInView(list.current, item, title) : undefined
-  }, [shown?.operationId, last.turn])
+    // A record that can't be seen in place has its explanation below the title, and no line that starts there.
+    return list.current && item && title ? keepInView(list.current, item, () => item.querySelector<HTMLElement>(".reason") ?? title) : undefined
+  }, [shown?.operationId, latest?.opening])
   return <ol className="receipts" ref={list} aria-label="Changes" aria-live="polite" tabIndex={0}>
     {receipts.map(({ operationId, label, project, title, saved, reveal, note }) => <li key={operationId} data-operation={operationId}>
       <p className="operation">{saved?.verb ?? "Opened"} <strong>{label}{project !== undefined && ` / ${project}`}</strong></p>
@@ -35,7 +34,7 @@ export function Receipts({ receipts, traced, source }: ReceiptsProps) {
         </button>
       </div>
       {reveal === REVEAL.opening && <p className="note">Opening…</p>}
-      {note !== undefined && <p className="note">{note}</p>}
+      {note !== undefined && <p className="note"><span className="reason">{note}</span></p>}
     </li>)}
   </ol>
 }

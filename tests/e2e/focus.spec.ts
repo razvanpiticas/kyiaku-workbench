@@ -82,6 +82,41 @@ test("#25 a record that can't be shown stays saved, says why, and is one press a
   expect(products.fuseki.changed).toEqual(["KWB-5 test"])
 })
 
+test("#25 a new change that can't be shown at once comes into view with its explanation", async ({ computer, products, start }) => {
+  test.skip(process.platform === "linux", NO_KEYRING)
+  products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
+  const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
+  await openSite(products, app, window, "benevox")
+  const titles = ["One", "Two", "Three", "Four", "Five"]
+  for (const [index, title] of titles.entries()) {
+    const id = `00000000-0000-4000-8000-00000000000${index + 1}`
+    products.benevox.records.set(id, { title })
+    await computer.ask("claude", "show", { webUrl: products.benevox.addressOf(id) })
+  }
+  products.fuseki.member = "signedOut"
+  await siteOf(app, products.fuseki)?.evaluate(() => location.assign("/dashboard/x"))
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  const list = window.getByRole("list", { name: "Changes" })
+  const isInView = (text: string) => list.evaluate((element, wanted) => {
+    const edge = element.getBoundingClientRect()
+    const found = [...element.querySelectorAll("li:last-child *")].filter(part => part.childElementCount === 0 && part.textContent === wanted).flatMap(part => [...part.getClientRects()])
+    return found.length > 0 && found.every(({ top, bottom }) => top >= edge.top - 1 && bottom <= edge.bottom + 1)
+  }, text)
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size[0], size[1]), [width, height] as const)
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBe(width)
+    // The member looks at an earlier result.
+    await window.getByRole("button", { name: "Three", exact: true }).click()
+    await expect.poll(() => path(window)).toMatch(/^M/)
+    const title = `KWB-5 test at ${width}`
+    await computer.ask("claude", "fuseki_create_work_item", { request: { projectKey: "KWB", title } })
+    await expect(changes(window).last()).toContainText(`Saved in Fuseki.${title}Sign in to Fuseki to see this record.`)
+    await expect.poll(() => isInView("Sign in to Fuseki to see this record.")).toBe(true)
+    expect(await isInView(title)).toBe(true)
+    await window.screenshot({ path: `artifacts/screens/focus-signed-out-${width}.png` })
+  }
+})
+
 /** 4,000 rows of which only those in view exist, like the real backlog, and a filter that the address knows nothing about. */
 const LONG_LIST = `<style>body{margin:0}</style><input id="search" value="no such video"><div id="list" style="height:500px;overflow:auto"><div id="all" style="position:relative"></div></div>
   <script>

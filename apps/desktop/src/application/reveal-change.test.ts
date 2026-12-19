@@ -53,6 +53,10 @@ const marks = {
   clear: vi.fn(),
 }
 const failed = vi.fn()
+const measures = { saved: vi.fn(), shown: vi.fn() }
+const RUN = "11111111-1111-4111-8111-111111111111"
+/** The record that was opened last, as the window hears it. */
+let latest: { operationId: string, opening: number } | undefined
 /** Lets everything run until a page was asked for. */
 const visiting = async (times: number) => { while (realms.visit.mock.calls.length < times) await Promise.resolve() }
 
@@ -64,21 +68,23 @@ beforeEach(() => {
   interrupted = undefined
   admitted = true
   receipts = []
+  latest = undefined
   traces = []
   sights = new Map([["A-1", { matches: 1, middle: 40.5 }], ["A-2", { matches: 1, middle: 80.5 }]])
   reveals = new RevealChange({
-    realms, records, marks, failed,
+    realms, records, marks, measures, failed,
     publish: event => {
-      if (event.type === "receipts") receipts = event.receipts
+      if (event.type === "receipts") ({ receipts, latest } = event)
       else traces.push(event.trace)
     },
   })
+  reveals.begin(RUN)
 })
 afterEach(() => vi.useRealTimers())
 
 test("a saved change is listed, opened as the agent's page, outlined and traced", async () => {
   const id = reveals.save(change("A-1"))
-  expect(receipts).toEqual([{ operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
+  expect(receipts).toEqual([{ runId: RUN, operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
   await reveals.showSaved(id, signal)
   expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "agent", expect.any(AbortSignal))
   expect(receipts).toMatchObject([{ reveal: "shown", title: "Same title" }])
@@ -183,7 +189,7 @@ test("an untrusted address never opens and leaves nothing in the console", async
   expect(await reveals.showAddress("https://elsewhere.test/A-1", signal)).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Untrusted address") } })
   expect(records.read).not.toHaveBeenCalled()
   expect(realms.visit).not.toHaveBeenCalled()
-  expect(reveals.receipts).toEqual([])
+  expect(reveals.state.receipts).toEqual([])
 })
 
 test("a page that can't open keeps the receipt with the reason", async () => {
@@ -237,8 +243,8 @@ test("an agent that shows a saved record gets the receipt that is there, and a n
   const id = reveals.save(change("A-1"))
   expect(await reveals.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: true })
   expect(receipts).toMatchObject([{ operationId: id, title: "Same title" }])
-  reveals.clear()
-  expect([receipts, traces.at(-1)]).toEqual([[], undefined])
+  reveals.begin("22222222-2222-4222-8222-222222222222")
+  expect([receipts, latest, traces.at(-1)]).toEqual([[], undefined, undefined])
   await reveals.choose(id)
   expect(realms.visit).toHaveBeenCalledOnce()
 })
@@ -332,4 +338,59 @@ test("an ended session leaves the record one press away, and a page that never c
   await waiting
   expect(receipts).toMatchObject([{ reveal: "failed", note: "The page didn’t answer in time." }])
   realms.visit.mockResolvedValue({ ok: true, value: visited })
+})
+
+test("a change counts as saved at once, and as shown only after its own record was outlined", async () => {
+  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
+  const write = (operationId: string) => [{ runId: RUN, operationId }]
+  expect(measures.saved.mock.calls).toEqual([write(first), write(second)])
+  expect(measures.shown).not.toHaveBeenCalled()
+
+  // Nothing carries the record's id, and then two elements do.
+  sights.set("A-1", { matches: 0 })
+  const showing = reveals.showSaved(first, signal)
+  await vi.advanceTimersByTimeAsync(15_000)
+  await showing
+  see({ matches: 2 })
+  await vi.advanceTimersByTimeAsync(1000)
+  // It is there and out of view.
+  see({ matches: 1 })
+  expect(measures.shown).not.toHaveBeenCalled()
+  const before = see
+  await reveals.showSaved(second, signal)
+  expect(measures.shown.mock.calls).toEqual([write(second)])
+  // The page before it says nothing about its record any more.
+  before({ matches: 1, middle: 5.5 })
+  expect(measures.shown).toHaveBeenCalledOnce()
+
+  sights.set("A-1", { matches: 1, middle: 5.5 })
+  await reveals.choose(first)
+  expect(measures.shown.mock.calls).toEqual([write(second), write(first)])
+})
+
+test("a record that changed twice counts for the change it was outlined for", async () => {
+  const [, second] = [reveals.save(change("A-1")), reveals.save(change("A-1"))]
+  await reveals.showSaved(second, signal)
+  expect(measures.shown.mock.calls).toEqual([[{ runId: RUN, operationId: second }]])
+})
+
+test("a change whose page doesn't open, and a record that was only shown, don't count as shown", async () => {
+  admitted = false
+  await reveals.showSaved(reveals.save(change("A-1")), signal)
+  admitted = true
+  expect(await reveals.showAddress("https://fuseki.dev/A-2", signal)).toMatchObject({ ok: true })
+  expect(measures.saved).toHaveBeenCalledOnce()
+  expect(measures.shown).not.toHaveBeenCalled()
+})
+
+test("every opening is announced with the record it is about, also one that fails at once", async () => {
+  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
+  expect(latest).toBeUndefined()
+  await reveals.showSaved(first, signal)
+  expect(latest).toEqual({ operationId: first, opening: 1 })
+  admitted = false
+  await reveals.showSaved(second, signal)
+  expect([receipts.at(-1)?.note, latest]).toEqual(["Sign in to Fuseki to see this record.", { operationId: second, opening: 2 }])
+  await reveals.choose(second)
+  expect(latest).toEqual({ operationId: second, opening: 3 })
 })

@@ -90,7 +90,7 @@ export function registerIpc(deps: IpcDependencies): void {
     if (approval.current) send({ type: "approval", approval: approval.current })
     send(presence.state)
     send({ type: "sites", ...realms.state })
-    send({ type: "receipts", receipts: reveals.receipts })
+    send(reveals.state)
   })
 }
 

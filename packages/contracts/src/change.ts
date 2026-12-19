@@ -23,6 +23,8 @@ export type Reveal = (typeof REVEAL)[keyof typeof REVEAL]
 
 /** A record in the console: one that the session's agent changed, or one that it was asked to show. */
 export const receiptSchema = z.strictObject({
+  /** The session whose agent did it. */
+  runId: z.uuid(),
   operationId: z.uuid(),
   product: productIdSchema,
   /** The product's name. */
@@ -38,6 +40,10 @@ export const receiptSchema = z.strictObject({
   note: z.string().min(1).optional(),
 })
 export type Receipt = z.infer<typeof receiptSchema>
+
+/** The record that was opened last, whatever came of it. Every opening has a higher number than the one before. */
+export const latestOpeningSchema = z.strictObject({ operationId: z.uuid(), opening: z.int().min(1) })
+export type LatestOpening = z.infer<typeof latestOpeningSchema>
 
 /** Where the console's line meets the website: the height of the outlined record's middle, from the top of the website. */
 export const traceSchema = z.strictObject({ operationId: z.uuid(), product: productIdSchema, middle: z.number().min(0) })

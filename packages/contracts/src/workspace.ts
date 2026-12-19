@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 import { approvalSchema, type Decision } from "./approval.ts"
-import { receiptSchema, traceSchema } from "./change.ts"
+import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { productIdSchema, productSchema } from "./product.ts"
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
@@ -107,7 +107,7 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     unread: z.array(failureSchema),
   }),
   /** The records of the latest session, oldest first. */
-  z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema) }),
+  z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   /** The delete that waits for the member, or how the last one ended. Nothing once the member put it away. */

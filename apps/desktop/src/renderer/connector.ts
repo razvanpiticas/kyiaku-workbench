@@ -22,9 +22,9 @@ export function consoleLine({ title, edge, middle }: Ends): string {
   return y === middle ? `M${x} ${y}H${edge}` : `M${x} ${y}H${divider}V${middle}H${edge}`
 }
 
-/** The last line of a title, which can take several. Nothing comes back when the list cuts it off. */
-export function endInView(title: HTMLElement, list: HTMLElement): DOMRect | undefined {
-  const end = [...title.getClientRects()].at(-1)
+/** The last line of a text, which can take several. Nothing comes back when the list cuts it off. */
+export function endInView(text: HTMLElement, list: HTMLElement): DOMRect | undefined {
+  const end = [...text.getClientRects()].at(-1)
   const clip = list.getBoundingClientRect()
   return end && end.top >= clip.top - 1 && end.bottom <= clip.bottom + 1 ? end : undefined
 }

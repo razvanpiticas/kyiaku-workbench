@@ -11,6 +11,7 @@ import type { Computer } from "../fixtures/computer.ts"
 import { MEMBER_ID } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
+import { changes } from "./line.ts"
 import { expect, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
 
 const REPORT = join(import.meta.dirname, "..", "..", "apps", "desktop", "src", "usage-report.ts")
@@ -123,6 +124,56 @@ test("#40 a session whose agent uses the products counts the agent's own account
   const sent = collector.received.map(({ body, headers }) => JSON.stringify(headers) + body).join("\n").toLowerCase()
   for (const personal of [project.name, project.id, ...project.records, "list_work_items", "agent@example.test", agentAccount, secret]) {
     expect(sent, "An event or its request holds something of the session").not.toContain(personal.toLowerCase())
+  }
+})
+
+test("#40 a change counts as saved, as shown once its own record is outlined, and an approved delete counts as neither", async ({ collector, computer, products, start }) => {
+  test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to change anything with")
+  const [claude] = AGENTS
+  products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
+  products.fuseki.records.set("KWB-1", { title: "Big spenders", draws: "<h1>Nothing here is marked</h1>" })
+  products.fuseki.records.set("KWB-2", { title: "Old launch" })
+  const { app, window } = await connectAgent({ computer, products, start: () => start(sendTo(collector)) }, claude, ["fuseki"])
+  const ask = (tool: string, input: object) => computer.ask(claude.command, tool, input)
+  const writes = () => collector.events.flatMap(event => event.kind === "saved" || event.kind === "shown" ? [event] : [])
+  const shareShown = async () => /^Changes shown in place +(.+)$/m.exec(await report(computer, { events: collector.events, agentUses: [] }))?.[1]
+
+  await ask("fuseki_create_work_item", { request: { projectKey: "KWB", title: "Secret launch" } })
+  await expect.poll(() => writes().map(({ kind }) => kind)).toEqual(["saved", "shown"])
+  const [saved, shown] = writes()
+  expect([shown?.runId, shown?.eventId.slice("shown".length)]).toEqual([saved?.runId, saved?.eventId.slice("saved".length)])
+  expect(await shareShown()).toBe("100% (1 of 1 writing runs)")
+
+  // Its page opens, and nothing on it can be outlined.
+  const rename = { request: { referenceCode: "KWB-1", title: "Bigger spenders" } }
+  await ask("fuseki_update_work_item", rename)
+  await expect(changes(window).last()).toContainText("can’t be marked", { timeout: 30_000 })
+  // Looking at a record changes nothing, and neither does a delete that the member approves.
+  expect((await ask("show", { webUrl: products.fuseki.addressOf("KWB-2") })).isError).toBeFalsy()
+  const removal = ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } })
+  const confirm = window.locator(".approval").getByRole("button", { name: "Delete", exact: true })
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  expect(dataOf(await removal)).toMatchObject({ outcome: "answered", answer: { state: "deleted" } })
+  expect(products.fuseki.records.get("KWB-2")).toBeUndefined()
+  await expect.poll(() => writes().map(({ kind }) => kind)).toEqual(["saved", "shown", "saved"])
+  expect(new Set(writes().map(({ runId }) => runId)).size).toBe(1)
+  await expect(changes(window)).toHaveCount(3)
+
+  // The next session is another run. Its only change is never seen.
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  await window.keyboard.type("exit 0\r")
+  await window.getByRole("button", { name: "Start session" }).click()
+  await expect(changes(window)).toHaveCount(0)
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  await ask("fuseki_update_work_item", rename)
+  await expect.poll(() => new Set(writes().map(({ runId }) => runId)).size).toBe(2)
+  await leave(app)
+  expect(writes().map(({ kind }) => kind)).toEqual(["saved", "shown", "saved", "saved"])
+  expect(await shareShown()).toBe("50% (1 of 2 writing runs)")
+  const sent = collector.received.map(({ body, headers }) => JSON.stringify(headers) + body).join("\n").toLowerCase()
+  for (const personal of ["secret", "spenders", "launch", "kwb", "fuseki", "work_item"]) {
+    expect(sent, "An event or its request holds something of a change").not.toContain(personal)
   }
 })
 

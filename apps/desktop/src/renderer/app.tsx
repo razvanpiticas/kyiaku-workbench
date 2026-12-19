@@ -67,6 +67,7 @@ export function App() {
       settings={settings}
       session={session}
       receipts={state.receipts}
+      latest={state.latest}
       trace={state.trace}
       starting={starting}
       approval={state.approval}

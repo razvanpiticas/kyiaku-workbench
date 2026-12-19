@@ -1,4 +1,4 @@
-import { TOOL, type Approval, type DeviceEvent, type HostEvent, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type Approval, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -24,6 +24,7 @@ interface WorkbenchState {
   readonly unsavedSites: string | undefined
   /** The records of the latest session, oldest first. */
   readonly receipts: readonly Receipt[]
+  readonly latest: LatestOpening | undefined
   /** The record that is outlined on its site. */
   readonly trace: Trace | undefined
   readonly approval: Approval | undefined
@@ -41,6 +42,7 @@ const INITIAL: WorkbenchState = {
   activeSite: undefined,
   unsavedSites: undefined,
   receipts: [],
+  latest: undefined,
   trace: undefined,
   approval: undefined,
 }
@@ -79,7 +81,7 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
     case "sites":
       return { ...state, sites: event.open, activeSite: event.active, unsavedSites: event.unsaved }
     case "receipts":
-      return { ...state, receipts: event.receipts }
+      return { ...state, receipts: event.receipts, latest: event.latest }
     case "trace":
       return { ...state, trace: event.trace }
     case "approval":

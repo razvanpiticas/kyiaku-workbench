@@ -177,6 +177,7 @@ async function compose(): Promise<void> {
     realms,
     records: new ProductRecords(PRODUCTS),
     marks: new RecordOverlay(views, error => console.error(`outlining a record failed: ${safeCause(error)}`)),
+    measures: metrics,
     publish,
     failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
   })
@@ -202,7 +203,7 @@ async function compose(): Promise<void> {
     folder: sessionFolder,
     publish: current => {
       metrics.session(current)
-      if (current.exitCode === undefined) reveals.clear()
+      if (current.exitCode === undefined) reveals.begin(current.id)
       publish({ type: "session", session: current })
     },
     observed: (profile, row) => setup.observe(profile, row),

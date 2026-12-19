@@ -2,9 +2,10 @@ import { endInView } from "./connector.ts"
 
 /**
  * Brings one item of a scrolling list into view and keeps it there while the window, its text or the items around it
- * change size. The member can scroll it away, and then it stays away.
+ * change size. The member can scroll it away, and then it stays away. `end` names the text that matters most, for a list
+ * that is lower than the item.
  */
-export function keepInView(list: HTMLElement, item: HTMLElement, title: HTMLElement): () => void {
+export function keepInView(list: HTMLElement, item: HTMLElement, end: () => HTMLElement): () => void {
   let kept = true
   let size = ""
   const sizeNow = () => [list.clientWidth, list.clientHeight, list.scrollHeight].join()
@@ -12,12 +13,12 @@ export function keepInView(list: HTMLElement, item: HTMLElement, title: HTMLElem
     size = sizeNow()
     if (!kept) return
     item.scrollIntoView({ block: "nearest" })
-    // An item higher than the list shows its first line, and the line to the website starts at the end of the title.
-    if (!endInView(title, list)) title.scrollIntoView({ block: "end" })
+    // An item higher than the list shows its first line.
+    if (!endInView(end(), list)) end().scrollIntoView({ block: "end" })
   }
   const scrolled = () => {
     // A list that changed size scrolls by itself too, and that says nothing about what the member wants to see.
-    if (size === sizeNow()) kept = endInView(title, list) !== undefined
+    if (size === sizeNow()) kept = endInView(end(), list) !== undefined
     else bring()
   }
   const sizes = new ResizeObserver(bring)

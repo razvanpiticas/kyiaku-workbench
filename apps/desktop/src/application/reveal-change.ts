@@ -1,5 +1,6 @@
-import { REVEAL, type Failure, type Receipt, type Result, type Trace } from "@workbench/contracts"
+import { REVEAL, type Failure, type HostEvent, type Receipt, type Result, type Trace } from "@workbench/contracts"
 
+import type { WriteMeasures } from "./metrics.ts"
 import type { Actor, RealmAccess } from "./realm-access.ts"
 
 /** A record of a product, found by its exact address. */
@@ -56,7 +57,8 @@ interface RevealDependencies {
   readonly realms: Pick<RealmAccess, "admits" | "visit" | "seen" | "onScreen" | "interrupted">
   readonly records: Records
   readonly marks: RecordMarks
-  readonly publish: (event: { type: "receipts", receipts: Receipt[] } | { type: "trace", trace?: Trace }) => void
+  readonly measures: WriteMeasures
+  readonly publish: (event: Extract<HostEvent, { type: "receipts" | "trace" }>) => void
   readonly failed: (product: string, error: unknown) => void
 }
 
@@ -93,7 +95,12 @@ const LATE = "The page didn’t answer in time."
 /** Shows the records an agent changed in place, in the order they were saved. It has no way to change one. */
 export class RevealChange {
   readonly #deps: RevealDependencies
+  /** The session whose agent makes the changes. */
+  #run: string | undefined
   #entries: Entry[] = []
+  /** The record that was opened last, and how many were opened up to it. */
+  #latest: { readonly operationId: string, readonly opening: number } | undefined
+  #openings = 0
   /**
    * Where the product last had each record. An address may leave out the project, and the project that the site would
    * look in changes with every page, so only this one leads to the record again.
@@ -112,8 +119,19 @@ export class RevealChange {
     this.#deps = deps
   }
 
-  get receipts(): Receipt[] {
-    return this.#entries.map(({ receipt }) => receipt)
+  get state(): Extract<HostEvent, { type: "receipts" }> {
+    return { type: "receipts", receipts: this.#entries.map(({ receipt }) => receipt), ...(this.#latest && { latest: this.#latest }) }
+  }
+
+  /** A new session starts without the records of the last one. Its id is the run that every change counts under. */
+  begin(run: string): void {
+    this.#running.abort()
+    this.#run = run
+    this.#entries = []
+    this.#latest = undefined
+    this.#found.clear()
+    this.#letGo()
+    this.#announce()
   }
 
   /** Keeps what a product confirmed, and names it for `showSaved`. */
@@ -121,7 +139,9 @@ export class RevealChange {
     const record = this.#deps.records.find(webUrl)
     if (!record) throw new Error("A product confirmed a change of a record without an address")
     this.#found.set(keyOf(record), record.webUrl)
-    return this.#add(record, { title, saved: { verb, fields: [...fields] }, ...(project !== undefined && { project }) }).receipt.operationId
+    const { receipt: { runId, operationId } } = this.#add(record, { title, saved: { verb, fields: [...fields] }, ...(project !== undefined && { project }) })
+    this.#deps.measures.saved({ runId, operationId })
+    return operationId
   }
 
   /** Shows a saved change by itself, unless the member chose what to look at since. */
@@ -157,22 +177,14 @@ export class RevealChange {
     this.#deps.marks.join(visible)
   }
 
-  /** A new session starts without the records of the last one. */
-  clear(): void {
-    this.#running.abort()
-    this.#entries = []
-    this.#found.clear()
-    this.#letGo()
-    this.#announce()
-  }
-
   #entry(operationId: string): Entry | undefined {
     return this.#entries.find(({ receipt }) => receipt.operationId === operationId)
   }
 
   #add(record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project">): Entry {
+    if (this.#run === undefined) throw new Error("No session is there to keep a record for")
     const { product, label } = record
-    const entry = { record, turn: this.#turn, receipt: { operationId: crypto.randomUUID(), product, label, ...details } }
+    const entry = { record, turn: this.#turn, receipt: { runId: this.#run, operationId: crypto.randomUUID(), product, label, ...details } }
     this.#entries = [...this.#entries, entry].slice(-MAX_RECEIPTS)
     this.#announce()
     return entry
@@ -183,6 +195,8 @@ export class RevealChange {
     const running = this.#running = new AbortController()
     this.#letGo()
     this.#current = entry
+    this.#openings += 1
+    this.#latest = { operationId: entry.receipt.operationId, opening: this.#openings }
     this.#set(entry, { reveal: REVEAL.opening })
     const outcome = await this.#open(entry, by, AbortSignal.any([signal, running.signal])).catch((error: unknown): Outcome => {
       if (running.signal.aborted) return { note: REPLACED }
@@ -285,7 +299,7 @@ export class RevealChange {
     clearTimeout(this.#doubled)
     const { product } = entry.record
     if (matches === 1 && middle !== undefined && this.#deps.realms.onScreen?.id === product) {
-      if (entry.receipt.reveal !== REVEAL.shown) this.#set(entry, { reveal: REVEAL.shown })
+      if (entry.receipt.reveal !== REVEAL.shown) this.#outlined(entry)
       this.#trace({ operationId: entry.receipt.operationId, product, middle })
       this.#noticed?.()
       return
@@ -296,6 +310,13 @@ export class RevealChange {
       this.#set(entry, { reveal: REVEAL.ambiguous, note: AMBIGUOUS })
       this.#noticed?.()
     }, UNIQUE_MS)
+  }
+
+  /** The page has drawn the outline around exactly this record, and the member sees it. */
+  #outlined(entry: Entry): void {
+    this.#set(entry, { reveal: REVEAL.shown })
+    const { runId, operationId, saved } = entry.receipt
+    if (saved) this.#deps.measures.shown({ runId, operationId })
   }
 
   #left(entry: Entry): void {
@@ -324,7 +345,7 @@ export class RevealChange {
   }
 
   #announce(): void {
-    this.#deps.publish({ type: "receipts", receipts: this.receipts })
+    this.#deps.publish(this.state)
   }
 }
 

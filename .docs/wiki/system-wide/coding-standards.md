@@ -106,14 +106,14 @@ Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a mem
 ```ts
 // apps/desktop/src/application/reveal-change.ts
 export interface RecordMarks {
-  follow(record: RecordPage, onSight: (sight: Sight) => void): void
+  follow(record: RecordPage, onSight: (sight: Sight) => void, onLeft: () => void): void
   join(visible: boolean): void
   clear(): void
 }
 
 export class RevealChange {
-  constructor(deps: { readonly realms: OpenPages, readonly records: Records, readonly marks: RecordMarks }) {
-    // …
+  constructor(deps: RevealDependencies) {
+    this.#deps = deps
   }
 }
 ```

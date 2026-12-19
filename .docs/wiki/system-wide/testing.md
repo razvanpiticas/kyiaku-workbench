@@ -71,7 +71,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - Error pages are proven only with `ProductRealm`.
 - The test login gets no tool that changes a Mentat entry. Showing a Mentat change by itself is proven with `ProductRealm`, and its record and outline on the live site with `show`.
 - The live test proves that a real sign-in of each product gives an `active` event under the account of its own token.
-- Saved and shown events come only from the cohort fixture, because nothing in the app sends them yet.
+- Saved and shown events are proven with `ProductRealm`. No live test names a collector while it changes a record.
 - Copy and paste in the terminal run only in the container. Anywhere else the clipboard belongs to whoever runs the tests.
 - The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
 - Closing Workbench during an update of Claude Code is proven end to end with the fake agent. The native test proves that a real copy reads its updates as off with a session's settings. The real update was watched once by hand in a container, with the npm installation.

@@ -1,4 +1,4 @@
-import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Approval, type Failure, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
+import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Approval, type Failure, type LatestOpening, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
 import { useRef, useState } from "react"
 
@@ -18,6 +18,7 @@ interface WorkspaceProps {
   readonly settings: Settings
   readonly session: Session | undefined
   readonly receipts: readonly Receipt[]
+  readonly latest: LatestOpening | undefined
   readonly trace: Trace | undefined
   readonly starting: Starting
   readonly approval: Approval | undefined
@@ -25,7 +26,7 @@ interface WorkspaceProps {
 }
 
 /** The console stays left and the website right at every width. */
-export function Workspace({ products, sites, active, unsaved, settings, session, receipts, trace, starting, approval, openTools }: WorkspaceProps) {
+export function Workspace({ products, sites, active, unsaved, settings, session, receipts, latest, trace, starting, approval, openTools }: WorkspaceProps) {
   const { selected, large } = settings
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -60,7 +61,7 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         {approval && <Decision key={approval.id} approval={approval} />}
         {agent && !running && <StartPanel agent={agent} ended={shown} starting={starting} openTools={openTools} />}
         {running && starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} />}
-        {receipts.length > 0 && <Receipts receipts={receipts} traced={trace?.operationId} source={title} />}
+        {receipts.length > 0 && <Receipts receipts={receipts} latest={latest} traced={trace?.operationId} source={title} />}
       </div>
       <div className="status">
         <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} approval={approval} /></div>
