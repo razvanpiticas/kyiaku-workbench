@@ -1,4 +1,4 @@
-import { TOOL, type DeviceEvent, type HostEvent, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type Approval, type DeviceEvent, type HostEvent, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -26,6 +26,7 @@ interface WorkbenchState {
   readonly receipts: readonly Receipt[]
   /** The record that is outlined on its site. */
   readonly trace: Trace | undefined
+  readonly approval: Approval | undefined
 }
 
 const INITIAL: WorkbenchState = {
@@ -41,6 +42,7 @@ const INITIAL: WorkbenchState = {
   unsavedSites: undefined,
   receipts: [],
   trace: undefined,
+  approval: undefined,
 }
 
 /** Mirrors the host's state. The window never decides what is installed or connected. */
@@ -80,5 +82,7 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, receipts: event.receipts }
     case "trace":
       return { ...state, trace: event.trace }
+    case "approval":
+      return { ...state, approval: event.approval }
   }
 }

@@ -1,5 +1,5 @@
 import { DEFAULT_PROFILE_ID, type Agent, type Failure } from "@workbench/contracts"
-import { useState } from "react"
+import { useRef, useState } from "react"
 
 /** The member's request to start an agent, from any screen. */
 export interface Starting {
@@ -14,21 +14,26 @@ export interface Starting {
 }
 
 export function useStarting(started: () => void): Starting {
-  const [pending, setPending] = useState<Agent>()
+  /** Requests without an answer, in their order. The host refuses a second agent, so the first one is what starts. */
+  const [open, setOpen] = useState<readonly { readonly id: number, readonly agent: Agent }[]>([])
+  const last = useRef(0)
   const [refusal, setRefusal] = useState<Failure>()
   const request = async (agent: Agent) => {
-    setPending(agent)
+    const id = ++last.current
+    setOpen(requests => [...requests, { id, agent }])
     setRefusal(undefined)
     try {
       const result = await window.workbench.start({ agent, profileId: DEFAULT_PROFILE_ID })
-      if (result.ok) started()
-      else if (result.error.code !== "cancelled") setRefusal(result.error)
+      if (result.ok) {
+        setRefusal(undefined)
+        started()
+      } else if (result.error.code !== "cancelled") setRefusal(result.error)
     } finally {
-      setPending(undefined)
+      setOpen(requests => requests.filter(request => request.id !== id))
     }
   }
   return {
-    pending,
+    pending: open[0]?.agent,
     refusal,
     start: agent => void request(agent),
     cancel: () => void window.workbench.cancelStart(),

@@ -9,6 +9,8 @@ const PRINT_VARIABLES = "BEGIN { for (name in ENVIRON) printf \\\"%s%s=%s\\\", m
 
 /** A login bash reads no .bashrc, but a terminal on Linux opens a bash that does. */
 const READ_BASHRC = "[ -r ~/.bashrc ] && . ~/.bashrc"
+/** What a login bash reads by itself. */
+const READ_LOGIN = "[ -r /etc/profile ] && . /etc/profile; for file in ~/.bash_profile ~/.bash_login ~/.profile; do [ -r $file ] && . $file && break; done"
 
 export function memberShell(): string {
   return process.env["SHELL"] || userInfo().shell || "/bin/sh"
@@ -19,7 +21,9 @@ export function memberShell(): string {
  * starts without the shell's profile, so the shell is asked. Windows gives every program the same variables.
  * Shells differ in their login option and in how they treat unset variables. All of them take a leading dash in
  * their own name for a login, and start /bin/sh, which then holds exactly what an agent would.
- * A .bashrc may end bash or replace it with another shell, so bash answers once before it as well.
+ * A .bashrc may end bash or replace it with another shell, so bash answers once before it as well. When the login's own
+ * file reads such a .bashrc, not even that answer comes. Then bash reads the files as a script that nothing can replace,
+ * and answers when it ends, whatever ended it.
  */
 export async function shellEnvironment(cwd: string, signal: AbortSignal): Promise<Environment> {
   if (process.platform === "win32") return process.env
@@ -27,13 +31,17 @@ export async function shellEnvironment(cwd: string, signal: AbortSignal): Promis
   const name = basename(shell)
   const login = randomUUID()
   const terminal = randomUUID()
-  const script = name === "bash" ? [print(login), READ_BASHRC, print(terminal)].join("; ") : print(login)
-  const command = { file: shell, argv0: `-${name}`, args: ["-ic", script], env: process.env, cwd }
-  const { stdout } = await run(command, signal).catch(() => {
-    signal.throwIfAborted()
-    throw unreadable(shell)
-  })
-  const variables = [terminal, login].map(marker => stdout.split(marker).slice(1, -1)).find(({ length }) => length > 0)
+  const ask = async (args: readonly string[], argv0: string) => {
+    const { stdout } = await run({ file: shell, argv0, args, env: process.env, cwd }, signal).catch(() => {
+      signal.throwIfAborted()
+      throw unreadable(shell)
+    })
+    return [terminal, login].map(marker => stdout.split(marker).slice(1, -1)).find(({ length }) => length > 0)
+  }
+  const variables = name === "bash"
+    ? await ask(["-ic", [print(login), READ_BASHRC, print(terminal)].join("; ")], `-${name}`)
+      ?? await ask(["--noprofile", "--norc", "-ic", [`exec() { :; }; answer() { ${print(terminal)}; }; trap answer EXIT`, READ_LOGIN, READ_BASHRC].join("; ")], name)
+    : await ask(["-ic", print(login)], `-${name}`)
   if (!variables) throw unreadable(shell)
   return Object.fromEntries(variables.map(variable => {
     const end = variable.indexOf("=")

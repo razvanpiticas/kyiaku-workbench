@@ -35,6 +35,7 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
     ok: true, value: { schema: 1, deviceId: "", setup: "continued", large: false, enabled: false, products: [] },
   }))
   const links = { open: 0, closed: 0 }
+  const update = vi.fn<SessionAgent["update"]>().mockResolvedValue()
   const tools = {
     open: vi.fn((_profile: Profile) => {
       links.open += 1
@@ -49,7 +50,7 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
   }
   const session = new Session({
     tools,
-    agents: Object.entries(launches).map(([tool, launch]) => ({ tool: tool as Agent, launch })),
+    agents: Object.entries(launches).map(([tool, launch]) => ({ tool: tool as Agent, launch, update })),
     terminals: { run },
     preferences: { begin },
     folder: "/workspace",
@@ -57,7 +58,7 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
     observed: (profile, row) => observed.push([profile, row]),
     log: { failure: entry => failures.push(entry) },
   })
-  return { session, events, failures, observed, order, run, begin, tools, links, exit: (code: number) => exit(code) }
+  return { session, events, failures, observed, order, run, begin, update, tools, links, exit: (code: number) => exit(code) }
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -117,6 +118,21 @@ test("a start given up while the old agent closes starts nothing either", async 
   await session.start(claude)
   expect(await session.start(codex)).toMatchObject({ ok: false, error: { code: "cancelled" } })
   expect(run).toHaveBeenCalledOnce()
+})
+
+test("the agent is brought up to date once it runs, and neither its end nor a failure touches the other", async () => {
+  const { session, order, update, failures } = sessionWith({ "claude-code": ready("claude") })
+  update.mockImplementationOnce(() => {
+    order.push("update")
+    return Promise.reject(new Error("no network"))
+  })
+  await session.start(claude)
+  await vi.waitFor(() => expect(failures).toEqual([{ agent: "claude-code", step: "update", error: expect.any(Error) }]))
+  expect(order).toEqual(["open claude", "update"])
+  await session.start(claude)
+  expect(update).toHaveBeenCalledOnce()
+  await session.dispose()
+  expect(update.mock.calls[0]?.[0].aborted).toBe(true)
 })
 
 test("another agent can start right after a start was given up", async () => {

@@ -37,6 +37,7 @@ class TerminalViews {
       case "device":
       case "receipts":
       case "trace":
+      case "approval":
         return
     }
   }
@@ -44,6 +45,12 @@ class TerminalViews {
   /** Shows a terminal in this element until the returned function runs. */
   show(id: string, container: HTMLElement): () => void {
     return this.#view(id).show(container)
+  }
+
+  /** Gives the keyboard back to the session's program. */
+  focus(): void {
+    const id = this.#shown.get("session")
+    if (id !== undefined) this.#view(id).focus()
   }
 
   #view(id: string): TerminalView {
@@ -109,7 +116,10 @@ class TerminalView {
 
   show(container: HTMLElement): () => void {
     container.append(this.#element)
-    if (!this.#terminal.element) this.#terminal.open(this.#element)
+    if (!this.#terminal.element) {
+      this.#terminal.open(this.#element)
+      this.#takeInsertedText()
+    }
     const fit = () => {
       this.#terminal.options.fontSize = Number.parseFloat(getComputedStyle(this.#element).fontSize)
       this.#fit.fit()
@@ -124,9 +134,33 @@ class TerminalView {
     }
   }
 
+  focus(): void {
+    this.#terminal.focus()
+  }
+
   dispose(): void {
     this.#terminal.dispose()
     this.#element.remove()
+  }
+
+  /** The emoji panel and some input methods bring text without a key or a composition. xterm drops it for screen readers. */
+  #takeInsertedText(): void {
+    const { textarea } = this.#terminal
+    if (!textarea) throw new Error("The terminal has no input")
+    // What a key types arrives here as well, right after its own event, and xterm already passed it on. A key that is
+    // still down says nothing, because the panel that a shortcut opens may take its release.
+    let typed = false
+    textarea.addEventListener("keypress", event => { typed = !event.defaultPrevented }, { capture: true })
+    textarea.addEventListener("keydown", event => {
+      if (event.key !== "Process") return
+      // An input method took the key. xterm looks for its text until the same moment.
+      typed = true
+      setTimeout(() => { typed = false })
+    }, { capture: true })
+    textarea.addEventListener("input", event => {
+      if (event instanceof InputEvent && event.inputType === "insertText" && event.data && !event.isComposing && !typed) this.#terminal.input(event.data)
+      typed = false
+    })
   }
 
   /** Leaves copy and paste to the browser, which the terminal then answers. Everything else goes to the program. */

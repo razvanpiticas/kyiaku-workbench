@@ -18,6 +18,10 @@ as_member --project=native install.linux --grep @clean
 apt-get install -y -qq curl > /dev/null
 as_member --project=e2e
 as_member --project=native install.linux --grep @publishers
+apt-get install -y -qq git python3 openssl > /dev/null
+# Both agents reach a stand-in for Treg at its real address. Only this container trusts it.
+sh tests/native/linux/treg.sh
+as_member --project=native tools.linux
 as_member --project=native install.linux --grep @sessions
 # dex runs a desktop's autostart entries the way a sign-in does. The helper it leaves is there for the removal.
 apt-get install -y -qq --no-install-recommends dex > /dev/null

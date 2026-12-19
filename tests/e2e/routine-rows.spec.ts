@@ -1,8 +1,74 @@
+import type { Page } from "@playwright/test"
+
 import { answerFromBrowser, openSettings } from "./access.ts"
 import { openRoutines } from "./routines.ts"
-import { expect, recordBrowser, row, test } from "./workbench.ts"
+import { expect, leave, recordBrowser, row, test, type Products, type Workbench } from "./workbench.ts"
 
 const NIGHTLY = { name: "Nightly distiller", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
+
+/** Opens Workbench for a member of Mentat whose Claude Code has its own access to it. */
+async function connectMentat(products: Products, start: () => Promise<Workbench>): Promise<Workbench> {
+  products.mentat.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await openSettings(window)
+  await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
+  await expect.poll(opened).toHaveLength(1)
+  await answerFromBrowser((await opened())[0] ?? "")
+  await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
+  return { app, window }
+}
+
+test("#34 a routine's name without any space stays in its column at every width", async ({ products, start }) => {
+  test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")
+  products.mentat.routines = [{ ...NIGHTLY, project: "Shop", name: `Averyverylong${"routinename".repeat(12)}` }]
+  const { app, window } = await connectMentat(products, start)
+  await openRoutines(window)
+  const routine = window.getByRole("region", { name: "Routines on this computer" }).getByRole("listitem")
+  for (const [width, height] of [[1440, 900], [1586, 992], [1920, 1080], [390, 844]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+    const fits = await routine.evaluate(element => {
+      const name = element.querySelector("strong")
+      const state = element.querySelector(".state")?.getBoundingClientRect()
+      const sheet = element.closest(".setup")
+      if (!name || !state || !sheet) throw new Error("The row isn't complete")
+      const text = document.createRange()
+      text.selectNodeContents(name)
+      return { apart: text.getBoundingClientRect().right <= state.left, sideways: sheet.scrollWidth > sheet.clientWidth }
+    })
+    expect([width, fits]).toEqual([width, { apart: true, sideways: false }])
+    await window.screenshot({ path: `artifacts/screens/routines-long-${width}.png` })
+  }
+})
+
+for (const { where, use } of [
+  { where: "Settings checks it", use: async (window: Page) => { await row(window, "mentat").getByRole("button", { name: "Test" }).click() } },
+  { where: "Routines reads with it", use: openRoutines },
+]) {
+  test(`#13 #34 an agent's access survives closing Workbench while ${where}`, async ({ products, start }) => {
+    test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")
+    products.mentat.routines = [{ ...NIGHTLY, project: "Shop" }]
+    const { app, window } = await connectMentat(products, start)
+    const renewals = () => products.mentat.calls.filter(({ url }) => url.endsWith("/token")).length
+    const before = renewals()
+    // Mentat takes the old access back at once, and its answer with the new one is still on its way.
+    products.server.slow = { match: /mentat.*\/token$/, milliseconds: 1500 }
+    await use(window)
+    await expect.poll(renewals).toBe(before + 1)
+    await leave(app)
+    products.server.slow = undefined
+
+    const again = await start()
+    await products.serveAgents(again.app)
+    await openRoutines(again.window)
+    await expect(again.window.getByRole("region", { name: "Routines on this computer" }).getByRole("listitem")).toHaveText([/^Mentat · Shop · Nightly distiller/])
+  })
+}
 
 test("#34 #36 Routines lists what the products scheduled, read with the selected agent's own access", async ({ products, start }) => {
   test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")

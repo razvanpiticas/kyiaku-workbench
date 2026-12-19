@@ -6,10 +6,11 @@
 | --- | --- |
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, the helper when called with `--helper`, or an agent's link to its session with `--session` |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root |
+| `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
 | `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, and `conversation` for its sessions too. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
-| `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and read-only checks for last30days and Treg |
+| `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, the only tools and site requests they get, the routines they can read there, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |

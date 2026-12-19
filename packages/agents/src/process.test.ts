@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import { expect, test } from "vitest"
 
-import { run, windowsShell, type Command } from "./process.ts"
+import { run, runApart, windowsShell, type Command } from "./process.ts"
 
 const node = (script: string): Command => ({ file: process.execPath, args: ["-e", script], env: process.env, cwd: tmpdir() })
 const alive = (pid: number) => {
@@ -50,6 +50,23 @@ test("a program left running in the background doesn't hold back the result", as
   // It belongs to the member, so it keeps running.
   expect(alive(background)).toBe(true)
   process.kill(background)
+})
+
+test("a program that runs apart goes on after the one that started it ended", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "workbench-process-"))
+  const file = join(folder, "log")
+  await writeFile(join(folder, "apart.mjs"), `
+    import { appendFileSync } from "node:fs"
+    appendFileSync("log", process.pid + " started\\n")
+    setTimeout(() => appendFileSync("log", "done\\n"), 2000)`)
+  const module = JSON.stringify(new URL("./process.ts", import.meta.url).href)
+  const parent = run(node(`import(${module}).then(({ runApart }) => runApart({ file: process.execPath, args: ["./apart.mjs"], env: process.env, cwd: ${JSON.stringify(folder)} }))
+    setInterval(() => require("node:fs").existsSync(${JSON.stringify(file)}) && process.exit(), 20)`), AbortSignal.timeout(15_000))
+  expect((await parent).code).toBe(0)
+  expect(await readFile(file, "utf8")).toMatch(/^\d+ started\n$/)
+  await expect.poll(() => readFile(file, "utf8"), { timeout: 10_000 }).toContain("done")
+  await rm(folder, { recursive: true, force: true, maxRetries: 5 })
+  await expect(runApart({ ...node(""), cwd: join(folder, "gone") })).rejects.toThrow()
 })
 
 test("a missing program rejects", async () => {

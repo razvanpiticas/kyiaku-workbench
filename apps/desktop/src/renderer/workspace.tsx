@@ -1,7 +1,8 @@
-import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Failure, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
+import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Approval, type Failure, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
 import { useRef, useState } from "react"
 
+import { Decision } from "./approval.tsx"
 import { Menu } from "./menu.tsx"
 import { Website } from "./products.tsx"
 import { Receipts } from "./receipts.tsx"
@@ -19,11 +20,12 @@ interface WorkspaceProps {
   readonly receipts: readonly Receipt[]
   readonly trace: Trace | undefined
   readonly starting: Starting
+  readonly approval: Approval | undefined
   readonly openTools: () => void
 }
 
 /** The console stays left and the website right at every width. */
-export function Workspace({ products, sites, active, unsaved, settings, session, receipts, trace, starting, openTools }: WorkspaceProps) {
+export function Workspace({ products, sites, active, unsaved, settings, session, receipts, trace, starting, approval, openTools }: WorkspaceProps) {
   const { selected, large } = settings
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -55,12 +57,13 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
       <div className="console">
         {!agent && <ChooseAgent openTools={openTools} />}
         {shown && <Terminal key={shown.id} id={shown.id} label={`${TOOL_LABEL[shown.profile.agent]} terminal`} />}
+        {approval && <Decision key={approval.id} approval={approval} />}
         {agent && !running && <StartPanel agent={agent} ended={shown} starting={starting} openTools={openTools} />}
         {running && starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} />}
         {receipts.length > 0 && <Receipts receipts={receipts} traced={trace?.operationId} source={title} />}
       </div>
       <div className="status">
-        <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} /></div>
+        <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} approval={approval} /></div>
         {starting.pending && <button type="button" onClick={starting.cancel}>Cancel</button>}
         <i />
         <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
@@ -76,9 +79,11 @@ interface StatusProps {
   readonly running: boolean
   readonly ended: Session | undefined
   readonly pending: Agent | undefined
+  readonly approval: Approval | undefined
 }
 
-function Status({ agent, running, ended, pending }: StatusProps) {
+function Status({ agent, running, ended, pending, approval }: StatusProps) {
+  if (approval?.state === "waiting") return <span className="waiting">Awaiting approval</span>
   if (pending) return <span className="waiting">Starting {TOOL_LABEL[pending]}…</span>
   if (agent && running) return <span className="ready">{TOOL_LABEL[agent]} ready</span>
   return <span>{ended ? "Session ended" : "No agent running"}</span>

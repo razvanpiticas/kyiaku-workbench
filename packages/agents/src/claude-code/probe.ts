@@ -4,7 +4,7 @@ import { AGENT, ROW_STATUS } from "@workbench/contracts"
 import { z } from "zod"
 
 import type { AgentState } from "../agent-adapter.ts"
-import { findExecutable, homeFolder } from "../executable.ts"
+import { findExecutable, homeFolder, readVariable } from "../executable.ts"
 import { SetupFailure } from "../failure.ts"
 import type { AgentHost, Environment } from "../host.ts"
 import { run, type AgentCommand } from "../process.ts"
@@ -20,6 +20,11 @@ const accountSchema = z.object({
 /** Where Anthropic's installer puts the command. */
 export function installFolder(env: Environment): string {
   return join(homeFolder(env), ".local", "bin")
+}
+
+/** The folder with Claude Code's own settings and plugins. */
+export function claudeFolder(env: Environment): string {
+  return readVariable(env, "CLAUDE_CONFIG_DIR") || join(homeFolder(env), ".claude")
 }
 
 export function findClaude(env: Environment): Promise<string | undefined> {

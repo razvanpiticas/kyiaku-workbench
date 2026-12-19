@@ -56,10 +56,10 @@ async function openVideos(
 const memberClicks = (app: ElectronApplication, site: Page, id: string) => site.evaluate(name => {
   const { x, y, width, height } = document.getElementById(name)?.getBoundingClientRect() ?? new DOMRect()
   return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
-}, id).then(point => app.evaluate(({ webContents }, at) => {
-  const contents = webContents.getAllWebContents().find(candidate => candidate.getURL().startsWith("https://benevox.dev"))
+}, id).then(point => app.evaluate(({ webContents }, { origin, ...at }) => {
+  const contents = webContents.getAllWebContents().find(candidate => candidate.getURL().startsWith(origin))
   for (const type of ["mouseDown", "mouseUp"] as const) contents?.sendInputEvent({ type, ...at, button: "left", clickCount: 1 })
-}, point))
+}, { ...point, origin: new URL(site.url()).origin }))
 
 for (const agent of AGENTS) {
   test(`#23 ${agent.name} reads, pictures, types, clicks, scrolls and opens pages of the site on screen`, async ({ computer, products, start }) => {
@@ -168,7 +168,7 @@ for (const { product, refused, ordinary } of [
     product: "fuseki",
     refused: {
       "Add person": `POST ${FUSEKI}/projects/KWB/members`, "Save project": `PATCH ${FUSEKI}/projects/KWB`, "Close sprint": `POST ${FUSEKI}/sprints/1/close`,
-      "Change many": `POST ${FUSEKI}/work-items/bulk`, "Sign out": "POST fuseki.dev/api/auth/signout", "Delete item": `DELETE ${FUSEKI}/work-items/KWB-5`,
+      "Change many": `POST ${FUSEKI}/work-items/bulk`, "Sign out": "POST fuseki.dev/api/auth/signout", "Delete link": `DELETE ${FUSEKI}/work-items/KWB-5/links/1`,
     },
     ordinary: {
       "Add item": `POST ${FUSEKI}/projects/KWB/work-items`, "Save item": `PATCH ${FUSEKI}/work-items/KWB-5`, "Comment": `POST ${FUSEKI}/work-items/KWB-5/comments`,
@@ -297,6 +297,43 @@ test("#23 an agent saves and deletes nothing in Benevox, and the member still do
   await expect(notice).toHaveCount(0)
   await memberClicks(app, site, "save")
   await expect.poll(changes).toEqual(["DELETE", "PUT"])
+})
+
+test("#23 the message about a stopped change goes when the member moves on, saves something or closes it", async ({ computer, products, start }) => {
+  const item = "https://gateway.fuseki.dev/projectmanagement/work-items/KWB-5"
+  const { app, window, site, ask, handleOf } = await openVideos(computer, products, start, AGENTS[0], { product: "fuseki", page: `<h1>Work item</h1>
+    <button>Harmless</button>
+    <button id="delete" onclick="fetch('${item}', { method: 'DELETE' }).catch(() => {})">Delete</button>
+    <button id="next" onclick="history.pushState({}, '', '/dashboard/items/KWB-6')">Next</button>
+    <button id="filter" onclick="history.replaceState({}, '', '?filter=mine')">Filter</button>
+    <button id="save" onclick="fetch('${item}', { method: 'PATCH' }).catch(() => {})">Save</button>` })
+  const notice = window.getByText("Workbench stopped a change on this page")
+  const stopped = async () => {
+    await ask("click", await handleOf("button \"Harmless\""))
+    await memberClicks(app, site, "delete")
+    await expect(notice).toBeVisible()
+  }
+  const changes = () => products.fuseki.calls.filter(({ method }) => method === "DELETE" || method === "PATCH").map(({ method }) => method)
+
+  await stopped()
+  // Another filter is still the same page.
+  await memberClicks(app, site, "filter")
+  await site.waitForTimeout(500)
+  await expect(notice).toBeVisible()
+  await memberClicks(app, site, "next")
+  await expect(notice).toHaveCount(0)
+
+  await stopped()
+  await memberClicks(app, site, "save")
+  await expect(notice).toHaveCount(0)
+  expect(changes()).toEqual(["PATCH"])
+
+  await stopped()
+  await window.screenshot({ path: "artifacts/screens/page-stopped-close.png" })
+  await window.locator(".notice").getByRole("button", { name: "Close" }).click()
+  await expect(notice).toHaveCount(0)
+  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  expect(changes()).toEqual(["PATCH"])
 })
 
 test("#23 only pages of the three sites open, and raw answers with the member's token never do", async ({ computer, products, start }) => {

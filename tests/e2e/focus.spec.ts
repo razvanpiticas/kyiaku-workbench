@@ -142,7 +142,7 @@ test("#26 the shown result stays in the list through every layout, until the mem
   const titles = ["One", "Two", "Three", "Four", "Five", "Six"]
   for (const [index, title] of titles.entries()) products.benevox.records.set(`00000000-0000-4000-8000-00000000000${index + 1}`, { title: `${title} of several records with a title that wraps` })
   const { app, window, site, show } = await openVideos({ computer, products, start })
-  for (const entity of products.benevox.records.keys()) await show(entity)
+  for (const { id } of products.benevox.records.all) await show(id)
   const title = "Six of several records with a title that wraps"
   const follows = () => expectLine(app, window, site, title, "main")
   const resize = (width: number, height: number) => app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size[0], size[1]), [width, height] as const)
@@ -197,7 +197,7 @@ test("#26 a result whose state changes leaves the list where the member scrolled
 
   // The same record is asked for again, so its result comes back into view.
   await list.evaluate(element => { element.scrollTop = 0 })
-  products.benevox.records.set(ids[7] ?? "", { title: "Record 8" })
+  products.benevox.records.set(ids[7] ?? "", { title: "Record 8", draws: undefined })
   await show(ids[7] ?? "")
   await expectLine(app, window, site, "Record 8", "main")
   expect(await isInView()).toBe(true)
@@ -263,7 +263,7 @@ test("#27 the line goes with either end and comes back only for the same record"
   for (const [index, title] of ["Second", "Third", "Fourth", "Fifth"].entries()) products.benevox.records.set(`00000000-0000-4000-8000-00000000000${index + 2}`, { title })
   const { app, window, site, show } = await openVideos({ computer, products, start })
   products.fuseki.member = "member"
-  for (const entity of [...products.benevox.records.keys()].reverse()) await show(entity)
+  for (const { id } of [...products.benevox.records.all].reverse()) await show(id)
   await expect(changes(window)).toHaveCount(5)
   await expectLine(app, window, site, "First", "main")
 

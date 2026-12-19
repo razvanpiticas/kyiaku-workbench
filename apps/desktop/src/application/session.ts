@@ -8,6 +8,8 @@ export interface SessionAgent {
   readonly tool: Agent
   /** Refuses an agent that isn't installed or signed in at this moment, and reports what it found either way. */
   launch(link: SessionLink, signal: AbortSignal, report: (row: Row) => void): Promise<Result<TerminalCommand>>
+  /** Brings the agent up to date apart from its sessions. The signal never ends an update that began. */
+  update(signal: AbortSignal): Promise<void>
 }
 
 /** The tools that only one session's agent can use. */
@@ -31,7 +33,7 @@ interface SessionDependencies {
   readonly publish: (session: SessionState) => void
   /** Receives the agent's state at the start, which may differ from what setup found earlier. */
   readonly observed: (profile: Profile, row: Row) => void
-  readonly log: { failure(entry: { agent: Agent, error: unknown }): void }
+  readonly log: { failure(entry: { agent: Agent, step: "session" | "update", error: unknown }): void }
 }
 
 interface Running {
@@ -119,8 +121,7 @@ export class Session {
   }
 
   async #check(profile: Profile, cancelled: AbortSignal): Promise<Result<{ command: TerminalCommand, tools: OpenSessionTools }>> {
-    const agent = this.#deps.agents.find(({ tool }) => tool === profile.agent)
-    if (!agent) throw new Error(`No agent ${profile.agent}`)
+    const agent = this.#agent(profile)
     const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS)
     const limit = AbortSignal.any([deadline, cancelled])
     let tools: OpenSessionTools | undefined
@@ -135,7 +136,7 @@ export class Session {
       await tools?.close()
       if (cancelled.aborted) return CANCELLED
       if (deadline.aborted) return refusal("timeout", "Check timed out", "retry")
-      this.#deps.log.failure({ agent: profile.agent, error })
+      this.#deps.log.failure({ agent: profile.agent, step: "session", error })
       return refusal("uncertain", "The session couldn't start.", "retry")
     }
   }
@@ -146,7 +147,7 @@ export class Session {
     this.#publish(session)
     const ended = this.#deps.terminals.run(session.id, { ...command, cwd: this.#deps.folder }, controller.signal)
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) this.#deps.log.failure({ agent: profile.agent, error })
+        if (!controller.signal.aborted) this.#deps.log.failure({ agent: profile.agent, step: "session", error })
         return -1
       })
       .then(async exitCode => {
@@ -155,7 +156,23 @@ export class Session {
         this.#publish({ ...session, exitCode })
       })
     this.#running = { session, controller, ended }
+    void this.#update(profile)
     return session
+  }
+
+  /** Runs beside the session and outlives it. An agent that can't be updated works as before. */
+  async #update(profile: Profile): Promise<void> {
+    try {
+      await this.#agent(profile).update(AbortSignal.any([this.#leaving.signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]))
+    } catch (error) {
+      if (!this.#leaving.signal.aborted) this.#deps.log.failure({ agent: profile.agent, step: "update", error })
+    }
+  }
+
+  #agent(profile: Profile): SessionAgent {
+    const agent = this.#deps.agents.find(({ tool }) => tool === profile.agent)
+    if (!agent) throw new Error(`No agent ${profile.agent}`)
+    return agent
   }
 
   async #end(): Promise<void> {

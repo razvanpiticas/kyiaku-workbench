@@ -66,13 +66,15 @@ export class RealmViews implements SiteViews {
     })
     denyPermissions(view.webContents.session)
     leaveFullscreenOnEscape(this.#window, view.webContents)
-    const guard = new RequestGuard(product, view.webContents, held => {
+    const hold = (held: boolean) => {
       // The site's own background work can outlive its view.
       if (this.#views.get(id)?.guard === guard) onHeld(held)
-    })
+    }
+    const guard = new RequestGuard(product, view.webContents, hold)
     const entry: OpenView = { product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product.home), hasPage: false, wait: undefined }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
+    onMove(view.webContents, () => hold(false))
     view.setVisible(false)
     this.#window.contentView.addChildView(view)
     load(entry)
@@ -120,6 +122,14 @@ export class RealmViews implements SiteViews {
     else entry.guard.memberOpens()
     entry.page = new URL(address)
     load(entry)
+  }
+
+  /** Loads an agent's page again after a change from outside. A page that the member took over stays as it is. */
+  refresh(id: string): void {
+    const entry = this.#views.get(id)
+    if (!entry?.guard.isAgents) return
+    entry.guard.agentOpens()
+    entry.view.webContents.reload()
   }
 
   /** The open page of a product, for the tools that work on it. */
@@ -250,6 +260,19 @@ export class RealmViews implements SiteViews {
       return { action: "deny" }
     })
   }
+}
+
+/** Runs when the site goes on to another page without loading one. A new query may only be a filter of the same page. */
+function onMove(contents: WebContents, moved: () => void): void {
+  let path = ""
+  contents.on("did-navigate", (_event, address) => { path = new URL(address).pathname })
+  contents.on("did-navigate-in-page", (_event, address, isMainFrame) => {
+    if (!isMainFrame) return
+    const { pathname } = new URL(address)
+    if (pathname === path) return
+    path = pathname
+    moved()
+  })
 }
 
 /** True when the first page is another one than the page that was asked for. A sign-in starts there anyway. */

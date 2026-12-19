@@ -1,4 +1,5 @@
 import type { AgentActions } from "../agent-actions.ts"
+import { mentatDeletion } from "./deletion.ts"
 
 const SERVICE = "gateway.mentat.business/business-intelligence"
 
@@ -27,4 +28,5 @@ export const mentatActions: AgentActions = {
     // Remembers the project the member looked at last.
     `PUT ${SERVICE}/me/selection`,
   ],
+  deletion: mentatDeletion,
 }

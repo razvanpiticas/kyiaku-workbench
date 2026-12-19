@@ -111,11 +111,20 @@ test("a stopped request is named at once, or with the next answer when it came l
   await tools.read(signal)
   const request = "POST gateway.fuseki.dev/projectmanagement/sprints/1/close"
   const reason = `Workbench stopped this request of the site: ${request}. The member has to do that. An agent can't.`
-  driver.takeStopped.mockReturnValueOnce(request)
+  driver.takeStopped.mockReturnValueOnce({ request })
   expect(await tools.click("e1-0", signal)).toMatchObject({ ok: false, error: { code: "denied", reason } })
-  driver.takeStopped.mockReturnValueOnce(request)
+  driver.takeStopped.mockReturnValueOnce({ request })
   expect(await tools.currentView(signal)).toMatchObject({ ok: true, value: { stopped: reason } })
   expect(await tools.currentView(signal)).not.toHaveProperty("value.stopped")
+})
+
+test("a stopped delete answers with what came of asking the member", async () => {
+  await tools.read(signal)
+  const outcome = Promise.resolve("The member was asked.")
+  driver.takeStopped.mockReturnValueOnce({ request: "DELETE x", outcome })
+  expect(await tools.click("e1-0", signal)).toMatchObject({ ok: false, error: { code: "denied", reason: "The member was asked." } })
+  driver.takeStopped.mockReturnValueOnce({ request: "DELETE x", outcome })
+  expect(await tools.currentView(signal)).toMatchObject({ ok: true, value: { stopped: "The member was asked." } })
 })
 
 test("a control that can't leave a page with unsaved changes says so, and only for its own try", async () => {

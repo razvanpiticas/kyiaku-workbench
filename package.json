@@ -9,6 +9,7 @@
     "type-check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "usage": "node apps/desktop/src/usage-report.ts",
     "build": "node packaging/build.ts",
     "start": "pnpm build && electron apps/desktop",
     "test:e2e": "pnpm build && playwright test --project=e2e",

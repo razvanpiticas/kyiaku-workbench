@@ -5,15 +5,18 @@ import { readdir, readFile, rename, rm } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 
+import { fakeTools } from "./fake-tools.mjs"
 import { runReal } from "./real-agent.mjs"
 
 const [agent, stateFile, ...args] = process.argv.slice(2)
+/** The version after an update. */
+const UPDATED = "2.2.0"
+/** Questions that a round already took. On Windows two renames of the same file can both succeed. */
+const taking = new Set()
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
-/** Questions of a test that were taken already. */
-const answered = new Set()
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
-const { version, signedIn = false, email = "member@example.test", plugins = [], treg = "none", delayMs = 0, background = false, appServer: hasAppServer = true, ignores = [], servers = [], real } = state()
+const { version, signedIn = false, email = "member@example.test", delayMs = 0, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real } = state()
 
 await new Promise(resolve => setTimeout(resolve, delayMs))
 if (background && command === "--version") {
@@ -22,6 +25,7 @@ if (background && command === "--version") {
   writeFileSync(`${stateFile}.background`, String(child.pid))
   child.unref()
 }
+const tools = fakeTools(agent, stateFile)
 // Only the real program knows which tool servers its profile and plugins hold.
 const LISTS = ["plugin list --json", "mcp list --json"]
 const answer = real && LISTS.includes(command) ? listed() : agent === "claude" ? await claude() : await codex()
@@ -34,17 +38,17 @@ function listed() {
 }
 
 async function claude() {
+  if (args[0] === "--mcp-config" && updates && JSON.parse(readFileSync(args[3], "utf8")).env?.DISABLE_AUTOUPDATER !== "1") setTimeout(replaceProgram, 500)
   if (args[0] === "--mcp-config") return session("Claude Code", process.env.CLAUDE_CONFIG_DIR, claudeServer())
   switch (command) {
     case "auth login --claudeai":
     case "auth login --console":
     case "auth login --sso": return signIn()
     case "--version": return { text: `${version} (Claude Code)` }
+    case "doctor": return { text: `Claude Code doctor\n\nAuto-updates: ${updates ? "enabled" : "disabled (set by env: DISABLE_AUTOUPDATER)"}\nAuto-update channel: latest` }
+    case "update": return replaceProgram()
     case "auth status --json": return { text: JSON.stringify({ loggedIn: signedIn, ...(signedIn && { email }) }), code: signedIn ? 0 : 1 }
-    case "plugin list --json": return { text: JSON.stringify([...plugins.map(id => ({ id, version: "5.0.1" })), ...servers.map(({ name, ...server }) => ({ id: `${name}@shop`, version: "1.0.0", mcpServers: { [name]: server } }))]) }
-    case "mcp get treg":
-      return treg === "none" ? { code: 1 } : { text: `treg:\n  Status: ${treg === "connected" ? "✔ Connected" : "! Needs authentication"}` }
-    default: return { text: `unexpected: ${command}`, code: 64 }
+    default: return await tools.claude(command) ?? { text: `unexpected: ${command}`, code: 64 }
   }
 }
 
@@ -53,25 +57,18 @@ async function codex() {
   switch (command) {
     case "--version": return { text: `codex-cli ${version}` }
     case "login status": return { code: signedIn ? 0 : 1 }
-    case "plugin list --json": return { text: JSON.stringify({ installed: plugins.map(pluginId => ({ pluginId, version: "5.0.1" })), available: [] }) }
-    case "mcp list --json":
-      return { text: JSON.stringify([
-        ...treg === "none" ? [] : [{ name: "treg", enabled: true, transport: { type: "streamable_http", url: "https://treg.to/mcp/" }, auth_status: treg === "connected" ? "o_auth" : "not_logged_in" }],
-        ...servers.map(({ name, url, command, args: given, env = null }) => ({
-          name, enabled: true, auth_status: "unknown", transport: url ? { type: "streamable_http", url } : { type: "stdio", command, args: given, env, env_vars: [], cwd: null },
-        })),
-      ]) }
     case "app-server": return hasAppServer ? appServer() : { code: 2 }
-    default: return { text: `unexpected: ${command}`, code: 64 }
+    default: return tools.codex(command) ?? { text: `unexpected: ${command}`, code: 64 }
   }
 }
 
 async function appServer() {
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`)
   for await (const line of createInterface({ input: process.stdin })) {
-    const { id, method } = JSON.parse(line)
+    const { id, method, params } = JSON.parse(line)
     appendFileSync(`${stateFile}.calls`, `codex app-server ${method}\n`)
     if (ignores.includes(method)) continue
+    if (tools.appServer({ id, method, params, send })) continue
     if (method === "initialize") send({ id, result: {} })
     if (method === "account/read") send({ id, result: { account: state().signedIn ? { type: "chatgpt", email } : null } })
     if (method === "account/login/cancel") send({ id, result: {} })
@@ -100,6 +97,16 @@ async function signIn() {
   if (code !== "browser" && code !== "good-code") return { text: "Login failed: invalid code", code: 1 }
   writeFileSync(stateFile, JSON.stringify({ ...state(), signedIn: true }))
   return { text: "Login successful." }
+}
+
+/** Like the real update: takes the command away, and brings it back with the new version. Whoever ends it in between leaves nothing. */
+async function replaceProgram() {
+  const program = join(dirname(stateFile), "bin", process.platform === "win32" ? `${agent}.cmd` : agent)
+  await rename(program, `${program}.old`)
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  writeFileSync(stateFile, JSON.stringify({ ...state(), version: UPDATED, updates: false }))
+  await rename(`${program}.old`, program)
+  return { text: `Successfully updated from ${version} to version ${UPDATED}` }
 }
 
 /** An interactive session that says where it runs and answers simple lines. */
@@ -174,10 +181,9 @@ async function answerTest(tools) {
   for (const file of (await readdir(dirname(stateFile))).filter(name => name.startsWith(prefix))) {
     const ask = join(dirname(stateFile), file)
     const taken = ask.replace(".ask-", ".taken-")
-    // Only one round gets each question. On a busy Windows two renames of the same file can both succeed.
-    if (answered.has(file)) continue
-    answered.add(file)
-    if (await rename(ask, taken).then(() => false, () => true)) continue
+    if (taking.has(file)) continue
+    taking.add(file)
+    await rename(ask, taken)
     const { tool, input } = JSON.parse(await readFile(taken, "utf8"))
     const answer = await tools
       .then(client => tool === undefined ? client.listTools() : client.callTool({ name: tool, arguments: input }, { timeout: 60_000 }))

@@ -25,9 +25,10 @@ export class HelperFolder {
     this.lockFile = join(this.#folder, "lock")
   }
 
+  /** A damaged one holds no secret that anybody could prove, so it counts as none, and the next consent writes another. */
   async enrolment(): Promise<Enrolment | undefined> {
     const text = await unlessMissing(readFile(this.#enrolmentFile, "utf8"))
-    return text === undefined ? undefined : enrolmentSchema.parse(JSON.parse(text))
+    return text === undefined ? undefined : parse(text)
   }
 
   /** Only this member can read the folder: by its mode here, by the profile's own access list on Windows. */
@@ -66,6 +67,14 @@ export class HelperFolder {
     const path = join(this.#folder, "control.sock")
     if (Buffer.byteLength(path) > MAX_SOCKET_PATH) throw new Error("The path of Workbench's data folder is too long for the helper")
     return path
+  }
+}
+
+function parse(text: string): Enrolment | undefined {
+  try {
+    return enrolmentSchema.parse(JSON.parse(text))
+  } catch {
+    return undefined
   }
 }
 

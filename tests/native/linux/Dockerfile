@@ -11,5 +11,7 @@ FROM node:24-bookworm-slim
 # The slim image has no curl or wget, like a fresh desktop without developer tools.
 RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth dbus ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --shell /bin/bash member && useradd --create-home --shell /bin/bash neighbour
+# Debian's own Python is too old for last30days.
+COPY --from=python:3.13-slim-bookworm /usr/local /opt/python
 COPY --from=build --chown=member /workbench /workbench
 WORKDIR /workbench

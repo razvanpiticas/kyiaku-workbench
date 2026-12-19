@@ -121,7 +121,7 @@ test("#22 no tool beside the reads and ordinary changes is offered or runs", asy
   expect(tools).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_add_entry", "fuseki_list_projects"]))
   expect(tools.filter(name => name.startsWith("benevox_"))).toEqual([])
   const before = products.mentat.calls.length + products.fuseki.calls.length
-  for (const name of ["mentat_delete_entry", "mentat_retire_entry", "mentat_create_routine", "mentat_purge", "mentat_get_access_token", "fuseki_delete_work_item", "fuseki_close_sprint"]) {
+  for (const name of ["mentat_delete_goal", "mentat_retire_entry", "mentat_start_run", "mentat_create_routine", "mentat_purge", "mentat_get_access_token", "fuseki_start_change_set", "fuseki_close_sprint"]) {
     expect(tools).not.toContain(name)
     const answer = await computer.ask("codex", name, { request: { projectId: WORKBENCH, projectKey: "KWB" } })
     expect(answer.isError).toBe(true)
@@ -129,7 +129,7 @@ test("#22 no tool beside the reads and ordinary changes is offered or runs", asy
   }
   const sent = [...products.mentat.calls, ...products.fuseki.calls].slice(0)
   expect(sent.length).toBeGreaterThanOrEqual(before)
-  expect(sent.flatMap(({ tool }) => tool ?? []).filter(tool => /delete|retire|purge|close|routine$|token/.test(tool))).toEqual([])
+  expect(sent.flatMap(({ tool }) => tool ?? []).filter(tool => /delete|retire|purge|close|routine$|token|start_/.test(tool))).toEqual([])
 
   // A change that takes nothing away goes through once, with the name of its project.
   expect(dataOf(await computer.ask("codex", "fuseki_create_work_item", { request: { projectKey: "KWB", title: "KWB-5 test" } })))

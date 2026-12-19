@@ -1,6 +1,6 @@
+import { unlessAborted } from "@workbench/agents"
 import { z } from "zod"
 
-import { unlessAborted } from "../unless-aborted.ts"
 import type { SiteConnection, SiteFrame } from "./site-connection.ts"
 
 const worldSchema = z.object({ executionContextId: z.int() })

@@ -111,6 +111,7 @@ function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
       </div>}
       {site.held && <div className="notice">
         <p role="status">Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.</p>
+        <button type="button" className="outlined" onClick={() => void window.workbench.dismissHeld(site.product)}>Close</button>
       </div>}
     </div>
     <SiteSlot pane={pane}>

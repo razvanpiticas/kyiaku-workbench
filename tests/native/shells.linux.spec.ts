@@ -66,6 +66,24 @@ for (const { what, end } of [
   })
 }
 
+for (const { what, end } of [
+  { what: "hands over to another shell", end: "exec fish" },
+  { what: "ends after an error", end: "set -e\nfalse" },
+  { what: "ends by itself", end: "exit 0" },
+]) {
+  test(`#7 a login profile that reads a .bashrc which ${what} still tells what both say`, async () => {
+    // Debian's own .profile reads .bashrc like this.
+    await writeFile(join(home, ".profile"), "export NOTE='it is'\n. ~/.bashrc\nexport LATER=1\n")
+    await writeFile(join(home, ".bashrc"), `export CODEX_HOME='/it is/codex'\n${end}\n`)
+    process.env = { ...original, HOME: home, SHELL: "/bin/bash" }
+    const env = await shellEnvironment(home, AbortSignal.timeout(15_000))
+    expect(env["CODEX_HOME"]).toBe("/it is/codex")
+    expect(env["NOTE"]).toBe("it is")
+    expect(env["PATH"]).toContain("/usr/bin")
+    expect(Object.keys(env).filter(name => name.includes("exec"))).toEqual([])
+  })
+}
+
 for (const shell of new Set(SHELLS.map(({ shell }) => shell))) {
   test(`#10 ${shell} starts an agent in a terminal and ends with it`, async () => {
     const file = join(home, "it's an agent")

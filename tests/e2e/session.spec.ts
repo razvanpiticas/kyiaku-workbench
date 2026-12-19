@@ -202,6 +202,69 @@ test("#10 switching agents can be cancelled while the other one is checked", asy
   expect((await computer.calls("codex")).filter(call => call.includes("--no-daemon"))).toEqual([])
 })
 
+test("#10 closing Workbench while Claude Code replaces its own program leaves the command in place", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  await expect.poll(() => computer.has("claude"), { intervals: [50] }).toBe(false)
+  const session = await computer.session("claude")
+  await leave(app)
+  // The agent is gone at once, and its update isn't cut off with it.
+  await expect.poll(() => alive(session)).toBe(false)
+  expect(computer.has("claude")).toBe(false)
+  await expect.poll(() => computer.has("claude")).toBe(true)
+
+  const again = await start()
+  await again.window.getByRole("button", { name: "Start session" }).click()
+  await expect(screen(again.window, "Claude Code terminal")).toContainText("Claude Code 2.2.0")
+})
+
+test("#10 choosing another agent doesn't hide the start that is running", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, delayMs: 900 })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const { window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  await window.keyboard.type("exit\r")
+  await window.getByRole("button", { name: "Start session" }).click()
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  await expect(window.getByRole("alert")).toHaveText("Another agent is still starting.")
+  const status = window.locator(".status")
+  await expect(status).toContainText("Starting Claude Code…", { timeout: 500 })
+  await expect(status.getByRole("button", { name: "Cancel" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Start session" })).toBeDisabled()
+  await window.screenshot({ path: shot("start-other-refused") })
+  await expect(status).toContainText("Claude Code ready")
+  await expect(window.getByRole("alert")).toBeHidden()
+})
+
+test("#10 text without a key press, as the emoji panel sends it, reaches the agent once", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const terminal = screen(window, "Claude Code terminal")
+  await expect(terminal).toContainText("> ")
+  await window.keyboard.type("a")
+  // The shortcut that opens the panel may never report its release.
+  await window.keyboard.down("Shift")
+  await window.keyboard.insertText("🎉 ț")
+  await window.keyboard.up("Shift")
+  await window.keyboard.type("b")
+  await window.keyboard.insertText("dictated words")
+  // xterm itself passes on what an input method composed.
+  const typing = await window.context().newCDPSession(window)
+  await typing.send("Input.imeSetComposition", { text: "か", selectionStart: 1, selectionEnd: 1 })
+  await typing.send("Input.insertText", { text: "課" })
+  await window.waitForTimeout(200)
+  await window.keyboard.press("Enter")
+  await expect(terminal).toContainText(/you said a🎉\s+țbdictated words課\s*>/)
+})
+
 test("#10 the agent menu stays beside an open website at every width", async ({ computer, products, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { app, window } = await start()
@@ -249,7 +312,7 @@ test("#10 nothing starts by itself after a restart, and one click does", async (
   await expect(screen(window, "Codex terminal")).toContainText("Codex 0.179.0")
 })
 
-test("#10 the terminal follows the window, keeps up with long output, and copies and pastes", async ({ computer, start }) => {
+test("#10 the terminal follows the window, and keeps up with long output", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { app, window } = await start()
   await window.getByRole("button", { name: "Continue" }).click()
@@ -273,26 +336,25 @@ test("#10 the terminal follows the window, keeps up with long output, and copies
       text.getBoundingClientRect().right <= rows.getBoundingClientRect().right + 1))).toBe(true)
     await window.screenshot({ path: shot(`session-${width}`) })
   }
+})
+
+test("#10 the terminal copies and pastes", async ({ computer, start }) => {
+  test.skip(process.platform !== "linux", "Anywhere else the clipboard belongs to whoever runs this test")
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const terminal = screen(window, "Claude Code terminal")
+  await expect(terminal).toContainText("> ")
 
   await window.keyboard.type("pasted-word\r")
   await expect(terminal).toContainText("you said pasted-word")
-  // Anywhere else the clipboard belongs to whoever runs this test.
-  if (process.platform !== "linux") return
-  const copy = "Control+Shift+C"
-  const paste = "Control+Shift+V"
   const { x, y } = await pointAt(window, terminal.getByText("you said pasted-word"))
   await window.mouse.dblclick(x, y)
-  // The clipboard belongs to whoever runs this test, so its text comes back.
-  const before = await app.evaluate(({ clipboard }) => clipboard.readText())
-  try {
-    await window.keyboard.press(copy)
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe("you")
-    await window.keyboard.press(paste)
-    await window.keyboard.type("-again\r")
-    await expect(terminal).toContainText("you said you-again")
-  } finally {
-    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before)
-  }
+  await window.keyboard.press("Control+Shift+C")
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe("you")
+  await window.keyboard.press("Control+Shift+V")
+  await window.keyboard.type("-again\r")
+  await expect(terminal).toContainText("you said you-again")
 })
 
 test("leaving before the page is there ends quietly", async ({ start }) => {

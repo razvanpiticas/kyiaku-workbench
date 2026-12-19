@@ -1,22 +1,15 @@
-import { randomUUID } from "node:crypto"
-import { isDeepStrictEqual } from "node:util"
-
 import {
   ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
-  type Agent, type Plan, type Result, type Row, type SetupAction, type SessionLink, type SetupRequest, type SignInMethod,
+  type Agent, type Result, type Row, type SessionLink, type SetupAction, type SetupRequest, type SignInMethod,
 } from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
 import { findAgent } from "./find-agent.ts"
 import { currentPlatform, type AgentHost, type Platform } from "./host.ts"
 import type { AgentCommand, Command } from "./process.ts"
-
-export interface PreparedInstall {
-  readonly plan: Omit<Plan, "id">
-  /** Every digest the plan rests on, so a changed installer is noticed even when the version is the same. */
-  readonly evidence: readonly string[]
-  execute(signal: AbortSignal, onProgress: (fraction: number) => void): Promise<void>
-}
+import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
+import { runInTerminal } from "./terminal-step.ts"
+import { unlessAborted } from "./unless-aborted.ts"
 
 /** What a check reads from the computer. */
 export type AgentState = Omit<Row, "prerequisites" | "signInMethods">
@@ -55,21 +48,28 @@ export interface AgentProvider {
   signIn(request: SignInRequest): Promise<void>
   /** The interactive session: the link to its own tools, and no other connection to the products. The profile stays as it is. */
   launch(request: LaunchRequest): Promise<Command>
+  /** Brings the agent up to date apart from its sessions, for one that would otherwise do it inside them. Resolves at the end. */
+  update?(host: AgentHost, signal: AbortSignal): Promise<void>
 }
 
 export class AgentAdapter {
   readonly tool: Agent
   readonly supported: readonly SetupAction[] = [
-    SETUP_ACTION.probe, SETUP_ACTION.preview, SETUP_ACTION.install, SETUP_ACTION.cancel, SETUP_ACTION.signIn,
+    SETUP_ACTION.probe, SETUP_ACTION.preview, SETUP_ACTION.install, SETUP_ACTION.cancel, SETUP_ACTION.signIn, SETUP_ACTION.test,
   ]
   readonly #provider: AgentProvider
   readonly #host: AgentHost
-  #reviewed: { plan: Plan, evidence: readonly string[] } | undefined
+  readonly #installation: ReviewedInstall
+  #updating: Promise<void> | undefined
 
   constructor(provider: AgentProvider, host: AgentHost) {
     this.tool = provider.tool
     this.#provider = provider
     this.#host = host
+    this.#installation = new ReviewedInstall({
+      probe: signal => this.#probe(signal),
+      prepare: (signal, version) => provider.prepare(host, requirePlatform(), signal, version),
+    })
   }
 
   run(request: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Row>> {
@@ -78,11 +78,13 @@ export class AgentAdapter {
         case SETUP_ACTION.probe:
           return this.#probe(signal)
         case SETUP_ACTION.preview:
-          return this.#preview(signal)
+          return this.#installation.preview(signal)
         case SETUP_ACTION.install:
-          return this.#install(request.planId, signal, report)
+          return this.#installation.install(request.planId, signal, report)
         case SETUP_ACTION.signIn:
           return this.#signIn(request, signal, report)
+        case SETUP_ACTION.test:
+          return this.#test(signal)
         default:
           throw new Error(`${this.tool} was asked to ${request.action}`)
       }
@@ -100,15 +102,21 @@ export class AgentAdapter {
         throw new SetupFailure("unsupported", `${TOOL_LABEL[this.tool]} isn't installed any more.`, "review")
       }
       if (status !== ROW_STATUS.ready) {
-        throw new SetupFailure("denied", `${TOOL_LABEL[this.tool]} is signed out.`, "signIn")
+        throw signedOut(this.tool)
       }
       return this.#provider.launch({ host: this.#host, command, link, signal })
     })
   }
 
+  /** One update at a time. The signal gives up only the question whether there is one to make. */
+  update(signal: AbortSignal): Promise<void> {
+    this.#updating ??= (this.#provider.update?.(this.#host, signal) ?? Promise.resolve()).finally(() => { this.#updating = undefined })
+    return this.#updating
+  }
+
   async #probe(signal: AbortSignal): Promise<Row> {
     const platform = currentPlatform()
-    const state = await this.#provider.probe(this.#host, signal)
+    const state = await this.#read(signal)
     const methods = this.#provider.signInMethods.map(({ id, label }) => ({ id, label }))
     return {
       ...state,
@@ -117,40 +125,18 @@ export class AgentAdapter {
     }
   }
 
-  async #preview(signal: AbortSignal): Promise<Row> {
-    const row = await this.#probe(signal)
-    if (row.status !== ROW_STATUS.missing) return row
-    const { plan, evidence } = await this.#provider.prepare(this.#host, requirePlatform(), signal)
-    this.#reviewed = { plan: { id: randomUUID(), ...plan }, evidence }
-    return { ...row, plan: this.#reviewed.plan }
+  /** An update takes the program away for a moment, and that isn't a missing agent. */
+  async #read(signal: AbortSignal): Promise<AgentState> {
+    const state = await this.#provider.probe(this.#host, signal)
+    if (state.status !== ROW_STATUS.missing || !this.#updating) return state
+    await unlessAborted(this.#updating.catch(() => undefined), signal)
+    return this.#provider.probe(this.#host, signal)
   }
 
-  async #install(planId: string | undefined, signal: AbortSignal, report: (row: Row) => void): Promise<Row> {
-    const reviewed = this.#reviewed
-    if (!reviewed || reviewed.plan.id !== planId) throw stale("Review the installation again.")
-    const before = await this.#probe(signal)
-    if (before.status !== ROW_STATUS.missing) return before
-
-    const { id: _, ...plan } = reviewed.plan
-    const current = await this.#provider.prepare(this.#host, requirePlatform(), signal, plan.version)
-    if (!isDeepStrictEqual(current.plan, plan) || !isDeepStrictEqual(current.evidence, reviewed.evidence)) {
-      this.#reviewed = undefined
-      throw stale("The publisher changed this installer. Review it again.")
-    }
-    const working: Row = { tool: this.tool, status: ROW_STATUS.working, prerequisites: before.prerequisites }
-    let shown = -1
-    await current.execute(signal, fraction => {
-      const percent = Math.floor(fraction * 100)
-      if (percent === shown) return
-      shown = percent
-      report({ ...working, progress: percent / 100 })
-    })
-    const after = await this.#probe(signal)
-    if (after.version !== plan.version) {
-      throw new SetupFailure("uncertain", `The installer finished, but version ${plan.version} wasn't found.`, "retry")
-    }
-    this.#reviewed = undefined
-    return after
+  async #test(signal: AbortSignal): Promise<Row> {
+    const row = await this.#probe(signal)
+    if (row.status === ROW_STATUS.installed) throw signedOut(this.tool)
+    return row
   }
 
   async #signIn({ operationId, signInMethod }: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Row> {
@@ -162,11 +148,7 @@ export class AgentAdapter {
       host: this.#host,
       signal,
       method: signInMethod,
-      runInTerminal: async command => {
-        report({ ...row, status: ROW_STATUS.working, terminal: operationId })
-        await this.#host.terminal(operationId, command, signal)
-        report({ ...row, status: ROW_STATUS.working })
-      },
+      runInTerminal: command => runInTerminal({ host: this.#host, operationId, signal, row, report }, command),
     })
     const after = await this.#probe(signal)
     if (after.status !== ROW_STATUS.ready) {
@@ -182,6 +164,6 @@ function requirePlatform(): Platform {
   return platform
 }
 
-function stale(reason: string): SetupFailure {
-  return new SetupFailure("stale", reason, "review")
+function signedOut(tool: Agent): SetupFailure {
+  return new SetupFailure("denied", `${TOOL_LABEL[tool]} is signed out.`, "signIn")
 }

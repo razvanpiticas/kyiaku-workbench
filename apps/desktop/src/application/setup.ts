@@ -1,6 +1,6 @@
 import {
   AGENT, ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
-  type Failure, type Profile, type Result, type Row, type RowEvent, type SetupAction, type SetupRequest, type Tool,
+  type Agent, type Failure, type Profile, type Result, type Row, type RowEvent, type SetupAction, type SetupRequest, type Tool,
 } from "@workbench/contracts"
 
 import { SetupOperations, type Admission } from "../domain/setup.ts"
@@ -30,12 +30,14 @@ interface Running {
 
 export const PROBE_TIMEOUT_MS = 15_000
 const PREVIEW_TIMEOUT_MS = 30_000
+const DISCONNECT_TIMEOUT_MS = 30_000
 
-/** Only checks have a deadline. An installation watches its own transfers, and a member may take any time to sign in. */
+/** Checks and Disconnect have a deadline. An installation watches its own transfers, and a member may take any time to sign in. */
 const DEADLINE_MS: Partial<Record<SetupAction, number>> = {
   [SETUP_ACTION.probe]: PROBE_TIMEOUT_MS,
   [SETUP_ACTION.test]: PROBE_TIMEOUT_MS,
   [SETUP_ACTION.preview]: PREVIEW_TIMEOUT_MS,
+  [SETUP_ACTION.disconnect]: DISCONNECT_TIMEOUT_MS,
 }
 
 export class Setup {
@@ -111,7 +113,11 @@ export class Setup {
   }
 
   #admit({ operationId, profile, tool, action }: SetupRequest): Admission {
-    return this.#operations.admit({ operationId, device: this.#deps.device, profile: profileKey(profile), tool, action })
+    return this.#operations.admit({
+      operationId, device: this.#deps.device, profile: profileKey(profile), tool, action,
+      // A program belongs to the computer. The optional tools are installed into one agent's profile.
+      installation: isAgent(tool) ? tool : rowKey(profile, tool),
+    })
   }
 
   #outcomeOf(operationId: string): Promise<Result<Row>> {
@@ -194,15 +200,11 @@ export class Setup {
   }
 }
 
+/** What is known about a tool apart from its current step. */
 function idle(row: Row | undefined, tool: Tool): Row {
-  return {
-    tool,
-    status: ROW_STATUS.checking,
-    prerequisites: row?.prerequisites ?? [],
-    ...(row?.version !== undefined && { version: row.version }),
-    ...(row?.accountLabel !== undefined && { accountLabel: row.accountLabel }),
-    ...(row?.signInMethods && { signInMethods: row.signInMethods }),
-  }
+  if (!row) return { tool, status: ROW_STATUS.checking, prerequisites: [] }
+  const { plan: _plan, progress: _progress, terminal: _terminal, ...known } = row
+  return { ...known, status: ROW_STATUS.checking }
 }
 
 function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"]): { ok: false, error: Failure } {
@@ -211,7 +213,11 @@ function refusal(code: Failure["code"], reason: string, recovery: Failure["recov
 
 /** An agent's own row always describes that agent, whichever one is selected. */
 function ownerOf({ tool, profile }: SetupRequest): Profile {
-  return tool === AGENT.claudeCode || tool === AGENT.codex ? { ...profile, agent: tool } : profile
+  return isAgent(tool) ? { ...profile, agent: tool } : profile
+}
+
+function isAgent(tool: Tool): tool is Agent {
+  return tool === AGENT.claudeCode || tool === AGENT.codex
 }
 
 function profileKey(profile: Profile): string {

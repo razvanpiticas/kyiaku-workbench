@@ -1,7 +1,9 @@
-import { callTool, checkAgentAccess, listTools, PRODUCTS, readProjects, readRoutines, renewGrant, requestGrant } from "@workbench/products"
+import {
+  accountIn, callTool, checkAgentAccess, listTools, PRODUCTS, readProjects, readRoutines, renewGrant, requestGrant,
+} from "@workbench/products"
 import { expect, test } from "vitest"
 
-import { ProductRealm } from "../fixtures/product-realm.ts"
+import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
 
 const PRODUCTS_FOR_AGENTS = PRODUCTS.filter(({ agentAccess }) => agentAccess).map(({ id }) => id)
 
@@ -73,6 +75,14 @@ test.each(["noPermission", "noOrganisation", "forbidden"] as const)("access is d
   expect(await check("token")).toBe("denied")
 })
 
+test("a site's token names its account, and one that can't be read names nobody", async () => {
+  const { fake } = realm("mentat")
+  fake.member = "member"
+  const { accessToken } = await (await fake.fetch(fake.product.session)).json() as { accessToken: string }
+  expect(accountIn(accessToken)?.id).toBe(MEMBER_ID)
+  for (const token of ["", "opaque", "header.%%%.signature", `header.${btoa("{}")}.signature`]) expect(accountIn(token)).toBeUndefined()
+})
+
 test("a lost connection isn't a refusal", async () => {
   const { access } = realm("fuseki")
   const lost = () => Promise.reject(new TypeError("offline"))
@@ -116,7 +126,14 @@ test.each(PRODUCTS_FOR_AGENTS)("%s: an agent is offered the reads and changes on
   const tools = await listTools(product, options())
   if (tools === "denied") throw new Error("Denied")
   const mentat = id === "mentat"
-  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual(fake.changes)
+  const deletion = mentat ? "delete_entry" : "delete_work_item"
+  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual([...fake.changes, deletion])
+  // The delete takes only what the member will see, whatever else the product's own tool takes.
+  const offered = tools.filter(({ deletes }) => deletes)
+  expect(offered.map(({ name }) => name)).toEqual([deletion])
+  expect(offered[0]?.inputSchema).toMatchObject({ properties: { request: { additionalProperties: false, required: mentat ? ["projectId", "entryId", "canvasVersion"] : ["referenceCode"] } } })
+  fake.mayDelete = false
+  expect(await listTools(product, options())).toEqual(tools.filter(({ deletes }) => !deletes))
   expect(tools.filter(({ reads }) => reads).map(({ name }) => name).sort()).toEqual([
     ...mentat ? ["get_history"] : [], "get_insight", "get_work_item", ...mentat ? ["list_portfolios"] : [], "list_projects", "list_routines", "list_work_items", "server_info",
   ])

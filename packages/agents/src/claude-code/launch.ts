@@ -11,6 +11,7 @@ import type { Environment } from "../host.ts"
 import type { AgentCommand, Command } from "../process.ts"
 import { reachesServer, type LocalServer } from "../product-bridge.ts"
 import { readJson } from "../profile-tool.ts"
+import { UPDATES_OFF } from "./update.ts"
 
 /** Claude Code names each of its tool servers by one of these. */
 type DeniedServer = { readonly serverUrl: string } | { readonly serverCommand: readonly string[] } | { readonly serverName: string }
@@ -45,7 +46,7 @@ export async function launchClaude({ host, command, link, signal }: LaunchReques
     },
   })
   // Claude Code merges this list with the member's own. The addresses cover plugins and connectors too.
-  await writePrivate(settings, { deniedMcpServers })
+  await writePrivate(settings, { deniedMcpServers, env: UPDATES_OFF })
   return { ...command, args: ["--mcp-config", servers, "--settings", settings] }
 }
 

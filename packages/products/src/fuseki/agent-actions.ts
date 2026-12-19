@@ -1,4 +1,5 @@
 import type { AgentActions } from "../agent-actions.ts"
+import { fusekiDeletion } from "./deletion.ts"
 
 const SERVICE = "gateway.fuseki.dev/projectmanagement"
 
@@ -22,4 +23,5 @@ export const fusekiActions: AgentActions = {
   ],
   // Renews the member's session.
   background: ["POST fuseki.dev/api/auth/session"],
+  deletion: fusekiDeletion,
 }

@@ -1,4 +1,4 @@
-import { SESSION_SERVER } from "@workbench/contracts"
+import { APPROVAL_TIME_MS, SESSION_SERVER } from "@workbench/contracts"
 import { z } from "zod"
 
 import type { LaunchRequest } from "../agent-adapter.ts"
@@ -8,6 +8,9 @@ import { reachesServer } from "../product-bridge.ts"
 
 /** Codex lists a server with any other name too, but never starts it. */
 const STARTABLE = /^[\w:@/.-]+$/
+
+/** A delete answers only once the member decided, and the product may need two more minutes. Codex gives up after five by itself. */
+const CALL_LIMIT_S = APPROVAL_TIME_MS / 1000 + 120
 
 const serversSchema = z.array(z.object({
   name: z.string(),
@@ -33,6 +36,7 @@ export async function launchCodex({ host, command, link, signal }: LaunchRequest
     [`mcp_servers.${SESSION_SERVER}.command`]: text(link.file),
     [`mcp_servers.${SESSION_SERVER}.args`]: `[${link.args.map(text).join()}]`,
     [`mcp_servers.${SESSION_SERVER}.env_vars`]: `[${text(link.variable.name)}]`,
+    [`mcp_servers.${SESSION_SERVER}.tool_timeout_sec`]: String(CALL_LIMIT_S),
   }
   return {
     ...command,

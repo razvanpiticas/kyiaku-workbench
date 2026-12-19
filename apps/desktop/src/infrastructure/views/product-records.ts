@@ -27,7 +27,7 @@ export class ProductRecords implements Records {
     const ask = async (address: string) => {
       const answer = await askAsMember(product, address, signal)
       if (!answer) throw new Error(`Nobody is signed in to ${product.id}`)
-      return answer
+      return answer.response
     }
     const { service, webUrl: address } = typeof named.service === "string" ? { ...named, service: named.service } : await chosen(named.service, ask)
     const answer = await ask(service)

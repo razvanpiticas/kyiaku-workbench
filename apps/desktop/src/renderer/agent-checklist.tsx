@@ -79,7 +79,7 @@ export function AgentChecklist({ first, computer, profile, rows, sites, session,
 
   const list = (tools: readonly Tool[]) => <ul>
     {tools.map(tool => <ToolRow
-      key={tool}
+      key={rowKey(tool, profile.agent)}
       tool={tool}
       event={rows.get(rowKey(tool, profile.agent))}
       reviewing={reviewing === tool}

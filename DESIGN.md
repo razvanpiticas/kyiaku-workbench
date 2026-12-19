@@ -245,6 +245,8 @@ Place one bordered message below the result and divider. Pair a lock icon with t
 
 When the draft is unavailable, dim the disabled publish button and explain how to reload. Keep the draft choice available. After a decision, replace the message in place with the outcome and replay control. The status strip switches from waiting to ready.
 
+Deletes use the same message. Ask `Delete “{title}”?`, then name the product, project, code and revision, the account, and what goes with the record. **Cancel** is outlined and **Delete** filled. The outcome stays until the member closes it. A long title is cut after three lines, so the facts and both choices stay in view. Where the window is too small for that, the message scrolls and **Delete** waits until the member read to the end. Settings and Routines show one line under the title bar while a question waits, with a button to Workspace. F6 moves the keyboard from the terminal to the message, and Escape cancels.
+
 ## Do's and Don'ts
 
 ### Do

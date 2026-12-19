@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises"
 
 import { HELPER_COMMAND, HELPER_PROTOCOL, type Enrolment, type HelperIdentity } from "@workbench/contracts"
 
-import { Presence } from "./application/presence.ts"
+import { Presence, type Heartbeat } from "./application/presence.ts"
 import { FileHeartbeat } from "./infrastructure/heartbeat.ts"
 import { HelperFolder } from "./infrastructure/helper-folder.ts"
 import { takeLock } from "./infrastructure/lock.ts"
@@ -49,9 +49,15 @@ async function serve(folder: HelperFolder, enrolment: Enrolment, version: string
   const stop = () => stopped.abort()
   process.once("SIGTERM", stop)
   process.once("SIGINT", stop)
-  const presence = new Presence({
-    deviceId: enrolment.deviceId, version, now: () => new Date(), heartbeat: new FileHeartbeat(folder.checkInFile),
-  })
+  const file = new FileHeartbeat(folder.checkInFile)
+  const heartbeat: Heartbeat = {
+    beat: async at => {
+      // Nobody can reach a helper whose secret is gone or replaced, not even to stop it.
+      if ((await folder.enrolment())?.secret !== enrolment.secret) throw new Error("The helper's enrolment is gone")
+      await file.beat(at)
+    },
+  }
+  const presence = new Presence({ deviceId: enrolment.deviceId, version, now: () => new Date(), heartbeat })
   const control = new Control({ secret: enrolment.secret, presence, stop })
   const address = folder.address(enrolment)
   // Holding the lock proves that a socket file found here was left by a crash. Windows keeps no such file.
@@ -61,5 +67,7 @@ async function serve(folder: HelperFolder, enrolment: Enrolment, version: string
     await presence.stay(stopped.signal)
   } finally {
     control.close()
+    process.off("SIGTERM", stop)
+    process.off("SIGINT", stop)
   }
 }

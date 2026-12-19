@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { approvalSchema, type Decision } from "./approval.ts"
 import { receiptSchema, traceSchema } from "./change.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { productIdSchema, productSchema } from "./product.ts"
@@ -109,6 +110,8 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema) }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
+  /** The delete that waits for the member, or how the last one ended. Nothing once the member put it away. */
+  z.strictObject({ type: z.literal("approval"), approval: approvalSchema.optional() }),
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
@@ -133,9 +136,11 @@ export const CHANNEL = {
   reload: "workbench:reload",
   home: "workbench:home",
   browse: "workbench:browse",
+  dismissHeld: "workbench:dismiss-held",
   place: "workbench:place",
   show: "workbench:show",
   join: "workbench:join",
+  decide: "workbench:decide",
   ready: "workbench:ready",
   event: "workbench:event",
 } as const
@@ -167,11 +172,15 @@ export interface WorkbenchBridge {
   home(product: string): Promise<Result<Site>>
   /** Opens the product in the member's own browser. */
   browse(product: string): Promise<void>
+  /** Puts away the message about a stopped change. */
+  dismissHeld(product: string): Promise<void>
   place(bounds: Bounds | null): Promise<void>
   /** Opens the record of one receipt on its product's site and outlines it. The receipt says how it went. */
   show(operationId: string): Promise<void>
   /** Says whether the console's end of the line is on screen, so that the website draws its part only then. */
   join(visible: boolean): Promise<void>
+  /** Answers the request with this id, and no other. The same answer again changes nothing. */
+  decide(decision: Decision): Promise<void>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
 }

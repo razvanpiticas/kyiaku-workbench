@@ -7,10 +7,13 @@ import { createAgents, createProfileTools, removeLeftDownloads, SETUP_INSTRUCTIO
 import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
-import { agentPage, PRODUCTS, type Fetch } from "@workbench/products"
+import { agentPage, deletionIn, PRODUCTS, type AgentProduct, type Fetch, type ProductDescriptor, type SiteRequest } from "@workbench/products"
 import { app, dialog, session as electronSession, shell, type BrowserWindow, type Session as ElectronSession } from "electron"
 
+import { AgentDeletes } from "./application/agent-deletes.ts"
+import { Approval, type Unanswered } from "./application/approval.ts"
 import { Compare } from "./application/compare.ts"
+import { Metrics } from "./application/metrics.ts"
 import { PageTools } from "./application/page-tools.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
@@ -21,10 +24,12 @@ import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { AccessTool } from "./infrastructure/access/access-tool.ts"
 import { BrowserSignIn } from "./infrastructure/access/browser-answer.ts"
+import { GrantedDeletions } from "./infrastructure/access/granted-deletions.ts"
 import { GrantedSource } from "./infrastructure/access/granted-source.ts"
 import { GrantStore } from "./infrastructure/access/grant-store.ts"
 import { LiveGrants } from "./infrastructure/access/live-grants.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
+import { SentDeletes } from "./infrastructure/access/sent-deletes.ts"
 import { systemVault } from "./infrastructure/access/system-vault.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
@@ -37,6 +42,7 @@ import { startProgram } from "./infrastructure/pty.ts"
 import { SessionLinks, type SessionServer } from "./infrastructure/session/session-links.ts"
 import { FileSettingsStore } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
+import { HttpTracking, pseudonym, trackingAddress, TRACKING_VARIABLE } from "./infrastructure/tracking.ts"
 import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
 import { RecordOverlay } from "./infrastructure/views/overlay.ts"
 import { ProductRecords } from "./infrastructure/views/product-records.ts"
@@ -49,6 +55,8 @@ import { registerIpc, sendEvent } from "./presentation/ipc.ts"
 const PUBLISHER_PARTITION = "publishers"
 /** Requests for an agent's access to a product stay apart from the member's sign-in on its site. */
 const ACCESS_PARTITION = "agent-access"
+/** Usage events carry nothing of any sign-in. */
+const TRACKING_PARTITION = "tracking"
 
 export async function startDesktop(): Promise<void> {
   app.setName(currentChannel.productName)
@@ -100,6 +108,14 @@ async function compose(): Promise<void> {
       failed: error => console.error(`saving settings failed: ${safeCause(error)}`),
     },
   )
+  const metrics = new Metrics({
+    tracking: createTracking(),
+    deviceId: preferences.current.deviceId,
+    setup: () => preferences.current.setup,
+    pseudonym,
+    now: () => new Date(),
+    failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
+  })
   const access = createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION))
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
@@ -135,19 +151,24 @@ async function compose(): Promise<void> {
       new HelperTool({ ...program, version: app.getVersion(), cwd: neutralFolder }, presence),
       ...createAccessTools(access),
     ],
-    publish,
+    publish: event => {
+      metrics.observed(event.row)
+      publish(event)
+    },
     log: {
       failure: ({ operationId, tool, action, error }) =>
         console.error(`setup ${action} ${tool} ${operationId} failed: ${safeCause(error)}`),
     },
   })
   const views = new RealmViews(window, PRODUCTS)
+  const memberships = new RealmMemberships(PRODUCTS, (product, account) => metrics.member(product, account))
   const realms = new RealmAccess({
     products: PRODUCTS.map(({ id, label }) => ({ id, label })),
     views,
-    memberships: new RealmMemberships(PRODUCTS),
+    memberships,
     listener: {
       publish: state => publish({ type: "sites", ...state }),
+      left: product => metrics.member(product, undefined),
       keep: products => preferences.keep(products),
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
@@ -160,10 +181,16 @@ async function compose(): Promise<void> {
     failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
   })
 
+  const approval = new Approval({
+    publish: current => publish({ type: "approval", ...(current && { approval: current }) }),
+    now: () => Date.now(),
+    log: { failure: error => console.error(`an approved delete failed: ${safeCause(error)}`) },
+  })
+  const sent = await SentDeletes.load(join(data, "sent-deletes.json"), new Date(), error => console.error(`keeping an approved delete failed: ${safeCause(error)}`))
   const links = new SessionLinks({
     folder: join(data, "sessions"),
     program,
-    server: profile => serveSession(profile, { access, realms, reveals, views }),
+    server: profile => serveSession(profile, { access, realms, reveals, views, memberships, approval, sent, metrics }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
@@ -174,11 +201,12 @@ async function compose(): Promise<void> {
     preferences,
     folder: sessionFolder,
     publish: current => {
+      metrics.session(current)
       if (current.exitCode === undefined) reveals.clear()
       publish({ type: "session", session: current })
     },
     observed: (profile, row) => setup.observe(profile, row),
-    log: { failure: ({ agent, error }) => console.error(`${agent} session failed: ${safeCause(error)}`) },
+    log: { failure: ({ agent, step, error }) => console.error(`${agent} ${step} failed: ${safeCause(error)}`) },
   })
 
   registerIpc({
@@ -192,6 +220,8 @@ async function compose(): Promise<void> {
     reveals,
     session,
     terminals,
+    worked: () => metrics.worked(),
+    approval,
     openLink: url => shell.openExternal(url),
     openInstructions: async tool => {
       const url = SETUP_INSTRUCTIONS[tool]
@@ -206,8 +236,11 @@ async function compose(): Promise<void> {
   })
   installApplicationMenu()
 
+  approval.resume(unansweredDeletes(sent, access))
+  metrics.opened()
   manageLifetime(window, async () => {
-    await Promise.all([setup.dispose(), session.dispose(), presence.dispose()])
+    metrics.dispose()
+    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose()])
     await access.grants.settled()
   })
   presence.watch()
@@ -215,6 +248,18 @@ async function compose(): Promise<void> {
   const restored = realms.restore(preferences.current.products)
   await openLocalPage(window)
   await restored
+}
+
+/** Nothing is sent until this computer names a destination. A wrong one is the same as none. */
+function createTracking(): HttpTracking | undefined {
+  try {
+    const address = trackingAddress(process.env[TRACKING_VARIABLE])
+    const network = electronSession.fromPartition(TRACKING_PARTITION)
+    return address && new HttpTracking(address, (url, init) => network.fetch(url, { ...init, credentials: "omit", cache: "no-store" }))
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "The usage destination can't be read")
+    return undefined
+  }
 }
 
 interface AgentAccessLine {
@@ -238,19 +283,80 @@ interface SessionParts {
   readonly realms: RealmAccess
   readonly reveals: RevealChange
   readonly views: RealmViews
+  readonly memberships: RealmMemberships
+  readonly approval: Approval
+  readonly sent: SentDeletes
+  readonly metrics: Metrics
+}
+
+interface AgentDeletionsRequest {
+  readonly product: AgentProduct & { readonly id: string, readonly label: string }
+  readonly profile: Profile
+  readonly source: GrantedSource
+  readonly sent: SentDeletes
+}
+
+function createDeletions({ product, profile, source, sent }: AgentDeletionsRequest): GrantedDeletions {
+  return new GrantedDeletions({
+    product, profile, source, sent, now: () => new Date(),
+    unclosed: error => console.error(`closing an approved delete of ${product.id} failed: ${safeCause(error)}`),
+  })
+}
+
+/** Deletes that the member approved before Workbench closed, and whose outcome nobody read. No session is needed to look them up. */
+function unansweredDeletes(sent: SentDeletes, access: AgentAccessLine): Unanswered[] {
+  return sent.all.flatMap(({ product: id, profile, account, project, record, code, key, sentAtUtc }) => {
+    const found = PRODUCTS.find(product => product.id === id)
+    if (!found?.agentAccess || !found.agentActions.deletion) return []
+    const product = { ...found, agentAccess: found.agentAccess }
+    const source = new GrantedSource({
+      ...access, product, profile,
+      used: () => undefined,
+      failed: (name, error) => console.error(`looking up an approved delete of ${name} failed: ${safeCause(error)}`),
+      remove: () => Promise.reject(new Error("Nothing is deleted outside a session")),
+    })
+    return [{
+      key,
+      source: createDeletions({ product, profile, source, sent }),
+      review: {
+        target: { project, record }, project, account: { id: account, name: account },
+        // The title was never kept, so the record goes by its short name.
+        record: { title: code, code, revision: "", changedAtUtc: sentAtUtc },
+      },
+    }]
+  })
 }
 
 /** The tools of one session: the page the member sees, and the products its own agent has access to. */
-function serveSession(profile: Profile, { access, realms, reveals, views }: SessionParts): SessionServer {
-  const sources = PRODUCTS.flatMap(({ agentAccess, ...product }) => agentAccess ? [new GrantedSource({
-    ...access,
-    product: { ...product, agentAccess },
-    profile,
-    failed: (product, error) => console.error(`using ${product} for an agent failed: ${safeCause(error)}`),
-  })] : [])
+function serveSession(profile: Profile, { access, realms, reveals, views, memberships, approval, sent, metrics }: SessionParts): SessionServer {
+  const deletes = new AgentDeletes(approval)
+  const deletions = new Map<string, GrantedDeletions>()
+  const sources = PRODUCTS.flatMap(({ agentAccess, ...found }) => {
+    if (!agentAccess) return []
+    const product = { ...found, agentAccess }
+    const source: GrantedSource = new GrantedSource({
+      ...access,
+      product,
+      profile,
+      used: account => metrics.used(product.id, account),
+      failed: (name, error) => console.error(`using ${name} for an agent failed: ${safeCause(error)}`),
+      remove: (target, signal) => deletes.fromTool(deletion, target, signal),
+    })
+    const deletion = createDeletions({ product, profile, source, sent })
+    deletions.set(product.id, deletion)
+    return [source]
+  })
+  const askMember = (product: ProductDescriptor, request: SiteRequest) => {
+    const target = deletionIn(product, request)
+    const deletion = deletions.get(product.id)
+    return target && deletion && deletes.fromSite(deletion, target, {
+      isSignedIn: async account => await memberships.account(product.id) === account,
+      refresh: () => views.refresh(product.id),
+    })
+  }
   const pages = new PageTools({
     realms,
-    drivers: new SiteDebuggers(views),
+    drivers: new SiteDebuggers(views, askMember),
     reveals,
     findPage: webUrl => agentPage(PRODUCTS, webUrl),
     log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
@@ -270,6 +376,7 @@ function serveSession(profile: Profile, { access, realms, reveals, views }: Sess
     serve: caller => bridge.serve(caller),
     close: () => {
       unwatch()
+      deletes.close()
       return bridge.close()
     },
   }

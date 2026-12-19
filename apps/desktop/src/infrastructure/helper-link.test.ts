@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises"
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { createServer, connect, type Server } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,13 +7,14 @@ import type { Enrolment } from "@workbench/contracts"
 import { runHelper } from "@workbench/helper"
 import { createNonce, prove, receive, send } from "@workbench/helper/conversation"
 import { HelperFolder } from "@workbench/helper/folder"
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { LocalHelperLink } from "./helper-link.ts"
 
 // The real helper on a real pipe or socket. Only its process is this one.
 const DEVICE = "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11"
 const signal = new AbortController().signal
+const CHECK_IN_INTERVAL_MS = 30_000
 let data: string
 let folder: HelperFolder
 let link: LocalHelperLink
@@ -82,6 +83,40 @@ test("closing ends a helper that is only starting", async () => {
     await helper
     expect(await readdir(data)).toEqual([])
     await link.open(DEVICE)
+  }
+})
+
+test.each(["", "{}", "{ broken", JSON.stringify({ deviceId: DEVICE, secret: "short" })])("a damaged enrolment counts as none: %j", async content => {
+  await link.open(DEVICE)
+  await writeFile(join(data, "helper", "enrolment.json"), content)
+  expect(await link.ask("status", signal)).toEqual({ contact: "absent" })
+  await startHelper()
+  await link.close()
+  expect(await readdir(data)).toEqual([])
+
+  await link.open(DEVICE)
+  await writeFile(join(data, "helper", "enrolment.json"), content)
+  await link.open(DEVICE)
+  void startHelper()
+  await available()
+  await link.ask("stop", signal)
+})
+
+test("a helper whose enrolment was damaged ends by itself, so turning it off still works", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+  try {
+    await link.open(DEVICE)
+    const helper = startHelper()
+    await available()
+    await writeFile(join(data, "helper", "enrolment.json"), "")
+    expect(await link.ask("stop", signal)).toEqual({ contact: "absent" })
+    const closing = link.close()
+    vi.advanceTimersByTime(CHECK_IN_INTERVAL_MS)
+    await expect(helper).rejects.toThrow("enrolment is gone")
+    await closing
+    expect(await readdir(data)).toEqual([])
+  } finally {
+    vi.useRealTimers()
   }
 })
 

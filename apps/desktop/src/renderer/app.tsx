@@ -32,6 +32,7 @@ export function App() {
   if (!settings) return <div id="workbench" aria-busy="true" />
 
   const first = settings.setup === "new"
+  const onWorkspace = !first && screen === "workspace"
   const profile = settings.selected ?? FIRST_PROFILE
   const checklist = <AgentChecklist
     first={first}
@@ -54,6 +55,10 @@ export function App() {
       <div className="grow" />
       <FullscreenButton on={fullscreen} />
     </header>
+    {state.approval?.state === "waiting" && !onWorkspace && <div className="notice" role="alert">
+      <p>An agent asks to delete a record and waits for your answer.</p>
+      <button type="button" className="outlined" onClick={() => show("workspace")}>Go to Workspace</button>
+    </div>}
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
       sites={state.sites}
@@ -64,6 +69,7 @@ export function App() {
       receipts={state.receipts}
       trace={state.trace}
       starting={starting}
+      approval={state.approval}
       openTools={() => show("tools")}
     />}
   </div>

@@ -27,7 +27,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     return standing instanceof Error ? Promise.reject(standing) : Promise.resolve(standing)
   })
   const keep = vi.fn((_products: string[]): Promise<Result<unknown>> => Promise.resolve({ ok: true, value: undefined }))
-  const listener = { publish: vi.fn(), keep, failed: vi.fn() }
+  const listener = { publish: vi.fn(), left: vi.fn(), keep, failed: vi.fn() }
   const access = new RealmAccess({ products: PRODUCTS, views, memberships: { read }, listener })
   return {
     access, views, listener, read, standings,
@@ -423,6 +423,41 @@ test("a change that was held back is reported until one goes through or another 
   hold("mentat", true)
   change("mentat", { load: "ready", landing: "content" })
   expect(site("mentat")).toMatchObject({ load: "ready", held: true })
+})
+
+test("the member can put the message about a stopped change away", async () => {
+  const { access, change, hold, site } = realms()
+  access.dismissHeld("mentat")
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  hold("mentat", true)
+  access.dismissHeld("mentat")
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "ready" })
+})
+
+test("whoever measures use hears of every way out of an account, and of none while it stays", async () => {
+  const { access, listener, change, standings } = realms()
+  const enter = async () => {
+    await access.signIn("mentat")
+    change("mentat", { load: "ready", landing: "content" })
+    await settled()
+  }
+  await enter()
+  change("mentat", { load: "ready", landing: "public" })
+  await settled()
+  expect(listener.left).not.toHaveBeenCalled()
+  // The site lands on its sign-in page, without any question to the product.
+  change("mentat", { load: "ready", landing: "signIn" })
+  expect(listener.left.mock.calls).toEqual([["mentat"]])
+  for (const standing of ["signedOut", "refused"] as const) {
+    standings["mentat"] = "signedIn"
+    await enter()
+    standings["mentat"] = standing
+    change("mentat", { load: "ready", landing: "content" })
+    await settled()
+  }
+  expect(listener.left).toHaveBeenCalledTimes(3)
 })
 
 test("a page with unsaved changes stays open and usable, and the visit says why", async () => {

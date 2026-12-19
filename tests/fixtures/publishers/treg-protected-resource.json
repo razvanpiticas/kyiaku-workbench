@@ -1,0 +1,1 @@
+{"resource":"https://treg.to/mcp/","authorization_servers":["https://treg.to"],"scopes_supported":["treg:catalog","treg:call","treg:read"],"bearer_methods_supported":["header"],"resource_documentation":"https://treg.to/llms.txt"}

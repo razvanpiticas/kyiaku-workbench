@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, tools for the page and the products inside a session, showing saved changes in place, the idle helper and removal exist. Approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, tools for the page and the products inside a session, showing saved changes in place, approved deletes, the idle helper, usage measures and removal exist. Scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -43,6 +43,7 @@ C4Context
 | Claude Code and Codex | Both | Interactive terminal or isolated single-job worker | Provider-supported profile and session configuration |
 | last30days and Treg | Outbound | Agent skill or plugin, hosted MCP respectively | Verify profile, runtime and grants independently of spending |
 | Independent plugins and dedicated listener | Indirect | Competing claims and recovery | Product authorities, no dependency on the desktop |
+| A collector named on this computer | Outbound | [Usage events](#usage-measures) | Off by default. Kyiaku's tracking service can't take them |
 | Publishers and release host | Inbound | Official installers and signed updates | Validate publisher, platform, integrity and requested changes |
 
 ## L2: Subsystem Overview
@@ -129,7 +130,7 @@ flowchart LR
 - Claude Code: the release list must carry Anthropic's signature, checked against a key kept in the source, and the program must match its checksum before it runs and after it is installed. Windows and macOS also check the platform signature.
 - Codex: OpenAI's release host and GitHub must list the same checksums for the installer script and the package. Windows also checks the script's signature. The verified script checks the package itself. The Linux Sigstore bundle is not checked.
 - Codex signs in on OpenAI's page. Claude Code runs its own `claude auth login` in a terminal beside its row, because it may ask for a code. Only a new check makes an agent ready, never the exit code of its sign-in.
-- On macOS and Linux `apps/desktop/src/infrastructure/shell-environment.ts` asks the member's login shell for its whole environment. bash also reads `.bashrc` there. A `.bashrc` that ends bash or starts another shell in its place is ignored. Checks and sessions use the same result, so an agent starts in the profile that was checked.
+- On macOS and Linux `apps/desktop/src/infrastructure/shell-environment.ts` asks the member's login shell for its whole environment. bash also reads `.bashrc` there. A `.bashrc` that ends bash or starts another shell in its place is ignored. When the login profile itself reads such a file, what both said up to that line counts. Checks and sessions use the same result, so an agent starts in the profile that was checked.
 - Publisher requests use their own in-memory Electron session, and so do requests for agent access. Product sites each use a persistent one.
 - The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
 - Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper and delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
@@ -142,7 +143,7 @@ The helper only waits and checks in. `apps/helper` has no code that starts an ag
 - **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
 - **Startup entry** — `apps/desktop/src/infrastructure/login-registration.ts` uses a Task Scheduler logon task on Windows, a LaunchAgent on macOS and XDG autostart on Linux. A copy run from source gets its own entry name.
 - **Launch** — Windows and macOS start the helper themselves. On Linux a plain child would keep the desktop's open files, so the program starts itself again through Electron's `app.relaunch`, which closes them.
-- **Private folder** — `helper/` in the app data folder exists only while the helper is on. It holds the shared secret, the lock and the last check-in. Without it the helper ends.
+- **Private folder** — `helper/` in the app data folder exists only while the helper is on. It holds the shared secret, the lock and the last check-in. The helper ends when the folder or its own secret is gone, at the latest with its next check-in. A damaged secret counts as none, so Stop and Enable still work.
 - **One helper** — Node has no file lock, so `apps/helper/src/infrastructure/lock.ts` holds an exclusive SQLite transaction. The system releases it when the process ends.
 - **Conversation** — Node can't name the account behind a pipe or socket. Both sides prove that they know the secret with a fresh random number each. A stranger gets one random number.
 - **Availability** — An answer means available, a closed address means unavailable. A helper that says nothing counts as available for 90 seconds after its last check-in. It checks in every 30 seconds.
@@ -162,7 +163,7 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - Somebody who never signed in can get an error in place of the sign-in. Workbench names it, and Reload lets the product decide again. Only a kept sign-in can end.
 - A revoked membership closes the view, removes the tab and deletes everything the site kept on this computer. The next sign-in therefore starts with the form.
 - If `settings.json` can't be written, the window says that the open products may be missing after a restart. Choosing the tab tries again.
-- The check uses the site's own session token for one question to the same product. The token is never kept, logged or given to an agent. It runs again after every page load and when a tab is chosen. Only `hasTenant: false` or status 403 counts as denied. Status 409 counts as admitted, because the test organisation of Mentat gets it while its site works. Any other refusal counts as no answer.
+- The check uses the site's own session token for one question to the same product. The token is never kept, logged or given to an agent. Workbench also reads the account's identifier from it, which leaves only as a pseudonym in [usage measures](#usage-measures), and compares it before [a delete that an agent asked for on the site](#approved-deletes). It runs again after every page load and when a tab is chosen. Only `hasTenant: false` or status 403 counts as denied. Status 409 counts as admitted, because the test organisation of Mentat gets it while its site works. Any other refusal counts as no answer.
 - A page that shows nothing for 30 seconds counts as interrupted. A server error is named instead. Reload asks again for the same address, and "Go to home page" leaves a page that stays broken. A sign-in starts over, because a page that answered a form can't be loaded again.
 - Google and GitHub don't sign a member in inside another program. Workbench stops those buttons before the realm sees them, so the form on screen keeps working, and offers the member's own browser. Products have no way to hand that session back, so the tab stays signed out.
 - `AccessTool` in `apps/desktop/src/infrastructure/access/` is one row of the checklist for each agent and product. It signs in through the member's browser with PKCE, the product's registered client and its fixed local address, port 8125 for Mentat and 8123 for Fuseki. Only one sign-in waits at a time. A busy port is a failure with Retry.
@@ -170,11 +171,30 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - Each pair keeps its own refresh token in `access/`, protected by the system's own storage. Linux without a keyring connects nothing. The agent's profile is never changed.
 - Ready means that `server_info` listed the read tool and one free read answered. Access denied means that the product refused the pair. Reconnect then lets the member choose another account.
 
+### Optional tools
+
+- last30days and Treg live in one agent's profile. `ProfileTool` in `packages/agents/src/profile-tool.ts` runs the actions each one has. An installation in one profile never holds back the other profile.
+- last30days is pinned to a commit in `packages/agents/src/last30days-plugin.ts`. Change the version and the commit together, after checking the new release with both agents.
+- The publisher's list for Codex names no version, so `codex plugin marketplace add --ref` still installs the newest code. Workbench writes its own small list to `CODEX_HOME/workbench/last30days` with the commit, and Codex checks it.
+- A last30days check asks the engine for `--help` and `--preflight` only. `doctor --json` contacts live sources since version 5, so never use it. `--preflight` runs only when `--help` names it, because an older engine could take it for a topic.
+- Claude Code leaves its unfinished download behind when it is stopped. A failed or cancelled installation clears it from `plugins/marketplaces`.
+- Scanner compatibility means that the engine has every option Mentat's scanner requires. It says nothing about a real scan.
+- Treg is connected with `treg:catalog` and `treg:read`. `treg:call` spends the balance and is never requested. Workbench first reads Treg's public metadata and stops when the two free permissions aren't offered.
+- Claude Code gets the permissions in its server entry and signs in within a terminal beside the row. Codex returns the authorization address, and Workbench opens it only when it asks for exactly these two.
+- Reading the Treg row sends a saved connection to Treg, because both agents keep a permission or key that Treg took back. Codex lists Treg's tools for this and starts no other server. A connection that Treg accepts is reused.
+- Otherwise Connect asks Treg, even when Codex still holds a permission, because Codex doesn't tell what that one allows. The server stays off in Codex until the new permission has replaced it.
+- Connect never replaces a saved key. It names the key as the cause and asks the member to disconnect Treg first.
+- Connect refuses when Claude Code takes Treg from a project's approved settings. Those come before the profile and would sign in with their own permissions.
+- A connection Workbench didn't limit is shown as one that may spend. No check calls a Treg tool.
+- A cancelled connection removes its server entry and its permission again. A Codex entry that was there before stays, turned off. On macOS and Linux, Cancel and Disconnect keep Codex's permission, because the system's password store shares it between Codex profiles. A new connection there also replaces the shared permission with the limited one.
+
 ### Agent sessions
 
 - `Session` in `apps/desktop/src/application/session.ts` runs one agent at a time, and only after the member asks. It checks the agent again before every start and updates its setup row with the result. The member can cancel a start during that check, and postponing setup cancels it too. A running agent is replaced only after the other one proved ready.
 - `Terminals` in `apps/desktop/src/application/terminals.ts` owns every pseudoterminal, for sessions and for sign-in. The window confirms what it has drawn, and a program that prints faster is paused.
-- `apps/desktop/src/infrastructure/pty.ts` starts the agent in the member's shell, which the agent then replaces. The session ends with the agent. Closing Workbench closes the terminal and ends what is attached to it. A program the agent detached keeps running, as after closing any terminal. Codex fetches its plugin list that way on Windows. Ending everything an agent started could stop its own update halfway, which leaves the member without the command.
+- `apps/desktop/src/infrastructure/pty.ts` starts the agent in the member's shell, which the agent then replaces. The session ends with the agent. Closing Workbench closes the terminal and ends what is attached to it. A program the agent detached keeps running, as after closing any terminal. Codex fetches its plugin list that way on Windows.
+- Claude Code takes its own program away for some seconds while it updates itself. Ended just then, it leaves the member without the `claude` command. A session therefore gets `DISABLE_AUTOUPDATER` in its settings, and `updateClaude` in `packages/agents/src/claude-code/update.ts` runs `claude update` as a program of its own that closing Workbench never ends. It runs once for each session, and only when `claude doctor` says that the member's updates are on. A version too old to say so isn't updated.
+- The same setting keeps Claude Code from updating its plugins during a session. An update that the member starts inside a session, such as the one Codex offers, still ends with the terminal.
 - On Windows node-pty uses the console host it ships. The one in Windows stays behind after each session, and closing it starts a second copy of the packaged program.
 - Codex starts with `--no-daemon`. Otherwise it leaves a server running after the session.
 - In full screen the first Escape leaves it, also from the terminal. The next one reaches the agent.
@@ -194,9 +214,9 @@ Each session has a tool server named `workbench`. Its tools use the page on scre
 - **Limits** — One answer holds at most 64 KB of text, 256 controls and a 4 MB picture.
 - **Addresses** — `isOpenToAgents` in `packages/products/src/site-agent.ts` opens the content and public pages of the three sites. Sign-in pages and `/api` stay closed, because the session address there answers with the member's token. `navigate` asks before it opens a page. Every tool asks again about the page that is there, because a link or a redirect can lead elsewhere. Only HTML pages count.
 - **Unsaved changes** — A page that refuses to be left stays open, and `navigate` and `click` say why. Nobody's input is thrown away.
-- **What an agent may do** — `agent-actions.ts` beside each product descriptor names it: the reading tools, the ordinary changes and the few requests a site sends by itself, such as the one that renews the session. Every other tool and request is refused, also one that a product adds later. Each change names its tool together with the requests that the site sends for the same change. Ordinary means creating and editing a Mentat canvas entry, customer segments included, and creating, editing, commenting on and moving a Fuseki work item. Benevox has no ordinary change, so an agent looks around there and saves nothing. `tests/fixtures/product-surface.json` lists every tool and writing route of the three products, and its test fails on one that nobody decided about.
+- **What an agent may do** — `agent-actions.ts` beside each product descriptor names it: the reading tools, the ordinary changes and the few requests a site sends by itself, such as the one that renews the session. Every other tool and request is refused, also one that a product adds later. Each change names its tool together with the requests that the site sends for the same change. Ordinary means creating and editing a Mentat canvas entry, customer segments included, and creating, editing, commenting on and moving a Fuseki work item. Benevox has no ordinary change, so an agent looks around there and saves nothing. One delete for each of Mentat and Fuseki is on the list too, and only [asks the member](#approved-deletes). `tests/fixtures/product-surface.json` lists every tool and writing route of the three products, and its test fails on one that nobody decided about.
 - **Requests of a site** — The site can't tell the agent from the member. `RequestGuard` applies the list while the agent was the last to use the page, and for two seconds after it. A page that the agent opened counts as used by it. A page that signs the member in doesn't, because agents can't use it. The refusal names the request and says that the member has to do it.
-- **The member's own changes** — They pass, with one exception. A change that comes within two seconds of an agent's action is stopped even after the member pressed something, because it may still be the agent's. The website pane then says so and asks the member to make the change again. A press while the agent's own click, typing or scrolling is still under way counts as the agent's, so a change it causes is stopped without this message.
+- **The member's own changes** — They pass, with one exception. A change that comes within two seconds of an agent's action is stopped even after the member pressed something, because it may still be the agent's. The website pane then says so and asks the member to make the change again. The message goes when the member closes it, saves an ordinary change or goes on to another page. A press while the agent's own click, typing or scrolling is still under way counts as the agent's, so a change it causes is stopped without this message.
 - **Product tools** — `listTools` in `packages/products/src/proxy.ts` offers a reading tool only when it is on the list and the product marks it read-only. Reading tools stay off the list when they return something secret, such as the private link of an unpublished article, or belong to the operator of Mentat's scanner.
 - **Answers** — `Compare` in `apps/desktop/src/application/compare.ts` puts the product and project on every answer. `compare` uses only tools that keep to one project, because any other answer could belong to another one. `ignoresProject` in `access.ts` names the tools that take a project and then go by another id, such as Mentat's `get_history`. Their answers carry no project's name. "Access denied" means that the product said so or the agent has no grant. Fuseki doesn't tell a hidden project from a missing one, so Workbench calls both missing.
 - **Lost answers** — When the answer to a change gets lost, the agent hears that nobody knows whether it arrived. Workbench never sends it again.
@@ -216,6 +236,53 @@ After an agent changed a record, its page opens beside the terminal, the record 
 - **Drawing** — `RecordOverlay` runs `mark-script.ts` in a JavaScript world that the site can't see. It draws the outline and the website's half of the line above the page, takes no clicks and changes no element of the site. The outline stops where a menu, notice or fixed bar of the site covers the record, and the line ends where the record can be seen. The window draws the other half up to the divider in `connector.ts`. Each side tells the other when its end is out of view, and then neither half is drawn. The shown result stays in view of its list when sizes or results change, unless the member scrolled it away. Only the next record that opens scrolls the list again.
 - **Order** — Changes open one after another, in turn with the session's page tools. A record that the member chooses comes first, and changes saved before that choice stay in the list without opening.
 - **Failures** — A page with unsaved changes stays, and the receipt says so. Workbench never repeats a change to fix its display.
+
+### Approved deletes
+
+An agent can ask to delete a Mentat canvas entry or a Fuseki work item, and nothing else. Every other delete stays refused. Nothing can be published.
+
+- **Two ways to ask** — The agent calls the product's delete tool, or presses the site's own button. `RequestGuard` stops the site's request before it leaves. `AgentDeletes` in `apps/desktop/src/application/agent-deletes.ts` turns both into the same question. The tool call answers once the member decided. A click answers at once, and Workbench loads the page again after the delete. A click that sends several deletes asks about the first one, and its answer names them all.
+- **Trusted question** — `Approval` in `apps/desktop/src/application/approval.ts` holds one request at a time and shows it in the console. Only the window's own buttons answer, through the `decide` channel. Settings and Routines say that a question waits and lead to it. The question never takes the keyboard by itself, and its Delete button waits a moment, so typing or a click meant for the terminal approves nothing.
+- **What an approval is bound to** — The record, its title and revision, the account, the session and ten minutes. An agent can write titles, so a long one is cut short and everything else stays in view. Where a small window can't show it all, Delete waits until the member scrolled to the end. It is used up by the first answer. The end of the session, or an agent that gives up its call, takes the question back. On the site path the site's account must be the one that gave the agent its access.
+- **Check before the delete** — `commitDeletion` in `packages/products/src/commit.ts` reads the rights and the record again, also right before the delete. Any difference ends as "Review the record again before deleting." and deletes nothing.
+- **Outcome key** — Each approval opens one Mentat run or one Fuseki change set. When the answer gets lost, Workbench closes that key, so nothing can arrive under it later, and reads what it wrote: `get_history` in Mentat, `get_change_set` in Fuseki. It never sends the delete again. Without any answer the console says that the outcome is unknown and offers Check again.
+- **After a restart** — `SentDeletes` in `apps/desktop/src/infrastructure/access/` writes the key to `sent-deletes.json` before the delete leaves. Without that note nothing is sent. It holds the product, the agent, the ids of account, project and record, the record's short name and the key, but no title. The note goes once the outcome is known. Until then every start looks it up and shows the outcome, for a week.
+- **Access** — The delete uses the agent's own access, also when the agent asked on the site. An agent without it, or an account that may not delete, reaches no question.
+
+Limits:
+
+- Fuseki compares no revision on a delete. A change that lands between the last read and the delete goes unseen. Mentat compares its canvas version itself, which counts changes of the whole canvas.
+- The delete belongs to Workbench's own run, so it is missing from the run that the agent works in.
+- The products can't require this approval. An agent whose shell has a token of its own can still delete without it.
+
+### Usage measures
+
+Workbench sends nothing until `WORKBENCH_TRACKING_URL` names a collector on that computer. No build sets it. The address must be https, or http on the computer itself.
+
+- `Metrics` in `apps/desktop/src/application/metrics.ts` records events. `HttpTracking` in `apps/desktop/src/infrastructure/tracking.ts` posts each one as JSON and expects status 202.
+- **What an event holds** — `metricSchema` in `packages/contracts/src/metrics.ts` is the complete list: a kind, a time, a setup stage and SHA-256 pseudonyms. It has no field for text, so a prompt, title, address or account name can't get in.
+- **Failure** — The member never waits for the collector or hears of it. Up to 200 events wait in memory until the next event is sent or Workbench closes.
+- **Repeats** — A repeat has the same `eventId`. The collector may keep both, because the report counts each once.
+- **Member** — `memberKey` is the SHA-256 of `mentat:<account>`, with the product's own name and the account's `sub` in its sign-in realm. The product's agent server sees the same `sub`, so its usage can be joined without names.
+- **Active** — Once a week for each account, while an agent runs. It counts the accounts signed in on the product sites, and the account of the agent's own access once a product answered it through the [session tools](#session-tools). Typing in the terminal and deciding about a delete count as work. A site that came back to its sign-in page counts nobody.
+- **Saved and shown** — Reveal code calls the `WriteMeasures` port with the receipt's `runId` and `operationId`. It calls `shown` only after exactly that record was outlined. Nothing calls the port yet. An approved delete isn't a saved change, because nothing is left to show.
+
+`pnpm usage [--week 2026-12-14] <events.jsonl> [agent-uses.jsonl]` gives an analyst the week's numbers. Weeks start on Monday, UTC. Each line of the second file is `{"memberKey", "atUtc"}` for one use of a product's agent server.
+
+| Measure | Counts |
+| --- | --- |
+| Weekly use | Accounts with an `active` event among the accounts that used the agent server that week |
+| First session | New installations of that week that ever opened a checked agent |
+| Last setup step | Where the other new installations stopped |
+| Shown in place | Runs with a shown change among the runs that saved something |
+
+A measure without anybody to count says "No data".
+
+**Missing before members can be measured:**
+
+- Kyiaku's tracking service takes only its nine marketing events, with the API key of a site's server. A key inside a desktop app would be public. It passes events on to ad platforms and has no field for a stage or run. It needs a route of its own for a desktop app.
+- No product publishes which accounts used its agent server in a week.
+- No screen asks the member to agree. Decide on one before a build names a collector.
 
 ## Core Flows
 

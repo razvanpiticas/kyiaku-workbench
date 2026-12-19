@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { readdir, stat } from "node:fs/promises"
+import { readdir, stat, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -197,6 +197,28 @@ test("#36 Stop ends the helper and its startup, and keeps the last check-in", as
   await expect(helper(second.window)).toContainText(CHECK_IN)
   await second.window.getByRole("button", { name: "Settings" }).click()
   await expect(row(second.window, "background-routines")).toContainText(/Installed.*Enable/)
+})
+
+test("#36 a damaged helper folder doesn't keep the member from turning the helper off and on again", async ({ computer, start, startup }) => {
+  const first = await start()
+  await turnOn(first.window)
+  await startup.signOut()
+  await writeFile(join(computer.data, "helper", "enrolment.json"), "")
+  await helper(first.window).getByRole("button", { name: "Stop" }).click()
+  await expect(helper(first.window)).toContainText(/Disabled.*Unavailable/, { timeout: 30_000 })
+  expect(await startup.entries()).toEqual([])
+  expect(existsSync(join(computer.data, "helper"))).toBe(false)
+
+  await turnOn(first.window)
+  await startup.signOut()
+  await writeFile(join(computer.data, "helper", "enrolment.json"), "{ damaged")
+  await leave(first.app)
+  const { window } = await start()
+  await openRoutines(window)
+  await expect(helper(window)).toContainText(/Enabled.*Unavailable/)
+  await helper(window).getByRole("button", { name: "Retry" }).click()
+  await expect(helper(window)).toContainText(/Enabled.*Available/, { timeout: 30_000 })
+  expect(await startup.helpers()).toHaveLength(1)
 })
 
 test("#36 an entry switched off in the system's own settings shows as disabled and can be stopped", async ({ start, startup }) => {

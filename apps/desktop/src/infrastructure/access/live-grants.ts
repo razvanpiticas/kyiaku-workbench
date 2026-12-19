@@ -1,7 +1,7 @@
+import { unlessAborted } from "@workbench/agents"
 import type { Profile } from "@workbench/contracts"
 import { renewGrant, type AgentAccess, type Grant, type LiveGrant } from "@workbench/products"
 
-import { unlessAborted } from "../unless-aborted.ts"
 import type { GrantStore } from "./grant-store.ts"
 import type { Link } from "./link.ts"
 

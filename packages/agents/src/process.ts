@@ -7,7 +7,7 @@ const MAX_OUTPUT = 1024 * 1024
 /** How long output may still arrive after a program ended. */
 const DRAIN_MS = 1000
 /** Arguments that a Windows command shim reads unchanged without quotes. */
-const PLAIN_ARGUMENT = /^[\w@./:=-]+$/
+const PLAIN_ARGUMENT = /^[\w@./:=#-]+$/
 /** What cmd.exe reads even inside quotes, or what would end them. */
 const UNQUOTABLE = /["%\r\n]|\\$/
 
@@ -72,6 +72,22 @@ export function windowsShell({ file, args, env }: Command): { readonly file: str
   }
 }
 
+/**
+ * Starts a program that goes on after Workbench ended, and resolves once it is done itself. Nothing it prints is read.
+ * Windows ends every program that Workbench started, and spares what those start. A detached one would open a window there.
+ */
+export async function runApart(command: Command): Promise<void> {
+  const options = { env: { ...command.env }, cwd: command.cwd, stdio: "ignore" as const, windowsHide: true }
+  const shell = process.platform === "win32" ? windowsShell(command) : undefined
+  const child = shell
+    ? spawn(shell.file, [shell.args], { ...options, windowsVerbatimArguments: true })
+    : spawn(command.file, [...command.args], { ...options, detached: true })
+  await new Promise<void>((resolve, reject) => {
+    child.once("error", reject)
+    child.once("exit", () => resolve())
+  })
+}
+
 /** Ends only the tree this process started. */
 export async function stopTree(child: ChildProcess): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
@@ -88,13 +104,14 @@ export async function stopTree(child: ChildProcess): Promise<void> {
   await exited
 }
 
-/** Runs a program to the end. Aborting stops its whole tree before the promise rejects. */
-export async function run(command: Command, signal: AbortSignal): Promise<Completed> {
+/** Runs a program to the end, after giving it the input. Aborting stops its whole tree before the promise rejects. */
+export async function run(command: Command, signal: AbortSignal, input = ""): Promise<Completed> {
   signal.throwIfAborted()
   const child = start(command)
   const stdout = collect(child, "stdout")
   const stderr = collect(child, "stderr")
-  child.stdin?.end()
+  // A program that ends without reading its input isn't a failure of its own. Its exit code says what happened.
+  child.stdin?.on("error", () => undefined).end(input)
   const abort = () => void stopTree(child)
   signal.addEventListener("abort", abort, { once: true })
   try {

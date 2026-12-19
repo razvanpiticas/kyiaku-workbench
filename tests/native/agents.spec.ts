@@ -12,6 +12,7 @@ import { expect, siteOf, test } from "../e2e/workbench.ts"
 /** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
 const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
 const PROJECT = "11111111-1111-4111-8111-111111111111"
+const ENTRY = "22222222-2222-4222-8222-222222222222"
 
 /** Adds a plugin with a tool server of its own to the test's profile, and gives back what Claude Code then lists. */
 async function addPlugin(computer: Computer, real: string, server: object): Promise<string> {
@@ -26,11 +27,23 @@ async function addPlugin(computer: Computer, real: string, server: object): Prom
   return run("plugin", "list", "--json")
 }
 
+test("#10 the real Claude Code doesn't update itself with the settings of its session", async ({ computer, products, start }) => {
+  const real = REAL.claude
+  test.skip(real === undefined, "Name a copy in WORKBENCH_REAL_CLAUDE")
+  const [claude] = AGENTS
+  await connectAgent({ computer, products, start }, claude, [])
+  const settings = join(computer.home, "session.json")
+  await writeFile(settings, JSON.stringify((await computer.link("claude")).settings))
+  const { stdout } = await promisify(execFile)(real ?? "", ["--settings", settings, "doctor"], { env: { ...computer.env }, cwd: computer.home })
+  expect(stdout).toContain("Auto-updates: disabled (set by env: DISABLE_AUTOUPDATER)")
+})
+
 for (const agent of AGENTS) {
   test(`#22 #23 the real ${agent.name} uses its session's tools, and no product server of its own profile`, async ({ computer, products, start }) => {
     const real = REAL[agent.command]
     test.skip(real === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
     products.mentat.projects = [{ id: PROJECT, name: "Workbench", records: ["Solo developers"] }]
+    products.mentat.records.all.push({ id: ENTRY, project: PROJECT, code: "CS-02", title: "KWB-5 test entry", revision: 3, changedAtUtc: "2026-12-19T10:00:00+00:00" })
     products.benevox.page = "<h1>Videos</h1><label>Search <input oninput=\"out.textContent = 'matches ' + value\"></label><button onclick=\"out.textContent = 'form opened'\">New video</button><p id=\"out\"></p>"
     // The member's profile already knows a product server, two programs that reach it, and a server and a program of its
     // own. Only the last two may be used.
@@ -74,7 +87,8 @@ for (const agent of AGENTS) {
 
     const { tools = [], servers = [] } = await computer.ask(agent.command)
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_list_work_items"]))
-    expect(tools.map(({ name }) => name)).not.toContain("mentat_delete_entry")
+    expect(tools.map(({ name }) => name)).toContain("mentat_delete_entry")
+    expect(tools.map(({ name }) => name)).not.toContain("mentat_retire_entry")
     for (const denied of ["my-fuseki", "bridge", "by-variable", "plugin:shop:inner", "io.github.example/bridge"]) {
       const server = servers.find(({ name }) => name === denied)
       // Claude Code leaves a denied server out. Codex still lists it, without starting it.
@@ -106,6 +120,19 @@ for (const agent of AGENTS) {
     expect(dataOf(await ask("scroll", { deltaY: 10 }))).toMatchObject({ product: "Benevox" })
     expect(textOf(await ask("navigate", { webUrl: "https://elsewhere.test/" }))).toContain("Untrusted address")
     await window.screenshot({ path: `artifacts/screens/real-${agent.command}.png` })
+
+    // The real program waits for the member, and hears the decision.
+    const panel = window.locator(".approval")
+    for (const [choice, state] of [["Cancel", "cancelled"], ["Delete", "deleted"]] as const) {
+      const waiting = ask("mentat_delete_entry", { request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 3 } })
+      await expect(panel.getByRole("heading")).toHaveText("Delete “KWB-5 test entry”?", { timeout: 30_000 })
+      await expect(panel.getByRole("button", { name: choice, exact: true })).toBeEnabled()
+      expect(products.mentat.records.all).toHaveLength(1)
+      await panel.getByRole("button", { name: choice, exact: true }).click()
+      expect(textOf(await waiting)).toContain(`"state":"${state}"`)
+    }
+    expect(products.mentat.records.all).toEqual([])
+    await window.screenshot({ path: `artifacts/screens/real-${agent.command}-deleted.png` })
     other.close()
   })
 }

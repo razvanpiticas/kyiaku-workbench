@@ -1,7 +1,7 @@
 import type { Failure, Profile, Result } from "@workbench/contracts"
 import {
-  callTool, listTools, readProjects, recordPage,
-  type AgentAccess, type Fetch, type ProductDescriptor, type ProductProject, type ProductTool, type ToolAnswer,
+  accountIn, callTool, listTools, readProjects, recordPage,
+  type AgentAccess, type DeletionTarget, type Fetch, type ProductDescriptor, type ProductProject, type ProductTool, type ToolAnswer,
 } from "@workbench/products"
 import { z } from "zod"
 
@@ -16,7 +16,11 @@ interface GrantedSourceDependencies {
   readonly grants: LiveGrants
   readonly fetch: Fetch
   readonly version: string
+  /** The product answered the agent under this account. */
+  readonly used: (account: string) => void
   readonly failed: (product: string, error: unknown) => void
+  /** Asks the member for the one delete an agent may ask for, and answers once the member decided. */
+  readonly remove: (target: DeletionTarget, signal: AbortSignal) => Promise<Result<ToolAnswer>>
 }
 
 type Request = Readonly<Record<string, unknown>>
@@ -53,13 +57,13 @@ export class GrantedSource implements ProductSource {
   }
 
   async tools(signal: AbortSignal): Promise<Result<readonly ProductTool[]>> {
-    const tools = await this.#use(signal, options => listTools(this.#deps.product, options))
+    const tools = await this.use(signal, options => listTools(this.#deps.product, options))
     if (tools.ok) this.#tools = new Map(tools.value.map(tool => [tool.name, tool]))
     return tools
   }
 
   async projects(signal: AbortSignal): Promise<Result<readonly ProductProject[]>> {
-    const projects = await this.#use(signal, options => readProjects(this.#access, options))
+    const projects = await this.use(signal, options => readProjects(this.#access, options))
     if (projects.ok) this.#projects = projects.value
     return projects
   }
@@ -103,7 +107,8 @@ export class GrantedSource implements ProductSource {
     if (!tool) {
       return refusal("unsupported", `An agent can't use ${name} of ${this.label} here. The member has to do that in ${this.label}.`, "instructions")
     }
-    const answer = await this.#use(signal, options => callTool(this.#deps.product, tool, args, options))
+    if (tool.deletes) return this.#remove(args, signal)
+    const answer = await this.use(signal, options => callTool(this.#deps.product, tool, args, options))
     // Nobody knows whether a change arrived when its answer didn't.
     if (!answer.ok && !tool.reads && ["offline", "timeout", "uncertain"].includes(answer.error.code)) {
       return refusal("uncertain", `${this.label} didn't confirm the change. Read the record before trying again.`, "review")
@@ -122,7 +127,15 @@ export class GrantedSource implements ProductSource {
     return value
   }
 
-  async #use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
+  async #remove(args: Request, signal: AbortSignal): Promise<Result<ToolAnswer>> {
+    const { remove, product: { agentActions: { deletion } } } = this.#deps
+    if (!deletion) throw new Error(`${this.label} offers a delete it doesn't know`)
+    const request = z.strictObject({ request: deletion.request }).safeParse(args)
+    return request.success ? remove(request.data.request, signal) : refusal("invalid", z.prettifyError(request.error), "review")
+  }
+
+  /** Works with the access of this agent alone. Denied means that it has none, or that the product itself said so. */
+  async use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
     const { grants, profile, version } = this.#deps
     const link = new Link(this.#deps.fetch, signal)
     link.limit(CALL_TIMEOUT_MS)
@@ -130,7 +143,10 @@ export class GrantedSource implements ProductSource {
       const accessToken = await grants.token({ profile, product: this.product }, this.#access, link)
       if (accessToken === undefined) return this.#denied()
       const answer = await work({ accessToken, version, fetch: link.fetch, signal: link.signal })
-      return answer === "denied" ? this.#denied() : { ok: true, value: answer }
+      if (answer === "denied") return this.#denied()
+      const account = accountIn(accessToken)
+      if (account) this.#deps.used(account.id)
+      return { ok: true, value: answer }
     } catch (error) {
       const expected = link.failure(this.label)
       if (expected) return { ok: false, error: expected }

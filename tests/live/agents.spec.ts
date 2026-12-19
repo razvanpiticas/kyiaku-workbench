@@ -4,7 +4,7 @@ import { PRODUCTS } from "@workbench/products"
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseWrites, siteOf } from "./steps.ts"
+import { connectAgentTo, picture, refuseServiceWrites, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -26,7 +26,7 @@ for (const agent of [...AGENTS].reverse()) {
     const browser = await chromium.launch({ channel: "msedge" })
     await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
     const { app, window } = await start()
-    const writes = await refuseWrites(app)
+    const writes = await refuseServiceWrites(app, LIVE_PRODUCTS)
     const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
 
     await window.getByRole("radio", { name: agent.name }).click()

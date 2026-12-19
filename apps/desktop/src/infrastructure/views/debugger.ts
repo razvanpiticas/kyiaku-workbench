@@ -1,10 +1,11 @@
-import { isOpenToAgents } from "@workbench/products"
+import { unlessAborted } from "@workbench/agents"
+import { isOpenToAgents, type ProductDescriptor } from "@workbench/products"
 import type { WebContents } from "electron"
 
-import type { ControlProblem, PageDriver, PageDrivers, PageImage, PageText, PageView, PictureProblem } from "../../application/page-tools.ts"
-import { unlessAborted } from "../unless-aborted.ts"
+import type { ControlProblem, PageDriver, PageDrivers, PageImage, PageText, PageView, PictureProblem, Stopped } from "../../application/page-tools.ts"
 import { installPageScript, type PageScript, type ScreenLimits } from "./page-script.ts"
 import type { RealmViews, SitePage } from "./realm-view.ts"
+import type { AskMember } from "./request-guard.ts"
 import { SiteWorld } from "./site-world.ts"
 
 /** Anything else is a raw answer of the site's server, which may hold the member's access. */
@@ -12,13 +13,17 @@ const PAGE_TYPE = "text/html"
 /** Still shows small text in a picture that would be too large without loss. */
 const JPEG_QUALITY = 85
 
+type AskAbout = (product: ProductDescriptor, ...request: Parameters<AskMember>) => ReturnType<AskMember>
+
 /** Uses the pages of the product tabs through Chromium's own debugger. It opens no port, and agents see none of its commands. */
 export class SiteDebuggers implements PageDrivers {
   readonly #views: RealmViews
+  readonly #askMember: AskAbout
   readonly #open = new Map<WebContents, SiteDebugger>()
 
-  constructor(views: RealmViews) {
+  constructor(views: RealmViews, askMember: AskAbout) {
     this.#views = views
+    this.#askMember = askMember
   }
 
   open(product: string): PageDriver {
@@ -28,6 +33,7 @@ export class SiteDebuggers implements PageDrivers {
     const existing = this.#open.get(contents)
     if (existing) return existing
     const driver = new SiteDebugger(page)
+    page.guard.askMember = request => this.#askMember(page.product, request)
     this.#open.set(contents, driver)
     contents.once("destroyed", () => this.#open.delete(contents))
     return driver
@@ -53,6 +59,7 @@ class SiteDebugger implements PageDriver {
   }
 
   release(): void {
+    this.#page.guard.askMember = undefined
     this.#contents.setBackgroundThrottling(true)
     this.#world.release()
   }
@@ -109,7 +116,7 @@ class SiteDebugger implements PageDriver {
     await this.#page.guard.act(() => this.#send("Input.dispatchMouseEvent", wheel, signal))
   }
 
-  takeStopped(): string | undefined {
+  takeStopped(): Stopped | undefined {
     return this.#page.guard.takeStopped()
   }
 

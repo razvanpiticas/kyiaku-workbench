@@ -21,6 +21,28 @@ function required(name: string): string {
 }
 
 /**
+ * Stops and notes everything a site sends to its services except reads, so this test can't change a record. Once an agent
+ * uses a page, Workbench's own guard takes this listener's place. `refuseServiceWrites` works beside it.
+ */
+export async function refuseWrites(app: ElectronApplication): Promise<() => Promise<string[]>> {
+  await app.evaluate(({ session }, ids) => {
+    const writes: string[] = []
+    Object.assign(globalThis, { writes })
+    for (const id of ids) {
+      session.fromPartition(`persist:${id}`).webRequest.onBeforeRequest((details, decide) => {
+        const { origin, pathname, host } = new URL(details.url)
+        const reads = ["GET", "HEAD", "OPTIONS"].includes(details.method)
+        if (!reads) writes.push(`${details.method} ${origin}${pathname}`)
+        const { removed } = globalThis as unknown as { removed?: { membership: string, answer: string } }
+        if (removed?.membership === details.url) decide({ redirectURL: removed.answer })
+        else decide({ cancel: !reads && host.startsWith("gateway.") })
+      })
+    }
+  }, LIVE_PRODUCTS.map(({ id }) => id))
+  return () => app.evaluate(() => (globalThis as unknown as { writes: string[] }).writes)
+}
+
+/**
  * Fills and sends the product's own sign-in. It runs inside the page, because Playwright would print the values of a
  * failed step, and after a refused provider it would wait for a page that never comes.
  */

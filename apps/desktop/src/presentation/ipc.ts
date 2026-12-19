@@ -1,11 +1,12 @@
 import {
-  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, productIdSchema, profileSchema, setupRequestSchema,
+  boundsSchema, CHANNEL, decisionSchema, deviceActionSchema, linkSchema, productIdSchema, profileSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
   type HostEvent, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
+import type { Approval } from "../application/approval.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
@@ -25,6 +26,9 @@ interface IpcDependencies {
   readonly reveals: RevealChange
   readonly session: Session
   readonly terminals: Terminals
+  readonly approval: Approval
+  /** The member typed into a terminal, or decided about something the agent asked for. */
+  readonly worked: () => void
   readonly openInstructions: (tool: Tool) => Promise<void>
   readonly openLink: (url: string) => Promise<void>
   /** Opens a product in the member's own browser. */
@@ -33,7 +37,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, reveals, session, terminals } = deps
+  const { window, setup, preferences, presence, realms, reveals, session, terminals, approval } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -53,7 +57,10 @@ export function registerIpc(deps: IpcDependencies): void {
   })
   handle(CHANNEL.start, profileSchema, profile => session.start(profile))
   handle(CHANNEL.cancelStart, nothing, () => session.cancelStart())
-  handle(CHANNEL.writeInput, terminalInputSchema, ({ terminal, data }) => terminals.write(terminal, data))
+  handle(CHANNEL.writeInput, terminalInputSchema, ({ terminal, data }) => {
+    terminals.write(terminal, data)
+    deps.worked()
+  })
   handle(CHANNEL.resize, terminalResizeSchema, ({ terminal, size }) => terminals.resize(terminal, size))
   handle(CHANNEL.acknowledge, terminalAcknowledgeSchema, ({ terminal, characters }) => terminals.acknowledge(terminal, characters))
   handle(CHANNEL.openLink, linkSchema, url => deps.openLink(url))
@@ -66,15 +73,21 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
   handle(CHANNEL.home, productIdSchema, product => realms.home(product))
   handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
+  handle(CHANNEL.dismissHeld, productIdSchema, product => realms.dismissHeld(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
   handle(CHANNEL.show, z.uuid(), operationId => reveals.choose(operationId))
   handle(CHANNEL.join, z.boolean(), visible => reveals.join(visible))
+  handle(CHANNEL.decide, decisionSchema, decision => {
+    approval.decide(decision)
+    deps.worked()
+  })
   handle(CHANNEL.ready, nothing, () => {
     send({ type: "computer", name: deps.computer, products: [...realms.products] })
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
     if (session.latest) send({ type: "session", session: session.latest })
+    if (approval.current) send({ type: "approval", approval: approval.current })
     send(presence.state)
     send({ type: "sites", ...realms.state })
     send({ type: "receipts", receipts: reveals.receipts })

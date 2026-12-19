@@ -8,7 +8,7 @@ import type { ToolReply } from "../fixtures/computer.ts"
 import { changes, expectLine, expectNoLine } from "../e2e/line.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseWrites, siteOf } from "./steps.ts"
+import { connectAgentTo, picture, refuseServiceWrites, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -41,7 +41,7 @@ for (const agent of AGENTS) {
     await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
     const { app, window } = await start()
     // Mentat draws an entry only after it remembered the entry's project as the one this login looked at last.
-    const writes = await refuseWrites(app, "PUT gateway.mentat.business/business-intelligence/me/selection")
+    const writes = await refuseServiceWrites(app, LIVE_PRODUCTS, "PUT gateway.mentat.business/business-intelligence/me/selection")
     const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
     const show = (webUrl: string) => ask("show", { webUrl })
     const visible = async () => (await views(app)).find(({ visible }) => visible)?.url

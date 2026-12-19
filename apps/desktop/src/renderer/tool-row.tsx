@@ -1,7 +1,9 @@
-import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Plan, type RowEvent, type SetupAction, type SignInMethod, type Tool } from "@workbench/contracts"
+import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Agent, type Plan, type Row, type RowEvent, type SetupAction, type SignInMethod, type Tool } from "@workbench/contracts"
+import { Ellipsis } from "lucide-react"
 import { useRef, useState } from "react"
 
 import { failureText, isAccessDenied } from "./failure.ts"
+import { Menu } from "./menu.tsx"
 import { Review } from "./review.tsx"
 import { BackgroundConsent } from "./routines.tsx"
 import { Terminal } from "./terminal.tsx"
@@ -48,6 +50,7 @@ const WORKING_LABEL: Readonly<Partial<Record<SetupAction, string>>> = {
   [SETUP_ACTION.connect]: "Connecting…",
   [SETUP_ACTION.enable]: "Starting…",
   [SETUP_ACTION.test]: "Testing…",
+  [SETUP_ACTION.disconnect]: "Disconnecting…",
 }
 
 /** The step that a running action belongs to. */
@@ -84,7 +87,7 @@ function stateText(event: RowEvent): string {
 
 export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }: ToolRowProps) {
   const action = useRef<HTMLButtonElement>(null)
-  const [question, setQuestion] = useState<"consent" | "method">()
+  const [question, setQuestion] = useState<"consent" | "method" | "disconnect">()
   const close = () => {
     dismiss()
     setQuestion(undefined)
@@ -103,13 +106,22 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }
     else if (next === SETUP_ACTION.signIn && row.signInMethods) setQuestion("method")
     else act(next)
   }
+  // Another step would be refused while one is running.
+  const removable = row.status === ROW_STATUS.checking || row.status === ROW_STATUS.working ? undefined : row.disconnect
   const detail = [row.version, row.accountLabel].filter(Boolean).join(" · ")
   return <li className="row" data-tool={tool} data-status={row.status}>
     <strong>{TOOL_LABEL[tool]}</strong>
     <span className="detail">{detail}</span>
     <span className="state">{stateText(event)}</span>
-    <span className="action"><RowAction event={event} act={request} cancel={cancel} signIn={signIn} button={action} /></span>
+    <span className="action">
+      <RowAction event={event} act={request} cancel={cancel} signIn={signIn} button={action} />
+      {removable && <Menu label={`More for ${TOOL_LABEL[tool]}`} trigger={<Ellipsis />} side="end">
+        {/* The list opens below the last visible line when the row stands at the bottom. */}
+        <button type="button" ref={showWhole} onClick={() => setQuestion("disconnect")}>Disconnect</button>
+      </Menu>}
+    </span>
     {row.prerequisites.length > 0 && <p className="needs">Needs {row.prerequisites.join(" · ")}</p>}
+    <Facts row={row} cause={failure?.reason} />
     {row.status === ROW_STATUS.working && <progress aria-label={`${TOOL_LABEL[tool]} progress`} max={1} value={row.progress} />}
     {row.status === ROW_STATUS.failed && failure && <p className="failure" role="alert">{failure.reason}</p>}
     {reviewing && row.plan && <InstallReview tool={tool} plan={row.plan} install={planId => act(SETUP_ACTION.install, { planId })} close={close} />}
@@ -120,8 +132,36 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }
       choose={signInMethod => answer(SETUP_ACTION.signIn, { signInMethod })}
       close={close}
     />}
+    {question === "disconnect" && removable && <Disconnection
+      tool={tool}
+      agent={event.profile.agent}
+      changes={removable}
+      disconnect={() => answer(SETUP_ACTION.disconnect)}
+      close={close}
+    />}
     {row.terminal && <div className="sign-in"><Terminal id={row.terminal} label={`Sign in to ${TOOL_LABEL[tool]}`} /></div>}
   </li>
+}
+
+function showWhole(element: HTMLElement | null): void {
+  element?.scrollIntoView({ block: "nearest" })
+}
+
+/** What the member should know about an optional tool before using it. The cause of a failure already has its own line. */
+function Facts({ row, cause }: { readonly row: Row, readonly cause: string | undefined }) {
+  const facts = [
+    ["Research", row.research === cause ? undefined : row.research],
+    ["Scanner compatibility", row.scanner],
+    ["Permissions", row.permissions?.join(" · ")],
+    ["Paid sources", row.costs?.join(" ")],
+  ] as const
+  if (!facts.some(([, text]) => text)) return null
+  return <dl className="facts">
+    {facts.map(([label, text]) => text && <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+    {row.costs && <div><dt>Limits</dt><dd>
+      <button type="button" className="link" onClick={() => void window.workbench.instructions(row.tool)}>Check provider limits</button>
+    </dd></div>}
+  </dl>
 }
 
 interface RowActionProps {
@@ -151,8 +191,12 @@ function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel
     if (failure.recovery === "instructions") {
       return <button type="button" className="outlined" onClick={() => void window.workbench.instructions(row.tool)}>Publisher setup instructions</button>
     }
-    if (failure.recovery === "connect") {
-      return <button type="button" className="outlined" ref={button} onClick={() => act(SETUP_ACTION.connect)}>Reconnect</button>
+    // A check can find out that another step is needed first.
+    if (failure.recovery === "connect" || (failure.recovery === "signIn" && action !== SETUP_ACTION.signIn)) {
+      const step = failure.recovery
+      return <button type="button" className="outlined" ref={button} onClick={() => act(SETUP_ACTION[step])}>
+        {isAccessDenied(failure) ? "Reconnect" : NEXT_LABEL[step]}
+      </button>
     }
     const repeat = action === SETUP_ACTION.install ? SETUP_ACTION.preview : action
     return <button type="button" className="outlined" ref={button} onClick={() => act(repeat)}>Retry</button>
@@ -182,6 +226,24 @@ function SignInChoice({ tool, methods, choose, close }: SignInChoiceProps) {
       {methods.map(({ id, label }) => <button key={id} type="button" className="outlined" onClick={() => choose(id)}>{label}</button>)}
     </div>
     <div className="choices"><button type="button" className="outlined" onClick={close}>Cancel</button></div>
+  </Review>
+}
+
+interface DisconnectionProps {
+  readonly tool: Tool
+  readonly agent: Agent
+  readonly changes: readonly string[]
+  readonly disconnect: () => void
+  readonly close: () => void
+}
+
+function Disconnection({ tool, agent, changes, disconnect, close }: DisconnectionProps) {
+  return <Review id={`disconnect-${tool}`} question={`Disconnect ${TOOL_LABEL[tool]} from ${TOOL_LABEL[agent]}`} close={close}>
+    <Lines of={changes} />
+    <div className="choices">
+      <button type="button" className="outlined" onClick={close}>Cancel</button>
+      <button type="button" className="primary" onClick={disconnect}>Disconnect</button>
+    </div>
   </Review>
 }
 

@@ -21,7 +21,8 @@ export type Actor = "agent" | "member"
 export interface SiteViews {
   /**
    * Opens the product's own page in its isolated view and reports every change of state. `onHeld` hears true when a
-   * change that may be the member's was stopped, and false once one of the member's went through.
+   * change that may be the member's was stopped, and false once one of the member's went through or the site went on to
+   * another page by itself.
    */
   open(product: string, onChange: (change: ViewChange) => void, onHeld: (held: boolean) => void): void
   close(product: string): void
@@ -61,6 +62,8 @@ interface RealmState {
 
 interface RealmListener {
   publish(state: RealmState): void
+  /** Nobody is signed in to this product's site any more. */
+  left(product: string): void
   /** Receives the products whose sign-in this computer keeps, after each change. */
   keep(products: string[]): Promise<Result<unknown>>
   failed(product: string, step: "checking" | "forgetting", error: unknown): void
@@ -217,6 +220,11 @@ export class RealmAccess {
     return this.#until(() => this.onScreen?.id === product, signal)
   }
 
+  /** The member read that a change was stopped. */
+  dismissHeld(product: string): void {
+    if (this.#sites.has(product)) this.#hold(product, false)
+  }
+
   place(bounds: Bounds | undefined): void {
     this.#placed = bounds !== undefined
     this.#deps.views.place(bounds)
@@ -357,8 +365,12 @@ export class RealmAccess {
         void this.#recheck(product, "public")
         return
       case "signIn":
-        if (restoring) this.#end(product)
-        else this.#change(product, { access: "signIn" })
+        if (restoring) {
+          this.#end(product)
+          return
+        }
+        this.#deps.listener.left(product)
+        this.#change(product, { access: "signIn" })
         return
       case "noAccess":
         // A kept sign-in that can't even open the first page lost its access.
@@ -390,12 +402,14 @@ export class RealmAccess {
   /** The kept sign-in no longer works. The tab stays and offers a new one. */
   #end(product: string): void {
     this.#closeView(product)
+    this.#deps.listener.left(product)
     this.#change(product, { access: "ended", load: "ready" })
   }
 
   /** Takes the product's content away at once, with everything the site kept for the account. */
   #deny(product: string): void {
     this.#startCheck(product)
+    this.#deps.listener.left(product)
     this.#forgetting.set(product, this.#deps.views.forget(product).catch((error: unknown) => {
       this.#deps.listener.failed(product, "forgetting", error)
     }))

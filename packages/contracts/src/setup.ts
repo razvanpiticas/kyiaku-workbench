@@ -65,7 +65,8 @@ export const planSchema = z.strictObject({
   arch: z.string().min(1),
   prerequisites: z.array(z.string()),
   changes: z.array(z.string()).min(1),
-  digest: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The SHA-256 of the download, or the commit of a tool that comes from a repository. */
+  digest: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/),
 })
 export type Plan = z.infer<typeof planSchema>
 
@@ -100,6 +101,16 @@ export const rowSchema = z.strictObject({
   signInMethods: z.array(signInMethodSchema).min(2).optional(),
   /** The terminal in which the agent asks the member something during this step. */
   terminal: z.uuid().optional(),
+  /** Whether an installed research tool can research, or what it is missing. */
+  research: z.string().optional(),
+  /** Whether Mentat's world scanner could use it, which is a separate question. */
+  scanner: z.string().optional(),
+  /** What the connection lets the agent do. */
+  permissions: z.array(z.string()).min(1).optional(),
+  /** What can cost money once the tool is used. */
+  costs: z.array(z.string()).min(1).optional(),
+  /** What Disconnect changes in this profile. Missing when Workbench has nothing to remove. */
+  disconnect: z.array(z.string()).min(1).optional(),
 })
 export type Row = z.infer<typeof rowSchema>
 

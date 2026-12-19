@@ -3,6 +3,8 @@ import type { AddressInfo } from "node:net"
 
 import { PRODUCTS, type ProductDescriptor } from "@workbench/products"
 
+import { ProductRecords } from "./product-records.ts"
+
 /** Whose session the fake site holds, and what the product thinks of it. */
 type Member =
   | "signedOut" | "member" | "noOrganisation" | "unknownOrganisation"
@@ -28,17 +30,6 @@ export interface FakeProject {
   readonly records: readonly string[]
   /** The product refuses this project although it names it. Only Mentat tells a project like that apart. */
   readonly forbidden?: boolean
-}
-
-/** One record with a page of its own. */
-export interface FakeRecord {
-  readonly title: string
-  /** The product refuses it, or has lost it since its address was given out. */
-  readonly gone?: "missing" | "forbidden"
-  /** The only project that has it. Every project does otherwise. */
-  readonly project?: string
-  /** Body of its page once it was drawn. Otherwise one element carries the record's id. */
-  readonly draws?: string
 }
 
 interface Answer {
@@ -67,6 +58,11 @@ interface ToolRequest {
 
 const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`
 const ACCOUNT = "agent@example.test"
+/** The signed-in member, by the identifier the product's sign-in realm gave the account. */
+export const MEMBER_ID = "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21"
+/** Only the middle part says something. Nothing here checks a signature. */
+const tokenOf = (account: string, signature: string) =>
+  `header.${Buffer.from(JSON.stringify({ sub: account, preferred_username: ACCOUNT })).toString("base64url")}.${signature}`
 const json = (value: unknown, status = 200): Answer => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) })
 const html = (body: string): Answer => ({ headers: { "content-type": "text/html; charset=utf-8" }, body: `<!doctype html><title>Product</title>${body}` })
 /** A tool the way both servers describe theirs. */
@@ -103,10 +99,17 @@ export class ProductRealm {
   brokenTool: string | undefined
   /** Name of a tool that runs, while its answer gets lost on the way. */
   lost: string | undefined
+  /** Name of a tool whose request gets lost on the way, so it never runs. */
+  dropped: string | undefined
+  /** Every record of the product. An agent's change adds its own. */
+  readonly records: ProductRecords
+  /** False for an account that isn't allowed to delete. */
+  mayDelete = true
+  /** Who gave the agent its access, and who is signed in on the site. */
+  account = MEMBER_ID
+  siteAccount = MEMBER_ID
   /** Body of every page under /dashboard that isn't a record's own. */
   page = "<h1>Product page</h1>"
-  /** Records by the id in their address. An agent's change adds its own. */
-  readonly records = new Map<string, FakeRecord>()
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
@@ -122,6 +125,7 @@ export class ProductRealm {
     const product = PRODUCTS.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
     this.product = product
+    this.records = new ProductRecords(id === "mentat")
   }
 
   /** The tool that makes an ordinary change, which takes a project and a title. */
@@ -153,7 +157,7 @@ export class ProductRealm {
     if (address === agentAccess?.endpoint) return this.#mcp(method, address, body)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
-    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: "site-token" })
+    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.siteAccount, "site-token") })
     if (address === membership) return this.#membership()
     if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url, body)
@@ -164,12 +168,13 @@ export class ProductRealm {
 
   /** What the site's own service says about one record. */
   #record(entity: string, { pathname }: URL): Answer {
-    const { title, gone, project } = this.records.get(entity) ?? { gone: "missing" }
-    if (gone === "forbidden") return { status: 403 }
-    if (project !== undefined && !pathname.includes(`/projects/${project}/`)) return { status: 404 }
+    const record = this.records.get(entity)
+    if (record?.gone === "forbidden") return { status: 403 }
+    const named = /\/projects\/([^/]+)\//.exec(pathname)?.[1]
+    if (record?.project !== undefined && named !== undefined && named !== record.project) return { status: 404 }
     // Only Fuseki calls a missing record a broken rule.
-    if (gone === "missing") return { status: this.product.id === "fuseki" ? 409 : 404 }
-    return json({ [this.product.id === "benevox" ? "displayTitle" : "title"]: title })
+    if (!record || record.gone === "missing") return { status: this.product.id === "fuseki" ? 409 : 404 }
+    return json({ [this.product.id === "benevox" ? "displayTitle" : "title"]: record.title })
   }
 
   /** Like the real sites, the page arrives empty and draws its record a moment later. */
@@ -253,8 +258,7 @@ export class ProductRealm {
       return json({ error: "invalid_grant" }, 400)
     }
     this.#tokens += 1
-    const claims = Buffer.from(JSON.stringify({ sub: "agent", preferred_username: ACCOUNT })).toString("base64url")
-    return json({ access_token: `header.${claims}.signature`, token_type: "Bearer", expires_in: this.expiresIn, refresh_token: `refresh-${this.#tokens}` })
+    return json({ access_token: tokenOf(this.account, "signature"), token_type: "Bearer", expires_in: this.expiresIn, refresh_token: `refresh-${this.#tokens}` })
   }
 
   /** Reads, ordinary changes and what an agent must never get, the last two because Workbench doesn't know them. */
@@ -272,11 +276,11 @@ export class ProductRealm {
       ...mentat ? [described("get_history", [project, "recordId"], READS)] : [],
       described(this.change, [project, "title"], CHANGES),
       ...mentat
-        ? [described("update_entry", [project, "entryId", "title"], CHANGES)]
-        : [described("update_work_item", ["referenceCode", "title"], CHANGES), described("add_comment", ["referenceCode", "bodyMarkdown"], CHANGES)],
-      ...mentat
-        ? [described("delete_entry", [project], { readOnlyHint: false, destructiveHint: true }), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
-        : [described("delete_work_item", ["referenceCode"], { readOnlyHint: false, destructiveHint: true }), described("close_sprint", [project], CHANGES)],
+        ? [described("update_entry", [project, "entryId", "title"], CHANGES), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
+        : [described("update_work_item", ["referenceCode", "title"], CHANGES), described("add_comment", ["referenceCode", "bodyMarkdown"], CHANGES), described("close_sprint", [project], CHANGES)],
+      // The run and the change set of an approved delete belong to Workbench alone, and no agent gets their tools.
+      ...(mentat ? ["start_run", "end_run"] : ["start_change_set", "complete_change_set"]).map(name => described(name, [project], CHANGES)),
+      ...this.mayDelete ? [described(mentat ? "delete_entry" : "delete_work_item", ["everything the product takes"], { readOnlyHint: false, destructiveHint: true })] : [],
       described("purge", [project]),
       described("get_access_token", [], READS),
     ]
@@ -289,12 +293,12 @@ export class ProductRealm {
     if (project.forbidden) return { value: { code: "FORBIDDEN", message: `${project.records.length} records in ${project.name}` }, isError: true }
     if (!this.changes.includes(tool)) return { value: { records: project.records }, isError: false }
     const mentat = this.product.id === "mentat"
-    const number = this.records.size + 1
+    const number = this.records.next
     const entity = (mentat ? entryId : referenceCode) ?? (mentat ? uuid(number) : `${project.id}-${number}`)
     const name = title ?? this.records.get(entity)?.title ?? ""
     this.changed.push(name)
     if (tool === "add_comment") return { value: { commentId: uuid(number), bodyMarkdown: "Said" }, isError: false }
-    this.records.set(entity, { ...this.records.get(entity), title: name })
+    this.records.set(entity, { title: name })
     const value = mentat
       ? { id: entity, referenceCode: `CS-${number}`, title: name, webUrl: this.addressOf(entity), canvasVersion: number }
       : { body: { referenceCode: entity, title: name }, version: number }
@@ -347,6 +351,9 @@ export class ProductRealm {
       return content({ name: "Product", endpoint: "/mcp", tools: this.agent === "noPermission" ? [] : ["server_info", "list_projects", "list_portfolios", "list_routines"] })
     }
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
+    if (tool !== undefined && tool === this.dropped) return { status: 502 }
+    const record = tool === undefined ? undefined : this.records.use(tool, message.params?.arguments?.request ?? {})
+    if (record) return tool === this.lost ? { status: 502 } : content(record.value, record.isError)
     if (tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {
       const { value, isError } = this.#use(tool, message.params?.arguments?.request ?? {})
       if (tool === this.lost) return { status: 502 }

@@ -38,6 +38,26 @@ const SCOPE = "openid offline_access"
 
 const claimsSchema = z.object({ sub: z.string().min(1), preferred_username: z.string().min(1).optional(), email: z.string().min(1).optional() })
 
+/** Who a token belongs to. The id is the same for the member's site and for an agent's access. */
+export interface Account {
+  readonly id: string
+  readonly name: string
+}
+
+export function accountOf(accessToken: string): Account {
+  const { sub, preferred_username: name, email } = claimsSchema.parse(claimsOf(accessToken))
+  return { id: sub, name: name ?? email ?? sub }
+}
+
+/** The same for a token that may not be readable, which names nobody. */
+export function accountIn(token: string): Account | undefined {
+  try {
+    return accountOf(token)
+  } catch {
+    return undefined
+  }
+}
+
 /** Prepares a sign-in in the browser. `again` lets the member choose another account than the browser remembers. */
 export async function requestGrant(access: AgentAccess, { again, fetch }: { again: boolean, fetch: Fetch }): Promise<GrantRequest> {
   const metadata = await discover(access, fetch)
@@ -94,16 +114,15 @@ async function discover(access: AgentAccess, fetch: Fetch): Promise<Authorizatio
 }
 
 function toLiveGrant(tokens: OAuthTokens): LiveGrant {
-  const { sub, preferred_username: name, email } = claimsSchema.parse(claimsOf(tokens.access_token))
   return {
-    grant: grantSchema.parse({ refreshToken: tokens.refresh_token, account: name ?? email ?? sub }),
+    grant: grantSchema.parse({ refreshToken: tokens.refresh_token, account: accountOf(tokens.access_token).name }),
     accessToken: tokens.access_token,
     // A token without a lifetime is good for the next request only.
     expiresIn: tokens.expires_in ?? 0,
   }
 }
 
-/** The token came straight from its issuer over TLS, and only the account's name is read from it. */
+/** The token came straight from its issuer over TLS, and only the account is read from it. */
 function claimsOf(token: string): unknown {
   const payload = token.split(".")[1] ?? ""
   const binary = atob(payload.replaceAll("-", "+").replaceAll("_", "/"))

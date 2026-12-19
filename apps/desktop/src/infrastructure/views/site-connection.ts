@@ -1,7 +1,6 @@
+import { unlessAborted } from "@workbench/agents"
 import type { WebContents } from "electron"
 import { z } from "zod"
-
-import { unlessAborted } from "../unless-aborted.ts"
 
 const PROTOCOL = "1.3"
 

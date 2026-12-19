@@ -2,13 +2,13 @@ import { join } from "node:path"
 
 import { z } from "zod"
 
-import type { PreparedInstall } from "../agent-adapter.ts"
 import { findExecutable, requireVariable } from "../executable.ts"
 import { SetupFailure, unsupported, unverified } from "../failure.ts"
 import { osName, type AgentHost, type Environment, type Platform } from "../host.ts"
 import { verifyAuthenticode } from "../platform-signature.ts"
 import { run } from "../process.ts"
 import { downloadVerified, fetchMetadata, requireWritable, withDownloadFolder } from "../publisher.ts"
+import type { PreparedInstall } from "../reviewed-install.ts"
 import { installFolder, profileFolder } from "./probe.ts"
 
 const RELEASES = "https://releases.openai.com/codex"

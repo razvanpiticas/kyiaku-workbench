@@ -4,14 +4,15 @@ import { AgentAdapter } from "./agent-adapter.ts"
 import { claudeCode } from "./claude-code/index.ts"
 import { codex } from "./codex/index.ts"
 import type { AgentHost } from "./host.ts"
-import { probeLast30days } from "./last30days.ts"
+import { last30daysActions } from "./last30days.ts"
 import { ProfileTool } from "./profile-tool.ts"
-import { probeTreg } from "./treg.ts"
+import { tregActions } from "./treg.ts"
 
 export { SetupFailure } from "./failure.ts"
 export type { AgentHost, Environment } from "./host.ts"
 export { run, windowsShell, type Command } from "./process.ts"
 export { removeLeftDownloads } from "./publisher.ts"
+export { unlessAborted } from "./unless-aborted.ts"
 
 export function createAgents(host: AgentHost): AgentAdapter[] {
   return [new AgentAdapter(claudeCode, host), new AgentAdapter(codex, host)]
@@ -20,8 +21,8 @@ export function createAgents(host: AgentHost): AgentAdapter[] {
 /** The optional tools kept in each agent's profile. */
 export function createProfileTools(host: AgentHost): ProfileTool[] {
   return [
-    new ProfileTool(TOOL.last30days, probeLast30days, host),
-    new ProfileTool(TOOL.treg, probeTreg, host),
+    new ProfileTool(TOOL.last30days, last30daysActions(), host),
+    new ProfileTool(TOOL.treg, tregActions, host),
   ]
 }
 

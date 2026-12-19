@@ -3,64 +3,27 @@ import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/pr
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { createAgents, createProfileTools, type AgentHost } from "@workbench/agents"
-import type { Agent, Row, SessionLink, SetupAction, SetupRequest, Tool } from "@workbench/contracts"
-import { afterEach, beforeEach, expect, describe, test, vi } from "vitest"
+import { createAgents } from "@workbench/agents"
+import type { Agent, Row, SessionLink, Tool } from "@workbench/contracts"
+import { afterEach, beforeEach, expect, describe, test } from "vitest"
 
-import { Computer } from "../fixtures/computer.ts"
-import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, recordedPublishers, replace, type Routes } from "../fixtures/publishers.ts"
+import type { Computer } from "../fixtures/computer.ts"
+import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, replace } from "../fixtures/publishers.ts"
+import { Adapters } from "./adapters.ts"
 
+let adapters: Adapters
 let computer: Computer
-let routes: Routes
-let requested: string[]
 /** The checklist gives up on a check after this long. */
 const PROBE_LIMIT_MS = 15_000
 const SECRET = "5".repeat(64)
-const openExternal = vi.fn<AgentHost["openExternal"]>()
-const terminal = vi.fn<AgentHost["terminal"]>()
 
 beforeEach(async () => {
-  computer = await Computer.create()
-  routes = await recordedPublishers()
-  requested = []
-  openExternal.mockReset().mockResolvedValue()
-  terminal.mockReset().mockResolvedValue(0)
+  adapters = await Adapters.create()
+  computer = adapters.computer
 })
 afterEach(() => computer.dispose())
 
-function host(): AgentHost {
-  return {
-    environment: () => Promise.resolve({ ...computer.env }),
-    fetch: (url, { signal }) => {
-      requested.push(url)
-      signal.throwIfAborted()
-      const body = routes[url]
-      return body ? Promise.resolve(new Response(new Uint8Array(body))) : Promise.reject(new TypeError("no route"))
-    },
-    openExternal,
-    terminal,
-    neutralFolder: computer.home,
-    downloadFolder: join(computer.data, "downloads"),
-    version: "0.1.0",
-    productServers: ["https://mcp.mentat.business", "https://mcp.fuseki.dev"],
-  }
-}
-
-function adapter(tool: Tool, agentHost = host()) {
-  const found = [...createAgents(agentHost), ...createProfileTools(agentHost)].find(candidate => candidate.tool === tool)
-  if (!found) throw new Error(`No adapter for ${tool}`)
-  const rows: Row[] = []
-  const run = (action: SetupAction, options: { agent?: Agent, planId?: string, signInMethod?: string, signal?: AbortSignal } = {}) => {
-    const request: SetupRequest = {
-      profile: { agent: options.agent ?? "claude-code", profileId: "default" },
-      tool, action, operationId: crypto.randomUUID(),
-      ...(options.planId !== undefined && { planId: options.planId }),
-      ...(options.signInMethod !== undefined && { signInMethod: options.signInMethod }),
-    }
-    return found.run(request, options.signal ?? new AbortController().signal, row => rows.push(row))
-  }
-  return { run, rows }
-}
+const adapter = (tool: Tool) => adapters.adapter(tool)
 
 /** Returns what restores the folder. */
 async function denyWriting(folder: string): Promise<() => Promise<void>> {
@@ -74,10 +37,16 @@ async function denyWriting(folder: string): Promise<() => Promise<void>> {
   return () => icacls("/remove:d", everyone)
 }
 
-async function launch(tool: Agent, report: (row: Row) => void = () => undefined) {
-  const found = createAgents(host()).find(candidate => candidate.tool === tool)
+const signal = () => new AbortController().signal
+
+function agent(tool: Agent) {
+  const found = createAgents(adapters.host()).find(candidate => candidate.tool === tool)
   if (!found) throw new Error(`No adapter for ${tool}`)
-  return found.launch(await link(), new AbortController().signal, report)
+  return found
+}
+
+async function launch(tool: Agent, report: (row: Row) => void = () => undefined) {
+  return agent(tool).launch(await link(), signal(), report)
 }
 
 /** What a session gives an agent to reach its tools. The path holds what real folders can hold. */
@@ -91,8 +60,8 @@ async function link(): Promise<SessionLink> {
   }
 }
 
-async function previewed(tool: Tool, agentHost = host()) {
-  const { run, rows } = adapter(tool, agentHost)
+async function previewed(tool: Tool) {
+  const { run, rows } = adapter(tool)
   const preview = await run("preview")
   if (!preview.ok || !preview.value.plan) throw new Error(`No plan: ${JSON.stringify(preview)}`)
   return { run, rows, plan: preview.value.plan }
@@ -132,11 +101,20 @@ describe.each([
     expect(JSON.stringify(started.ok && started.value.args)).not.toContain(SECRET)
   })
 
+  test("a test asks the agent for its account and changes nothing", async () => {
+    await computer.install(command, { version, signedIn: true })
+    const before = await readdir(computer.home)
+    expect(await adapter(tool).run("test")).toMatchObject({ ok: true, value: { status: "ready", version } })
+    expect(await readdir(computer.home)).toEqual(before)
+    await computer.install(command, { version })
+    expect(await adapter(tool).run("test")).toMatchObject({ ok: false, error: { code: "denied", recovery: "signIn" } })
+  })
+
   test("signing in again is skipped when the member already did it elsewhere", async () => {
     await computer.install(command, { version, signedIn: true })
     expect(await adapter(tool).run("signIn")).toMatchObject({ ok: true, value: { status: "ready" } })
-    expect(openExternal).not.toHaveBeenCalled()
-    expect(terminal).not.toHaveBeenCalled()
+    expect(adapters.openExternal).not.toHaveBeenCalled()
+    expect(adapters.terminal).not.toHaveBeenCalled()
   })
 
   test("a plan names the verified publisher, system and changes, and changes nothing", async () => {
@@ -151,23 +129,23 @@ describe.each([
 
   test("nothing installs without the reviewed plan", async () => {
     const { run } = await previewed(tool)
-    requested = []
+    adapters.requested = []
     expect(await run("install", { planId: crypto.randomUUID() })).toMatchObject({ ok: false, error: { code: "stale", recovery: "review" } })
-    expect(requested).toEqual([])
+    expect(adapters.requested).toEqual([])
   })
 
   test("an agent installed in the meantime isn't installed twice", async () => {
     const { run, plan } = await previewed(tool)
     await computer.install(command, { version: "9.9.9" })
-    requested = []
+    adapters.requested = []
     expect(await run("install", { planId: plan.id })).toMatchObject({ ok: true, value: { status: "installed", version: "9.9.9" } })
-    expect(requested).toEqual([])
+    expect(adapters.requested).toEqual([])
   })
 
   test("a changed download never runs and leaves nothing behind", async () => {
     const { run, plan } = await previewed(tool)
-    routes[claudeBinary()] = Buffer.from("not the publisher's program")
-    routes[codexInstaller()] = Buffer.from("exit 0")
+    adapters.routes[claudeBinary()] = Buffer.from("not the publisher's program")
+    adapters.routes[codexInstaller()] = Buffer.from("exit 0")
     const result = await run("install", { planId: plan.id })
     expect(result).toMatchObject({ ok: false, error: { code: "invalid", recovery: "retry" } })
     expect(await readdir(join(computer.data, "downloads"))).toEqual([])
@@ -177,15 +155,15 @@ describe.each([
   test.skipIf(process.getuid?.() === 0)("a folder the member can't write to stops the installation before the download", async () => {
     const { run, plan } = await previewed(tool)
     const allow = await denyWriting(computer.home)
-    requested = []
+    adapters.requested = []
     const result = await run("install", { planId: plan.id }).finally(allow)
     expect(result).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Permission denied.") } })
-    expect(requested).not.toContain(claudeBinary())
-    expect(requested).not.toContain(codexInstaller())
+    expect(adapters.requested).not.toContain(claudeBinary())
+    expect(adapters.requested).not.toContain(codexInstaller())
   })
 
   test("an unreachable publisher is a connection failure", async () => {
-    routes = {}
+    adapters.routes = {}
     expect(await adapter(tool).run("preview")).toMatchObject({ ok: false, error: { code: "offline", recovery: "retry" } })
   })
 
@@ -196,19 +174,19 @@ describe.each([
 })
 
 test("a release list that Anthropic didn't sign is refused", async () => {
-  routes[CLAUDE_MANIFEST] = replace(routes[CLAUDE_MANIFEST] ?? Buffer.of(), "\"size\": ", "\"size\": 1")
+  adapters.routes[CLAUDE_MANIFEST] = replace(adapters.routes[CLAUDE_MANIFEST] ?? Buffer.of(), "\"size\": ", "\"size\": 1")
   expect(await adapter("claude-code").run("preview")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("isn't signed by Anthropic") } })
 })
 
 test("Codex needs the same checksums from OpenAI and GitHub", async () => {
-  routes[CODEX_MIRROR] = replace(routes[CODEX_MIRROR] ?? Buffer.of(), "sha256:", "sha256:0")
+  adapters.routes[CODEX_MIRROR] = replace(adapters.routes[CODEX_MIRROR] ?? Buffer.of(), "sha256:", "sha256:0")
   expect(await adapter("codex").run("preview")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("different checksums") } })
 })
 
 test("an installer changed after the review needs a new review", async () => {
   const { run, plan } = await previewed("codex")
-  for (const url of Object.keys(routes).filter(url => url.includes("codex"))) {
-    routes[url] = replace(routes[url] ?? Buffer.of(), plan.digest, "0".repeat(64))
+  for (const url of Object.keys(adapters.routes).filter(url => url.includes("codex"))) {
+    adapters.routes[url] = replace(adapters.routes[url] ?? Buffer.of(), plan.digest, "0".repeat(64))
   }
   expect(await run("install", { planId: plan.id })).toMatchObject({ ok: false, error: { code: "stale", recovery: "review" } })
 })
@@ -216,7 +194,7 @@ test("an installer changed after the review needs a new review", async () => {
 test.each([
   { fault: "missing", agent: { appServer: false } },
   { fault: "silent", agent: { ignores: ["initialize"] } },
-])("a signed-in Codex is ready even when its account reader is $fault", { timeout: 20_000 }, async ({ agent }) => {
+])("a signed-in Codex is ready even when its account reader is $fault", async ({ agent }) => {
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, ...agent })
   const row = await adapter("codex").run("probe", { signal: AbortSignal.timeout(PROBE_LIMIT_MS) })
   expect(row).toMatchObject({ ok: true, value: { status: "ready", version: CODEX_VERSION } })
@@ -237,15 +215,15 @@ describe("Codex sign-in", () => {
 
   test("opens OpenAI's page and ends ready", async () => {
     await computer.install("codex", { version: CODEX_VERSION })
-    openExternal.mockImplementation(() => computer.finishSignIn("codex"))
+    adapters.openExternal.mockImplementation(() => computer.finishSignIn("codex"))
     expect(await adapter("codex").run("signIn")).toMatchObject({ ok: true, value: { status: "ready" } })
-    expect(openExternal).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^https:\/\/auth\.openai\.com\//))
+    expect(adapters.openExternal).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^https:\/\/auth\.openai\.com\//))
   })
 
   test("cancelling tells Codex to stop waiting", async () => {
     await computer.install("codex", { version: CODEX_VERSION })
     const controller = new AbortController()
-    openExternal.mockImplementation(() => { controller.abort(); return Promise.resolve() })
+    adapters.openExternal.mockImplementation(() => { controller.abort(); return Promise.resolve() })
     await expect(adapter("codex").run("signIn", { signal: controller.signal })).rejects.toThrow()
     expect(await computer.calls("codex")).toContain("codex app-server account/login/cancel")
   })
@@ -254,26 +232,26 @@ describe("Codex sign-in", () => {
 // Setup calls an agent many times, so a slow start of the stand-in ends tests by their time limit.
 test.each(["claude", "codex"])("the stand-in for %s answers a short call without loading the client of a session's tools", async command => {
   const fixtures = join(import.meta.dirname, "..", "fixtures")
-  for (const file of ["fake-agent.mjs", "real-agent.mjs"]) await copyFile(join(fixtures, file), join(computer.home, file))
+  for (const file of ["fake-agent.mjs", "fake-tools.mjs", "real-agent.mjs"]) await copyFile(join(fixtures, file), join(computer.home, file))
   const state = join(computer.home, "state.json")
   await writeFile(state, JSON.stringify({ version: "1.0.0" }))
   // Nothing outside Node can be loaded from this folder.
-  const { stdout } = await promisify(execFile)(process.execPath, [join(computer.home, "fake-agent.mjs"), command, state, "--version"])
+  const { stdout } = await promisify(execFile)(process.execPath, [join(computer.home, "fake-agent.mjs"), command, state, "--version"], { env: { ...computer.env } })
   expect(stdout).toContain("1.0.0")
 })
 
 describe("Claude Code sign-in", () => {
   test.each([["claudeai", "--claudeai"], ["console", "--console"], ["sso", "--sso"]])("%s runs Claude Code's own command in a terminal and ends ready", async (signInMethod, flag) => {
     await computer.install("claude", { version: CLAUDE_VERSION })
-    terminal.mockImplementation(async () => {
+    adapters.terminal.mockImplementation(async () => {
       await computer.finishSignIn("claude")
       return 0
     })
     const { run, rows } = adapter("claude-code")
     expect(await run("signIn", { signInMethod })).toMatchObject({ ok: true, value: { status: "ready" } })
-    expect(terminal).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ args: ["auth", "login", flag] }), expect.any(AbortSignal))
+    expect(adapters.terminal).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ args: ["auth", "login", flag] }), expect.any(AbortSignal))
     // The row shows that terminal only while it is open.
-    expect(rows.map(row => row.terminal)).toEqual([terminal.mock.calls[0]?.[0], undefined])
+    expect(rows.map(row => row.terminal)).toEqual([adapters.terminal.mock.calls[0]?.[0], undefined])
   })
 
   test("the account decides, not the exit code", async () => {
@@ -285,27 +263,7 @@ describe("Claude Code sign-in", () => {
   test("an unknown way to sign in runs nothing", async () => {
     await computer.install("claude", { version: CLAUDE_VERSION })
     await expect(adapter("claude-code").run("signIn", { signInMethod: "other" })).rejects.toThrow("no sign-in called other")
-    expect(terminal).not.toHaveBeenCalled()
-  })
-})
-
-describe.each(["claude-code", "codex"] as const)("optional tools in the %s profile", agent => {
-  const command = agent === "codex" ? "codex" : "claude"
-
-  test("are missing and disconnected without the agent", async () => {
-    expect(await adapter("last30days").run("probe", { agent })).toMatchObject({ value: { status: "missing", prerequisites: ["Python 3.12 or later"] } })
-    expect(await adapter("treg").run("probe", { agent })).toMatchObject({ value: { status: "disconnected", prerequisites: ["a Treg account"] } })
-  })
-
-  test("are read from that agent", async () => {
-    await computer.install(command, { version: "1.0.0", plugins: ["last30days@last30days-skill"], treg: "connected" })
-    expect(await adapter("last30days").run("probe", { agent })).toMatchObject({ value: { status: "installed", version: "5.0.1" } })
-    expect(await adapter("treg").run("probe", { agent })).toMatchObject({ value: { status: "ready" } })
-  })
-
-  test("Treg without a sign-in stays disconnected", async () => {
-    await computer.install(command, { version: "1.0.0", treg: "needs-authentication" })
-    expect(await adapter("treg").run("probe", { agent })).toMatchObject({ value: { status: "disconnected" } })
+    expect(adapters.terminal).not.toHaveBeenCalled()
   })
 })
 
@@ -321,6 +279,7 @@ test("Claude Code gets its session's tools from a private file, and no product s
   })
   expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
     deniedMcpServers: [{ serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
+    env: { DISABLE_AUTOUPDATER: "1" },
   })
   // The member's own profile stays as it was.
   expect(await readdir(join(computer.home, ".claude"))).toEqual([])
@@ -344,6 +303,40 @@ test("Claude Code loses the programs of its profile and plugins that reach a pro
   ])
   await writeFile(profile, "{ broken")
   expect(await launch("claude-code")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("Claude Code profile"), recovery: "retry" } })
+})
+
+test("Claude Code updates itself outside its sessions, and only when the member's own settings let it", async () => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
+  const started = await launch("claude-code")
+  if (!started.ok) throw new Error(started.error.reason)
+  expect(JSON.parse(await readFile(started.value.args[3] ?? "", "utf8"))).toMatchObject({ env: { DISABLE_AUTOUPDATER: "1" } })
+
+  const claude = agent("claude-code")
+  const before = (await computer.calls("claude")).length
+  const updating = claude.update(signal())
+  await expect.poll(() => computer.has("claude"), { timeout: 10_000, interval: 20 }).toBe(false)
+  // The program is away for a moment, and that isn't a missing agent.
+  expect(await claude.run({ profile: { agent: "claude-code", profileId: "default" }, tool: "claude-code", action: "probe", operationId: crypto.randomUUID() }, signal(), () => undefined)).toMatchObject({ ok: true, value: { status: "ready", version: "2.2.0" } })
+  await updating
+  expect((await computer.calls("claude")).slice(before, before + 2)).toEqual(["claude doctor", "claude update"])
+
+  // Nothing is left to do, or the member turned updates off.
+  const after = (await computer.calls("claude")).length
+  await claude.update(signal())
+  expect((await computer.calls("claude")).slice(after)).toEqual(["claude doctor"])
+})
+
+test("an update that began isn't ended with the question about it, and Codex has none", async () => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
+  const leaving = new AbortController()
+  const updating = agent("claude-code").update(leaving.signal)
+  await expect.poll(() => computer.has("claude"), { timeout: 10_000, interval: 20 }).toBe(false)
+  leaving.abort()
+  await updating
+  expect(computer.has("claude")).toBe(true)
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  await agent("codex").update(signal())
+  await expect(computer.calls("codex")).rejects.toThrow("ENOENT")
 })
 
 test("Codex gets its session's tools on the command line, and the product servers of its profile are off", async () => {
@@ -370,6 +363,7 @@ test("Codex gets its session's tools on the command line, and the product server
     `mcp_servers.workbench.command='''${file}'''`,
     "mcp_servers.workbench.args=['''--session''','''//./pipe/one''']",
     "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
+    "mcp_servers.workbench.tool_timeout_sec=720",
   ].flatMap(setting => ["-c", setting])])
   expect(await readdir(join(computer.home, ".codex"))).toEqual([])
 })
