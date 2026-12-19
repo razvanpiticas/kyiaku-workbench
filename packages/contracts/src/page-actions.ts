@@ -23,6 +23,7 @@ const MAX_TEXT = 10_000
 const MAX_SCROLL = 10_000
 const MAX_ADDRESS = 2048
 const MAX_SOURCES = 8
+const MAX_SEARCH = 200
 
 const nothing = z.strictObject({})
 const handle = z.string().regex(/^e\d+-\d+$/).describe("The handle of a control, as the latest read_page answered it.")
@@ -48,7 +49,9 @@ export const pageInputSchema = {
 } as const
 
 export const sourceInputSchema = {
-  [SOURCE_ACTION.list]: nothing,
+  [SOURCE_ACTION.list]: z.strictObject({
+    search: z.string().trim().min(1).max(MAX_SEARCH).optional().describe("Words of the project's name or id, in any order. Leave it out for the first projects of every product."),
+  }),
   [SOURCE_ACTION.compare]: z.strictObject({
     sources: z.array(z.strictObject({
       product: z.string().min(1).describe("The product, as list_sources names it."),
@@ -58,4 +61,5 @@ export const sourceInputSchema = {
     })).min(1).max(MAX_SOURCES),
   }),
 } as const
+export type SourceSearch = z.infer<(typeof sourceInputSchema)[typeof SOURCE_ACTION.list]>
 export type SourceRequest = z.infer<(typeof sourceInputSchema)[typeof SOURCE_ACTION.compare]>["sources"][number]

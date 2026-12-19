@@ -6,6 +6,8 @@ export interface ProductProject {
   /** What a request names the project by. */
   readonly id: string
   readonly name: string
+  /** Set when nobody works in it any more: archived, or killed in Mentat. */
+  readonly closed?: true
 }
 
 /** How an agent gets its own access to a product's tools, apart from the member's website sign-in. */
@@ -20,7 +22,7 @@ export interface AgentAccess {
   readonly read: { readonly name: string, readonly arguments: Readonly<Record<string, unknown>> }
   /** Collects the routines of every project the account can see, with free reads alone. */
   readonly routines: (call: CallTool) => Promise<ProductRoutine[]>
-  /** Lists every project the account can see, with free reads alone. */
+  /** Lists every project the account can see, closed ones too, with free reads alone. */
   readonly projects: (call: CallTool) => Promise<ProductProject[]>
   /** The field of a request that names its project. */
   readonly projectField: string

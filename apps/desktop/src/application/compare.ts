@@ -1,4 +1,4 @@
-import type { Failure, Result, SourceRequest } from "@workbench/contracts"
+import type { Failure, Result, SourceRequest, SourceSearch } from "@workbench/contracts"
 
 import type { SavedChange } from "./reveal-change.ts"
 
@@ -6,6 +6,8 @@ export interface SourceProject {
   /** What the product's requests name the project by. */
   readonly id: string
   readonly name: string
+  /** Set when nobody works in it any more. */
+  readonly closed?: true
 }
 
 export interface SourceTool {
@@ -61,12 +63,17 @@ export interface SourceListing {
   readonly outcome: "ready" | "denied" | "failed"
   readonly reason?: string
   readonly projects?: readonly SourceProject[]
+  /** Says how many projects aren't in the list, and why. */
+  readonly leftOut?: string
 }
 
 /** A tool as the session offers it. Its name starts with the product. */
 export interface OfferedTool extends SourceTool {
   readonly label: string
 }
+
+/** The most projects one product answers at once. An agent can't read an answer of thousands. */
+export const MAX_PROJECTS = 50
 
 export const ACCESS_DENIED = "Access denied"
 
@@ -90,11 +97,11 @@ export class Compare {
     return offers.flat()
   }
 
-  /** What each product gives this agent, and why one gives nothing. */
-  list(signal: AbortSignal): Promise<SourceListing[]> {
+  /** The active projects that each product gives this agent, and why one gives nothing. */
+  list({ search }: SourceSearch, signal: AbortSignal): Promise<SourceListing[]> {
     return Promise.all(this.#sources.map(async source => {
       const projects = await source.projects(signal)
-      if (projects.ok) return { product: source.label, outcome: "ready" as const, projects: projects.value }
+      if (projects.ok) return { product: source.label, outcome: "ready" as const, ...shortList(projects.value, search) }
       return { product: source.label, ...refusal(projects.error) }
     }))
   }
@@ -159,6 +166,28 @@ export class Compare {
   #sourceOf(tool: string): ProductSource | undefined {
     return this.#sources.find(source => tool.startsWith(prefixOf(source)))
   }
+}
+
+/** The first active projects whose name and id hold every word, an exact match before the others. */
+function shortList(projects: readonly SourceProject[], search: string | undefined): Pick<SourceListing, "projects" | "leftOut"> {
+  const words = search?.toLowerCase().split(/\s+/) ?? []
+  const found = projects.filter(({ id, name }) => {
+    const text = `${name} ${id}`.toLowerCase()
+    return words.every(word => text.includes(word))
+  })
+  const active = found.filter(({ closed }) => !closed)
+  const isExact = ({ id, name }: SourceProject) => search !== undefined && (same(id, search) || same(name, search))
+  const listed = [...active.filter(isExact), ...active.filter(project => !isExact(project))].slice(0, MAX_PROJECTS)
+  const [more, closed] = [active.length - listed.length, found.length - active.length]
+  const count = (number: number, kind: string) => {
+    const match = search === undefined ? "" : number === 1 ? " matches" : " match"
+    return `${number} ${kind} ${number === 1 ? "project" : "projects"}${match}.`
+  }
+  const leftOut = [
+    ...more > 0 ? [count(more, "more active"), search === undefined ? "Name one with search." : "Search for more of the name."] : [],
+    ...closed > 0 ? [count(closed, "closed")] : [],
+  ].join(" ")
+  return { projects: listed, ...(leftOut && { leftOut }) }
 }
 
 function prefixOf({ product }: ProductSource): string {

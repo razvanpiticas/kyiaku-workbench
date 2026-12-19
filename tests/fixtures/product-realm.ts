@@ -28,6 +28,8 @@ export interface FakeProject {
   readonly id: string
   readonly name: string
   readonly records: readonly string[]
+  /** Nobody works in it any more. */
+  readonly closed?: boolean
   /** The product refuses this project although it names it. Only Mentat tells a project like that apart. */
   readonly forbidden?: boolean
 }
@@ -315,10 +317,10 @@ export class ProductRealm {
     switch (tool) {
       case "list_portfolios": return page([{ id: uuid(0), name: "Portfolio" }])
       case "list_projects":
-        if (mentat) return page([...projects.map((name, index) => ({ id: uuid(index), name })), ...this.projects.map(({ id, name }) => ({ id, name }))])
+        if (mentat) return page([...projects.map((name, index) => ({ id: uuid(index), name })), ...this.projects.map(({ id, name, closed }) => ({ id, name, status: closed ? "Killed" : "Active" }))])
         return bare([
           ...projects.map((name, index) => ({ projectId: uuid(index), key: `P${index}`, name, archivedAtUtc: name === this.archived ? "2026-01-01T00:00:00+00:00" : null })),
-          ...this.projects.map(({ id, name }) => ({ projectId: uuid(0), key: id, name, archivedAtUtc: null })),
+          ...this.projects.map(({ id, name, closed }) => ({ projectId: uuid(0), key: id, name, archivedAtUtc: closed ? "2026-01-01T00:00:00+00:00" : null })),
         ])
       case "list_routines": {
         const project = projects.find((_name, index) => mentat ? projectId === uuid(index) : projectKey === `P${index}`)

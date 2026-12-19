@@ -112,6 +112,13 @@ test("fuseki: an archived project has no routines to run", async () => {
   expect(await routines()).toMatchObject([{ project: "Current" }])
 })
 
+test.each(PRODUCTS_FOR_AGENTS)("%s: a project that nobody works in any more is listed as closed", async id => {
+  const { fake, access, options } = realm(id)
+  const [open, closed] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
+  fake.projects = [{ id: open, name: "Open", records: [] }, { id: closed, name: "Old", records: [], closed: true }]
+  expect(await readProjects(access, options())).toEqual([{ id: open, name: "Open" }, { id: closed, name: "Old", closed: true }])
+})
+
 test.each(PRODUCTS_FOR_AGENTS)("%s: a refused or failed read never looks like an empty list", async id => {
   const { fake, routines } = realm(id)
   fake.routines = [{ ...NIGHTLY, project: "Project" }]

@@ -1,7 +1,7 @@
 import type { Failure, Result } from "@workbench/contracts"
 import { expect, test, vi } from "vitest"
 
-import { Compare, type ProductSource, type SourceAnswer, type SourceProject } from "./compare.ts"
+import { Compare, MAX_PROJECTS, type ProductSource, type SourceAnswer, type SourceProject } from "./compare.ts"
 
 const signal = new AbortController().signal
 const onSaved = vi.fn()
@@ -41,9 +41,39 @@ test("each source answers under its own product and project, and one refusal lea
   ])
   expect(mentat.call).toHaveBeenCalledWith("list", { project: "S" }, signal)
   expect(fuseki.call).not.toHaveBeenCalled()
-  expect(await compare.list(signal)).toEqual([
+  expect(await compare.list({}, signal)).toEqual([
     { product: "Mentat", outcome: "ready", projects: shop.value }, { product: "Fuseki", outcome: "denied", reason: "Access denied" },
   ])
+})
+
+test("a long list of projects is cut short, leaves closed ones out and says so", async () => {
+  const many = Array.from({ length: 2996 }, (_, index) => ({ id: `P${index}`, name: `Harness ${index}`, ...(index % 2 === 1 && { closed: true as const }) }))
+  const listed = async (search?: string) => {
+    const [listing] = await new Compare([source("fuseki", { ok: true, value: many }).source], onSaved).list(search === undefined ? {} : { search }, signal)
+    return listing
+  }
+  const all = await listed()
+  expect(all?.projects).toEqual(many.filter(({ closed }) => !closed).slice(0, MAX_PROJECTS))
+  expect(all?.leftOut).toBe("1448 more active projects. Name one with search. 1498 closed projects.")
+
+  expect(await listed("harness 4")).toMatchObject({ outcome: "ready", leftOut: expect.stringMatching(/^\d+ more active projects match\. Search for more of the name\. \d+ closed projects match\.$/) })
+  // Every word counts, in any order, and an exact id or name comes first.
+  expect((await listed("1992 HARNESS"))?.projects).toEqual([{ id: "P1992", name: "Harness 1992" }])
+  expect((await listed("p2"))?.projects?.[0]).toEqual({ id: "P2", name: "Harness 2" })
+  expect(await listed("Harness 2")).toMatchObject({ projects: expect.arrayContaining([{ id: "P2", name: "Harness 2" }]) })
+  expect((await listed("harness 2"))?.projects?.[0]?.name).toBe("Harness 2")
+  // A closed project is never hidden without a word, and what nobody has says nothing more.
+  expect(await listed("Harness 1993")).toEqual({ product: "Fuseki", outcome: "ready", projects: [], leftOut: "1 closed project matches." })
+  expect(await listed("Nowhere")).toEqual({ product: "Fuseki", outcome: "ready", projects: [] })
+  expect(await new Compare([source("fuseki", shop).source], onSaved).list({}, signal)).toEqual([{ product: "Fuseki", outcome: "ready", projects: shop.value }])
+})
+
+test("two projects with one name say which of them is closed", async () => {
+  const twice = [{ id: "A", name: "Launch", closed: true as const }, { id: "B", name: "Launch" }]
+  const compare = new Compare([source("mentat", { ok: true, value: twice }).source], onSaved)
+  expect(await compare.read([ask("Mentat", "Launch")], signal)).toMatchObject([{ outcome: "ambiguous", choices: twice }])
+  // An old project can still be read by its id.
+  expect(await compare.read([ask("Mentat", "A")], signal)).toMatchObject([{ project: "Launch", outcome: "answered" }])
 })
 
 test("a lost connection and the product's own refusal are never called denied", async () => {

@@ -13,7 +13,7 @@ const [, CODEX] = AGENTS
 
 interface Item { readonly answer: { readonly version: number, readonly workItem: { readonly title: string, readonly deletedAtUtc: string | null } } }
 interface Created { readonly answer: { readonly body: { readonly referenceCode: string } } }
-type Projects = readonly { readonly key: string, readonly archivedAtUtc?: string | null }[]
+interface Listing { readonly sources: readonly { readonly product: string, readonly projects?: readonly { readonly id: string }[] }[] }
 interface Decided { readonly outcome: string, readonly answer: { readonly state: string } }
 
 /** Lets the next delete arrive at the product and throws its answer away, like a connection that breaks in between. */
@@ -54,9 +54,8 @@ test("#31 #32 #33 the live Fuseki deletes only what the member approves, by tool
   for (const product of [MENTAT, FUSEKI]) await connectAgentTo(browser, window, product, opened)
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, `${CODEX.name} terminal`)).toContainText("> ")
-  // Over older versions of the protocol the product wraps a bare list.
-  const { answer: listed } = dataOf<{ answer: Projects | { readonly result: Projects } }>(await ask("fuseki_list_projects", {}))
-  const projectKey = ("result" in listed ? listed.result : listed).find(({ archivedAtUtc }) => archivedAtUtc == null)?.key
+  const { sources } = dataOf<Listing>(await ask("list_sources"))
+  const projectKey = sources.find(({ product }) => product === FUSEKI.label)?.projects?.[0]?.id
   if (projectKey === undefined) throw new Error("The test account has no project that takes work")
 
   const create = async (what: string) => {

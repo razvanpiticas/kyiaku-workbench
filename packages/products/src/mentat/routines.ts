@@ -7,13 +7,18 @@ import type { CallTool } from "../tools.ts"
 /** The most rows Mentat puts on one page. */
 const PAGE_SIZE = 200
 
-const pageSchema = z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string() })), totalCount: z.int() })
+/** Mentat stops all work in a project with one of these. It calls the others Active or AwaitingUnlock. */
+const CLOSED: readonly (string | undefined)[] = ["Killed", "Archived"]
+
+/** Portfolios come in the same pages, without a status. */
+const pageSchema = z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string().optional() })), totalCount: z.int() })
 const routinesSchema = listOf(z.object({ id: z.uuid(), name: z.string(), schedule: z.string(), timeZone: z.string(), isEnabled: z.boolean() }))
 
 /** Mentat lists projects one portfolio at a time. */
 export async function readMentatProjects(call: CallTool): Promise<ProductProject[]> {
   const portfolios = await allPages(call, "list_portfolios", {})
-  return fromEach(portfolios, ({ id }) => allPages(call, "list_projects", { portfolioId: id }))
+  const projects = await fromEach(portfolios, ({ id }) => allPages(call, "list_projects", { portfolioId: id }))
+  return projects.map(({ id, name, status }) => ({ id, name, ...(CLOSED.includes(status) && { closed: true }) }))
 }
 
 /** Mentat lists routines one project at a time. */

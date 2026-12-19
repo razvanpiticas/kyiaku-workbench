@@ -1,10 +1,7 @@
-import { readFile } from "node:fs/promises"
-
 import { chromium, type Page } from "@playwright/test"
 import { PRODUCTS } from "@workbench/products"
 
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
-import type { ToolReply } from "../fixtures/computer.ts"
 import { changes, expectLine, expectNoLine } from "../e2e/line.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
@@ -17,21 +14,13 @@ const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env[
 const [MENTAT, FUSEKI, BENEVOX] = LIVE_PRODUCTS
 const NOWHERE = "00000000-0000-4000-8000-000000000000"
 /** Projects that Fuseki's own tests left behind in the organisation of the test login. */
-const TEST_PROJECT = /^Harness /
+const TEST_PROJECT = "Harness "
 
 interface Project { readonly id: string, readonly name: string }
-interface Listing { readonly sources: readonly { readonly projects?: readonly Project[] }[] }
+interface Listing { readonly sources: readonly { readonly projects?: readonly Project[], readonly leftOut?: string }[] }
 interface Answer<T> { readonly outcome: string, readonly webUrl?: string, readonly answer: T }
 interface Item { readonly body: { readonly referenceCode: string }, readonly version: number }
 interface Block { readonly block: { readonly entries: readonly { readonly id: string }[] }, readonly customerSegments?: { readonly outline: readonly { readonly id: string }[] } }
-
-/** The organisation has thousands of projects. Claude Code puts an answer that long into a file and names it. */
-async function wholeOf<T>(reply: ToolReply): Promise<T> {
-  const file = /saved to:? (.+?\.(?:txt|json))/.exec(textOf(reply))?.[1]
-  if (file === undefined) return dataOf<T>(reply)
-  const saved = JSON.parse(await readFile(file, "utf8")) as T | readonly { readonly text: string }[]
-  return Array.isArray(saved) ? JSON.parse(saved[0]?.text ?? "") as T : saved as T
-}
 
 for (const agent of AGENTS) {
   test(`#25 #26 #27 #28 ${agent.name} changes its own test items in Fuseki, and records of all three live sites are outlined`, async ({ computer, start }) => {
@@ -69,12 +58,12 @@ for (const agent of AGENTS) {
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, `${agent.name} terminal`)).toContainText("> ", { timeout: 30_000 })
     const [mentat, fuseki, benevox] = [await siteOf(app, MENTAT), await siteOf(app, FUSEKI), await siteOf(app, BENEVOX)]
-    const { sources: [segments, items] } = await wholeOf<Listing>(await ask("list_sources"))
+    const { sources: [segments] } = dataOf<Listing>(await ask("list_sources"))
 
     await test.step("#25 two items with one title, and the one that was changed is outlined without a click", async () => {
-      const { answer } = await wholeOf<Answer<unknown>>(await ask("fuseki_list_projects"))
-      const open = new Set([...JSON.stringify(answer).matchAll(/"key":"(\w+)"[^{}]*"archivedAtUtc":null/g)].map(([, key]) => key))
-      const project = items?.projects?.find(({ id, name }) => TEST_PROJECT.test(name) && open.has(id))
+      const { sources: [, items] } = dataOf<Listing>(await ask("list_sources", { search: TEST_PROJECT }))
+      note("projects left out", items?.leftOut ?? "none")
+      const project = items?.projects?.find(({ name }) => name.startsWith(TEST_PROJECT))
       if (!project) throw new Error("The test organisation has no test project")
       await window.getByRole("button", { name: "Benevox", exact: true }).click()
       const title = `KWB-5 test ${new Date().toISOString()}`

@@ -13,6 +13,7 @@ interface Source {
   readonly project?: string
   readonly outcome: string
   readonly reason?: string
+  readonly leftOut?: string
   readonly answer?: { readonly records: readonly string[] }
   readonly choices?: readonly { readonly id: string, readonly name: string }[]
   readonly projects?: readonly { readonly id: string, readonly name: string }[]
@@ -77,6 +78,22 @@ for (const agent of AGENTS) {
     await window.screenshot({ path: `artifacts/screens/compare-${agent.command}.png` })
   })
 }
+
+test("#22 an organisation with thousands of projects gets a short list, and a search finds any of them", async ({ computer, products, start }) => {
+  products.fuseki.projects = Array.from({ length: 2996 }, (_, index) => ({ id: `P${index}`, name: `Harness with a name of its own ${index}`, records: [], closed: index === 2000 }))
+  const [claude] = AGENTS
+  await connectAgent({ computer, products, start }, claude, ["fuseki"])
+  const list = async (input: object) => {
+    const reply = await computer.ask("claude", "list_sources", input)
+    // Claude Code puts an answer over 25,000 tokens into a file.
+    expect(textOf(reply).length).toBeLessThan(25_000)
+    return dataOf<Sources>(reply).sources.find(({ product }) => product === "Fuseki")
+  }
+  expect((await list({}))?.leftOut).toBe("2945 more active projects. Name one with search. 1 closed project.")
+  expect(await list({ search: "its 2995" })).toEqual({ product: "Fuseki", outcome: "ready", projects: [{ id: "P2995", name: "Harness with a name of its own 2995" }] })
+  expect(await list({ search: "P2000" })).toEqual({ product: "Fuseki", outcome: "ready", projects: [], leftOut: "1 closed project matches." })
+  expect((await computer.ask("claude", "list_sources", { search: "" })).isError).toBe(true)
+})
 
 test("#22 an agent without access to one product still gets the other, and two projects with one name need a choice", async ({ computer, products, start }) => {
   products.mentat.projects = [{ id: "a1", name: "Launch", records: ["one"] }, { id: "b2", name: "launch", records: ["two"] }]
