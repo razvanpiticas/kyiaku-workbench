@@ -14,6 +14,8 @@ import { INSTALLER, installedFolder, installedProgram, NativeWindow, openInstall
 const SCREENS = resolve("artifacts/screens")
 const ENTRY = currentChannel.startupEntry
 const INDEPENDENT = `${ENTRY}.independent`
+/** Exact names, so another checkout's tests on this computer keep their own tasks. */
+const TASKS = `Get-ScheduledTask | Where-Object TaskName -in '${ENTRY}', '${INDEPENDENT}'`
 
 test.skip(process.platform !== "win32", "Windows uninstaller")
 
@@ -25,7 +27,7 @@ test.beforeEach(async () => {
 })
 test.afterEach(async () => {
   await new Startup(computer).clear()
-  await powershell(`Get-ScheduledTask -TaskName '${ENTRY}*' -ErrorAction Ignore | Unregister-ScheduledTask -Confirm:$false`)
+  await powershell(`${TASKS} | Unregister-ScheduledTask -Confirm:$false`)
   await removeSilently(computer)
   await computer.dispose()
 })
@@ -122,7 +124,7 @@ async function registerAtLogin(name: string): Promise<void> {
 }
 
 async function registered(): Promise<string[]> {
-  const { stdout } = await powershell(`(Get-ScheduledTask -TaskName '${ENTRY}*' -ErrorAction Ignore).TaskName`)
+  const { stdout } = await powershell(`(${TASKS}).TaskName`)
   return stdout.split(/\r?\n/).filter(Boolean).sort()
 }
 
