@@ -1,15 +1,22 @@
-import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
+import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Plan, type RowEvent, type SetupAction, type SignInMethod, type Tool } from "@workbench/contracts"
 import { useRef, useState } from "react"
 
 import { failureText, isAccessDenied } from "./failure.ts"
 import { Review } from "./review.tsx"
 import { BackgroundConsent } from "./routines.tsx"
+import { Terminal } from "./terminal.tsx"
+
+/** What an action needs beyond its name. */
+export interface Step {
+  readonly planId?: string
+  readonly signInMethod?: string
+}
 
 interface ToolRowProps {
   readonly tool: Tool
   readonly event: RowEvent | undefined
   readonly reviewing: boolean
-  readonly act: (action: SetupAction, planId?: string) => void
+  readonly act: (action: SetupAction, step?: Step) => void
   readonly cancel: (event: RowEvent) => void
   readonly dismiss: () => void
   /** Present while the product's site must be signed in to first. */
@@ -77,20 +84,25 @@ function stateText(event: RowEvent): string {
 
 export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }: ToolRowProps) {
   const action = useRef<HTMLButtonElement>(null)
-  const [consenting, setConsenting] = useState(false)
+  const [question, setQuestion] = useState<"consent" | "method">()
   const close = () => {
     dismiss()
-    setConsenting(false)
+    setQuestion(undefined)
     action.current?.focus()
   }
-  const request = (next: SetupAction) => next === SETUP_ACTION.enable ? setConsenting(true) : act(next)
-  const enable = () => {
-    setConsenting(false)
-    act(SETUP_ACTION.enable)
+  const answer = (next: SetupAction, step?: Step) => {
+    setQuestion(undefined)
+    act(next, step)
   }
   if (!event) return <li className="row"><strong>{TOOL_LABEL[tool]}</strong><span className="state">Checking…</span></li>
 
   const { row, failure } = event
+  // The helper starts after a question, and an agent with several ways to sign in lets the member pick one first.
+  const request = (next: SetupAction) => {
+    if (next === SETUP_ACTION.enable) setQuestion("consent")
+    else if (next === SETUP_ACTION.signIn && row.signInMethods) setQuestion("method")
+    else act(next)
+  }
   const detail = [row.version, row.accountLabel].filter(Boolean).join(" · ")
   return <li className="row" data-tool={tool} data-status={row.status}>
     <strong>{TOOL_LABEL[tool]}</strong>
@@ -100,8 +112,15 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }
     {row.prerequisites.length > 0 && <p className="needs">Needs {row.prerequisites.join(" · ")}</p>}
     {row.status === ROW_STATUS.working && <progress aria-label={`${TOOL_LABEL[tool]} progress`} max={1} value={row.progress} />}
     {row.status === ROW_STATUS.failed && failure && <p className="failure" role="alert">{failure.reason}</p>}
-    {reviewing && row.plan && <InstallReview tool={tool} plan={row.plan} install={id => act(SETUP_ACTION.install, id)} close={close} />}
-    {consenting && <BackgroundConsent enable={enable} close={close} />}
+    {reviewing && row.plan && <InstallReview tool={tool} plan={row.plan} install={planId => act(SETUP_ACTION.install, { planId })} close={close} />}
+    {question === "consent" && <BackgroundConsent enable={() => answer(SETUP_ACTION.enable)} close={close} />}
+    {question === "method" && row.signInMethods && <SignInChoice
+      tool={tool}
+      methods={row.signInMethods}
+      choose={signInMethod => answer(SETUP_ACTION.signIn, { signInMethod })}
+      close={close}
+    />}
+    {row.terminal && <div className="sign-in"><Terminal id={row.terminal} label={`Sign in to ${TOOL_LABEL[tool]}`} /></div>}
   </li>
 }
 
@@ -147,6 +166,23 @@ function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel
   // The row still names the next step when this version can't do it, but offers nothing to press.
   if (!request || !supported.includes(request)) return <span className="next">{NEXT_LABEL[next]}</span>
   return <button type="button" className="outlined" ref={button} onClick={() => act(request)}>{NEXT_LABEL[next]}</button>
+}
+
+interface SignInChoiceProps {
+  readonly tool: Tool
+  readonly methods: readonly SignInMethod[]
+  readonly choose: (method: string) => void
+  readonly close: () => void
+}
+
+function SignInChoice({ tool, methods, choose, close }: SignInChoiceProps) {
+  return <Review id={`sign-in-${tool}`} question={`Sign in to ${TOOL_LABEL[tool]}`} close={close}>
+    <p>{TOOL_LABEL[tool]} opens your browser and keeps the account itself.</p>
+    <div className="methods">
+      {methods.map(({ id, label }) => <button key={id} type="button" className="outlined" onClick={() => choose(id)}>{label}</button>)}
+    </div>
+    <div className="choices"><button type="button" className="outlined" onClick={close}>Cancel</button></div>
+  </Review>
 }
 
 interface InstallReviewProps {

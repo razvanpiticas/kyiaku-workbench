@@ -10,5 +10,8 @@ export const codex: AgentProvider = {
   prerequisites: codexPrerequisites,
   probe: probeCodex,
   prepare: prepareCodex,
+  signInMethods: [],
   signIn: signInToCodex,
+  // Without this Codex leaves a server running after the session and hands it to the next one.
+  launchArguments: ["--no-daemon"],
 }

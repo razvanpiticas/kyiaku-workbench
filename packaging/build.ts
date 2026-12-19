@@ -14,7 +14,7 @@ const shared: InlineConfig = {
   define: { "process.env.WORKBENCH_CHANNEL": JSON.stringify(currentChannel.name) },
 }
 
-/** Bundles one privileged entry. Everything except Electron and Node ends up inside it. */
+/** Bundles one privileged entry. Everything except Electron, Node and node-pty's native code ends up inside it. */
 function program(entry: string, folder: string, format: "es" | "cjs"): InlineConfig {
   return {
     ...shared,
@@ -26,7 +26,7 @@ function program(entry: string, folder: string, format: "es" | "cjs"): InlineCon
       emptyOutDir: true,
       target: "node24",
       rolldownOptions: {
-        external: ["electron"],
+        external: ["electron", "node-pty"],
         output: format === "cjs"
           ? { format, entryFileNames: "[name].cjs", codeSplitting: false }
           : { format, entryFileNames: "[name].js", chunkFileNames: "[name]-[hash].js" },

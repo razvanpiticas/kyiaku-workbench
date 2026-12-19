@@ -4,7 +4,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends rpm binutils &&
 RUN corepack enable && corepack prepare pnpm@9.15.1 --activate
 WORKDIR /workbench
 COPY . .
-RUN pnpm install --frozen-lockfile && pnpm package
+# Electron otherwise arrives during the first test.
+RUN pnpm install --frozen-lockfile && pnpm exec install-electron && pnpm package
 
 FROM node:24-bookworm-slim
 # The slim image has no curl or wget, like a fresh desktop without developer tools.

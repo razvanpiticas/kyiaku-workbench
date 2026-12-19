@@ -9,7 +9,7 @@ import { promisify } from "node:util"
 import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test"
 import { verifyRelease } from "@workbench/packaging/release"
 
-import { leave, recordBrowser, row } from "../e2e/workbench.ts"
+import { leave, recordBrowser, row, screen } from "../e2e/workbench.ts"
 
 const PROGRAM = "/opt/Workbench Test/workbench-test"
 const PACKAGE = "artifacts/packages/workbench-test-0.1.0-linux-amd64.deb"
@@ -145,4 +145,80 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
   await window.screenshot({ path: shot("deferred") })
   await app.close()
   await rm(join(home, ".cache"), { recursive: true, force: true })
+})
+
+/**
+ * No test account exists, so a completed sign-in can't be shown here. The agents count a token or key they haven't
+ * tried as signed in, which is enough to open a real session. Nothing is sent: the address answers nobody.
+ */
+const UNTRIED = "export ANTHROPIC_BASE_URL=http://127.0.0.1:9 ANTHROPIC_AUTH_TOKEN=untried DISABLE_AUTOUPDATER=1\n"
+
+function programs(name: string): Promise<number[]> {
+  return promisify(execFile)("/bin/sh", ["-c", "for p in /proc/[0-9]*; do [ \"$(readlink $p/exe)\" ] && echo \"${p#/proc/} $(tr '\\0' ' ' < $p/cmdline)\"; done; true"])
+    .then(({ stdout }) => stdout.split("\n").filter(line => line.includes(`.local/bin/${name}`)).map(line => Number.parseInt(line, 10)))
+}
+
+test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, and open a session @sessions", async () => {
+  const home = homedir()
+  await open()
+  const claude = row(window, "claude-code")
+  const proceed = window.getByRole("button", { name: "Continue" })
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect(claude).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
+  await expect(proceed).toBeDisabled()
+  const refused = await window.evaluate(() => self.workbench.start({ agent: "claude-code", profileId: "default" }))
+  expect(refused).toMatchObject({ ok: false, error: { reason: "Claude Code is signed out." } })
+  expect(await window.evaluate(() => self.workbench.start({ agent: "codex", profileId: "default" })))
+    .toMatchObject({ ok: false, error: { reason: "Codex is signed out." } })
+
+  // Claude Code's own sign-in, started and cancelled.
+  await claude.getByRole("button", { name: "Sign in" }).click()
+  await window.getByRole("button", { name: "Claude subscription" }).click()
+  await expect(screen(window, "Sign in to Claude Code")).toContainText(/claude\.ai\/oauth[\s\S]*Paste code here/, { timeout: 30_000 })
+  expect(await programs("claude")).not.toEqual([])
+  await claude.getByRole("button", { name: "Cancel" }).click()
+  await expect(claude).toContainText(/Cancelled.*Sign in/, { timeout: 30_000 })
+  await expect.poll(() => programs("claude")).toEqual([])
+  expect(existsSync(join(home, ".claude", ".credentials.json"))).toBe(false)
+  await window.screenshot({ path: shot("claude-sign-in-cancelled") })
+  await app.close()
+
+  const profile = join(home, ".bashrc")
+  await writeFile(profile, UNTRIED + await readFile(profile, "utf8"))
+  await promisify(execFile)("/bin/bash", ["-ilc", "printf untried-key | codex login --with-api-key"])
+  await open()
+  await window.getByRole("button", { name: "Settings" }).click()
+  for (const tool of ["claude-code", "codex"]) await expect(row(window, tool)).toContainText("Ready", { timeout: 30_000 })
+  await window.getByRole("radio", { name: "Claude Code" }).click()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const session = screen(window, "Claude Code terminal")
+  // A new profile starts with Claude Code's own questions.
+  await expect(session).toContainText("Choose the text style", { timeout: 60_000 })
+  await window.keyboard.press("Enter")
+  await expect(session).toContainText("Press Enter to continue")
+  await window.keyboard.press("Enter")
+  await expect(session).toContainText("Yes, I trust this folder", { timeout: 30_000 })
+  // Claude Code ignores keys that arrive together with this question.
+  await window.waitForTimeout(1000)
+  await window.keyboard.press("ArrowDown")
+  await expect(session).toContainText(/❯\s*Yes, I trust/)
+  await window.waitForTimeout(1000)
+  await window.keyboard.press("Enter")
+  await expect(session).toContainText(/Claude Code v\d/, { timeout: 30_000 })
+  await window.keyboard.type("typed in Workbench")
+  await expect(session).toContainText("typed in Workbench")
+  await window.screenshot({ path: shot("claude-session") })
+  const pids = await programs("claude")
+  expect(pids).not.toEqual([])
+
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  const other = screen(window, "Codex terminal")
+  await expect(other).toContainText("OpenAI Codex", { timeout: 60_000 })
+  await expect.poll(() => programs("claude")).toEqual([])
+  await window.screenshot({ path: shot("codex-session") })
+  expect(await programs("codex")).not.toEqual([])
+  await leave(app)
+  await expect.poll(() => programs("codex")).toEqual([])
+  await rm(join(home, ".codex", "auth.json"))
 })

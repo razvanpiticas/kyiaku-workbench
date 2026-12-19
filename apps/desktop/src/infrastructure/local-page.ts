@@ -14,7 +14,8 @@ const CONTENT_TYPE: Readonly<Record<string, string>> = {
   ".woff2": "font/woff2",
 }
 
-const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
+// The terminal writes its colors into a style element. Styles can't send anything anywhere, because only local files load.
+const POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 /** Call before the app is ready. */

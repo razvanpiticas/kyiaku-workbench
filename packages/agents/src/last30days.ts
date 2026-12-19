@@ -7,8 +7,10 @@ import { z } from "zod"
 import { profileFolder } from "./codex/probe.ts"
 import { homeFolder, readVariable } from "./executable.ts"
 import { SetupFailure } from "./failure.ts"
+import { findAgent } from "./find-agent.ts"
 import type { AgentHost, Environment } from "./host.ts"
-import { findAgent, readJson, type AgentCommand } from "./profile-tool.ts"
+import type { AgentCommand } from "./process.ts"
+import { readJson } from "./profile-tool.ts"
 
 const PREREQUISITES = ["Python 3.12 or later"]
 const PLUGIN = "last30days@last30days-skill"

@@ -1,25 +1,8 @@
 import { SETUP_ACTION, type Agent, type Result, type Row, type SetupAction, type SetupRequest, type Tool } from "@workbench/contracts"
 
-import { findClaude } from "./claude-code/probe.ts"
-import { findCodex } from "./codex/probe.ts"
 import { SetupFailure, settle } from "./failure.ts"
 import type { AgentHost } from "./host.ts"
-import { run, type Command } from "./process.ts"
-
-export type AgentCommand = Omit<Command, "args">
-
-/** Finds the agent whose profile holds the tool. */
-export async function findAgent(agent: Agent, host: AgentHost, signal: AbortSignal): Promise<AgentCommand | undefined> {
-  switch (agent) {
-    case "claude-code": {
-      const env = await host.environment(signal)
-      const file = await findClaude(env)
-      return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
-    }
-    case "codex":
-      return findCodex(host, signal)
-  }
-}
+import { run, type AgentCommand } from "./process.ts"
 
 /** Runs an agent command that prints JSON. */
 export async function readJson(command: AgentCommand, args: readonly string[], signal: AbortSignal): Promise<unknown> {

@@ -16,12 +16,16 @@ if (background && command === "--version") {
   writeFileSync(`${stateFile}.background`, String(child.pid))
   child.unref()
 }
-const answer = agent === "claude" ? claude() : await codex()
+const answer = agent === "claude" ? await claude() : await codex()
 if (answer.text) process.stdout.write(`${answer.text}\n`)
 process.exitCode = answer.code ?? 0
 
-function claude() {
+async function claude() {
   switch (command) {
+    case "": return session("Claude Code", process.env.CLAUDE_CONFIG_DIR)
+    case "auth login --claudeai":
+    case "auth login --console":
+    case "auth login --sso": return signIn()
     case "--version": return { text: `${version} (Claude Code)` }
     case "auth status --json": return { text: JSON.stringify({ loggedIn: signedIn, ...(signedIn && { email }) }), code: signedIn ? 0 : 1 }
     case "plugin list --json": return { text: JSON.stringify(plugins.map(id => ({ id, version: "5.0.1" }))) }
@@ -33,6 +37,7 @@ function claude() {
 
 async function codex() {
   switch (command) {
+    case "--no-daemon": return session("Codex", process.env.CODEX_HOME)
     case "--version": return { text: `codex-cli ${version}` }
     case "login status": return { code: signedIn ? 0 : 1 }
     case "plugin list --json": return { text: JSON.stringify({ installed: plugins.map(pluginId => ({ pluginId, version: "5.0.1" })), available: [] }) }
@@ -60,6 +65,48 @@ async function appServer() {
         send({ method: "account/login/completed", params: { loginId: "login-1", success: true } })
       }, 50)
     }
+  }
+  return {}
+}
+
+/** Like the real command: prints where to sign in, waits for a code or the browser, and only then keeps the account. */
+async function signIn() {
+  process.stdout.write("If the browser didn't open, visit:\r\n\x1b]8;;https://claude.ai/oauth/authorize?fixture=1\x07https://claude.ai/oauth/authorize?fixture=1\x1b]8;;\x07\r\nPaste code here if prompted > ")
+  const lines = createInterface({ input: process.stdin })
+  const code = await new Promise(resolve => {
+    lines.once("line", resolve)
+    const browser = setInterval(() => existsSync(`${stateFile}.signed-in`) && resolve("browser"), 50)
+    browser.unref()
+  })
+  lines.close()
+  if (code !== "browser" && code !== "good-code") return { text: "Login failed: invalid code", code: 1 }
+  writeFileSync(stateFile, JSON.stringify({ ...state(), signedIn: true }))
+  return { text: "Login successful." }
+}
+
+/** An interactive session that says where it runs and answers simple lines. */
+async function session(name, profile) {
+  const terminal = `${process.stdout.isTTY ? process.env.TERM : "no terminal"}`
+  process.stdout.write(`${name} ${version}\r\naccount ${email}\r\nprofile ${profile}\r\nfolder ${process.cwd()}\r\nterminal ${terminal}\r\n`)
+  writeFileSync(`${stateFile}.session`, String(process.pid))
+  // Reads single keys like a real agent. Node notices a new window size on Windows only in this mode.
+  const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: true, prompt: "> " })
+  process.stdin.on("keypress", (_text, { name: key }) => {
+    if (key === "escape") process.stdout.write("\r\nyou pressed Escape\r\n> ")
+  })
+  lines.prompt()
+  for await (const line of lines) {
+    const [word, argument] = line.trim().split(" ")
+    if (word === "exit") {
+      lines.close()
+      process.stdin.destroy()
+      return { code: Number(argument ?? 0) }
+    }
+    if (word === "columns") process.stdout.write(`columns ${process.stdout.getWindowSize()[0]}\r\n`)
+    else if (word === "env") process.stdout.write(`${argument}=${process.env[argument] ?? "unset"}\r\n`)
+    else if (word === "flood") for (let index = 0; index < Number(argument); index += 1) process.stdout.write(`line ${index} ${"x".repeat(60)}\r\n`)
+    else process.stdout.write(`you said ${line}\r\n`)
+    lines.prompt()
   }
   return {}
 }

@@ -48,6 +48,10 @@
 .review dl>div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding:4px 0}
 .review dt{color:var(--quiet)}
 .review dd{margin:0;overflow-wrap:anywhere}
+.review>p{margin:.35em 0 1em;color:var(--dim)}
+.methods{display:flex;flex-wrap:wrap;gap:10px}
+.methods button{min-height:2.5em;padding:0 16px}
+.sign-in{grid-column:1/-1;height:15em;margin:12px 0 8px;padding:10px 4px 10px 12px;border:1px solid var(--strong);border-radius:8px;background:var(--base)}
 .review .choices{display:flex;justify-content:flex-end;gap:12px;margin-top:1.2em}
 .review .choices button{min-width:130px;min-height:2.5em}
 .helper{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 24px;margin-top:1.6em;padding:1.1em 0;border:1px solid var(--rule);border-width:1px 0}
@@ -63,7 +67,8 @@
 .routine{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
 [aria-disabled=true],[aria-disabled=true]:hover{cursor:default;color:var(--quiet);background:none}
 .sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}
-.sheet footer .failure{flex:1 1 20em;margin:0}
+.sheet footer p{flex:1 1 20em;margin:0;color:var(--quiet)}
+.sheet footer .failure{color:var(--text)}
 .sheet footer button{min-height:2.5em;padding:0 18px}
 .spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:745px){
@@ -71,7 +76,7 @@
   .detail,.needs{order:3;grid-column:1;white-space:normal}
   .action{order:4}
   .state{justify-self:end}
-  .row progress,.failure,.review{order:5}
+  .row progress,.failure,.review,.sign-in{order:5}
   .review{padding:1em}
   .review dl>div{grid-template-columns:1fr;gap:0}
   .review .choices button{min-width:0;flex:1}

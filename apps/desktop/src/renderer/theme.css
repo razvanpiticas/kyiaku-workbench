@@ -9,9 +9,12 @@
   --panel:#1b1b1a;--strong:#807567;--line:#fa5d41;--action:#ca3923;--action-hover:#d33c25;--action-border:#ed563c;--hover:#fff1ce0e;
   --popup:#232322;--text-scale:1;
   --success:#a3dc69;--accent:#ff795c;--focus:#ff957d;--ink:#fffcf6;--grain:.057;--lift:#fff4db0b;
+  --selection:#833a2e;
   --fuseki:#af99fd;--benevox:#ff9870;
   --left:clamp(436px,36vw,740px);--edge:clamp(17px,1.8vw,32px);
   --terminal:clamp(.895rem,1.135vw,1.14rem);--toolbar:clamp(46px,3.2vw,54px);
+  /* A website always lies above the window, so a menu of the console ends before the divider. */
+  --popup-room:calc(var(--left) - var(--edge));
   --sans:BarlowSemi,"Segoe UI",sans-serif;--mono:JetBrains,monospace;
   /* Room for the system's own window buttons, on whichever side they are. */
   --window-start:env(titlebar-area-x,0px);
@@ -29,14 +32,15 @@ body{margin:0;background:var(--base)}
   content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--grain);mix-blend-mode:soft-light;
   background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 170 170' width='170' height='170' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='grain' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23grain)'/%3E%3C/svg%3E")
 }
-::selection{background:#833a2e;color:#fff4ea}
+::selection{background:var(--selection);color:#fff4ea}
 h1,h2,h3,p{margin:0}
 button{color:inherit;background:none;border:0;cursor:pointer;font:inherit;display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap;padding:0 10px;min-height:32px;border-radius:5px}
 button:hover,button[aria-expanded=true]{background:var(--hover);color:var(--text)}
+button:disabled{opacity:.52;cursor:not-allowed}
 button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .outlined{border:1px solid var(--strong)}
 .primary{background:linear-gradient(150deg,#ff916214,transparent 77%),var(--action);color:var(--ink);border:1px solid var(--action-border);box-shadow:inset 0 1px 0 #ffc1af24}
-.primary:hover{background:var(--action-hover);color:var(--ink)}
+.primary:hover:enabled{background:var(--action-hover);color:var(--ink)}
 .outlined:focus-visible,.primary:focus-visible{outline-offset:3px}
 svg,img{flex:none}
 svg{width:18px;height:18px;stroke-width:1.65}
@@ -59,7 +63,7 @@ nav [aria-current] svg{color:var(--accent)}
 .full svg{width:16px}
 
 .larger{--text-scale:1.2}
-.workspace{display:grid;grid-template-columns:var(--left) minmax(0,1fr);min-height:0}
+.workspace{display:grid;grid-template:minmax(0,1fr)/var(--left) minmax(0,1fr);min-height:0}
 .workspace>section{min-width:0;display:grid;grid-template-rows:var(--toolbar) minmax(0,1fr)}
 .workspace>.left{border-right:1px solid var(--split);grid-template-rows:var(--toolbar) auto minmax(0,1fr) auto;background:radial-gradient(ellipse at 68% 28%,#fff5ed04,transparent 70%),var(--base)}
 .right{background:var(--site)}
@@ -67,15 +71,38 @@ nav [aria-current] svg{color:var(--accent)}
 .left .tools{background:transparent;border-color:transparent;padding-top:10px}
 .agent{display:flex;align-items:center;gap:10px;margin-left:var(--edge);color:var(--text);font-size:1.06em;font-weight:600}
 .agent svg{width:20px;height:20px}
-.console{padding:1.35em var(--edge) 24px;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
+.dropdown{position:relative}
+.dropdown.start>button{margin-left:calc(var(--edge) - 8px);padding-left:8px;gap:10px;color:var(--text);font-size:1.06em;font-weight:600}
+.dropdown.start>button svg:first-child{width:20px;height:20px}
+.dropdown.start>button svg:last-child{width:14px;color:var(--quiet)}
+.popup{position:absolute;top:calc(100% + 6px);z-index:5;min-width:min(205px,var(--popup-room));width:max-content;max-width:min(256px,var(--popup-room));background:var(--popup);padding:5px;border:1px solid var(--split);box-shadow:0 10px 24px #0003;border-radius:9px;color:var(--text);font:500 16px/1.4 var(--sans)}
+.start .popup{left:calc(var(--edge) - 8px)}
+.end .popup{right:0}
+.popup button{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:35px}
+.popup button svg{width:16px}
+.popup p{margin:7px 10px;font-weight:400;color:var(--dim);max-width:23ch}
+.console{display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
 .console h1,.choice h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
+.terminal-pane{flex:1;align-self:stretch;min-height:0;min-width:0;overflow:hidden}
+.sign-in .terminal-pane{height:100%}
+/* The terminal sets every letter on a grid, so the console's own spacing would push the last column out of view. */
+.terminal{position:relative;height:100%;font-size:calc(var(--terminal)*var(--text-scale));letter-spacing:0;text-shadow:none}
+.ruler{position:absolute;width:1em;height:1px;visibility:hidden}
+.terminal .xterm-viewport{overflow:hidden;background:none}
+.console:has(.terminal-pane){padding-right:10px;padding-bottom:10px}
+.start{align-self:stretch}
+.terminal-pane+.start{margin-top:1em;padding-top:1.2em;border-top:1px solid var(--rule)}
+.refusal{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.65em 0 1.2em}
+.console .refusal p{margin:0;color:var(--text)}
 .console button{font-weight:500;min-height:2.6em;padding:0 1em}
 .status{gap:20px;border-top:1px solid var(--rule);height:44px;color:var(--dim);padding:0 var(--edge);font-size:.89em;background:var(--title)}
 .status i{width:1px;height:14px;background:var(--split)}
-.dropdown{position:relative}
-.popup{position:absolute;z-index:5;top:calc(100% + 6px);right:0;min-width:205px;width:max-content;max-width:min(256px,calc(var(--left) - 20px));padding:5px;border:1px solid var(--split);border-radius:9px;background:var(--popup);box-shadow:0 10px 24px #0003;color:var(--text);font:500 16px/1.4 var(--sans)}
-.popup button{display:flex;justify-content:space-between;width:100%;min-height:35px}
+.status button{min-height:28px;margin-left:-16px;padding:0 6px;color:var(--text)}
+.status span{display:flex;align-items:center;gap:9px}
+.status .waiting,.status .ready{color:var(--text)}
+.status .waiting::before,.status .ready::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line)}
+.status .ready::before{background:var(--success)}
 .tabs{align-self:stretch}
 .tabs button{position:relative;height:100%;border-radius:0;padding:0 clamp(19px,1.8vw,32px);gap:11px;font-size:1.045em}
 .tabs button[aria-pressed=true]{color:var(--text);background:var(--site);font-weight:600;box-shadow:inset 0 2px var(--line);border-inline:1px solid var(--rule);height:calc(100% + 1px)}

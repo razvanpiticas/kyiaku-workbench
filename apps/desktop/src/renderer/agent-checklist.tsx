@@ -1,11 +1,12 @@
 import {
-  AGENT, SETUP_ACTION, TOOL, TOOL_LABEL,
-  type Agent, type Profile, type Result, type RowEvent, type Settings, type SetupAction, type Site, type Tool,
+  AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
+  type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool,
 } from "@workbench/contracts"
 import { useEffect, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
-import { statusText, ToolRow } from "./tool-row.tsx"
+import type { Starting } from "./start.ts"
+import { statusText, ToolRow, type Step } from "./tool-row.tsx"
 
 interface AgentChecklistProps {
   /** First launch, before the member finished or postponed setup. */
@@ -14,6 +15,8 @@ interface AgentChecklistProps {
   readonly profile: Profile
   readonly rows: ReadonlyMap<string, RowEvent>
   readonly sites: readonly Site[]
+  readonly session: Session | undefined
+  readonly starting: Starting
   /** Returns to Workspace after setup. */
   readonly leave: () => void
 }
@@ -29,7 +32,7 @@ const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 const PRODUCTS: readonly Tool[] = [TOOL.mentat, TOOL.fuseki]
 
-export function AgentChecklist({ first, computer, profile, rows, sites, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, sites, session, starting, leave }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
@@ -46,17 +49,19 @@ export function AgentChecklist({ first, computer, profile, rows, sites, leave }:
 
   const save = async (choice: Unsaved["choice"], saving: Promise<Result<Settings>>) => {
     setUnsaved(undefined)
+    starting.dismiss()
     const result = await saving
     if (!result.ok) setUnsaved({ choice, reason: result.error.reason })
   }
 
-  const act = async (tool: Tool, action: SetupAction, planId?: string) => {
+  const act = async (tool: Tool, action: SetupAction, step?: Step) => {
     setAnnounced(tool)
+    starting.dismiss()
     if (action === SETUP_ACTION.install) setReviewing(undefined)
     const result = await window.workbench.setup({
       profile, tool, action,
       operationId: crypto.randomUUID(),
-      ...(planId !== undefined && { planId }),
+      ...step,
     })
     if (action === SETUP_ACTION.preview && result.ok && result.value.plan) setReviewing(tool)
   }
@@ -78,12 +83,14 @@ export function AgentChecklist({ first, computer, profile, rows, sites, leave }:
       tool={tool}
       event={rows.get(rowKey(tool, profile.agent))}
       reviewing={reviewing === tool}
-      act={(action, planId) => void act(tool, action, planId)}
+      act={(action, step) => void act(tool, action, step)}
       cancel={cancel}
       dismiss={() => setReviewing(undefined)}
       signIn={needsSignIn(tool) ? () => signIn(tool) : undefined}
     />)}
   </ul>
+  const ready = rows.get(rowKey(agent, agent))?.row.status === ROW_STATUS.ready
+  const other = session && session.exitCode === undefined && session.profile.agent !== agent ? session.profile.agent : undefined
   const spoken = announced && rows.get(rowKey(announced, profile.agent))
 
   return <main className="setup">
@@ -115,14 +122,29 @@ export function AgentChecklist({ first, computer, profile, rows, sites, leave }:
       </section>}
       <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER)}</section>
       <footer>
+        {starting.refusal
+          ? <p id="continue" className="failure" role="alert">{starting.refusal.reason}</p>
+          : <p id="continue">{continueText(agent, ready, other)}</p>}
         {unsaved?.choice === "later" && <p className="failure" role="alert">{unsaved.reason}</p>}
         {first
           ? <button type="button" className="outlined" onClick={() => void save("later", window.workbench.defer())}>Set up later</button>
           : <button type="button" className="outlined" onClick={leave}>Back to Workspace</button>}
+        <button
+          type="button"
+          className="primary"
+          disabled={!ready || starting.pending !== undefined}
+          aria-describedby="continue"
+          onClick={() => starting.start(agent)}
+        >{starting.pending ? "Starting…" : "Continue"}</button>
       </footer>
       <p className="spoken" role="status">{spoken && `${TOOL_LABEL[spoken.row.tool]}: ${statusText(spoken)}`}</p>
     </div>
   </main>
+}
+
+function continueText(agent: Agent, ready: boolean, running: Agent | undefined): string {
+  if (!ready) return `Continue opens ${TOOL_LABEL[agent]} once it is ready.`
+  return running ? `Continue ends the ${TOOL_LABEL[running]} session.` : ""
 }
 
 function check(profile: Profile, tool: Tool): void {

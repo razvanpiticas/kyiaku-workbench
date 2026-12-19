@@ -7,7 +7,7 @@ import type { AgentState } from "../agent-adapter.ts"
 import { findExecutable, homeFolder } from "../executable.ts"
 import { SetupFailure } from "../failure.ts"
 import type { AgentHost, Environment } from "../host.ts"
-import { run } from "../process.ts"
+import { run, type AgentCommand } from "../process.ts"
 
 const VERSION = /^(\d+\.\d+\.\d+)/
 
@@ -26,13 +26,17 @@ export function findClaude(env: Environment): Promise<string | undefined> {
   return findExecutable("claude", env, [installFolder(env)])
 }
 
-export async function probeClaude(host: AgentHost, signal: AbortSignal): Promise<AgentState> {
+export async function claudeCommand(host: AgentHost, signal: AbortSignal): Promise<AgentCommand | undefined> {
   const env = await host.environment(signal)
   const file = await findClaude(env)
-  const row = { tool: AGENT.claudeCode }
-  if (!file) return { ...row, status: ROW_STATUS.missing }
+  return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
+}
 
-  const command = { file, env, cwd: host.neutralFolder }
+export async function probeClaude(host: AgentHost, signal: AbortSignal): Promise<AgentState> {
+  const command = await claudeCommand(host, signal)
+  const row = { tool: AGENT.claudeCode }
+  if (!command) return { ...row, status: ROW_STATUS.missing }
+
   const version = VERSION.exec((await run({ ...command, args: ["--version"] }, signal)).stdout)?.[1]
   if (version === undefined) throw unreadable()
   const account = readAccount((await run({ ...command, args: ["auth", "status", "--json"] }, signal)).stdout)

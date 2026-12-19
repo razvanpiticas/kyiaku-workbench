@@ -10,14 +10,16 @@ import { probeTreg } from "./treg.ts"
 
 export { SetupFailure } from "./failure.ts"
 export type { AgentHost, Environment } from "./host.ts"
-export { run } from "./process.ts"
+export { run, windowsShell, type Command } from "./process.ts"
 export { removeLeftDownloads } from "./publisher.ts"
 
-/** Every agent and the optional tools kept in its profile. */
-export function createAgentTools(host: AgentHost) {
+export function createAgents(host: AgentHost): AgentAdapter[] {
+  return [new AgentAdapter(claudeCode, host), new AgentAdapter(codex, host)]
+}
+
+/** The optional tools kept in each agent's profile. */
+export function createProfileTools(host: AgentHost): ProfileTool[] {
   return [
-    new AgentAdapter(claudeCode, host),
-    new AgentAdapter(codex, host),
     new ProfileTool(TOOL.last30days, probeLast30days, host),
     new ProfileTool(TOOL.treg, probeTreg, host),
   ]

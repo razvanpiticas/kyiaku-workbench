@@ -66,6 +66,20 @@ test("checking during an installation shows the installation instead of starting
   await running
 })
 
+test("what a session start found replaces the row, unless a step is still running", async () => {
+  const signIn = manual()
+  const { setup, events, last } = setupWith({ signIn: signIn.run })
+  setup.observe(profile, installed)
+  expect(last()).toMatchObject({ action: "probe", row: installed, supported: ["signIn", "cancel"] })
+  expect(setup.replay()).toEqual([last()])
+
+  const running = setup.run(request("signIn"))
+  setup.observe(profile, missing)
+  expect(events.map(({ row }) => row.status)).toEqual(["installed", "working"])
+  signIn.finish({ ok: true, value: installed })
+  await running
+})
+
 test("another step for the same tool waits for the running one", async () => {
   const install = manual()
   const { setup } = setupWith({ install: install.run, signIn: vi.fn<Run>() })

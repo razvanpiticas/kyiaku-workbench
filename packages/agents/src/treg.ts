@@ -2,9 +2,10 @@ import { AGENT, ROW_STATUS, TOOL, type Agent, type Row } from "@workbench/contra
 import { z } from "zod"
 
 import { SetupFailure } from "./failure.ts"
+import { findAgent } from "./find-agent.ts"
 import type { AgentHost } from "./host.ts"
-import { findAgent, readJson, type AgentCommand } from "./profile-tool.ts"
-import { run } from "./process.ts"
+import { readJson } from "./profile-tool.ts"
+import { run, type AgentCommand } from "./process.ts"
 
 const SERVER = "treg"
 const PREREQUISITES = ["a Treg account"]

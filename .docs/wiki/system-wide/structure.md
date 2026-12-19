@@ -9,7 +9,7 @@
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
 | `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
-| `packages/agents/src/` | Detection, verified installation and sign-in for Claude Code and Codex, and read-only checks for last30days and Treg |
+| `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and read-only checks for last30days and Treg |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, and the routines they can read there |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
@@ -27,6 +27,7 @@ No subsystem has its own guide yet.
 
 - `pnpm-workspace.yaml` lists `apps/*`, `packages/*` and `packaging`. `.npmrc` shortens the pnpm store names because NSIS fails on paths over 260 characters.
 - `tsconfig.json` type-checks everything at once. Imports name the `.ts` file, so Node runs the packaging scripts without a build.
+- `node-pty` is the only package outside the desktop bundle, because it holds native code. `packaging/package.ts` ships it unpacked and with the files of one system.
 - `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. `eslint.config.js` turns it on.
 - [PRODUCT.md](../../../PRODUCT.md) describes the product context. [DESIGN.md](../../../DESIGN.md) defines the approved shell and how it frames product websites.
 - `.fuseki/state.json` maps work items to approved mock paths. Impeccable stores shared design metadata in `.impeccable/`.

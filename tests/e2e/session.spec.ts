@@ -3,8 +3,18 @@ import { once } from "node:events"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { CODEX_VERSION } from "../fixtures/publishers.ts"
-import { closeWindow, DESKTOP, expect, leave, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
+import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
+import { closeWindow, DESKTOP, expect, leave, pointAt, recordBrowser, row, screen, siteOf, slotOf, test, views } from "./workbench.ts"
+
+const shot = (name: string) => `artifacts/screens/${name}.png`
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
 
 test("#11 setup can wait: Workspace offers the products, no agent starts and progress is kept", async ({ computer, start }) => {
   await computer.install("claude", { version: "2.1.352", signedIn: true })
@@ -32,6 +42,248 @@ test("#11 setup can wait: Workspace offers the products, no agent starts and pro
   expect(new Set(await computer.calls("claude"))).toEqual(new Set([
     "claude --version", "claude auth status --json", "claude plugin list --json", "claude mcp get treg",
   ]))
+})
+
+for (const { tool, command, name, version, profile } of [
+  { tool: "claude-code", command: "claude", name: "Claude Code", version: CLAUDE_VERSION, profile: ".claude" },
+  { tool: "codex", command: "codex", name: "Codex", version: CODEX_VERSION, profile: ".codex" },
+] as const) {
+  test(`#10 Continue opens ${name} in a real terminal once it is ready`, async ({ computer, start }) => {
+    await computer.install(command, { version })
+    const { app, window } = await start()
+    await window.getByRole("radio", { name }).click()
+    const proceed = window.getByRole("button", { name: "Continue" })
+    await expect(row(window, tool)).toContainText(/Installed.*Sign in/)
+    await expect(proceed).toBeDisabled()
+    await window.screenshot({ path: shot(`continue-waits-${tool}`) })
+
+    await computer.install(command, { version, signedIn: true })
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Settings" }).click()
+    await proceed.click()
+    const terminal = screen(window, `${name} terminal`)
+    await expect(terminal).toContainText(`${name} ${version}`)
+    await expect(terminal).toContainText("terminal xterm-256color")
+    // Lines wrap where the pane ends.
+    await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.home, profile))
+    await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.data, "workspace"))
+    await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
+    await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+    expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool } })
+
+    // The terminal has the keyboard from the start.
+    await window.keyboard.type("hello\r")
+    await expect(terminal).toContainText("you said hello")
+    await window.screenshot({ path: shot(`session-${tool}`) })
+
+    // Looking at Settings neither ends nor restarts it.
+    const pid = await computer.session(command)
+    await window.getByRole("button", { name: "Settings" }).click()
+    await window.getByRole("button", { name: "Continue" }).click()
+    await expect(terminal).toContainText("you said hello")
+    expect(await computer.session(command)).toBe(pid)
+
+    await window.keyboard.type("exit 3\r")
+    await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
+    await expect(window.getByText(`${name} stopped with code 3.`)).toBeVisible()
+    await expect(terminal).toContainText("you said hello")
+    await window.screenshot({ path: shot(`session-ended-${tool}`) })
+    await window.getByRole("button", { name: "Start session" }).click()
+    await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
+    await expect(terminal).not.toContainText("you said hello")
+    await expect(terminal).toContainText(`${name} ${version}`)
+
+    // Closing Workbench ends the agent it started.
+    const last = await computer.session(command)
+    expect(alive(last)).toBe(true)
+    await leave(app)
+    await expect.poll(() => alive(last)).toBe(false)
+  })
+}
+
+test("#10 an agent that signed out in the meantime doesn't start, and the running one stays", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const { window } = await start()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  await computer.install("claude", { version: CLAUDE_VERSION })
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(window.getByRole("alert")).toHaveText("Claude Code is signed out.")
+  await expect(window.getByRole("heading", { name: "Set up your workspace" })).toBeVisible()
+  expect(await computer.settings()).toMatchObject({ setup: "new" })
+  // The row shows what the refusal rests on, and its next step.
+  await expect(row(window, "claude-code")).toContainText(/^Claude Code2\.1\.352InstalledSign in/)
+  await expect(row(window, "claude-code").getByRole("button", { name: "Sign in" })).toBeEnabled()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeDisabled()
+  await window.screenshot({ path: shot("continue-refused") })
+
+  await window.getByRole("radio", { name: "Codex" }).click()
+  await expect(window.getByRole("alert")).toBeHidden()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const codex = screen(window, "Codex terminal")
+  await expect(codex).toContainText("Codex 0.179.0")
+  const pid = await computer.session("codex")
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await expect(window.getByText("Switching agents ends this session.")).toBeVisible()
+  await window.screenshot({ path: shot("agent-menu"), animations: "disabled" })
+  await window.keyboard.press("Escape")
+  await expect(window.getByText("Switching agents ends this session.")).toBeHidden()
+  await expect(window.getByRole("button", { name: "Choose agent" })).toBeFocused()
+
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Claude Code", exact: true }).click()
+  await expect(window.getByRole("alert")).toContainText("Claude Code is signed out.")
+  await window.screenshot({ path: shot("switch-refused") })
+  await expect(codex).toContainText("Codex 0.179.0")
+  expect(alive(pid)).toBe(true)
+
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Claude Code", exact: true }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("Claude Code 2.1.352")
+  await expect.poll(() => alive(pid)).toBe(false)
+})
+
+test("#10 an agent that was removed in the meantime offers Install", async ({ computer, start }) => {
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const { window } = await start()
+  await window.getByRole("radio", { name: "Codex" }).click()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  // The tools in Codex's profile are read with Codex itself.
+  await expect(window.getByRole("heading", { name: "Optional tools for Codex" })).toBeVisible()
+  for (const tool of ["last30days", "treg"]) await expect(row(window, tool)).toContainText(/Missing|Disconnected/)
+  await computer.uninstall("codex")
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(window.getByRole("alert")).toHaveText("Codex isn't installed any more.")
+  await expect(row(window, "codex")).toContainText("Missing")
+  await expect(row(window, "codex").getByRole("button", { name: "Install" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeDisabled()
+})
+
+test("#11 Set up later gives up a start that is still being checked", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { window } = await start()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, delayMs: 1500 })
+  const checks = async () => (await computer.calls("claude")).length
+  const before = await checks()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(window.getByRole("button", { name: "Starting…" })).toBeVisible()
+  await expect.poll(checks).toBeGreaterThan(before)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await expect(window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
+  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  await window.screenshot({ path: shot("later-while-starting") })
+  // Longer than the whole check would have taken.
+  await window.waitForTimeout(5000)
+  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  expect(await computer.calls("claude")).not.toContain("claude ")
+  expect(await computer.settings()).toMatchObject({ setup: "deferred" })
+})
+
+test("#10 switching agents can be cancelled while the other one is checked", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, delayMs: 1500 })
+  const { window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const status = window.locator(".status [role=status]")
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  const pid = await computer.session("claude")
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  await expect(status).toContainText("Starting Codex…")
+  await window.screenshot({ path: shot("switch-pending") })
+  await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
+  await expect(status).toHaveText("Claude Code ready")
+  await expect(window.getByRole("alert")).toBeHidden()
+  await window.waitForTimeout(5000)
+  await expect(status).toHaveText("Claude Code ready")
+  expect(alive(pid)).toBe(true)
+  expect(await computer.calls("codex")).not.toContain("codex --no-daemon")
+})
+
+test("#10 the agent menu stays beside an open website at every width", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  products.mentat.member = "member"
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  const site = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds().x ?? 0)
+  for (const [width, height] of [[1440, 900], [940, 700], [745, 700], [390, 844]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
+    const left = window.locator(".left")
+    await expect.poll(async () => Math.abs(await site() - ((await left.boundingBox())?.width ?? 0))).toBeLessThan(1)
+    await window.getByRole("button", { name: "Choose agent" }).click()
+    const menu = await window.locator(".popup").boundingBox()
+    if (!menu) throw new Error("The menu isn't open")
+    expect(menu.x).toBeGreaterThanOrEqual(0)
+    expect(menu.x + menu.width).toBeLessThanOrEqual(await site())
+    expect(await window.locator(".popup").evaluate(popup => popup.scrollWidth <= popup.clientWidth)).toBe(true)
+    await window.screenshot({ path: shot(`agent-menu-${width}`), animations: "disabled" })
+    await window.keyboard.press("Escape")
+  }
+})
+
+test("#10 nothing starts by itself after a restart, and one click does", async ({ computer, start }) => {
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const first = await start()
+  await first.window.getByRole("radio", { name: "Codex" }).click()
+  await first.window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(first.window, "Codex terminal")).toContainText("Codex 0.179.0")
+  await leave(first.app)
+  const calls = (await computer.calls("codex")).length
+
+  const { window } = await start()
+  await expect(window.getByRole("heading", { name: "Codex isn’t running" })).toBeVisible()
+  expect(await computer.calls("codex")).toHaveLength(calls)
+  await window.screenshot({ path: shot("session-not-running") })
+  await window.getByRole("button", { name: "Start session" }).click()
+  await expect(screen(window, "Codex terminal")).toContainText("Codex 0.179.0")
+})
+
+test("#10 the terminal follows the window, keeps up with long output, and copies and pastes", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  const terminal = screen(window, "Claude Code terminal")
+  await expect(terminal).toContainText("> ")
+
+  await window.keyboard.type("flood 20000\r")
+  await expect(terminal).toContainText("line 19999", { timeout: 40_000 })
+  let columns = "0"
+  for (const [width, height] of [[1440, 900], [390, 844], [1280, 720]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
+    await expect.poll(() => window.evaluate(() => innerHeight)).toBeLessThanOrEqual(height)
+    // The program has the size that the pane shows.
+    await window.keyboard.type("columns\r")
+    const answer = async () => /columns (\d+)\s*>\s*$/.exec(await terminal.innerText())?.[1] ?? columns
+    await expect.poll(answer).not.toBe(columns)
+    columns = await answer()
+    expect(await window.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    // No letter is cut off at the end of a full line.
+    expect(await terminal.evaluate(rows => [...rows.querySelectorAll("span")].every(text =>
+      text.getBoundingClientRect().right <= rows.getBoundingClientRect().right + 1))).toBe(true)
+    await window.screenshot({ path: shot(`session-${width}`) })
+  }
+
+  await window.keyboard.type("pasted-word\r")
+  await expect(terminal).toContainText("you said pasted-word")
+  const copy = process.platform === "win32" ? "Control+c" : "Control+Shift+C"
+  const paste = process.platform === "win32" ? "Control+v" : "Control+Shift+V"
+  const { x, y } = await pointAt(window, terminal.getByText("you said pasted-word"))
+  await window.mouse.dblclick(x, y)
+  // The clipboard belongs to whoever runs this test, so its text comes back.
+  const before = await app.evaluate(({ clipboard }) => clipboard.readText())
+  try {
+    await window.keyboard.press(copy)
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe("you")
+    await window.keyboard.press(paste)
+    await window.keyboard.type("-again\r")
+    await expect(terminal).toContainText("you said you-again")
+  } finally {
+    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before)
+  }
 })
 
 test("leaving before the page is there ends quietly", async ({ start }) => {

@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
-import { ROW_STATUS, SETUP_ACTION, type Agent, type Plan, type Result, type Row, type SetupAction, type SetupRequest } from "@workbench/contracts"
+import {
+  ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
+  type Agent, type Plan, type Result, type Row, type SetupAction, type SetupRequest, type SignInMethod,
+} from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
+import { findAgent } from "./find-agent.ts"
 import { currentPlatform, type AgentHost, type Platform } from "./host.ts"
+import type { Command } from "./process.ts"
 
 export interface PreparedInstall {
   readonly plan: Omit<Plan, "id">
@@ -14,7 +19,21 @@ export interface PreparedInstall {
 }
 
 /** What a check reads from the computer. */
-export type AgentState = Omit<Row, "prerequisites">
+export type AgentState = Omit<Row, "prerequisites" | "signInMethods">
+
+export interface SignInOption extends SignInMethod {
+  /** What the agent's own command calls it. */
+  readonly argument: string
+}
+
+export interface SignInRequest {
+  readonly host: AgentHost
+  readonly signal: AbortSignal
+  /** Set when the agent has several methods. */
+  readonly method: string | undefined
+  /** Shows the command's terminal beside the agent's row until it ends. */
+  runInTerminal(command: Command): Promise<void>
+}
 
 /** What differs between agents. */
 export interface AgentProvider {
@@ -24,12 +43,18 @@ export interface AgentProvider {
   probe(host: AgentHost, signal: AbortSignal): Promise<AgentState>
   /** Resolves and verifies the publisher's metadata. Changes nothing on the computer. */
   prepare(host: AgentHost, platform: Platform, signal: AbortSignal, version?: string): Promise<PreparedInstall>
-  signIn?(host: AgentHost, signal: AbortSignal): Promise<void>
+  /** Empty when the provider's own page offers every choice. */
+  readonly signInMethods: readonly SignInOption[]
+  signIn(request: SignInRequest): Promise<void>
+  /** What an interactive session adds to the plain command. */
+  readonly launchArguments: readonly string[]
 }
 
 export class AgentAdapter {
   readonly tool: Agent
-  readonly supported: readonly SetupAction[]
+  readonly supported: readonly SetupAction[] = [
+    SETUP_ACTION.probe, SETUP_ACTION.preview, SETUP_ACTION.install, SETUP_ACTION.cancel, SETUP_ACTION.signIn,
+  ]
   readonly #provider: AgentProvider
   readonly #host: AgentHost
   #reviewed: { plan: Plan, evidence: readonly string[] } | undefined
@@ -38,10 +63,6 @@ export class AgentAdapter {
     this.tool = provider.tool
     this.#provider = provider
     this.#host = host
-    this.supported = [
-      SETUP_ACTION.probe, SETUP_ACTION.preview, SETUP_ACTION.install, SETUP_ACTION.cancel,
-      ...(provider.signIn ? [SETUP_ACTION.signIn] : []),
-    ]
   }
 
   run(request: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Row>> {
@@ -54,17 +75,39 @@ export class AgentAdapter {
         case SETUP_ACTION.install:
           return this.#install(request.planId, signal, report)
         case SETUP_ACTION.signIn:
-          return this.#signIn(signal)
+          return this.#signIn(request, signal, report)
         default:
           throw new Error(`${this.tool} was asked to ${request.action}`)
       }
     })
   }
 
+  /** Checks the agent again, reports what it found and answers the verified program that starts an interactive session. */
+  launch(signal: AbortSignal, report: (row: Row) => void): Promise<Result<Command>> {
+    return settle(async () => {
+      const row = await this.#probe(signal)
+      report(row)
+      const { status } = row
+      const command = await findAgent(this.tool, this.#host, signal)
+      if (status === ROW_STATUS.missing || !command) {
+        throw new SetupFailure("unsupported", `${TOOL_LABEL[this.tool]} isn't installed any more.`, "review")
+      }
+      if (status !== ROW_STATUS.ready) {
+        throw new SetupFailure("denied", `${TOOL_LABEL[this.tool]} is signed out.`, "signIn")
+      }
+      return { ...command, args: this.#provider.launchArguments }
+    })
+  }
+
   async #probe(signal: AbortSignal): Promise<Row> {
     const platform = currentPlatform()
     const state = await this.#provider.probe(this.#host, signal)
-    return { ...state, prerequisites: platform ? this.#provider.prerequisites(platform) : [] }
+    const methods = this.#provider.signInMethods.map(({ id, label }) => ({ id, label }))
+    return {
+      ...state,
+      prerequisites: platform ? this.#provider.prerequisites(platform) : [],
+      ...(state.status === ROW_STATUS.installed && methods.length > 1 && { signInMethods: methods }),
+    }
   }
 
   async #preview(signal: AbortSignal): Promise<Row> {
@@ -103,10 +146,26 @@ export class AgentAdapter {
     return after
   }
 
-  async #signIn(signal: AbortSignal): Promise<Row> {
-    if (!this.#provider.signIn) throw new Error(`${this.tool} has no sign-in here`)
-    await this.#provider.signIn(this.#host, signal)
-    return this.#probe(signal)
+  async #signIn({ operationId, signInMethod }: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Row> {
+    const before = await this.#probe(signal)
+    // The member may have signed in from a terminal since the row was drawn.
+    if (before.status !== ROW_STATUS.installed) return before
+    const { signInMethods: _, ...row } = before
+    await this.#provider.signIn({
+      host: this.#host,
+      signal,
+      method: signInMethod,
+      runInTerminal: async command => {
+        report({ ...row, status: ROW_STATUS.working, terminal: operationId })
+        await this.#host.terminal(operationId, command, signal)
+        report({ ...row, status: ROW_STATUS.working })
+      },
+    })
+    const after = await this.#probe(signal)
+    if (after.status !== ROW_STATUS.ready) {
+      throw new SetupFailure("denied", `The sign-in to ${TOOL_LABEL[this.tool]} wasn't completed.`, "signIn")
+    }
+    return after
   }
 }
 

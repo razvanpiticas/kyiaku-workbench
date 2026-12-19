@@ -7,7 +7,7 @@ import type { AgentState } from "../agent-adapter.ts"
 import { findExecutable, homeFolder, readVariable, requireVariable } from "../executable.ts"
 import { SetupFailure } from "../failure.ts"
 import type { AgentHost, Environment } from "../host.ts"
-import { run, type Command } from "../process.ts"
+import { run, type AgentCommand } from "../process.ts"
 import { CodexAppServer } from "./app-server.ts"
 
 const VERSION = /^codex-cli (\d+\.\d+\.\d+\S*)/
@@ -31,7 +31,7 @@ export function profileFolder(env: Environment): string {
   return readVariable(env, "CODEX_HOME") || join(homeFolder(env), ".codex")
 }
 
-export async function findCodex(host: AgentHost, signal: AbortSignal): Promise<Omit<Command, "args"> | undefined> {
+export async function findCodex(host: AgentHost, signal: AbortSignal): Promise<AgentCommand | undefined> {
   const env = await host.environment(signal)
   const file = await findExecutable("codex", env, [installFolder(env)])
   return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
@@ -51,7 +51,7 @@ export async function probeCodex(host: AgentHost, signal: AbortSignal): Promise<
   return { ...row, status: ROW_STATUS.ready, version, ...(label && { accountLabel: label }) }
 }
 
-async function readAccountLabel(host: AgentHost, command: Omit<Command, "args">, signal: AbortSignal): Promise<string | undefined> {
+async function readAccountLabel(host: AgentHost, command: AgentCommand, signal: AbortSignal): Promise<string | undefined> {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(LABEL_MS)])
   try {
     return await CodexAppServer.use(command, host.version, limit, async server => {

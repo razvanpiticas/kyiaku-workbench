@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path"
 export interface FakeAgent {
   readonly version: string
   readonly signedIn?: boolean
+  readonly email?: string
   readonly plugins?: readonly string[]
   readonly treg?: "none" | "needs-authentication" | "connected"
   readonly delayMs?: number
@@ -69,15 +70,26 @@ export class Computer {
   async install(command: Command, agent: FakeAgent): Promise<void> {
     await writeFile(this.#state(command), JSON.stringify(agent))
     const call = `"${process.execPath}" "${FAKE}" ${command} "${this.#state(command)}"`
-    const file = join(this.#bin, windows ? `${command}.cmd` : command)
+    const file = this.#file(command)
     await writeFile(file, windows ? `@ECHO off\r\n${call} %*\r\n` : `#!/bin/sh\nexec ${call} "$@"\n`)
     await chmod(file, 0o755)
   }
 
+  /** Takes an agent off PATH. */
+  async uninstall(command: Command): Promise<void> {
+    await rm(this.#file(command))
+  }
+
+  /** Finishes a sign-in the way the provider's page does. */
   async finishSignIn(command: Command): Promise<void> {
     const agent = JSON.parse(await readFile(this.#state(command), "utf8")) as FakeAgent
     await writeFile(this.#state(command), JSON.stringify({ ...agent, signedIn: true }))
     await writeFile(`${this.#state(command)}.signed-in`, "")
+  }
+
+  /** The process of the last interactive session. */
+  async session(command: Command): Promise<number> {
+    return Number(await readFile(`${this.#state(command)}.session`, "utf8"))
   }
 
   async calls(command: Command): Promise<string[]> {
@@ -120,6 +132,10 @@ export class Computer {
 
   async dispose(): Promise<void> {
     await rm(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+
+  #file(command: Command): string {
+    return join(this.#bin, windows ? `${command}.cmd` : command)
   }
 
   #state(command: Command): string {

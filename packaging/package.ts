@@ -25,7 +25,15 @@ function configuration({ windowsCertificate }: Signing): Configuration {
     productName,
     extraMetadata: { name: executable, productName, desktopName: `${executable}.desktop` },
     directories: { output: packages, buildResources: join(import.meta.dirname, "resources") },
-    files: ["dist/**", "package.json", "!node_modules/**"],
+    // node-pty is the only package outside the bundle. Only this system's native files are shipped.
+    files: [
+      "dist/**", "package.json",
+      "!node_modules/node-addon-api/**",
+      "!node_modules/node-pty/{build,scripts,src,third_party,typings}/**",
+      `!node_modules/node-pty/prebuilds/!(${process.platform}-${process.arch})/**`,
+      "!**/*.pdb",
+    ],
+    asarUnpack: ["**/node-pty/**"],
     extraResources: [{ from: join(import.meta.dirname, "resources", "licenses"), to: "licenses" }],
     artifactName: `${executable}-\${version}-\${os}-\${arch}.\${ext}`,
     npmRebuild: false,

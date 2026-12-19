@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs"
-import { mkdir, readdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_VERSION, recordedPublishers, replace } from "../fixtures/publishers.ts"
-import { expect, leave, pressTwice, recordBrowser, row, servePublishers, test } from "./workbench.ts"
+import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, recordedPublishers, replace } from "../fixtures/publishers.ts"
+import { expect, leave, pointAt, pressTwice, recordBrowser, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 
@@ -89,36 +89,142 @@ test("#3 choosing the other agent keeps the open review", async ({ start }) => {
   await expect(review).toBeHidden()
 })
 
-test("#5 and #6 one download runs, survives leaving the page and stops on Cancel", async ({ computer, start }) => {
-  await computer.install("codex", { version: CODEX_VERSION })
-  const { app, window } = await start()
-  const routes = { ...await recordedPublishers(), [claudeBinary()]: Buffer.alloc(512 * 1024) }
-  await servePublishers(app, routes, claudeBinary())
-  const claude = row(window, "claude-code")
-  await claude.getByRole("button", { name: "Install" }).click()
-  await window.getByRole("region", { name: "Install Claude Code" }).getByRole("button", { name: "Install" }).click()
-  await expect(claude).toContainText(/Installing… [1-9]\d*%/, { timeout: 20_000 })
-  await expect(window.getByRole("progressbar")).toHaveCount(1)
+for (const { tool, name, download, progress, other } of [
+  // OpenAI's script fetches the program itself, so only Claude Code's download has a size to measure.
+  { tool: "claude-code", name: "Claude Code", download: claudeBinary(), progress: /Installing… [1-9]\d*%/, other: { command: "codex", tool: "codex", version: CODEX_VERSION } },
+  { tool: "codex", name: "Codex", download: codexInstaller(), progress: /Installing…/, other: { command: "claude", tool: "claude-code", version: CLAUDE_VERSION } },
+] as const) {
+  test(`#5 and #6 one ${name} download runs, survives leaving the page and stops on Cancel`, async ({ computer, start }) => {
+    await computer.install(other.command, { version: other.version })
+    const { app, window } = await start()
+    await servePublishers(app, { ...await recordedPublishers(), [download]: Buffer.alloc(512 * 1024) }, download)
+    const agent = row(window, tool)
+    await agent.getByRole("button", { name: "Install" }).click()
+    await window.getByRole("region", { name: `Install ${name}` }).getByRole("button", { name: "Install" }).click()
+    await expect(agent).toContainText(progress, { timeout: 20_000 })
+    await expect(window.getByRole("progressbar")).toHaveCount(1)
+    await expect.poll(() => readdir(join(computer.data, "downloads")).catch(() => [])).toHaveLength(1)
 
-  // A second request for the same step joins the first one.
-  await window.evaluate(() => void self.workbench.setup({
-    profile: { agent: "claude-code", profileId: "default" }, tool: "claude-code", action: "install",
-    operationId: crypto.randomUUID(), planId: crypto.randomUUID(),
-  }))
+    // A second request for the same step joins the first one.
+    await window.evaluate(chosen => void self.workbench.setup({
+      profile: { agent: chosen, profileId: "default" }, tool: chosen, action: "install",
+      operationId: crypto.randomUUID(), planId: crypto.randomUUID(),
+    }), tool)
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Settings" }).click()
+    await expect(agent).toContainText("Installing…")
+    await expect(window.getByRole("progressbar")).toHaveCount(1)
+    expect(await readdir(join(computer.data, "downloads"))).toHaveLength(1)
+    await window.screenshot({ path: shot(`installing-${tool}`) })
+
+    await agent.getByRole("button", { name: "Cancel" }).click()
+    await expect(agent).toContainText("Cancelled")
+    await expect(agent.getByRole("button", { name: "Install" })).toBeVisible()
+    await expect(row(window, other.tool)).toContainText(/Installed.*Sign in/)
+    expect(await readdir(join(computer.data, "downloads"))).toEqual([])
+    expect(computer.installedByPublishers()).toEqual([])
+    await window.screenshot({ path: shot(`cancelled-${tool}`) })
+  })
+}
+
+test("#6 and #8 Claude Code signs in with its own command, and leaving or cancelling keeps setup whole", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION })
+  const { app, window } = await start()
+  const opened = await recordBrowser(app)
+  const claude = row(window, "claude-code")
+  const proceed = window.getByRole("button", { name: "Continue" })
+  await claude.getByRole("button", { name: "Sign in" }).click()
+  const choice = window.getByRole("region", { name: "Sign in to Claude Code" })
+  await expect(choice).toBeFocused()
+  await window.screenshot({ path: shot("sign-in-methods") })
+  await window.keyboard.press("Escape")
+  await expect(choice).toBeHidden()
+  await expect(claude.getByRole("button", { name: "Sign in" })).toBeFocused()
+  expect((await computer.calls("claude")).filter(call => call.includes("login"))).toEqual([])
+
+  await claude.getByRole("button", { name: "Sign in" }).click()
+  await choice.getByRole("button", { name: "Claude subscription" }).click()
+  const terminal = screen(window, "Sign in to Claude Code")
+  await expect(terminal).toContainText("Paste code here if prompted")
+  await expect(proceed).toBeDisabled()
+  // The browser may stay closed, so the printed address opens too.
+  const { x, y } = await pointAt(window, terminal.getByText("https://claude.ai/oauth/authorize?fixture=1"))
+  await window.mouse.click(x, y)
+  await expect.poll(opened).toEqual(["https://claude.ai/oauth/authorize?fixture=1"])
+  await window.screenshot({ path: shot("signing-in-claude-code") })
+
+  // The same terminal is still there after a look at the workspace.
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Settings" }).click()
-  await expect(claude).toContainText("Installing…")
-  await expect(window.getByRole("progressbar")).toHaveCount(1)
-  expect(await readdir(join(computer.data, "downloads"))).toHaveLength(1)
-  await window.screenshot({ path: shot("installing") })
-
+  await expect(terminal).toContainText("Paste code here if prompted")
   await claude.getByRole("button", { name: "Cancel" }).click()
-  await expect(claude).toContainText("Cancelled")
-  await expect(claude.getByRole("button", { name: "Install" })).toBeVisible()
-  await expect(row(window, "codex")).toContainText(/Installed.*Sign in/)
-  expect(await readdir(join(computer.data, "downloads"))).toEqual([])
-  expect(computer.installedByPublishers()).toEqual([])
-  await window.screenshot({ path: shot("cancelled") })
+  await expect(claude).toContainText(/2\.1\.352.*Cancelled.*Sign in/)
+  await expect(terminal).toBeHidden()
+
+  // A wrong code is the agent's refusal, and the member may try again.
+  await claude.getByRole("button", { name: "Sign in" }).click()
+  await choice.getByRole("button", { name: "Anthropic Console" }).click()
+  await expect(terminal).toContainText("Paste code here if prompted")
+  await window.keyboard.type("bad-code\r")
+  await expect(claude).toContainText("The sign-in to Claude Code wasn't completed.")
+  await claude.getByRole("button", { name: "Retry" }).click()
+  await choice.getByRole("button", { name: "Single sign-on" }).click()
+  await expect(terminal).toContainText("Paste code here if prompted")
+  await window.keyboard.type("good-code\r")
+  await expect(claude).toContainText(/2\.1\.352 · member@example\.test.*Ready.*Test/)
+  await expect(proceed).toBeEnabled()
+  expect((await computer.calls("claude")).filter(call => call.includes("login")))
+    .toEqual(["claude auth login --claudeai", "claude auth login --console", "claude auth login --sso"])
+})
+
+test("#8 Codex ends ready through its own page, and a product sign-in changes neither agent", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION })
+  await computer.install("codex", { version: CODEX_VERSION })
+  const { app, window } = await start()
+  const opened = await recordBrowser(app)
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  const heading = () => siteOf(app, products.mentat)?.getByRole("heading").textContent()
+  await expect.poll(heading).toBe("Sign in")
+  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+  await expect.poll(heading).toBe("Product page")
+  await window.getByRole("button", { name: "Settings" }).click()
+  const codex = row(window, "codex")
+  for (const tool of ["claude-code", "codex"]) await expect(row(window, tool)).toContainText(/Installed.*Sign in/)
+  await expect(window.getByRole("button", { name: "Continue" })).toBeDisabled()
+
+  await codex.getByRole("button", { name: "Sign in" }).click()
+  await expect.poll(opened).toEqual([expect.stringContaining("https://auth.openai.com/")])
+  await computer.finishSignIn("codex")
+  await expect(codex).toContainText(/0\.179\.0 · member@example\.test.*Ready.*Test/)
+  // Claude Code is still the selected one, and it isn't ready.
+  await expect(window.getByRole("button", { name: "Continue" })).toBeDisabled()
+  await window.getByRole("radio", { name: "Codex" }).click()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+})
+
+test("#9 choosing the other agent shows its own account and tools, and leaves both profiles alone", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, email: "claude@example.test", treg: "connected" })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, email: "codex@example.test", plugins: ["last30days@last30days-skill"] })
+  await writeFile(join(computer.home, ".claude", "settings.json"), "{}")
+  await writeFile(join(computer.home, ".codex", "config.toml"), "model = \"mine\"\n")
+  const { window } = await start()
+  const shows = async (treg: RegExp, research: RegExp) => {
+    await expect(row(window, "claude-code")).toContainText(/2\.1\.352 · claude@example\.test.*Ready/)
+    await expect(row(window, "codex")).toContainText(/0\.179\.0 · codex@example\.test.*Ready/)
+    await expect(row(window, "treg")).toContainText(treg)
+    await expect(row(window, "last30days")).toContainText(research)
+  }
+  await shows(/Ready.*Test/, /Missing.*Install/)
+  await window.getByRole("radio", { name: "Codex" }).click()
+  await expect(window.getByRole("heading", { name: "Optional tools for Codex" })).toBeVisible()
+  await shows(/Disconnected.*Connect/, /5\.0\.1.*Installed/)
+  await window.screenshot({ path: shot("both-agents-ready") })
+  await window.getByRole("radio", { name: "Claude Code" }).click()
+  await shows(/Ready.*Test/, /Missing.*Install/)
+  expect(await readdir(join(computer.home, ".claude"))).toEqual(["settings.json"])
+  expect(await readFile(join(computer.home, ".codex", "config.toml"), "utf8")).toBe("model = \"mine\"\n")
 })
 
 test("#5 pressing a step twice starts it once, and pressing Cancel twice doesn't start it again", async ({ computer, start }) => {
@@ -193,15 +299,32 @@ test("#7 a changed release list is refused and Retry works once it is right agai
   await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
 })
 
-test("#7 a changed program never runs", async ({ computer, start }) => {
+for (const { tool, name, download } of [
+  { tool: "claude-code", name: "Claude Code", download: claudeBinary() },
+  { tool: "codex", name: "Codex", download: codexInstaller() },
+]) {
+  test(`#7 a changed ${name} program never runs`, async ({ computer, start }) => {
+    const { app, window } = await start()
+    await servePublishers(app, { ...await recordedPublishers(), [download]: Buffer.from("changed") })
+    const agent = row(window, tool)
+    await agent.getByRole("button", { name: "Install" }).click()
+    await window.getByRole("region", { name: `Install ${name}` }).getByRole("button", { name: "Install" }).click()
+    await expect(agent).toContainText("Verification failed. The download doesn't match the publisher's checksum.")
+    expect(await readdir(join(computer.data, "downloads"))).toEqual([])
+    expect(computer.installedByPublishers()).toEqual([])
+  })
+}
+
+test("#7 Codex checksums that OpenAI and GitHub don't share are refused until they match", async ({ start }) => {
   const { app, window } = await start()
-  await servePublishers(app, { ...await recordedPublishers(), [claudeBinary()]: Buffer.from("changed") })
-  const claude = row(window, "claude-code")
-  await claude.getByRole("button", { name: "Install" }).click()
-  await window.getByRole("region", { name: "Install Claude Code" }).getByRole("button", { name: "Install" }).click()
-  await expect(claude).toContainText("Verification failed. The download doesn't match the publisher's checksum.")
-  expect(await readdir(join(computer.data, "downloads"))).toEqual([])
-  expect(computer.installedByPublishers()).toEqual([])
+  const routes = await recordedPublishers()
+  await servePublishers(app, { ...routes, [CODEX_MIRROR]: replace(routes[CODEX_MIRROR] ?? Buffer.of(), "sha256:", "sha256:0") })
+  const codex = row(window, "codex")
+  await codex.getByRole("button", { name: "Install" }).click()
+  await expect(codex).toContainText("Verification failed. OpenAI's release host and GitHub list different checksums.")
+  await servePublishers(app, routes)
+  await codex.getByRole("button", { name: "Retry" }).click()
+  await expect(window.getByRole("region", { name: "Install Codex" })).toBeVisible()
 })
 
 test("#7 an unsupported platform leads to the publisher's instructions", async ({ start }) => {

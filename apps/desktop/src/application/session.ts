@@ -1,0 +1,150 @@
+import type { Agent, Failure, Profile, Result, Row, Session as SessionState, Settings } from "@workbench/contracts"
+
+import { PROBE_TIMEOUT_MS } from "./setup.ts"
+import type { TerminalCommand, Terminals } from "./terminals.ts"
+
+/** An agent that can be checked and started. */
+export interface SessionAgent {
+  readonly tool: Agent
+  /** Refuses an agent that isn't installed or signed in at this moment, and reports what it found either way. */
+  launch(signal: AbortSignal, report: (row: Row) => void): Promise<Result<TerminalCommand>>
+}
+
+interface SessionDependencies {
+  readonly agents: readonly SessionAgent[]
+  readonly terminals: Pick<Terminals, "run">
+  readonly preferences: { begin(profile: Profile): Promise<Result<Settings>> }
+  /** The folder the agent works in. */
+  readonly folder: string
+  readonly publish: (session: SessionState) => void
+  /** Receives the agent's state at the start, which may differ from what setup found earlier. */
+  readonly observed: (profile: Profile, row: Row) => void
+  readonly log: { failure(entry: { agent: Agent, error: unknown }): void }
+}
+
+interface Running {
+  readonly session: SessionState
+  readonly controller: AbortController
+  readonly ended: Promise<void>
+}
+
+interface Starting {
+  readonly agent: Agent
+  readonly controller: AbortController
+  readonly outcome: Promise<Result<SessionState>>
+}
+
+/** Runs one interactive agent at a time, started only by the member. */
+export class Session {
+  readonly #deps: SessionDependencies
+  readonly #leaving = new AbortController()
+  #starting: Starting | undefined
+  #running: Running | undefined
+  #latest: SessionState | undefined
+
+  constructor(deps: SessionDependencies) {
+    this.#deps = deps
+  }
+
+  /** The running session, or the one that ended last. */
+  get latest(): SessionState | undefined {
+    return this.#latest
+  }
+
+  async start(profile: Profile): Promise<Result<SessionState>> {
+    // A cancelled start may still be stopping its check.
+    while (this.#starting?.controller.signal.aborted) await settled(this.#starting)
+    if (this.#starting) {
+      if (this.#starting.agent === profile.agent) return this.#starting.outcome
+      return refusal("invalid", "Another agent is still starting.", "retry")
+    }
+    const controller = new AbortController()
+    const outcome = this.#launch(profile, AbortSignal.any([controller.signal, this.#leaving.signal]))
+      .finally(() => { this.#starting = undefined })
+    this.#starting = { agent: profile.agent, controller, outcome }
+    return outcome
+  }
+
+  /** Gives up a start that is still being checked. A running agent stays. */
+  async cancelStart(): Promise<void> {
+    if (!this.#starting) return
+    this.#starting.controller.abort()
+    await settled(this.#starting)
+  }
+
+  async dispose(): Promise<void> {
+    this.#leaving.abort()
+    if (this.#starting) await settled(this.#starting)
+    await this.#end()
+  }
+
+  async #launch(profile: Profile, cancelled: AbortSignal): Promise<Result<SessionState>> {
+    const running = this.#running?.session
+    if (running?.profile.agent === profile.agent) {
+      const saved = await this.#deps.preferences.begin(profile)
+      return saved.ok ? { ok: true, value: running } : saved
+    }
+    const command = await this.#check(profile, cancelled)
+    if (cancelled.aborted) return CANCELLED
+    if (!command.ok) return command
+    const saved = await this.#deps.preferences.begin(profile)
+    if (!saved.ok) return saved
+    if (cancelled.aborted) return CANCELLED
+    // Only now is it certain that the new agent can take the place of the old one.
+    await this.#end()
+    if (cancelled.aborted) return CANCELLED
+    return { ok: true, value: this.#open(profile, command.value) }
+  }
+
+  async #check(profile: Profile, cancelled: AbortSignal): Promise<Result<TerminalCommand>> {
+    const agent = this.#deps.agents.find(({ tool }) => tool === profile.agent)
+    if (!agent) throw new Error(`No agent ${profile.agent}`)
+    const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS)
+    try {
+      return await agent.launch(AbortSignal.any([deadline, cancelled]), row => this.#deps.observed(profile, row))
+    } catch (error) {
+      if (cancelled.aborted) return CANCELLED
+      if (deadline.aborted) return refusal("timeout", "Check timed out", "retry")
+      this.#deps.log.failure({ agent: profile.agent, error })
+      return refusal("uncertain", "The session couldn't start.", "retry")
+    }
+  }
+
+  #open(profile: Profile, command: TerminalCommand): SessionState {
+    const session: SessionState = { id: crypto.randomUUID(), profile }
+    const controller = new AbortController()
+    this.#publish(session)
+    const ended = this.#deps.terminals.run(session.id, { ...command, cwd: this.#deps.folder }, controller.signal)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) this.#deps.log.failure({ agent: profile.agent, error })
+        return -1
+      })
+      .then(exitCode => {
+        if (this.#running?.session.id === session.id) this.#running = undefined
+        this.#publish({ ...session, exitCode })
+      })
+    this.#running = { session, controller, ended }
+    return session
+  }
+
+  async #end(): Promise<void> {
+    this.#running?.controller.abort()
+    await this.#running?.ended
+  }
+
+  #publish(session: SessionState): void {
+    this.#latest = session
+    this.#deps.publish(session)
+  }
+}
+
+const CANCELLED = refusal("cancelled", "Cancelled", "retry")
+
+/** Waits for the end of a start. Whoever asked for it hears how it went. */
+function settled({ outcome }: Starting): Promise<unknown> {
+  return outcome.catch(() => undefined)
+}
+
+function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"]): { ok: false, error: Failure } {
+  return { ok: false, error: { code, reason, recovery } }
+}

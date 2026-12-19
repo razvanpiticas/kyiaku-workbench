@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, the idle helper and removal exist. Agent sessions, page tools, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, an interactive agent session, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, the idle helper and removal exist. Page tools, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -128,6 +128,8 @@ flowchart LR
 - An installation needs a reviewed plan. The adapter reads the publisher's metadata again before it runs and stops when a checksum changed. It writes and removes a trial file in the install folder before any download. A start removes downloads that a crash left.
 - Claude Code: the release list must carry Anthropic's signature, checked against a key kept in the source, and the program must match its checksum before it runs and after it is installed. Windows and macOS also check the platform signature.
 - Codex: OpenAI's release host and GitHub must list the same checksums for the installer script and the package. Windows also checks the script's signature. The verified script checks the package itself. The Linux Sigstore bundle is not checked.
+- Codex signs in on OpenAI's page. Claude Code runs its own `claude auth login` in a terminal beside its row, because it may ask for a code. Only a new check makes an agent ready, never the exit code of its sign-in.
+- On macOS and Linux `apps/desktop/src/infrastructure/shell-environment.ts` asks the member's login shell for its whole environment. bash also reads `.bashrc` there. A `.bashrc` that ends bash or starts another shell in its place is ignored. Checks and sessions use the same result, so an agent starts in the profile that was checked.
 - Publisher requests use their own in-memory Electron session, and so do requests for agent access. Product sites each use a persistent one.
 - The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
 - Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper and delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
@@ -167,6 +169,16 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - `LiveGrants` renews a grant for one use at a time, because a renewal may end the grant before it. Settings and Routines both go through it.
 - Each pair keeps its own refresh token in `access/`, protected by the system's own storage. Linux without a keyring connects nothing. The agent's profile is never changed.
 - Ready means that `server_info` listed the read tool and one free read answered. Access denied means that the product refused the pair. Reconnect then lets the member choose another account.
+
+### Agent sessions
+
+- `Session` in `apps/desktop/src/application/session.ts` runs one agent at a time, and only after the member asks. It checks the agent again before every start and updates its setup row with the result. The member can cancel a start during that check, and postponing setup cancels it too. A running agent is replaced only after the other one proved ready.
+- `Terminals` in `apps/desktop/src/application/terminals.ts` owns every pseudoterminal, for sessions and for sign-in. The window confirms what it has drawn, and a program that prints faster is paused.
+- `apps/desktop/src/infrastructure/pty.ts` starts the agent in the member's shell, which the agent then replaces. The session ends with the agent. Closing Workbench closes the terminal and ends what is attached to it. A program the agent detached keeps running, as after closing any terminal. Codex fetches its plugin list that way on Windows. Ending everything an agent started could stop its own update halfway, which leaves the member without the command.
+- On Windows node-pty uses the console host it ships. The one in Windows stays behind after each session, and closing it starts a second copy of the packaged program.
+- Codex starts with `--no-daemon`. Otherwise it leaves a server running after the session.
+- A session works in the `workspace` folder of Workbench's app data. Claude Code asks to trust the home folder again on every start.
+- The window keeps each terminal outside React, so its program keeps drawing while the member looks at another screen.
 
 ## Core Flows
 

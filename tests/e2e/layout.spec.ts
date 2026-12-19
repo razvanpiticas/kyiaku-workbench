@@ -1,6 +1,7 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 
-import { expect, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
+import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
+import { expect, screen, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 /** Small controls like the ones the sites have. Each writes its result into the page or the address. */
 const CONTROLS = `<h1>Videos</h1>
@@ -11,11 +12,11 @@ const CONTROLS = `<h1>Videos</h1>
   <a href="/dashboard/studio/videos/1">Details</a><p id="out"></p>
   <script>addEventListener("keydown", event => { if (event.key === "Escape") out.textContent = "site saw Escape" })</script>`
 
-async function openVideos(products: Products, app: ElectronApplication, window: Page): Promise<Page> {
+async function openVideos(products: Products, app: ElectronApplication, window: Page, session = false): Promise<Page> {
   products.benevox.member = "member"
   products.benevox.page = CONTROLS
   await products.serve(app, "benevox")
-  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: session ? "Continue" : "Set up later" }).click()
   await window.getByRole("button", { name: "Sign in to Benevox" }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   const site = siteOf(app, products.benevox)
@@ -115,6 +116,75 @@ test("#20 text size, full screen and window size change the console only, and on
   expect(right?.x).toBe(left?.width)
   expect((await siteState()).slice(0, 3)).toEqual(before.slice(0, 3))
   for (const word of ["Replay", "Sample", "Offline mock"]) await expect(window.getByText(word)).toHaveCount(0)
+})
+
+test("#19 a running agent keeps its terminal while the member works on a site, switches tabs and reloads", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  const site = await openVideos(products, app, window, true)
+  const terminal = screen(window, "Claude Code terminal")
+  await expect(window.locator(".status")).toHaveText("Claude Code ready1 product connected")
+  await expect(window.locator(".left .tools")).toContainText("Claude Code")
+  const pid = await computer.session("claude")
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  // The program prints while the member uses the site, and the site stays as the member left it.
+  await window.keyboard.type("flood 3000\r")
+  await site.getByRole("button", { name: "Light" }).click()
+  await site.getByLabel("Search").fill("launch")
+  await expect(terminal).toContainText("line 2999", { timeout: 20_000 })
+  await expect(site.locator("#out")).toHaveText("matches launch")
+  products.fuseki.member = "member"
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Sign in to another product" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  await window.keyboard.type("hello\r")
+  await expect(terminal).toContainText("you said hello")
+  expect(await computer.session("claude")).toBe(pid)
+  await window.screenshot({ path: "artifacts/screens/layout-session.png" })
+})
+
+test("#20 Escape reaches the agent, leaves full screen first, and larger text keeps the terminal whole", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  await openVideos(products, app, window, true)
+  const region = window.getByRole("region", { name: "Claude Code terminal" })
+  const terminal = screen(window, "Claude Code terminal")
+  await expect(terminal).toContainText("> ")
+  const keys = async () => (await terminal.innerText()).match(/you pressed Escape/g)?.length ?? 0
+  await region.getByRole("textbox").focus()
+  await window.keyboard.press("Escape")
+  await expect.poll(keys).toBe(1)
+
+  await window.getByRole("button", { name: "Full screen", exact: true }).click()
+  await expect.poll(() => fullscreen(app)).toBe(true)
+  await expect(window.getByRole("button", { name: "Exit full screen" })).toBeVisible()
+  await region.getByRole("textbox").focus()
+  await window.keyboard.press("Escape")
+  await expect.poll(() => fullscreen(app)).toBe(false)
+  await expect(window.getByRole("button", { name: "Full screen", exact: true })).toBeVisible()
+  expect(await keys()).toBe(1)
+  await window.keyboard.press("Escape")
+  await expect.poll(keys).toBe(2)
+
+  const columns = async () => {
+    await region.getByRole("textbox").focus()
+    await window.keyboard.type("columns\r")
+    await expect(terminal).toContainText(/columns \d+\s*>\s*$/)
+    return Number(/columns (\d+)\s*>\s*$/.exec(await terminal.innerText())?.[1])
+  }
+  const standard = await columns()
+  const pid = await computer.session("claude")
+  await window.getByRole("button", { name: "Console options" }).click()
+  await window.getByRole("button", { name: "Larger terminal text" }).click()
+  await expect.poll(columns).toBeLessThan(standard * 0.9)
+  expect(await computer.session("claude")).toBe(pid)
+  expect(await terminal.evaluate(rows => [...rows.querySelectorAll("span")].every(text =>
+    text.getBoundingClientRect().right <= rows.getBoundingClientRect().right + 1))).toBe(true)
+  await window.screenshot({ path: "artifacts/screens/layout-session-larger.png" })
 })
 
 test("#21 the site's own controls work while the console stays available", async ({ products, start }) => {

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 interface MenuProps {
-  readonly name: string
-  readonly icon: ReactNode
+  readonly label: string
+  readonly trigger: ReactNode
+  /** The side of the button the list lines up with. */
+  readonly side: "start" | "end"
   readonly children: ReactNode
 }
 
 /** A button with a short list below it. A choice, Escape or a click elsewhere closes the list. */
-export function Menu({ name, icon, children }: MenuProps) {
+export function Menu({ label, trigger, side, children }: MenuProps) {
   const [open, setOpen] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
     const dismiss = () => setOpen(false)
@@ -21,7 +23,7 @@ export function Menu({ name, icon, children }: MenuProps) {
       if (event.key !== "Escape") return
       // The same key press must not leave full screen as well.
       event.preventDefault()
-      trigger.current?.focus()
+      button.current?.focus()
       dismiss()
     }
     document.addEventListener("pointerdown", outside)
@@ -36,10 +38,10 @@ export function Menu({ name, icon, children }: MenuProps) {
       window.removeEventListener("blur", dismiss)
     }
   }, [open])
-  return <div className="dropdown" ref={menu}>
-    <button type="button" ref={trigger} title={name} aria-label={name} aria-expanded={open} onClick={() => setOpen(!open)}>{icon}</button>
+  return <div className={`dropdown ${side}`} ref={menu}>
+    <button type="button" ref={button} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>{trigger}</button>
     {open && <div className="popup" onClick={() => {
-      trigger.current?.focus()
+      button.current?.focus()
       setOpen(false)
     }}>{children}</div>}
   </div>

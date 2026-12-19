@@ -20,6 +20,29 @@ export const settingsSchema = z.strictObject({
 })
 export type Settings = z.infer<typeof settingsSchema>
 
+/** An interactive agent in the member's shell. Its terminal has the same id. */
+export const sessionSchema = z.strictObject({
+  id: z.uuid(),
+  profile: profileSchema,
+  /** Missing while the agent runs. */
+  exitCode: z.int().optional(),
+})
+export type Session = z.infer<typeof sessionSchema>
+
+export const terminalSizeSchema = z.strictObject({
+  columns: z.int().min(2).max(1000),
+  rows: z.int().min(1).max(1000),
+})
+export type TerminalSize = z.infer<typeof terminalSizeSchema>
+
+const MAX_INPUT = 1024 * 1024
+export const terminalInputSchema = z.strictObject({ terminal: z.uuid(), data: z.string().min(1).max(MAX_INPUT) })
+export const terminalResizeSchema = z.strictObject({ terminal: z.uuid(), size: terminalSizeSchema })
+export const terminalAcknowledgeSchema = z.strictObject({ terminal: z.uuid(), characters: z.int().min(1) })
+
+/** A link a program printed. Only web pages open. */
+export const linkSchema = z.url({ protocol: /^https?$/ })
+
 export const productIdSchema = z.string().regex(PRODUCT_ID)
 
 export const productSchema = z.strictObject({
@@ -66,6 +89,8 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     supported: z.array(setupActionSchema),
     failure: failureSchema.optional(),
   }),
+  z.strictObject({ type: z.literal("session"), session: sessionSchema }),
+  z.strictObject({ type: z.literal("output"), terminal: z.uuid(), data: z.string() }),
   z.strictObject({ type: z.literal("window"), fullscreen: z.boolean() }),
   z.strictObject({
     type: z.literal("sites"),
@@ -95,6 +120,12 @@ export const CHANNEL = {
   setup: "workbench:setup",
   select: "workbench:select",
   defer: "workbench:defer",
+  start: "workbench:start",
+  cancelStart: "workbench:cancel-start",
+  writeInput: "workbench:write-input",
+  resize: "workbench:resize",
+  acknowledge: "workbench:acknowledge",
+  openLink: "workbench:open-link",
   enlarge: "workbench:enlarge",
   fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
@@ -113,7 +144,17 @@ export const CHANNEL = {
 export interface WorkbenchBridge {
   setup(request: SetupRequest): Promise<Result<Row>>
   select(profile: Profile): Promise<Result<Settings>>
+  /** Also gives up a start that is still being checked. */
   defer(): Promise<Result<Settings>>
+  /** Checks the agent again, then opens it in the member's shell. A session of the same agent is kept. */
+  start(profile: Profile): Promise<Result<Session>>
+  /** Gives up a start that is still being checked. Resolves once nothing starts any more. */
+  cancelStart(): Promise<void>
+  writeInput(terminal: string, data: string): Promise<void>
+  resize(terminal: string, size: TerminalSize): Promise<void>
+  /** Says how much output has been drawn, so a fast program waits for the window. */
+  acknowledge(terminal: string, characters: number): Promise<void>
+  openLink(url: string): Promise<void>
   /** Larger or standard text in the console. */
   enlarge(large: boolean): Promise<Result<Settings>>
   fullscreen(on: boolean): Promise<void>

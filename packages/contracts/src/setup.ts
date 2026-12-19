@@ -69,6 +69,13 @@ export const planSchema = z.strictObject({
 })
 export type Plan = z.infer<typeof planSchema>
 
+/** One of the ways an agent itself offers to sign in. */
+export const signInMethodSchema = z.strictObject({
+  id: z.string().regex(/^[a-z]+$/),
+  label: z.string().min(1),
+})
+export type SignInMethod = z.infer<typeof signInMethodSchema>
+
 export const ROW_STATUS = {
   checking: "checking",
   missing: "missing",
@@ -89,6 +96,10 @@ export const rowSchema = z.strictObject({
   prerequisites: z.array(z.string()),
   progress: z.number().min(0).max(1).optional(),
   plan: planSchema.optional(),
+  /** Present when the member has to choose how to sign in. */
+  signInMethods: z.array(signInMethodSchema).min(2).optional(),
+  /** The terminal in which the agent asks the member something during this step. */
+  terminal: z.uuid().optional(),
 })
 export type Row = z.infer<typeof rowSchema>
 
@@ -107,6 +118,7 @@ export const setupRequestSchema = z.strictObject({
   operationId: z.uuid(),
   action: setupActionSchema,
   planId: z.uuid().optional(),
+  signInMethod: signInMethodSchema.shape.id.optional(),
 })
 export type SetupRequest = z.infer<typeof setupRequestSchema>
 

@@ -1,7 +1,7 @@
 import { z } from "zod"
 
+import type { SignInRequest } from "../agent-adapter.ts"
 import { SetupFailure } from "../failure.ts"
-import type { AgentHost } from "../host.ts"
 import { CodexAppServer } from "./app-server.ts"
 import { findCodex } from "./probe.ts"
 
@@ -19,7 +19,7 @@ const completedNotice = z.object({ success: z.boolean() })
  * Opens OpenAI's own sign-in page. Codex keeps the credentials and replaces an earlier sign-in only on success,
  * so stopping here leaves the profile as it was.
  */
-export async function signInToCodex(host: AgentHost, signal: AbortSignal): Promise<void> {
+export async function signInToCodex({ host, signal }: SignInRequest): Promise<void> {
   const command = await findCodex(host, signal)
   if (!command) throw new SetupFailure("unsupported", "Install Codex before signing in.", "retry")
   await CodexAppServer.use(command, host.version, signal, async server => {

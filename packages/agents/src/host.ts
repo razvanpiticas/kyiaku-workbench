@@ -1,3 +1,5 @@
+import type { Command } from "./process.ts"
+
 export type Environment = Readonly<Record<string, string | undefined>>
 
 /** What the adapters need from the program that runs them. */
@@ -5,6 +7,8 @@ export interface AgentHost {
   /** Environment of the member's own shell. */
   environment(signal: AbortSignal): Promise<Environment>
   fetch(url: string, init: { signal: AbortSignal }): Promise<Response>
+  /** Runs a command in a terminal the member sees and answers. Resolves with its exit code. Aborting closes the terminal. */
+  terminal(id: string, command: Command, signal: AbortSignal): Promise<number>
   /** Opens a provider page in the member's browser. */
   openExternal(url: string): Promise<void>
   /** Empty folder for checks, so no project settings are read. */

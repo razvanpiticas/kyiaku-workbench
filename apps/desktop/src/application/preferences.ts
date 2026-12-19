@@ -45,6 +45,11 @@ export class Preferences {
     return this.#change(settings => settings.setup === "new" ? { ...settings, setup: "deferred" } : settings)
   }
 
+  /** Remembers the agent a session starts with. Setup is finished from then on. */
+  begin(profile: Profile): Promise<Result<Settings>> {
+    return this.#change(settings => ({ ...settings, selected: profile, setup: "continued" }))
+  }
+
   enlarge(large: boolean): Promise<Result<Settings>> {
     return this.#change(settings => settings.large === large ? settings : { ...settings, large })
   }

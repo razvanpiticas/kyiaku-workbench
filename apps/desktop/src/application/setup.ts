@@ -3,7 +3,7 @@ import {
   type Failure, type Profile, type Result, type Row, type RowEvent, type SetupAction, type SetupRequest, type Tool,
 } from "@workbench/contracts"
 
-import { SetupOperations } from "../domain/setup.ts"
+import { SetupOperations, type Admission } from "../domain/setup.ts"
 
 /** One tool on the checklist. Actions missing from `supported` are never offered. */
 export interface SetupTool {
@@ -60,13 +60,7 @@ export class Setup {
       return refusal("unsupported", `${TOOL_LABEL[request.tool]} doesn't support this step here.`, "instructions")
     }
 
-    const admission = this.#operations.admit({
-      operationId: request.operationId,
-      device: this.#deps.device,
-      profile: profileKey(request.profile),
-      tool: request.tool,
-      action: request.action,
-    })
+    const admission = this.#admit(request)
     switch (admission.kind) {
       case "joined":
         return this.#outcomeOf(admission.operationId)
@@ -82,6 +76,17 @@ export class Setup {
         return outcome
       }
     }
+  }
+
+  /** Shows what a check outside setup found. A step that is still running reports its own result. */
+  observe(profile: Profile, row: Row): void {
+    const tool = this.#tools.get(row.tool)
+    if (!tool) throw new Error(`No tool ${row.tool}`)
+    const observed = { profile, tool: row.tool, operationId: crypto.randomUUID(), action: SETUP_ACTION.probe }
+    const request = { ...observed, profile: ownerOf(observed) }
+    if (this.#admit(request).kind !== "started") return
+    this.#operations.release(request.operationId)
+    this.#publish(tool, request, row)
   }
 
   replay(): RowEvent[] {
@@ -103,6 +108,10 @@ export class Setup {
     }
     const latest = this.#latest.get(rowKey(request.profile, request.tool))
     return latest ? { ok: true, value: latest.row } : refusal("stale", "That step already ended.", "retry")
+  }
+
+  #admit({ operationId, profile, tool, action }: SetupRequest): Admission {
+    return this.#operations.admit({ operationId, device: this.#deps.device, profile: profileKey(profile), tool, action })
   }
 
   #outcomeOf(operationId: string): Promise<Result<Row>> {
@@ -192,6 +201,7 @@ function idle(row: Row | undefined, tool: Tool): Row {
     prerequisites: row?.prerequisites ?? [],
     ...(row?.version !== undefined && { version: row.version }),
     ...(row?.accountLabel !== undefined && { accountLabel: row.accountLabel }),
+    ...(row?.signInMethods && { signInMethods: row.signInMethods }),
   }
 }
 

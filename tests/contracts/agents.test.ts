@@ -3,7 +3,7 @@ import { chmod, readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { createAgentTools, type AgentHost } from "@workbench/agents"
+import { createAgents, createProfileTools, type AgentHost } from "@workbench/agents"
 import type { Agent, Row, SetupAction, SetupRequest, Tool } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, describe, test, vi } from "vitest"
 
@@ -16,12 +16,14 @@ let requested: string[]
 /** The checklist gives up on a check after this long. */
 const PROBE_LIMIT_MS = 15_000
 const openExternal = vi.fn<AgentHost["openExternal"]>()
+const terminal = vi.fn<AgentHost["terminal"]>()
 
 beforeEach(async () => {
   computer = await Computer.create()
   routes = await recordedPublishers()
   requested = []
   openExternal.mockReset().mockResolvedValue()
+  terminal.mockReset().mockResolvedValue(0)
 })
 afterEach(() => computer.dispose())
 
@@ -35,6 +37,7 @@ function host(): AgentHost {
       return body ? Promise.resolve(new Response(new Uint8Array(body))) : Promise.reject(new TypeError("no route"))
     },
     openExternal,
+    terminal,
     neutralFolder: computer.home,
     downloadFolder: join(computer.data, "downloads"),
     version: "0.1.0",
@@ -42,14 +45,15 @@ function host(): AgentHost {
 }
 
 function adapter(tool: Tool, agentHost = host()) {
-  const found = createAgentTools(agentHost).find(candidate => candidate.tool === tool)
+  const found = [...createAgents(agentHost), ...createProfileTools(agentHost)].find(candidate => candidate.tool === tool)
   if (!found) throw new Error(`No adapter for ${tool}`)
   const rows: Row[] = []
-  const run = (action: SetupAction, options: { agent?: Agent, planId?: string, signal?: AbortSignal } = {}) => {
+  const run = (action: SetupAction, options: { agent?: Agent, planId?: string, signInMethod?: string, signal?: AbortSignal } = {}) => {
     const request: SetupRequest = {
       profile: { agent: options.agent ?? "claude-code", profileId: "default" },
       tool, action, operationId: crypto.randomUUID(),
       ...(options.planId !== undefined && { planId: options.planId }),
+      ...(options.signInMethod !== undefined && { signInMethod: options.signInMethod }),
     }
     return found.run(request, options.signal ?? new AbortController().signal, row => rows.push(row))
   }
@@ -66,6 +70,12 @@ async function denyWriting(folder: string): Promise<() => Promise<void>> {
   const everyone = "*S-1-1-0"
   await icacls("/deny", `${everyone}:(WD,AD)`)
   return () => icacls("/remove:d", everyone)
+}
+
+async function launch(tool: Agent, report: (row: Row) => void = () => undefined) {
+  const found = createAgents(host()).find(candidate => candidate.tool === tool)
+  if (!found) throw new Error(`No adapter for ${tool}`)
+  return found.launch(new AbortController().signal, report)
 }
 
 async function previewed(tool: Tool, agentHost = host()) {
@@ -85,12 +95,34 @@ describe.each([
 
   test("is installed but not ready while signed out", async () => {
     await computer.install(command, { version })
-    expect(await adapter(tool).run("probe")).toEqual({ ok: true, value: { tool, status: "installed", version, prerequisites } })
+    const methods = tool === "claude-code" ? { signInMethods: expect.arrayContaining([{ id: "claudeai", label: "Claude subscription" }]) } : {}
+    expect(await adapter(tool).run("probe")).toEqual({ ok: true, value: { tool, status: "installed", version, prerequisites, ...methods } })
   })
 
   test("is ready with its own account once signed in", async () => {
     await computer.install(command, { version, signedIn: true })
     expect(await adapter(tool).run("probe")).toMatchObject({ ok: true, value: { status: "ready", version, accountLabel: "member@example.test" } })
+  })
+
+  test("starts only when it is installed and signed in at that moment", async () => {
+    expect(await launch(tool)).toMatchObject({ ok: false, error: { code: "unsupported", recovery: "review" } })
+    await computer.install(command, { version })
+    const rows: Row[] = []
+    expect(await launch(tool, row => rows.push(row))).toMatchObject({ ok: false, error: { code: "denied", recovery: "signIn" } })
+    // The refusal comes with the state it rests on.
+    expect(rows).toMatchObject([{ tool, status: "installed", version }])
+    await computer.install(command, { version, signedIn: true })
+    const started = await launch(tool)
+    expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command), args: tool === "codex" ? ["--no-daemon"] : [] } })
+    // The session gets the profile that was checked.
+    expect(started.ok && started.value.env).toEqual({ ...computer.env })
+  })
+
+  test("signing in again is skipped when the member already did it elsewhere", async () => {
+    await computer.install(command, { version, signedIn: true })
+    expect(await adapter(tool).run("signIn")).toMatchObject({ ok: true, value: { status: "ready" } })
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(terminal).not.toHaveBeenCalled()
   })
 
   test("a plan names the verified publisher, system and changes, and changes nothing", async () => {
@@ -202,6 +234,33 @@ describe("Codex sign-in", () => {
     openExternal.mockImplementation(() => { controller.abort(); return Promise.resolve() })
     await expect(adapter("codex").run("signIn", { signal: controller.signal })).rejects.toThrow()
     expect(await computer.calls("codex")).toContain("codex app-server account/login/cancel")
+  })
+})
+
+describe("Claude Code sign-in", () => {
+  test.each([["claudeai", "--claudeai"], ["console", "--console"], ["sso", "--sso"]])("%s runs Claude Code's own command in a terminal and ends ready", async (signInMethod, flag) => {
+    await computer.install("claude", { version: CLAUDE_VERSION })
+    terminal.mockImplementation(async () => {
+      await computer.finishSignIn("claude")
+      return 0
+    })
+    const { run, rows } = adapter("claude-code")
+    expect(await run("signIn", { signInMethod })).toMatchObject({ ok: true, value: { status: "ready" } })
+    expect(terminal).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ args: ["auth", "login", flag] }), expect.any(AbortSignal))
+    // The row shows that terminal only while it is open.
+    expect(rows.map(row => row.terminal)).toEqual([terminal.mock.calls[0]?.[0], undefined])
+  })
+
+  test("the account decides, not the exit code", async () => {
+    await computer.install("claude", { version: CLAUDE_VERSION })
+    expect(await adapter("claude-code").run("signIn", { signInMethod: "claudeai" }))
+      .toMatchObject({ ok: false, error: { code: "denied", reason: "The sign-in to Claude Code wasn't completed.", recovery: "signIn" } })
+  })
+
+  test("an unknown way to sign in runs nothing", async () => {
+    await computer.install("claude", { version: CLAUDE_VERSION })
+    await expect(adapter("claude-code").run("signIn", { signInMethod: "other" })).rejects.toThrow("no sign-in called other")
+    expect(terminal).not.toHaveBeenCalled()
   })
 })
 

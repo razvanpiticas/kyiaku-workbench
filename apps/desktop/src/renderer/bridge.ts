@@ -1,5 +1,7 @@
-import { TOOL, type DeviceEvent, type HostEvent, type Product, type RowEvent, type Settings, type Site, type Tool, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type DeviceEvent, type HostEvent, type Product, type RowEvent, type Session, type Settings, type Site, type Tool, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
+
+import { terminalViews } from "./terminal-views.ts"
 
 declare global {
   interface Window {
@@ -13,6 +15,7 @@ interface WorkbenchState {
   readonly settings: Settings | undefined
   readonly fullscreen: boolean
   readonly rows: ReadonlyMap<string, RowEvent>
+  readonly session: Session | undefined
   /** The background helper on this computer. */
   readonly device: DeviceEvent | undefined
   readonly sites: readonly Site[]
@@ -27,6 +30,7 @@ const INITIAL: WorkbenchState = {
   settings: undefined,
   fullscreen: false,
   rows: new Map(),
+  session: undefined,
   device: undefined,
   sites: [],
   activeSite: undefined,
@@ -36,7 +40,10 @@ const INITIAL: WorkbenchState = {
 /** Mirrors the host's state. The window never decides what is installed or connected. */
 export function useWorkbench(): WorkbenchState {
   const [state, receive] = useReducer(reduce, INITIAL)
-  useEffect(() => window.workbench.subscribe(receive), [])
+  useEffect(() => window.workbench.subscribe(event => {
+    terminalViews.receive(event)
+    receive(event)
+  }), [])
   return state
 }
 
@@ -55,6 +62,10 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, fullscreen: event.fullscreen }
     case "row":
       return { ...state, rows: new Map(state.rows).set(rowKey(event.row.tool, event.profile.agent), event) }
+    case "session":
+      return { ...state, session: event.session }
+    case "output":
+      return state
     case "device":
       return { ...state, device: event }
     case "sites":

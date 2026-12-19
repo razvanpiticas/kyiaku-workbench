@@ -6,6 +6,7 @@ import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
+import { useStarting } from "./start.ts"
 import { Workspace } from "./workspace.tsx"
 
 type Screen = "workspace" | "routines" | "tools"
@@ -13,7 +14,12 @@ type Screen = "workspace" | "routines" | "tools"
 export function App() {
   const state = useWorkbench()
   const [screen, setScreen] = useState<Screen>("workspace")
-  const { settings, fullscreen } = state
+  const starting = useStarting(() => setScreen("workspace"))
+  const show = (next: Screen) => {
+    starting.dismiss()
+    setScreen(next)
+  }
+  const { settings, session, fullscreen } = state
   useEffect(() => {
     if (!fullscreen) return
     // An open menu or review takes the key first. The host listens for it while a website has the keyboard.
@@ -33,15 +39,17 @@ export function App() {
     profile={profile}
     rows={state.rows}
     sites={state.sites}
-    leave={() => setScreen("workspace")}
+    session={session}
+    starting={starting}
+    leave={() => show("workspace")}
   />
   return <div id="workbench" className={settings.large ? "larger" : undefined}>
     <header className="titlebar">
       <div className="brand"><img alt="" src={kyiaku} /><strong>Workbench</strong></div>
       {!first && <nav aria-label="Workbench">
-        <NavButton label="Workspace" icon={<Columns2 />} current={screen === "workspace"} choose={() => setScreen("workspace")} />
-        <NavButton label="Routines" icon={<History />} current={screen === "routines"} choose={() => setScreen("routines")} />
-        <NavButton label="Settings" icon={<SettingsIcon />} current={screen === "tools"} choose={() => setScreen("tools")} />
+        <NavButton label="Workspace" icon={<Columns2 />} current={screen === "workspace"} choose={() => show("workspace")} />
+        <NavButton label="Routines" icon={<History />} current={screen === "routines"} choose={() => show("routines")} />
+        <NavButton label="Settings" icon={<SettingsIcon />} current={screen === "tools"} choose={() => show("tools")} />
       </nav>}
       <div className="grow" />
       <FullscreenButton on={fullscreen} />
@@ -52,7 +60,9 @@ export function App() {
       active={state.activeSite}
       unsaved={state.unsavedSites}
       settings={settings}
-      chooseAgent={() => setScreen("tools")}
+      session={session}
+      starting={starting}
+      openTools={() => show("tools")}
     />}
   </div>
 }

@@ -22,7 +22,7 @@ The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md)
 
 ## Test Structure
 
-Real publisher downloads and installations run only in the container. It also runs the end-to-end tests on Linux and reads every supported shell:
+Real publisher downloads and installations run only in the container. It also runs the end-to-end tests on Linux, reads every supported shell and opens sessions with the real agents:
 
 ```sh
 docker build -t workbench-linux -f tests/native/linux/Dockerfile .
@@ -46,7 +46,7 @@ They need Microsoft Edge, which plays the member's own browser with an empty pro
 - `servePublishers` in `tests/e2e/workbench.ts` answers requests inside one Electron session. An address without an answer fails like a lost connection. End-to-end tests start the app with a dead proxy, so none of them reaches a live site.
 - `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `member`, `agent`, `broken`, `routines` and `brokenTool` fields choose what the product answers. Its agent server speaks an older version of the protocol than the live ones, so `packages/products/src/routines.test.ts` covers the newer answers. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. The `products` fixture connects it to the app and can cut the connection.
 - `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
-- `tests/fixtures/fake-agent.mjs` stands in for the agent commands and records every call. `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: slow, silent or missing `app-server`, and a background program that holds the output.
+- `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: slow, silent or missing `app-server`, and a background program that holds the output.
 
 ## Fixtures and Factories
 
@@ -58,6 +58,7 @@ They need Microsoft Edge, which plays the member's own browser with an empty pro
 - A revoked membership and a refused agent are proven only with `ProductRealm`. The test logins can't lose their access. The live test replaces Mentat's membership answer to prove that the real site then asks for a new sign-in.
 - Error pages are proven only with `ProductRealm`.
 - The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
+- A completed provider sign-in has never run, because no test account exists. The container opens real sessions with a token and a key that were never tried.
 - macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent is checked.
 - No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.
 - Real routines of both products are read by the live test. A row that is on comes only from a message the test sends, because nothing can choose a computer yet.
@@ -69,6 +70,9 @@ Windows native tests read and press real windows through `tests/native/window.ps
 
 ## Common Patterns
 
+- Never run an installed agent from a test, even with an isolated profile. Claude Code updates the program it was started from, and stopping it in the middle leaves the member without the command. Copy the program and set `DISABLE_AUTOUPDATER=1`.
+- Never press Enter in a new Codex session on Windows. Its first question starts a setup that needs an administrator.
+- Read a terminal with `screen` in `tests/e2e/workbench.ts`. Find a point in it with `pointAt`, because a layer above the text takes the mouse.
 - Chromium keeps its own files in the home folder on Linux. To prove that nothing was installed, use `installedByPublishers()` of `Computer`.
 - A silent Windows uninstall returns code 0 before anything is removed, because the uninstaller continues as a copy of itself. Use `removeSilently` in `tests/native/windows.ts`, which waits for the result.
 - Playwright keeps its pages focused, so `blur` never fires in a test. After Workbench refuses a navigation, Playwright waits for it forever. Press the control with `evaluate`.

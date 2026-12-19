@@ -14,10 +14,11 @@ $TESTS --project=native install.linux --grep @package
 apt-get update -qq
 apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb > /dev/null
 as_member --project=native install.linux --grep @clean
-# The built app needs the libraries the package brought.
-as_member --project=e2e
+# The built app needs the libraries the package brought, and OpenAI's installer needs curl.
 apt-get install -y -qq curl > /dev/null
+as_member --project=e2e
 as_member --project=native install.linux --grep @publishers
+as_member --project=native install.linux --grep @sessions
 # dex runs a desktop's autostart entries the way a sign-in does. The helper it leaves is there for the removal.
 apt-get install -y -qq --no-install-recommends dex > /dev/null
 as_member --project=native presence.linux

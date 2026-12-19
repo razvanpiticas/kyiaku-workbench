@@ -32,6 +32,13 @@ test("choices made before the first one is saved are all kept", async () => {
   expect(preferences.current).toEqual(store.written.at(-1))
 })
 
+test("starting an agent remembers it and finishes setup", async () => {
+  const preferences = await Preferences.load(slowStore(), { publish: vi.fn(), failed: vi.fn() })
+  const profile = { agent: "codex", profileId: "default" } as const
+  expect(await preferences.begin(profile)).toEqual({ ok: true, value: { ...NEW, setup: "continued", selected: profile } })
+  expect(await preferences.defer()).toMatchObject({ value: { setup: "continued" } })
+})
+
 test("a choice that couldn't be saved fails alone", async () => {
   const store = slowStore()
   const publish = vi.fn()

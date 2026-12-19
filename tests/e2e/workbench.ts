@@ -105,6 +105,20 @@ export async function pressTwice(window: Page, button: Locator): Promise<void> {
   await window.mouse.click(...at)
 }
 
+/** What a terminal shows, without the parts that scrolled away. */
+export function screen(window: Page, name: string) {
+  return window.getByRole("region", { name }).locator(".xterm-rows")
+}
+
+/** A terminal draws its text below a layer that takes the mouse. */
+export async function pointAt(window: Page, text: Locator): Promise<{ x: number, y: number }> {
+  const box = await text.boundingBox()
+  if (!box) throw new Error("The text isn't visible")
+  const point = { x: box.x + 5, y: box.y + box.height / 2 }
+  await window.mouse.move(point.x, point.y)
+  return point
+}
+
 /** Closes the window the way a member does, which also ends the program. */
 export async function closeWindow(app: ElectronApplication): Promise<void> {
   // The program may be gone before it could answer, so the window closes a moment later.

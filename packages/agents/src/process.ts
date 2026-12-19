@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process"
 
+import { readVariable } from "./executable.ts"
 import type { Environment } from "./host.ts"
 
 const MAX_OUTPUT = 1024 * 1024
@@ -16,6 +17,9 @@ export interface Command {
   readonly env: Environment
   readonly cwd: string
 }
+
+/** Where an agent is and how it runs, before it is asked anything. */
+export type AgentCommand = Omit<Command, "args">
 
 export interface Completed {
   readonly code: number
@@ -48,16 +52,20 @@ function launch(command: Command): ChildProcess {
   if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(command.file)) {
     return spawn(command.file, [...command.args], { ...options, argv0: command.argv0 })
   }
-  // npm installs agents as .cmd files, which only cmd.exe can start.
-  for (const arg of command.args) {
-    if (!SHIM_ARGUMENT.test(arg)) throw new Error(`Unsafe argument for ${command.file}`)
+  const { file, args } = windowsShell(command)
+  return spawn(file, [args], { ...options, windowsVerbatimArguments: true })
+}
+
+/** How cmd.exe starts a program. npm installs agents as .cmd files, which nothing else can start. */
+export function windowsShell({ file, args, env }: Command): { readonly file: string, readonly args: string } {
+  for (const arg of args) {
+    if (!SHIM_ARGUMENT.test(arg)) throw new Error(`Unsafe argument for ${file}`)
   }
-  if (command.file.includes("\"") || command.file.includes("%")) throw new Error("Unsafe command path")
-  const shell = command.env["ComSpec"] ?? command.env["COMSPEC"] ?? "cmd.exe"
-  return spawn(shell, ["/d", "/s", "/c", `""${command.file}" ${command.args.join(" ")}"`], {
-    ...options,
-    windowsVerbatimArguments: true,
-  })
+  if (file.includes("\"") || file.includes("%")) throw new Error("Unsafe command path")
+  return {
+    file: readVariable(env, "ComSpec") ?? "cmd.exe",
+    args: `/d /s /c "${[`"${file}"`, ...args].join(" ")}"`,
+  }
 }
 
 /** Ends only the tree this process started. */

@@ -4,30 +4,52 @@ import { basename } from "node:path"
 
 import { run, SetupFailure, type Environment } from "@workbench/agents"
 
-/** The variables an agent's location and profile depend on. */
-const READ = ["PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CODEX_INSTALL_DIR"] as const
+/** Prints every variable between two markers, because a profile may print its own text and values may hold line breaks. */
+const PRINT_VARIABLES = "BEGIN { for (name in ENVIRON) printf \\\"%s%s=%s\\\", marker, name, ENVIRON[name]; printf \\\"%s\\\", marker }"
+
+/** A login bash reads no .bashrc, but a terminal on Linux opens a bash that does. */
+const READ_BASHRC = "[ -r ~/.bashrc ] && . ~/.bashrc"
+
+export function memberShell(): string {
+  return process.env["SHELL"] || userInfo().shell || "/bin/sh"
+}
 
 /**
  * Reads the environment the member's own shell would give an agent. A desktop program on macOS and Linux
  * starts without the shell's profile, so the shell is asked. Windows gives every program the same variables.
  * Shells differ in their login option and in how they treat unset variables. All of them take a leading dash in
  * their own name for a login, and start /bin/sh, which then holds exactly what an agent would.
+ * A .bashrc may end bash or replace it with another shell, so bash answers once before it as well.
  */
 export async function shellEnvironment(cwd: string, signal: AbortSignal): Promise<Environment> {
   if (process.platform === "win32") return process.env
-  const shell = process.env["SHELL"] || userInfo().shell || "/bin/sh"
-  const marker = randomUUID()
-  const format = READ.map(() => `\\n${marker}%s`).join("")
-  const script = `/bin/sh -c 'printf "${format}\\n" ${READ.map(name => `"$${name}"`).join(" ")}'`
-  const command = { file: shell, argv0: `-${basename(shell)}`, args: ["-ic", script], env: process.env, cwd }
+  const shell = memberShell()
+  const name = basename(shell)
+  const login = randomUUID()
+  const terminal = randomUUID()
+  const script = name === "bash" ? [print(login), READ_BASHRC, print(terminal)].join("; ") : print(login)
+  const command = { file: shell, argv0: `-${name}`, args: ["-ic", script], env: process.env, cwd }
   const { stdout } = await run(command, signal).catch(() => {
     signal.throwIfAborted()
     throw unreadable(shell)
   })
-  const values = stdout.split("\n").filter(line => line.startsWith(marker)).map(line => line.slice(marker.length))
-  if (values.length !== READ.length) throw unreadable(shell)
-  const read = READ.flatMap((name, index) => values[index] ? [[name, values[index]]] : [])
-  return { ...process.env, ...Object.fromEntries(read) }
+  const variables = [terminal, login].map(marker => stdout.split(marker).slice(1, -1)).find(({ length }) => length > 0)
+  if (!variables) throw unreadable(shell)
+  return Object.fromEntries(variables.map(variable => {
+    const end = variable.indexOf("=")
+    return [variable.slice(0, end), variable.slice(end + 1)]
+  }))
+}
+
+function print(marker: string): string {
+  return `/bin/sh -c 'awk -v marker=${marker} "${PRINT_VARIABLES}"'`
+}
+
+/** Writes one word so that every supported shell reads it unchanged. */
+export function shellQuoted(word: string): string {
+  // fish reads a backslash inside quotes as its own, and tcsh reads an exclamation mark.
+  if (/[\\!\n]/.test(word)) throw new Error("Unsafe command path")
+  return `'${word.replaceAll("'", "'\\''")}'`
 }
 
 function unreadable(shell: string): SetupFailure {

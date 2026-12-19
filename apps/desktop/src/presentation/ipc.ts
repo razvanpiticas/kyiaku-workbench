@@ -1,5 +1,6 @@
 import {
-  boundsSchema, CHANNEL, deviceActionSchema, productIdSchema, profileSchema, setupRequestSchema, toolSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, productIdSchema, profileSchema, setupRequestSchema,
+  terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
   type HostEvent, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
@@ -8,7 +9,9 @@ import { z } from "zod"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
+import type { Session } from "../application/session.ts"
 import type { Setup } from "../application/setup.ts"
+import type { Terminals } from "../application/terminals.ts"
 
 interface IpcDependencies {
   readonly window: BrowserWindow
@@ -18,14 +21,17 @@ interface IpcDependencies {
   readonly preferences: Preferences
   readonly presence: Presence
   readonly realms: RealmAccess
+  readonly session: Session
+  readonly terminals: Terminals
   readonly openInstructions: (tool: Tool) => Promise<void>
+  readonly openLink: (url: string) => Promise<void>
   /** Opens a product in the member's own browser. */
   readonly browse: (product: string) => Promise<void>
 }
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms } = deps
+  const { window, setup, preferences, presence, realms, session, terminals } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -38,7 +44,17 @@ export function registerIpc(deps: IpcDependencies): void {
 
   handle(CHANNEL.setup, setupRequestSchema, request => setup.run(request))
   handle(CHANNEL.select, profileSchema, profile => preferences.select(profile))
-  handle(CHANNEL.defer, nothing, () => preferences.defer())
+  handle(CHANNEL.defer, nothing, async () => {
+    // Whoever postpones setup wants no agent, not even one that is about to start.
+    await session.cancelStart()
+    return preferences.defer()
+  })
+  handle(CHANNEL.start, profileSchema, profile => session.start(profile))
+  handle(CHANNEL.cancelStart, nothing, () => session.cancelStart())
+  handle(CHANNEL.writeInput, terminalInputSchema, ({ terminal, data }) => terminals.write(terminal, data))
+  handle(CHANNEL.resize, terminalResizeSchema, ({ terminal, size }) => terminals.resize(terminal, size))
+  handle(CHANNEL.acknowledge, terminalAcknowledgeSchema, ({ terminal, characters }) => terminals.acknowledge(terminal, characters))
+  handle(CHANNEL.openLink, linkSchema, url => deps.openLink(url))
   handle(CHANNEL.enlarge, z.boolean(), large => preferences.enlarge(large))
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
@@ -54,6 +70,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
+    if (session.latest) send({ type: "session", session: session.latest })
     send(presence.state)
     send({ type: "sites", ...realms.state })
   })
