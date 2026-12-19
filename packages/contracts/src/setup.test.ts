@@ -15,6 +15,10 @@ test.each([
   [row("codex", "cancelled"), "install"],
   [row("codex", "cancelled", "1.0.0"), "signIn"],
   [row("treg", "failed"), "connect"],
+  [row("mentat", "cancelled"), "connect"],
+  // The account name is there only while the access is.
+  [{ ...row("mentat", "cancelled"), accountLabel: "member@example.test" }, "test"],
+  [row("fuseki", "ready"), "test"],
 ])("%o needs %s next", (current, next) => {
   expect(nextAction(current)).toBe(next)
 })

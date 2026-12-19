@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs"
-import { mkdir, readdir, rename, rmdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_VERSION, recordedPublishers, replace } from "../fixtures/publishers.ts"
-import { expect, leave, recordBrowser, row, servePublishers, test } from "./workbench.ts"
+import { expect, leave, pressTwice, recordBrowser, row, servePublishers, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 
@@ -119,6 +119,28 @@ test("#5 and #6 one download runs, survives leaving the page and stops on Cancel
   expect(await readdir(join(computer.data, "downloads"))).toEqual([])
   expect(computer.installedByPublishers()).toEqual([])
   await window.screenshot({ path: shot("cancelled") })
+})
+
+test("#5 pressing a step twice starts it once, and pressing Cancel twice doesn't start it again", async ({ computer, start }) => {
+  await computer.install("codex", { version: CODEX_VERSION })
+  const { app, window } = await start()
+  const opened = await recordBrowser(app)
+  const codex = row(window, "codex")
+  await pressTwice(window, codex.getByRole("button", { name: "Sign in" }))
+  await expect.poll(opened).toHaveLength(1)
+  await expect(codex).toContainText("Signing in…")
+  await window.screenshot({ path: shot("signing-in") })
+  await pressTwice(window, codex.getByRole("button", { name: "Cancel" }))
+  await expect(codex).toContainText(/Cancelled.*Sign in/)
+
+  // The keyboard stays on the step, so a second Enter reaches nothing else.
+  await codex.getByRole("button", { name: "Sign in" }).focus()
+  await window.keyboard.press("Enter")
+  await expect(codex).toContainText("Signing in…")
+  await window.keyboard.press("Enter")
+  await expect.poll(opened).toHaveLength(2)
+  await expect(codex).toContainText("Signing in…")
+  expect((await computer.calls("codex")).filter(call => call.endsWith("account/login/start"))).toHaveLength(2)
 })
 
 test("#6 cancelling a sign-in keeps the agent and offers Sign in again", async ({ computer, start }) => {
@@ -254,12 +276,8 @@ test("setup works from the keyboard at every width", async ({ start }) => {
 
 test("#11 a choice that can't be saved says so, and works once it can be", async ({ computer, start }) => {
   const { window } = await start()
-  const settings = join(computer.data, "settings.json")
-  const aside = join(computer.data, "aside.json")
   await expect(window.getByRole("heading", { name: "Set up your workspace" })).toBeVisible()
-  // A folder in its place refuses the file on every system.
-  await rename(settings, aside)
-  await mkdir(settings)
+  const unlockSettings = await computer.lockSettings()
 
   const alert = window.getByRole("alert")
   await window.getByRole("button", { name: "Set up later" }).click()
@@ -274,8 +292,7 @@ test("#11 a choice that can't be saved says so, and works once it can be", async
   await window.screenshot({ path: shot("agent-not-saved") })
   expect((await readdir(computer.data)).filter(file => file.endsWith(".next"))).toEqual([])
 
-  await rmdir(settings)
-  await rename(aside, settings)
+  await unlockSettings()
   await window.getByRole("button", { name: "Set up later" }).click()
   await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })

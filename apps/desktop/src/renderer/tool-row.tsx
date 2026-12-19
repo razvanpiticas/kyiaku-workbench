@@ -1,4 +1,4 @@
-import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
+import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Failure, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
 import { useEffect, useRef } from "react"
 
 interface ToolRowProps {
@@ -8,6 +8,8 @@ interface ToolRowProps {
   readonly act: (action: SetupAction, planId?: string) => void
   readonly cancel: (event: RowEvent) => void
   readonly dismiss: () => void
+  /** Present while the product's site must be signed in to first. */
+  readonly signIn?: (() => void) | undefined
 }
 
 type Next = NonNullable<ReturnType<typeof nextAction>>
@@ -35,6 +37,20 @@ const WORKING_LABEL: Readonly<Partial<Record<SetupAction, string>>> = {
   [SETUP_ACTION.test]: "Testing…",
 }
 
+/** The step that a running action belongs to. */
+const STEP: Readonly<Partial<Record<SetupAction, Next>>> = {
+  [SETUP_ACTION.preview]: "install",
+  [SETUP_ACTION.install]: "install",
+  [SETUP_ACTION.signIn]: "signIn",
+  [SETUP_ACTION.connect]: "connect",
+  [SETUP_ACTION.test]: "test",
+}
+
+/** The product itself refused this pair. Connecting again, perhaps with another account, is the way on. */
+function isAccessDenied(failure: Failure | undefined): boolean {
+  return failure?.code === "denied" && failure.recovery === "connect"
+}
+
 export function statusText({ row, action, failure }: RowEvent): string {
   switch (row.status) {
     case ROW_STATUS.checking: return "Checking…"
@@ -47,11 +63,20 @@ export function statusText({ row, action, failure }: RowEvent): string {
     case ROW_STATUS.disconnected: return "Disconnected"
     case ROW_STATUS.ready: return "Ready"
     case ROW_STATUS.cancelled: return "Cancelled"
-    case ROW_STATUS.failed: return failure?.reason ?? "Failed"
+    case ROW_STATUS.failed: {
+      if (!failure) return "Failed"
+      return isAccessDenied(failure) ? `Access denied. ${failure.reason}` : failure.reason
+    }
   }
 }
 
-export function ToolRow({ tool, event, reviewing, act, cancel, dismiss }: ToolRowProps) {
+/** The row's own short state. The reason of a failure stands below it. */
+function stateText(event: RowEvent): string {
+  if (event.row.status !== ROW_STATUS.failed) return statusText(event)
+  return isAccessDenied(event.failure) ? "Access denied" : "Not finished"
+}
+
+export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }: ToolRowProps) {
   const action = useRef<HTMLButtonElement>(null)
   const close = () => {
     dismiss()
@@ -64,8 +89,8 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss }: ToolRo
   return <li className="row" data-tool={tool} data-status={row.status}>
     <strong>{TOOL_LABEL[tool]}</strong>
     <span className="detail">{detail}</span>
-    <span className="state">{row.status === ROW_STATUS.failed ? "Not finished" : statusText(event)}</span>
-    <span className="action"><RowAction event={event} act={act} cancel={cancel} button={action} /></span>
+    <span className="state">{stateText(event)}</span>
+    <span className="action"><RowAction event={event} act={act} cancel={cancel} signIn={signIn} button={action} /></span>
     {row.prerequisites.length > 0 && <p className="needs">Needs {row.prerequisites.join(" · ")}</p>}
     {row.status === ROW_STATUS.working && <progress aria-label={`${TOOL_LABEL[tool]} progress`} max={1} value={row.progress} />}
     {row.status === ROW_STATUS.failed && failure && <p className="failure" role="alert">{failure.reason}</p>}
@@ -77,21 +102,40 @@ interface RowActionProps {
   readonly event: RowEvent
   readonly act: (action: SetupAction) => void
   readonly cancel: (event: RowEvent) => void
+  readonly signIn: (() => void) | undefined
   readonly button: React.RefObject<HTMLButtonElement | null>
 }
 
-function RowAction({ event, act, cancel, button }: RowActionProps) {
+/** Cancel stands beside the pressed button, which keeps its place and the keyboard. A second press can't reach Cancel. */
+function RowAction({ cancel, ...step }: RowActionProps) {
+  const { event } = step
+  return <>
+    {event.row.status === ROW_STATUS.working && <button type="button" className="outlined" onClick={() => cancel(event)}>Cancel</button>}
+    <StepButton {...step} />
+  </>
+}
+
+function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel">) {
   const { row, action, supported, failure } = event
-  if (row.status === ROW_STATUS.working) return <button type="button" className="outlined" onClick={() => cancel(event)}>Cancel</button>
+  if (row.status === ROW_STATUS.working) {
+    const step = STEP[action]
+    return step ? <button type="button" className="outlined" ref={button} aria-disabled="true">{NEXT_LABEL[step]}</button> : null
+  }
   if (row.status === ROW_STATUS.failed && failure) {
     if (failure.recovery === "instructions") {
       return <button type="button" className="outlined" onClick={() => void window.workbench.instructions(row.tool)}>Publisher setup instructions</button>
+    }
+    if (failure.recovery === "connect") {
+      return <button type="button" className="outlined" ref={button} onClick={() => act(SETUP_ACTION.connect)}>Reconnect</button>
     }
     const repeat = action === SETUP_ACTION.install ? SETUP_ACTION.preview : action
     return <button type="button" className="outlined" ref={button} onClick={() => act(repeat)}>Retry</button>
   }
   const next = nextAction(row)
   if (!next) return null
+  if (next === "connect" && signIn) {
+    return <button type="button" className="outlined" ref={button} onClick={signIn}>Sign in to {TOOL_LABEL[row.tool]}</button>
+  }
   const request = NEXT_REQUEST[next]
   // The row still names the next step when this version can't do it, but offers nothing to press.
   if (!request || !supported.includes(request)) return <span className="next">{NEXT_LABEL[next]}</span>
@@ -114,7 +158,11 @@ function InstallReview({ tool, plan, install, close }: InstallReviewProps) {
     ref={panel}
     tabIndex={-1}
     aria-labelledby={title}
-    onKeyDown={event => event.key === "Escape" && close()}
+    onKeyDown={event => {
+      if (event.key !== "Escape") return
+      event.preventDefault()
+      close()
+    }}
   >
     <h3 id={title}>Install {TOOL_LABEL[tool]}</h3>
     <dl>

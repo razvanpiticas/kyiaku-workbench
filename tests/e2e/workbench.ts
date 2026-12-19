@@ -1,11 +1,15 @@
 import { join } from "node:path"
 
-import { _electron, test as base, type ElectronApplication, type Page } from "@playwright/test"
+import { _electron, test as base, type ElectronApplication, type Locator, type Page } from "@playwright/test"
 
 import { Computer } from "../fixtures/computer.ts"
+import { ProductRealm, RealmServer } from "../fixtures/product-realm.ts"
 import type { Routes } from "../fixtures/publishers.ts"
 
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
+
+/** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
+const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
 
 export interface Workbench {
   readonly app: ElectronApplication
@@ -14,33 +18,91 @@ export interface Workbench {
 
 interface Fixtures {
   readonly computer: Computer
+  /** True only for tests of the live products. */
+  readonly network: boolean
   /** Starts the app, with other variables for this start if the test names some. */
   readonly start: (env?: Readonly<Record<string, string>>) => Promise<Workbench>
+  readonly products: Products
 }
+
+/** The fake products. They keep their state while the app restarts. */
+export interface Products {
+  readonly mentat: ProductRealm
+  readonly fuseki: ProductRealm
+  readonly benevox: ProductRealm
+  readonly server: RealmServer
+  /** Sends the app's requests for one product's site to its fake, until `cut` ends the connection. */
+  serve(app: ElectronApplication, ...ids: ProductId[]): Promise<void>
+  cut(app: ElectronApplication, id: ProductId): Promise<void>
+  /** Sends the app's requests for agent access to the fakes. */
+  serveAgents(app: ElectronApplication): Promise<void>
+}
+
+type ProductId = "mentat" | "fuseki" | "benevox"
 
 /** Starts the built app as a separate member. Every app and folder a test opened is gone afterwards. */
 export const test = base.extend<Fixtures>({
+  network: [false, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
   computer: async ({}, use) => {
     const computer = await Computer.create()
     await use(computer)
     await computer.dispose()
   },
-  start: async ({ computer }, use) => {
+  start: async ({ computer, network }, use) => {
     const running: ElectronApplication[] = []
     await use(async env => {
-      const app = await _electron.launch({ args: [DESKTOP, `--user-data-dir=${computer.data}`], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })
     for (const app of running) await app.close()
   },
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
+  products: async ({}, use) => {
+    const realms = { mentat: new ProductRealm("mentat"), fuseki: new ProductRealm("fuseki"), benevox: new ProductRealm("benevox") }
+    const server = await RealmServer.start(Object.values(realms))
+    await use({
+      ...realms,
+      server,
+      serve: async (app, ...ids) => {
+        for (const id of ids) await connect(app, `persist:${id}`, server.address)
+      },
+      cut: (app, id) => connect(app, `persist:${id}`, null),
+      serveAgents: app => connect(app, "agent-access", server.address),
+    })
+    server.stop()
+  },
 })
+
+/** Answers a partition's requests from a local server in place of the network. Without one every request fails to connect. */
+async function connect(app: ElectronApplication, partition: string, server: string | null): Promise<void> {
+  await app.evaluate(({ session }, [name, address]) => {
+    const { protocol } = session.fromPartition(name)
+    if (protocol.isProtocolHandled("https")) protocol.unhandle("https")
+    protocol.handle("https", async request => {
+      if (address === null) return Response.error()
+      const body = request.method === "GET" ? undefined : await request.text()
+      const headers: Record<string, string> = { "x-address": request.url }
+      return fetch(address, { method: request.method, headers, redirect: "manual", signal: request.signal, ...(body !== undefined && { body }) })
+    })
+  }, [partition, server] as const)
+}
 
 export { expect } from "@playwright/test"
 
 export function row(window: Page, tool: string) {
   return window.locator(`[data-tool="${tool}"]`)
+}
+
+/** Two clicks on the same spot, as fast as a hand does them, whatever is there by then. */
+export async function pressTwice(window: Page, button: Locator): Promise<void> {
+  const place = await button.boundingBox()
+  if (!place) throw new Error("The button isn't on the screen")
+  const at = [place.x + place.width / 2, place.y + place.height / 2] as const
+  await window.mouse.click(...at)
+  await window.waitForTimeout(120)
+  await window.mouse.click(...at)
 }
 
 /** Closes the window the way a member does, which also ends the program. */
@@ -87,13 +149,33 @@ export async function servePublishers(app: ElectronApplication, routes: Routes, 
   }, answers)
 }
 
-/** Serves one plain page for a product instead of its live site, or cuts its connection. */
-export async function serveProduct(app: ElectronApplication, product: string, html: string | undefined): Promise<void> {
-  await app.evaluate(({ session }, [partition, page]) => {
-    const { protocol } = session.fromPartition(partition)
-    if (protocol.isProtocolHandled("https")) protocol.unhandle("https")
-    protocol.handle("https", () => page === null ? Response.error() : new Response(page, { headers: { "content-type": "text/html" } }))
-  }, [`persist:${product}`, html ?? null] as const)
+/** The page of a product's view. Nothing comes back while the product has none. */
+export function siteOf(app: ElectronApplication, realm: ProductRealm): Page | undefined {
+  const { origin, identity } = realm.product
+  return app.context().pages().find(page => page.url().startsWith(origin) || page.url().startsWith(`${identity.origin}${identity.path}`))
+}
+
+export interface ViewState {
+  readonly visible: boolean
+  readonly bounds: Readonly<Record<"x" | "y" | "width" | "height", number>>
+  readonly url: string
+}
+
+/** Where each product view is, and whether the member sees it. */
+export function views(app: ElectronApplication): Promise<ViewState[]> {
+  return app.evaluate(({ BrowserWindow }) => (BrowserWindow.getAllWindows()[0]?.contentView.children ?? [])
+    .flatMap(view => "webContents" in view
+      ? [{ visible: view.getVisible(), bounds: view.getBounds(), url: (view.webContents as Electron.WebContents).getURL() }]
+      : []))
+}
+
+/** The room the window leaves for a site, rounded like the host places it. */
+export function slotOf(window: Page): Promise<ViewState["bounds"]> {
+  return window.locator(".slot").evaluate(element => {
+    const { left, top, right, bottom } = element.getBoundingClientRect()
+    const [x, y] = [Math.round(left), Math.round(top)]
+    return { x, y, width: Math.round(right) - x, height: Math.round(bottom) - y }
+  })
 }
 
 /** Records the pages the app asks the system browser to open, without opening them. */

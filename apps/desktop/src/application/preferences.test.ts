@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest"
 
 import { Preferences } from "./preferences.ts"
 
-const NEW: Settings = { schema: 1, deviceId: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", setup: "new", large: false, enabled: false }
+const NEW: Settings = { schema: 1, deviceId: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", setup: "new", large: false, enabled: false, products: [] }
 
 /** A disk that answers later, like a real one. */
 function slowStore() {
@@ -44,4 +44,19 @@ test("a choice that couldn't be saved fails alone", async () => {
   expect(failed).toHaveBeenCalledExactlyOnceWith(new Error("disk full"))
   expect(await kept).toEqual({ ok: true, value: { ...NEW, setup: "deferred" } })
   expect(publish).toHaveBeenCalledOnce()
+})
+
+test("text size and kept products are saved beside the other choices", async () => {
+  const store = slowStore()
+  const preferences = await Preferences.load(store, { publish: vi.fn(), failed: vi.fn() })
+  await Promise.all([preferences.enlarge(true), preferences.enlarge(true), preferences.keep(["mentat"])])
+  expect(store.written).toEqual([{ ...NEW, large: true }, { ...NEW, large: true, products: ["mentat"] }])
+})
+
+test("kept products that couldn't be saved say what is lost", async () => {
+  const store = slowStore()
+  const preferences = await Preferences.load(store, { publish: vi.fn(), failed: vi.fn() })
+  store.failNext = true
+  expect(await preferences.keep(["mentat"])).toMatchObject({ ok: false, error: { reason: expect.stringContaining("may be missing after a restart") } })
+  expect(await preferences.keep(["mentat"])).toMatchObject({ ok: true })
 })

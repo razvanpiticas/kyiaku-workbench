@@ -34,6 +34,7 @@ const PREVIEW_TIMEOUT_MS = 30_000
 /** Only checks have a deadline. An installation watches its own transfers, and a member may take any time to sign in. */
 const DEADLINE_MS: Partial<Record<SetupAction, number>> = {
   [SETUP_ACTION.probe]: PROBE_TIMEOUT_MS,
+  [SETUP_ACTION.test]: PROBE_TIMEOUT_MS,
   [SETUP_ACTION.preview]: PREVIEW_TIMEOUT_MS,
 }
 

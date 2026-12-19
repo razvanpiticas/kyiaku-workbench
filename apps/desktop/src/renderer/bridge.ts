@@ -11,18 +11,23 @@ interface WorkbenchState {
   readonly computer: string
   readonly products: readonly Product[]
   readonly settings: Settings | undefined
+  readonly fullscreen: boolean
   readonly rows: ReadonlyMap<string, RowEvent>
   readonly sites: readonly Site[]
   readonly activeSite: string | undefined
+  /** Why the open sites aren't saved for the next start. */
+  readonly unsavedSites: string | undefined
 }
 
 const INITIAL: WorkbenchState = {
   computer: "",
   products: [],
   settings: undefined,
+  fullscreen: false,
   rows: new Map(),
   sites: [],
   activeSite: undefined,
+  unsavedSites: undefined,
 }
 
 /** Mirrors the host's state. The window never decides what is installed or connected. */
@@ -32,9 +37,9 @@ export function useWorkbench(): WorkbenchState {
   return state
 }
 
-/** Optional tools belong to one agent's profile. Agents and the helper belong to the computer. */
+/** Agents and the helper belong to the computer. Everything else belongs to one agent's profile. */
 export function rowKey(tool: Tool, agent: string): string {
-  return tool === TOOL.last30days || tool === TOOL.treg ? `${agent}/${tool}` : tool
+  return tool === TOOL.claudeCode || tool === TOOL.codex || tool === TOOL.routines ? tool : `${agent}/${tool}`
 }
 
 function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
@@ -43,9 +48,11 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, computer: event.name, products: event.products }
     case "settings":
       return { ...state, settings: event.settings }
+    case "window":
+      return { ...state, fullscreen: event.fullscreen }
     case "row":
       return { ...state, rows: new Map(state.rows).set(rowKey(event.row.tool, event.profile.agent), event) }
     case "sites":
-      return { ...state, sites: event.open, activeSite: event.active }
+      return { ...state, sites: event.open, activeSite: event.active, unsavedSites: event.unsaved }
   }
 }

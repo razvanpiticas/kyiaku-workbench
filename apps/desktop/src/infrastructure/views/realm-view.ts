@@ -1,17 +1,28 @@
-import type { Bounds, Site } from "@workbench/contracts"
-import { isSignIn, mayOpen, type ProductDescriptor } from "@workbench/products"
-import { WebContentsView, type BrowserWindow, type Session } from "electron"
+import type { Bounds } from "@workbench/contracts"
+import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
+import { session, WebContentsView, type BrowserWindow, type Session } from "electron"
 
-import type { SiteViews } from "../../application/realm-access.ts"
+import type { SiteViews, ViewChange } from "../../application/realm-access.ts"
+import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
 const ERR_ABORTED = -3
+/** Statuses from here on mean that the server failed. Its page, if it sent one, isn't the product's. */
+const SERVER_ERROR = 500
+/** A page that shows nothing by then counts as interrupted. */
+const PAGE_WAIT_MS = 30_000
+
+type Listener = (change: ViewChange) => void
 
 interface OpenView {
   readonly product: ProductDescriptor
   readonly view: WebContentsView
+  /** The last page of the product that was asked for, so a reload can ask again for one that never came. */
+  page: URL
   /** False until the first page is there, and after a failed load, so the trusted window can explain. */
   hasPage: boolean
+  /** Runs while a page is awaited. */
+  wait: NodeJS.Timeout | undefined
 }
 
 /** Product sites in separate sandboxed views. Nothing from Workbench runs inside them. */
@@ -27,34 +38,55 @@ export class RealmViews implements SiteViews {
     this.#products = products
   }
 
-  open(id: string, onChange: (change: Omit<Site, "product">) => void): void {
+  open(id: string, onChange: Listener): void {
     const product = this.#products.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
+    this.close(id)
     const view = new WebContentsView({
       webPreferences: {
-        partition: `persist:${product.id}`,
+        partition: partitionOf(product.id),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
       },
     })
     denyPermissions(view.webContents.session)
-    const entry: OpenView = { product, view, hasPage: false }
+    leaveFullscreenOnEscape(this.#window, view.webContents)
+    const entry: OpenView = { product, view, page: new URL(product.home), hasPage: false, wait: undefined }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
     view.setVisible(false)
     this.#window.contentView.addChildView(view)
-    this.#load(entry)
+    load(entry)
+  }
+
+  close(id: string): void {
+    const entry = this.#views.get(id)
+    if (!entry) return
+    this.#views.delete(id)
+    clearTimeout(entry.wait)
+    this.#window.contentView.removeChildView(entry.view)
+    entry.view.webContents.close()
+  }
+
+  async forget(id: string): Promise<void> {
+    this.close(id)
+    const realm = session.fromPartition(partitionOf(id))
+    await realm.clearData()
+    await realm.cookies.flushStore()
   }
 
   reload(id: string): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
-    if (entry.hasPage) entry.view.webContents.reload()
-    else this.#load(entry)
+    const { product, hasPage, view: { webContents } } = entry
+    // A page that answered a form, like a refused password, can't be asked for again. Chromium would wait for a
+    // confirmation that Electron never shows.
+    if (hasPage && !isSignIn(product, new URL(webContents.getURL()))) webContents.reload()
+    else load(entry)
   }
 
-  show(id: string): void {
+  show(id: string | undefined): void {
     this.#shown = id
     this.#arrange()
   }
@@ -72,47 +104,80 @@ export class RealmViews implements SiteViews {
     }
   }
 
-  #load({ product, view }: OpenView): void {
-    // Failures arrive as did-fail-load, which also covers every later navigation.
-    view.webContents.loadURL(product.home).catch(() => undefined)
-  }
-
-  #follow(entry: OpenView, onChange: (change: Omit<Site, "product">) => void): void {
+  #follow(entry: OpenView, onChange: Listener): void {
     const { product, view: { webContents } } = entry
-    const change = (load: Site["load"], refused?: Site["refused"]) => {
-      entry.hasPage = load === "ready" || (load === "loading" && entry.hasPage)
+    const change = (next: ViewChange) => {
+      // Closing a view ends its navigation, and nobody waits for that any more.
+      if (this.#views.get(product.id) !== entry) return
+      if (next.load !== "loading") clearTimeout(entry.wait)
+      entry.hasPage = next.load === "ready" || (next.load === "loading" && entry.hasPage)
       this.#arrange()
-      onChange({ load, ...(refused && { refused }) })
+      onChange(next)
     }
     // The page being opened counts too, because a sign-in button leaves the realm through a redirect.
-    let page = new URL(product.home)
     const follow = (address: string) => {
-      if (mayOpen(product, address)) page = new URL(address)
+      if (mayOpen(product, address)) entry.page = new URL(address)
     }
+    // True from the start of a navigation until it brought a page, failed or was refused.
+    let awaiting = false
     const refuse = (address: string) => {
-      const { host } = new URL(address)
-      change(entry.hasPage ? "ready" : "failed", { ...(host && { host }), signingIn: isSignIn(product, page) })
+      awaiting = false
+      const name = providerOf(product, address) ?? new URL(address).host
+      const refused = { ...(name && { name }), signingIn: isSignIn(product, entry.page) }
+      change({ load: entry.hasPage ? "ready" : "failed", refused })
     }
-
     // Chromium finishes loading its own error page too, and that must not look like the site.
     let failed = false
+    const fail = () => {
+      failed = true
+      awaiting = false
+      change({ load: "failed" })
+    }
+    const land = (address: string) => {
+      const landing = landingOf(product, new URL(address))
+      // The site is still working out where the member belongs.
+      if (landing === "passing") return
+      if (landing === "content") void webContents.session.cookies.flushStore()
+      change({ load: "ready", landing })
+    }
+
     webContents.on("did-start-navigation", details => {
       if (!details.isMainFrame || details.isSameDocument) return
       failed = false
+      awaiting = true
       follow(details.url)
-      change("loading")
+      clearTimeout(entry.wait)
+      entry.wait = setTimeout(() => {
+        fail()
+        webContents.stop()
+      }, PAGE_WAIT_MS)
+      change({ load: "loading" })
     })
-    webContents.on("did-finish-load", () => {
-      if (!failed) change("ready")
+    webContents.on("did-navigate", (_event, _address, status) => {
+      if (status < SERVER_ERROR) return
+      fail()
+      webContents.stop()
+    })
+    webContents.on("dom-ready", () => {
+      awaiting = false
+      if (!failed) land(webContents.getURL())
+    })
+    webContents.on("did-navigate-in-page", (_event, address, isMainFrame) => {
+      if (!isMainFrame || failed) return
+      const from = landingOf(product, entry.page)
+      follow(address)
+      if (landingOf(product, entry.page) !== from) land(address)
     })
     webContents.on("did-fail-load", (_event, code, _description, _address, isMainFrame) => {
-      if (!isMainFrame || code === ERR_ABORTED) return
-      failed = true
-      change("failed")
+      if (isMainFrame && code !== ERR_ABORTED) fail()
     })
-    webContents.on("render-process-gone", () => change("failed"))
+    webContents.on("did-stop-loading", () => {
+      // A download ends the navigation without a word and leaves the page that was there.
+      if (awaiting && !webContents.isLoadingMainFrame()) change({ load: entry.hasPage ? "ready" : "failed" })
+    })
+    webContents.on("render-process-gone", fail)
     webContents.on("will-navigate", details => {
-      if (mayOpen(product, details.url)) return
+      if (mayOpen(product, details.url) && providerOf(product, details.url) === undefined) return
       details.preventDefault()
       refuse(details.url)
     })
@@ -129,6 +194,18 @@ export class RealmViews implements SiteViews {
       return { action: "deny" }
     })
   }
+}
+
+/** The only browser storage a product's site can reach. */
+export function partitionOf(product: string): string {
+  return `persist:${product}`
+}
+
+function load({ product, page, view }: OpenView): void {
+  // A step of a sign-in can't be repeated, so a sign-in starts over.
+  const address = isSignIn(product, page) ? product.home : page.href
+  // Failures arrive as did-fail-load, which also covers every later navigation.
+  view.webContents.loadURL(address).catch(() => undefined)
 }
 
 function denyPermissions(session: Session): void {

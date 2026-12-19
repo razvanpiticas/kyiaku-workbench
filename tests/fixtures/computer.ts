@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 
@@ -98,6 +98,19 @@ export class Computer {
 
   async settings(): Promise<unknown> {
     return JSON.parse(await readFile(join(this.data, "settings.json"), "utf8"))
+  }
+
+  /** Refuses every change of the settings until the returned function runs. */
+  async lockSettings(): Promise<() => Promise<void>> {
+    const settings = join(this.data, "settings.json")
+    const aside = join(this.data, "aside.json")
+    // A folder in its place refuses the file on every system.
+    await rename(settings, aside)
+    await mkdir(settings)
+    return async () => {
+      await rmdir(settings)
+      await rename(aside, settings)
+    }
   }
 
   /** Stops what an agent installed with `background` left running. */

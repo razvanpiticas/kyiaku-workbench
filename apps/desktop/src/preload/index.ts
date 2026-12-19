@@ -5,10 +5,13 @@ const bridge: WorkbenchBridge = {
   setup: request => ipcRenderer.invoke(CHANNEL.setup, request),
   select: profile => ipcRenderer.invoke(CHANNEL.select, profile),
   defer: () => ipcRenderer.invoke(CHANNEL.defer),
+  enlarge: large => ipcRenderer.invoke(CHANNEL.enlarge, large),
+  fullscreen: on => ipcRenderer.invoke(CHANNEL.fullscreen, on),
   instructions: tool => ipcRenderer.invoke(CHANNEL.instructions, tool),
   signIn: product => ipcRenderer.invoke(CHANNEL.signIn, product),
   open: product => ipcRenderer.invoke(CHANNEL.open, product),
   reload: product => ipcRenderer.invoke(CHANNEL.reload, product),
+  browse: product => ipcRenderer.invoke(CHANNEL.browse, product),
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))

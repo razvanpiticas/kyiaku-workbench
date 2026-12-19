@@ -1,3 +1,5 @@
+import type { AgentAccess } from "./access.ts"
+
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
   readonly id: string
@@ -7,7 +9,24 @@ export interface ProductDescriptor {
   /** Page that sends a signed-out member to the product's own sign-in and returns afterwards. */
   readonly home: string
   readonly identity: { readonly origin: string, readonly path: string }
+  /** Tells who is signed in. The answer holds an access token, so it never leaves the host. */
+  readonly session: string
+  /** Tells whether the account still belongs to an organisation, even before its token is renewed. */
+  readonly membership: string
+  /** Missing when agents get no access to the product. */
+  readonly agentAccess?: AgentAccess
 }
+
+/** What a page of the site says about the member. Nothing is said by a page that only passes the member on. */
+export type Landing = "content" | "public" | "signIn" | "noAccess" | "passing"
+
+/** Every product site uses the same routes for these, and sends the member to the one that applies. */
+const ROUTE = {
+  content: "/dashboard",
+  login: "/login",
+  onboarding: "/onboarding",
+  unauthorized: "/unauthorized",
+} as const
 
 /** True for the product's own pages and its own sign-in realm, compared by exact origin. */
 export function mayOpen(product: ProductDescriptor, address: string): boolean {
@@ -20,4 +39,32 @@ export function mayOpen(product: ProductDescriptor, address: string): boolean {
 /** True for a page of the product's own sign-in realm. */
 export function isSignIn({ identity }: ProductDescriptor, url: URL): boolean {
   return url.origin === identity.origin && url.pathname.startsWith(identity.path)
+}
+
+/**
+ * Outside providers on the sign-in pages, by their name in the address. They don't allow a sign-in inside another
+ * program. Going there and being refused would also end the sign-in that is on screen.
+ */
+const PROVIDER_LABEL: Readonly<Partial<Record<string, string>>> = { google: "Google", github: "GitHub" }
+
+/** Names the outside provider whose sign-in this address starts. */
+export function providerOf(product: ProductDescriptor, address: string): string | undefined {
+  if (!URL.canParse(address)) return undefined
+  const url = new URL(address)
+  if (!isSignIn(product, url)) return undefined
+  const [area, provider] = url.pathname.slice(product.identity.path.length).split("/")
+  return area === "broker" && provider !== undefined ? PROVIDER_LABEL[provider] : undefined
+}
+
+/** Reads the product's answer to "may this member in" from the page it opened. */
+export function landingOf(product: ProductDescriptor, url: URL): Landing {
+  if (isSignIn(product, url)) return "signIn"
+  if (isUnder(url, ROUTE.content)) return "content"
+  if (isUnder(url, ROUTE.login)) return "passing"
+  if (isUnder(url, ROUTE.onboarding) || isUnder(url, ROUTE.unauthorized)) return "noAccess"
+  return "public"
+}
+
+function isUnder({ pathname }: URL, route: string): boolean {
+  return pathname === route || pathname.startsWith(`${route}/`)
 }

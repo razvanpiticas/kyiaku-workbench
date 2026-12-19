@@ -1,6 +1,6 @@
 import { AGENT, DEFAULT_PROFILE_ID, type Profile } from "@workbench/contracts"
-import { Columns2, Settings as SettingsIcon } from "lucide-react"
-import { useState } from "react"
+import { Columns2, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
+import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
@@ -15,7 +15,16 @@ const FIRST_PROFILE: Profile = { agent: AGENT.claudeCode, profileId: DEFAULT_PRO
 export function App() {
   const state = useWorkbench()
   const [screen, setScreen] = useState<Screen>("workspace")
-  const { settings } = state
+  const { settings, fullscreen } = state
+  useEffect(() => {
+    if (!fullscreen) return
+    // An open menu or review takes the key first. The host listens for it while a website has the keyboard.
+    const leave = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) void window.workbench.fullscreen(false)
+    }
+    document.addEventListener("keydown", leave)
+    return () => document.removeEventListener("keydown", leave)
+  }, [fullscreen])
   if (!settings) return <div id="workbench" aria-busy="true" />
 
   const first = settings.setup === "new"
@@ -25,23 +34,35 @@ export function App() {
     computer={state.computer}
     profile={profile}
     rows={state.rows}
+    sites={state.sites}
     leave={() => setScreen("workspace")}
   />
-  return <div id="workbench">
+  return <div id="workbench" className={settings.large ? "larger" : undefined}>
     <header className="titlebar">
       <div className="brand"><img alt="" src={kyiaku} /><strong>Workbench</strong></div>
       {!first && <nav aria-label="Workbench">
         <NavButton label="Workspace" icon={<Columns2 />} current={screen === "workspace"} choose={() => setScreen("workspace")} />
         <NavButton label="Settings" icon={<SettingsIcon />} current={screen === "tools"} choose={() => setScreen("tools")} />
       </nav>}
+      <div className="grow" />
+      <FullscreenButton on={fullscreen} />
     </header>
     {first || screen === "tools" ? checklist : <Workspace
       products={state.products}
       sites={state.sites}
       active={state.activeSite}
+      unsaved={state.unsavedSites}
+      settings={settings}
       chooseAgent={() => setScreen("tools")}
     />}
   </div>
+}
+
+function FullscreenButton({ on }: { on: boolean }) {
+  const label = on ? "Exit full screen" : "Full screen"
+  return <button type="button" className="full" title={label} aria-label={label} onClick={() => void window.workbench.fullscreen(!on)}>
+    {on ? <Minimize /> : <Maximize />}
+  </button>
 }
 
 interface NavButtonProps {

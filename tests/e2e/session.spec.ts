@@ -4,9 +4,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { CODEX_VERSION } from "../fixtures/publishers.ts"
-import { closeWindow, DESKTOP, expect, leave, recordBrowser, row, serveProduct, test } from "./workbench.ts"
-
-const PAGE = "<!doctype html><title>Product</title><h1>Product page</h1><a href='https://elsewhere.test/'>Elsewhere</a>"
+import { closeWindow, DESKTOP, expect, leave, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 test("#11 setup can wait: Workspace offers the products, no agent starts and progress is kept", async ({ computer, start }) => {
   await computer.install("claude", { version: "2.1.352", signedIn: true })
@@ -66,29 +64,20 @@ test("opening Workbench again while it still stops brings it back once", async (
   expect(await readFile(log, "utf8")).toBe("relaunch\n")
 })
 
-test("#11 choosing a product opens its own site beside the console", async ({ start }) => {
+test("#11 choosing a product opens its own site beside the console", async ({ products, start }) => {
   const { app, window } = await start()
+  products.mentat.member = "member"
+  products.mentat.page = "<h1>Product page</h1><a href='https://elsewhere.test/'>Elsewhere</a>"
+  await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await serveProduct(app, "mentat", PAGE)
   await window.getByRole("button", { name: "Sign in to Mentat" }).click()
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
 
-  const view = () => app.evaluate(({ BrowserWindow }) => {
-    const view = BrowserWindow.getAllWindows()[0]?.contentView.children[0]
-    if (!view || !("webContents" in view)) return undefined
-    const contents = view.webContents as Electron.WebContents
-    return { visible: view.getVisible(), bounds: view.getBounds(), url: contents.getURL() }
-  })
+  const view = async () => (await views(app))[0]
   await expect.poll(view).toMatchObject({ visible: true, url: "https://mentat.business/dashboard" })
-  expect(await app.evaluate(({ webContents }) => webContents.getAllWebContents()
-    .find(contents => contents.getURL().startsWith("https://mentat.business"))
-    ?.executeJavaScript("[typeof window.workbench, typeof require, typeof process]"))).toEqual(["undefined", "undefined", "undefined"])
-  const slot = await window.locator(".slot").evaluate(element => {
-    const { left, top, right, bottom } = element.getBoundingClientRect()
-    const [x, y] = [Math.round(left), Math.round(top)]
-    return { x, y, width: Math.round(right) - x, height: Math.round(bottom) - y }
-  })
-  expect((await view())?.bounds).toEqual(slot)
+  const site = siteOf(app, products.mentat)
+  expect(await site?.evaluate("[typeof window.workbench, typeof require, typeof process]")).toEqual(["undefined", "undefined", "undefined"])
+  expect((await view())?.bounds).toEqual(await slotOf(window))
 
   // Another tab can be added while this one stays open.
   await window.getByRole("button", { name: "Sign in to another product" }).click()
@@ -98,8 +87,7 @@ test("#11 choosing a product opens its own site beside the console", async ({ st
   await expect.poll(async () => (await view())?.visible).toBe(true)
 
   // The site can't leave the product.
-  await app.evaluate(({ webContents }) => webContents.getAllWebContents()
-    .find(contents => contents.getURL().startsWith("https://mentat.business"))?.executeJavaScript("document.querySelector('a').click()"))
+  await site?.getByRole("link", { name: "Elsewhere" }).click({ noWaitAfter: true })
   await expect(window.getByText("elsewhere.test isn’t part of Mentat, so it can’t open here.")).toBeVisible()
   await expect.poll(view).toMatchObject({ visible: true, url: "https://mentat.business/dashboard" })
 
@@ -110,23 +98,22 @@ test("#11 choosing a product opens its own site beside the console", async ({ st
   await expect.poll(async () => (await view())?.visible).toBe(true)
 })
 
-test("a refused link says what can't open, and mentions sign-in only while signing in", async ({ start }) => {
+test("a refused link says what can't open, and mentions sign-in only while signing in", async ({ products, start }) => {
   const { app, window } = await start()
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await serveProduct(app, "mentat", `<h1>Product page</h1>
+  products.mentat.member = "member"
+  products.mentat.page = `<h1>Product page</h1>
     <a id="mail" href="mailto:member@example.test">Mail</a>
     <a id="blank" href="about:blank" target="_blank">Blank</a>
     <a id="docs" href="https://docs.example.test/help" target="_blank">Docs</a>
-    <a id="realm" href="https://keycloak.quantarcane.io/realms/mentat/login">Sign in</a>
-    <a id="google" href="https://accounts.google.com/o/oauth2">Google</a>`)
+    <a id="realm" href="https://keycloak.quantarcane.io/realms/mentat/auth">Sign in</a>`
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Sign in to Mentat" }).click()
   const notice = window.locator(".notice")
-  const site = <T>(script: string): Promise<T> => app.evaluate(({ webContents }, code) => webContents.getAllWebContents()
-    .find(contents => contents.getURL().startsWith("https:"))?.executeJavaScript(code), script)
-  const choose = (id: string) => site(`document.getElementById("${id}").click()`)
-  const at = (path: string) => expect.poll(() => site<string>("document.readyState + location.pathname").catch(() => "")).toBe(`complete${path}`)
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
+  const site = siteOf(app, products.mentat)
+  const choose = (id: string) => site?.evaluate(target => document.getElementById(target)?.click(), id)
 
-  await at("/dashboard")
   await choose("docs")
   await expect(notice).toHaveText("docs.example.test isn’t part of Mentat, so it can’t open here.")
   await choose("mail")
@@ -135,21 +122,11 @@ test("a refused link says what can't open, and mentions sign-in only while signi
   await expect(notice).toContainText("docs.example.test")
   await choose("blank")
   await expect(notice).toHaveText("That link can’t open here.")
+  await expect(window.getByRole("button", { name: "Continue in browser" })).toBeHidden()
 
   await choose("realm")
-  await at("/realms/mentat/login")
+  await expect.poll(() => site?.getByRole("heading").textContent()).toBe("Sign in")
   await expect(notice).toBeHidden()
-  await choose("google")
-  await expect(notice).toHaveText("accounts.google.com can’t open here. Sign in with your email and password.")
-})
-
-test("a lost product connection explains itself and reloads", async ({ start }) => {
-  const { app, window } = await start()
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await serveProduct(app, "fuseki", undefined)
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
-  await expect(window.getByRole("heading", { name: "Couldn’t load Fuseki" })).toBeVisible()
-  await serveProduct(app, "fuseki", PAGE)
-  await window.getByRole("button", { name: "Reload", exact: true }).click()
-  await expect(window.getByRole("heading", { name: "Couldn’t load Fuseki" })).toBeHidden()
+  await choose("other")
+  await expect(notice).toContainText("accounts.example.test can’t open here. Sign in with your email and password")
 })

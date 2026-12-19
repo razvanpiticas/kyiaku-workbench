@@ -10,7 +10,7 @@
 | `apps/helper/src/bootstrap.ts` | Helper entry. It answers one identity check today |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation and sign-in for Claude Code and Codex, and read-only checks for last30days and Treg |
-| `packages/products/src/` | Origin, sign-in realm and label of each product site |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site, and how agents get access to Mentat and Fuseki |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 

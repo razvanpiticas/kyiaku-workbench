@@ -1,0 +1,147 @@
+import type { WorkbenchBridge } from "@workbench/contracts"
+
+import { expect, row, siteOf, test, views } from "./workbench.ts"
+
+const INTERRUPTED = "The connection was interrupted. Try loading the page again."
+
+test("#29 an interrupted site explains itself and reloads, while the console and other tabs stay usable", async ({ products, start }) => {
+  products.mentat.member = products.fuseki.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "mentat", "fuseki")
+  products.server.silent = /fuseki\.dev\/dashboard/
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.getByText("Loading Fuseki…")).toBeVisible()
+  await window.screenshot({ path: "artifacts/screens/reload-loading.png" })
+  await products.cut(app, "fuseki")
+  products.server.silent = undefined
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await expect(window.getByRole("heading", { name: "Couldn’t load Fuseki" })).toBeVisible()
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+  await window.screenshot({ path: "artifacts/screens/reload-failed.png" })
+  expect((await views(app)).map(({ visible }) => visible)).toEqual([false])
+
+  // The console and another product don't depend on it.
+  await expect(window.getByRole("button", { name: "Agents and tools" })).toBeEnabled()
+  await window.getByRole("button", { name: "Sign in to another product" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect(window.getByText(INTERRUPTED)).toBeHidden()
+  await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Product page")
+  await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+})
+
+test("#29 a page that was interrupted on the way opens again at its own address", async ({ products, start }) => {
+  products.fuseki.member = "member"
+  products.fuseki.page = "<h1>Product page</h1><a href='/dashboard/items/FUS-1'>Item</a>"
+  const { app, window } = await start()
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await products.cut(app, "fuseki")
+  await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+  await products.serve(app, "fuseki")
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
+
+  // A page whose program ended is gone too.
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith("https://fuseki"))?.forcefullyCrashRenderer())
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
+})
+
+test("#29 a page that never answers counts as interrupted after half a minute", async ({ products, start }) => {
+  products.benevox.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "benevox")
+  products.server.silent = /benevox\.dev\/dashboard/
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Benevox" }).click()
+  await expect(window.getByText("Loading Benevox…")).toBeVisible()
+  await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 35_000 })
+  products.server.silent = undefined
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+})
+
+test("a download leaves the page that offered it", async ({ products, start }) => {
+  products.fuseki.member = "member"
+  products.fuseki.page = "<h1>Product page</h1><a href='/dashboard/export'>Export</a>"
+  const { app, window } = await start()
+  await products.serve(app, "fuseki")
+  await app.evaluate(({ session }) => {
+    session.fromPartition("persist:fuseki").on("will-download", event => {
+      event.preventDefault()
+      Object.assign(globalThis, { downloaded: true })
+    })
+  })
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await window.evaluate(() => {
+    const loads: string[] = []
+    Object.assign(globalThis, { loads })
+    const { workbench } = globalThis as unknown as { workbench: WorkbenchBridge }
+    workbench.subscribe(event => { if (event.type === "sites") loads.push(event.open[0]?.load ?? "") })
+  })
+  await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
+  await expect.poll(() => app.evaluate(() => "downloaded" in globalThis)).toBe(true)
+  await expect.poll(() => window.evaluate(() => (globalThis as unknown as { loads: string[] }).loads.slice(-2))).toEqual(["loading", "ready"])
+  expect((await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
+})
+
+test("#12 #29 a site that answers with a server error signs nobody in, and comes back with Reload", async ({ computer, products, start }) => {
+  products.mentat.broken = /./
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  const failed = window.getByRole("heading", { name: "Couldn’t load Mentat" })
+  await expect(failed).toBeVisible()
+  expect((await views(app)).map(({ visible }) => visible)).toEqual([false])
+  await expect(window.locator(".status .connected")).toHaveText("No products connected")
+  expect(await computer.settings()).toMatchObject({ products: [] })
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect(row(window, "mentat").getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+  await window.getByRole("button", { name: "Workspace", exact: true }).click()
+
+  products.mentat.broken = undefined
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
+  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+
+  // The same answer later takes the page away, but not the product.
+  products.mentat.broken = /mentat\.business\/dashboard/
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await expect(failed).toBeVisible()
+  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  products.mentat.broken = undefined
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect(failed).toBeHidden()
+  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
+})
+
+test("#29 Reload website starts a sign-in over after a refused password", async ({ products, start }) => {
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  const heading = () => siteOf(app, products.mentat)?.getByRole("heading").textContent()
+  await expect.poll(heading).toBe("Sign in")
+  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("wrong")?.click())
+  await expect.poll(heading).toBe("Invalid password")
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await expect.poll(heading).toBe("Sign in")
+  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  expect(products.mentat.calls.filter(({ method }) => method === "POST")).toHaveLength(1)
+})

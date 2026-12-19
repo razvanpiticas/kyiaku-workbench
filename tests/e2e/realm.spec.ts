@@ -1,0 +1,336 @@
+import { createServer } from "node:net"
+
+import type { ElectronApplication, Page } from "@playwright/test"
+
+import { expect, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
+
+const CONNECTED = ".status .connected"
+
+/** Presses a control of a site. Playwright itself would wait for a navigation that Workbench refused. */
+async function press(site: Page | undefined, selector: string): Promise<void> {
+  await site?.evaluate(target => document.querySelector<HTMLElement>(target)?.click(), selector)
+}
+
+async function openSettings(window: Page): Promise<void> {
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect(window.getByRole("heading", { name: "Agents and tools" })).toBeVisible()
+}
+
+/** Names of the cookies one product's site keeps on this computer. */
+function cookies(app: ElectronApplication, product: string): Promise<string[]> {
+  return app.evaluate(async ({ session }, id) => (await session.fromPartition(`persist:${id}`).cookies.get({})).map(({ name }) => name), product)
+}
+
+/** Plays the member's browser: the realm sends it back to the address in the page that Workbench opened. */
+async function answerFromBrowser(page: string, answer: Readonly<Record<string, string>> = { code: "code" }): Promise<number> {
+  const request = new URL(page).searchParams
+  const callback = new URL(request.get("redirect_uri") ?? "")
+  const issuer = page.slice(0, page.indexOf("/protocol/"))
+  callback.search = new URLSearchParams({ state: request.get("state") ?? "", iss: issuer, ...answer }).toString()
+  return (await fetch(callback)).status
+}
+
+test("#12 the product offers its own sign-in, and only admitted products count as connected", async ({ products, start }) => {
+  const { app, window } = await start()
+  const opened = await recordBrowser(app)
+  await products.serve(app, "mentat", "benevox")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.getByRole("group", { name: "Products" }).getByRole("button")).toHaveCount(0)
+
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
+  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+
+  // The provider that refuses an embedded page leaves the browser as the way on, and nothing pretends it signs this tab in.
+  await press(siteOf(app, products.mentat), "#google")
+  await expect(window.locator(".notice")).toContainText("Google can’t open here. Sign in with your email and password, or continue in your browser. This tab stays signed out then.")
+  await window.screenshot({ path: "artifacts/screens/realm-browser-fallback.png" })
+  await window.getByRole("button", { name: "Continue in browser" }).click()
+  await expect.poll(opened).toEqual(["https://mentat.business/dashboard"])
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+
+  await press(siteOf(app, products.mentat), "#continue")
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(".notice")).toBeHidden()
+
+  // An account without an organisation sees the product's own explanation and doesn't count.
+  products.benevox.member = "noOrganisation"
+  await window.getByRole("button", { name: "Sign in to another product" }).click()
+  await window.getByRole("button", { name: "Sign in to Benevox" }).click()
+  await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Create your organisation")
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+
+  // The site's sign-in gave no agent anything.
+  expect(products.mentat.calls.filter(({ url }) => url.startsWith("https://mcp."))).toEqual([])
+  await openSettings(window)
+  await expect(row(window, "mentat")).toContainText(/Disconnected.*Connect/)
+  await expect(row(window, "fuseki").getByRole("button", { name: "Sign in to Fuseki" })).toBeVisible()
+  await expect(row(window, "benevox")).toHaveCount(0)
+})
+
+test("#13 one agent gets its own access to one product, and keeps it after a restart", async ({ products, start }) => {
+  test.skip(process.platform === "linux", "The container has no keyring. The next test covers that.")
+  products.fuseki.member = "member"
+  const first = await start()
+  await products.serve(first.app, "fuseki")
+  await products.serveAgents(first.app)
+  const opened = await recordBrowser(first.app)
+  await first.window.getByRole("button", { name: "Set up later" }).click()
+  await openSettings(first.window)
+  await row(first.window, "fuseki").getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(first.window.locator(CONNECTED)).toHaveText("1 product connected")
+
+  await openSettings(first.window)
+  const fuseki = row(first.window, "fuseki")
+  await fuseki.getByRole("button", { name: "Connect" }).click()
+  await expect(fuseki).toContainText(/Connecting….*Cancel/)
+  await expect.poll(opened).toHaveLength(1)
+  const page = (await opened())[0] ?? ""
+  expect(await answerFromBrowser(page, { code: "code", state: "guessed" })).toBe(404)
+  await expect(fuseki).toContainText("Connecting…")
+  expect(await answerFromBrowser(page)).toBe(200)
+  await expect(fuseki).toContainText(/agent@example\.test.*Ready.*Test/)
+  await first.window.screenshot({ path: "artifacts/screens/realm-access-ready.png" })
+
+  // The other agent has nothing of it.
+  await first.window.getByRole("radio", { name: "Codex" }).click()
+  await expect(first.window.getByRole("heading", { name: "Products for Codex" })).toBeVisible()
+  await expect(fuseki).toContainText(/Disconnected.*Connect/)
+  await first.app.close()
+
+  const second = await start()
+  await products.serve(second.app, "fuseki")
+  await products.serveAgents(second.app)
+  await openSettings(second.window)
+  await second.window.getByRole("radio", { name: "Claude Code" }).click()
+  await expect(row(second.window, "fuseki")).toContainText(/agent@example\.test.*Ready.*Test/)
+  expect(new Set(products.fuseki.calls.flatMap(({ tool }) => tool ?? []))).toEqual(new Set(["server_info", "list_projects"]))
+})
+
+test("#13 a refusal, a cancelled browser and a busy port each explain themselves", async ({ products, start }) => {
+  test.skip(process.platform === "linux", "The container has no keyring. The next test covers that.")
+  products.mentat.member = "member"
+  products.mentat.agent = "noPermission"
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await openSettings(window)
+  const mentat = row(window, "mentat")
+
+  await mentat.getByRole("button", { name: "Connect" }).click()
+  await expect.poll(opened).toHaveLength(1)
+  await mentat.getByRole("button", { name: "Cancel" }).click()
+  await expect(mentat).toContainText(/Cancelled.*Connect/)
+
+  const holder = createServer().listen(8125, "127.0.0.1")
+  await mentat.getByRole("button", { name: "Connect" }).click()
+  await expect(mentat).toContainText("Another program uses port 8125, which this sign-in needs. Close it, then try again.")
+  holder.close()
+
+  await mentat.getByRole("button", { name: "Retry" }).click()
+  await expect.poll(opened).toHaveLength(2)
+  await answerFromBrowser((await opened())[1] ?? "", { error: "access_denied" })
+  await expect(mentat).toContainText("Mentat gave no access. Nothing was connected.")
+
+  await mentat.getByRole("button", { name: "Retry" }).click()
+  await expect.poll(opened).toHaveLength(3)
+  await answerFromBrowser((await opened())[2] ?? "")
+  await expect(mentat).toContainText(/Access denied.*Reconnect.*Mentat doesn't let agent@example\.test use its tools through an agent\./)
+  await window.screenshot({ path: "artifacts/screens/realm-access-denied.png" })
+  await expect(row(window, "fuseki")).toContainText("Disconnected")
+
+  products.mentat.agent = "ready"
+  await mentat.getByRole("button", { name: "Reconnect" }).click()
+  await expect.poll(opened).toHaveLength(4)
+  expect(new URL((await opened())[3] ?? "").searchParams.get("prompt")).toBe("login")
+  await answerFromBrowser((await opened())[3] ?? "")
+  await expect(mentat).toContainText(/Ready.*Test/)
+
+  products.mentat.agent = "ended"
+  await mentat.getByRole("button", { name: "Test" }).click()
+  await expect(mentat).toContainText(/Disconnected.*Connect/)
+})
+
+test("#5 #13 pressing Connect twice opens one browser page, and cancelling a test keeps the access", async ({ products, start }) => {
+  test.skip(process.platform === "linux", "The container has no keyring, so nothing connects there.")
+  products.fuseki.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "fuseki")
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await openSettings(window)
+  const fuseki = row(window, "fuseki")
+  await pressTwice(window, fuseki.getByRole("button", { name: "Connect" }))
+  await expect.poll(opened).toHaveLength(1)
+  await expect(fuseki).toContainText("Connecting…")
+  await window.screenshot({ path: "artifacts/screens/realm-access-connecting.png" })
+  await answerFromBrowser((await opened())[0] ?? "")
+  await expect(fuseki).toContainText(/Ready.*Test/)
+
+  products.server.silent = /^https:\/\/mcp\./
+  await fuseki.getByRole("button", { name: "Test" }).click()
+  await expect(fuseki).toContainText("Testing…")
+  await expect.poll(() => products.server.unanswered).toHaveLength(1)
+  products.server.silent = undefined
+  await fuseki.getByRole("button", { name: "Cancel" }).click()
+  await expect(fuseki).toContainText(/agent@example\.test.*Cancelled.*Test/)
+  await fuseki.getByRole("button", { name: "Test" }).click()
+  await expect(fuseki).toContainText(/Ready.*Test/)
+  expect(await opened()).toHaveLength(1)
+})
+
+test("#13 without a keyring nothing is connected", async ({ products, start }) => {
+  test.skip(process.platform !== "linux", "Windows and macOS always have protected storage.")
+  products.mentat.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await openSettings(window)
+  await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
+  await expect(row(window, "mentat")).toContainText("This computer has no keyring to protect the access. Set one up, then try again.")
+  expect(await opened()).toEqual([])
+})
+
+test("#14 a restart keeps valid sign-ins, offers Sign in for an expired one and drops a revoked one", async ({ computer, products, start }) => {
+  for (const realm of [products.mentat, products.fuseki, products.benevox]) realm.member = "member"
+  const first = await start()
+  await products.serve(first.app, "mentat", "fuseki", "benevox")
+  await first.window.getByRole("button", { name: "Set up later" }).click()
+  await first.window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  for (const label of ["Fuseki", "Benevox"]) {
+    await first.window.getByRole("button", { name: "Sign in to another product" }).click()
+    await first.window.getByRole("button", { name: `Sign in to ${label}` }).click()
+  }
+  await expect(first.window.locator(CONNECTED)).toHaveText("3 products connected")
+  await expect.poll(async () => (await computer.settings() as { products: string[] }).products).toHaveLength(3)
+  await first.app.close()
+
+  products.fuseki.member = "signedOut"
+  products.benevox.member = "noOrganisation"
+  const { app, window } = await start()
+  // The app asks before the fakes can answer. A lost connection takes no tab away.
+  const tab = (label: string) => window.getByRole("button", { name: label, exact: true })
+  for (const label of ["Mentat", "Fuseki", "Benevox"]) {
+    await tab(label).click()
+    await expect(window.getByRole("heading", { name: `Couldn’t load ${label}` })).toBeVisible()
+  }
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await products.serve(app, "mentat", "fuseki", "benevox")
+  for (const label of ["Mentat", "Fuseki", "Benevox"]) {
+    await tab(label).click()
+    await window.getByRole("button", { name: "Reload", exact: true }).click()
+  }
+  await expect(window.getByText("Access denied. Your account no longer has access to Benevox.")).toBeVisible()
+  await window.screenshot({ path: "artifacts/screens/realm-restored.png" })
+  await expect(tab("Benevox")).toHaveCount(0)
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await tab("Fuseki").click()
+  await expect(window.getByRole("heading", { name: "Your Fuseki session ended." })).toBeVisible()
+  expect(siteOf(app, products.fuseki)).toBeUndefined()
+  expect(siteOf(app, products.benevox)).toBeUndefined()
+  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Sign in")
+})
+
+test("#14 a removed account's old session shows nothing, and the next sign-in starts with the form", async ({ computer, products, start }) => {
+  products.mentat.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "mentat", "fuseki")
+  const kept = async () => (await computer.settings() as { products: string[] }).products
+  const denied = window.getByText("Access denied. Your account no longer has access to Mentat.")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await app.evaluate(async ({ session }) => {
+    for (const [id, url] of [["mentat", "https://mentat.business"], ["mentat", "https://keycloak.quantarcane.io"], ["fuseki", "https://fuseki.dev"]] as const) {
+      await session.fromPartition(`persist:${id}`).cookies.set({ url, name: "site-session", value: "old" })
+    }
+  })
+
+  // The site itself still opens its pages for this account.
+  products.mentat.member = "revoked"
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await expect(denied).toBeVisible()
+  expect(await views(app)).toEqual([])
+  await expect.poll(kept).toEqual([])
+  await expect.poll(() => cookies(app, "mentat")).toEqual([])
+  expect(await cookies(app, "fuseki")).toEqual(["site-session"])
+
+  // A session that came back all the same is neither shown nor counted before the product answered.
+  products.server.silent = /tenancy\/me/
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect.poll(async () => (await views(app))[0]?.url).toBe("https://mentat.business/dashboard")
+  await expect(window.getByText("Loading Mentat…")).toBeVisible()
+  await window.waitForTimeout(1000)
+  expect((await views(app)).map(({ visible }) => visible)).toEqual([false])
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  expect(await kept()).toEqual([])
+
+  // No answer is no permission either.
+  products.mentat.broken = /tenancy\/me/
+  products.server.silent = undefined
+  await window.getByRole("button", { name: "Reload website" }).click()
+  await expect(window.getByRole("heading", { name: "Couldn’t load Mentat" })).toBeVisible()
+  expect(await views(app)).toEqual([])
+  products.mentat.broken = undefined
+  await window.getByRole("button", { name: "Reload", exact: true }).click()
+  await expect(denied).toBeVisible()
+  expect(await kept()).toEqual([])
+
+  // Without its cookies the site asks who is there.
+  products.mentat.member = "signedOut"
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
+  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await press(siteOf(app, products.mentat), "#continue")
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect.poll(kept).toEqual(["mentat"])
+})
+
+test("#14 an organisation the membership service can't name isn't a refusal", async ({ products, start }) => {
+  products.mentat.member = "unknownOrganisation"
+  const first = await start()
+  await products.serve(first.app, "mentat")
+  await first.window.getByRole("button", { name: "Set up later" }).click()
+  await first.window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect(first.window.locator(CONNECTED)).toHaveText("1 product connected")
+  const asked = () => products.mentat.calls.filter(({ url }) => url.endsWith("/tenancy/me")).length
+  const before = asked()
+  await first.window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await expect.poll(asked).toBeGreaterThan(before)
+  await first.window.waitForTimeout(500)
+  await expect(first.window.locator(CONNECTED)).toHaveText("1 product connected")
+  expect((await views(first.app)).map(({ visible }) => visible)).toEqual([true])
+})
+
+test("#14 a sign-in that can't be remembered says so until it can", async ({ computer, products, start }) => {
+  products.mentat.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  const unlockSettings = await computer.lockSettings()
+  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  const alert = window.getByRole("region", { name: "Website" }).getByRole("alert")
+  await expect(alert).toContainText("Your open products couldn't be saved, so they may be missing after a restart.")
+  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await window.screenshot({ path: "artifacts/screens/realm-not-saved.png" })
+
+  await unlockSettings()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await expect(alert).toHaveCount(0)
+  expect(await computer.settings()).toMatchObject({ products: ["mentat"] })
+})

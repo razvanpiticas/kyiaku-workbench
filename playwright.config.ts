@@ -7,6 +7,7 @@ export default defineConfig({
   reporter: [["list"]],
   projects: [
     { name: "e2e", testDir: "tests/e2e" },
+    { name: "live", testDir: "tests/live", timeout: 600_000 },
     { name: "native", testDir: "tests/native", timeout: 900_000 },
   ],
 })

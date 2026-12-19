@@ -1,49 +1,289 @@
-import type { Site } from "@workbench/contracts"
+import type { Result, Site } from "@workbench/contracts"
 import { expect, test, vi } from "vitest"
 
-import { RealmAccess, type SiteViews } from "./realm-access.ts"
+import { RealmAccess, type Memberships, type SiteViews, type Standing, type ViewChange } from "./realm-access.ts"
 
 const PRODUCTS = [{ id: "mentat", label: "Mentat" }, { id: "fuseki", label: "Fuseki" }]
 
-function realms() {
-  let change: (change: Omit<Site, "product">) => void = () => undefined
+function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
+  const listeners = new Map<string, (change: ViewChange) => void>()
+  const shown: (string | undefined)[] = []
   const views = {
-    open: vi.fn<SiteViews["open"]>((_product, onChange) => { change = onChange }),
+    open: vi.fn<SiteViews["open"]>((product, onChange) => { listeners.set(product, onChange) }),
+    close: vi.fn<SiteViews["close"]>(),
+    forget: vi.fn<SiteViews["forget"]>(() => Promise.resolve()),
     reload: vi.fn<SiteViews["reload"]>(),
-    show: vi.fn<SiteViews["show"]>(),
+    show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
   }
-  const publish = vi.fn()
-  return { access: new RealmAccess(PRODUCTS, views, publish), views, publish, change: (next: Omit<Site, "product">) => change(next) }
+  const read = vi.fn<Memberships["read"]>(product => {
+    const standing = standings[product] ?? "signedIn"
+    return standing instanceof Error ? Promise.reject(standing) : Promise.resolve(standing)
+  })
+  const keep = vi.fn((_products: string[]): Promise<Result<unknown>> => Promise.resolve({ ok: true, value: undefined }))
+  const listener = { publish: vi.fn(), keep, failed: vi.fn() }
+  const access = new RealmAccess({ products: PRODUCTS, views, memberships: { read }, listener })
+  return {
+    access, views, listener, read, standings,
+    change: (product: string, change: ViewChange) => listeners.get(product)?.(change),
+    shown: () => shown.at(-1),
+    site: (product: string): Site | undefined => access.state.open.find(site => site.product === product),
+  }
 }
+
+/** Lets every answered check take effect. */
+const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 test("no tab exists before the member chooses a product", () => {
   expect(realms().access.state).toEqual({ open: [], active: undefined })
 })
 
-test("signing in opens one view, and asking again only selects it", () => {
-  const { access, views } = realms()
-  access.signIn("fuseki")
-  access.signIn("mentat")
-  access.signIn("fuseki")
+test("signing in opens one view, and asking again only selects it", async () => {
+  const { access, views, shown } = realms()
+  await access.signIn("fuseki")
+  await access.signIn("mentat")
+  await access.signIn("fuseki")
   expect(views.open).toHaveBeenCalledTimes(2)
-  expect(views.show).toHaveBeenLastCalledWith("fuseki")
+  expect(shown()).toBe("fuseki")
   expect(access.state).toEqual({
-    open: [{ product: "mentat", load: "loading" }, { product: "fuseki", load: "loading" }],
+    open: [{ product: "mentat", access: "signIn", load: "loading" }, { product: "fuseki", access: "signIn", load: "loading" }],
     active: "fuseki",
   })
 })
 
-test("a site's progress reaches the window", () => {
-  const { access, publish, change } = realms()
-  access.signIn("mentat")
-  change({ load: "failed" })
-  expect(publish).toHaveBeenLastCalledWith({ open: [{ product: "mentat", load: "failed" }], active: "mentat" })
+test("a product counts as connected, is shown and is kept only after it confirmed the member", async () => {
+  const { access, listener, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "signIn" })
+  expect(site("mentat")).toMatchObject({ access: "signIn", load: "ready" })
+  expect(listener.keep).not.toHaveBeenCalled()
+  change("mentat", { load: "ready", landing: "content" })
+  expect(site("mentat")).toMatchObject({ access: "checking", load: "ready" })
+  expect(shown()).toBeUndefined()
+  expect(listener.keep).not.toHaveBeenCalled()
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "member" })
+  expect(shown()).toBe("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  expect(site("mentat")).toMatchObject({ access: "member" })
+  await settled()
+  expect(listener.keep).toHaveBeenCalledExactlyOnceWith(["mentat"])
 })
 
-test("unknown products and tabs that aren't open are refused", () => {
+test("a new account without an organisation reads the product's own page", async () => {
+  const { access, views, listener, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "noAccess" })
+  expect(site("mentat")).toMatchObject({ access: "signIn" })
+  expect(shown()).toBe("mentat")
+  expect(views.close).not.toHaveBeenCalled()
+  expect(listener.keep).not.toHaveBeenCalled()
+})
+
+test("a kept product is shown only after the product confirmed the member", async () => {
+  const { access, views, change, shown, site } = realms()
+  const restored = access.restore(["fuseki", "gone"])
+  expect(access.state).toEqual({ open: [{ product: "fuseki", access: "checking", load: "loading" }], active: "fuseki" })
+  expect(views.open).not.toHaveBeenCalled()
+  await restored
+  expect(views.open).toHaveBeenCalledOnce()
+  expect(shown()).toBeUndefined()
+  change("fuseki", { load: "ready", landing: "content" })
+  await settled()
+  expect(site("fuseki")).toMatchObject({ access: "member" })
+  expect(shown()).toBe("fuseki")
+})
+
+test("each kept product gets its own answer", async () => {
+  const { access, views, listener, site } = realms({ mentat: "signedOut", fuseki: "refused" })
+  await access.restore(["mentat", "fuseki"])
+  expect(site("mentat")).toEqual({ product: "mentat", access: "ended", load: "ready" })
+  expect(site("fuseki")).toEqual({ product: "fuseki", access: "denied", load: "ready" })
+  expect(views.open).not.toHaveBeenCalled()
+  expect(listener.keep).toHaveBeenLastCalledWith(["mentat"])
+  expect(access.state.active).toBe("mentat")
+  expect(access.open("fuseki")).toMatchObject({ ok: false, error: { recovery: "signIn" } })
+  await access.signIn("mentat")
+  expect(site("mentat")).toMatchObject({ access: "signIn", load: "loading" })
+})
+
+test("a kept session that turns out to be over ends without showing a page", async () => {
+  const { access, views, change, shown, site } = realms()
+  await access.restore(["mentat"])
+  change("mentat", { load: "ready", landing: "signIn" })
+  expect(site("mentat")).toMatchObject({ access: "ended" })
+  expect(views.close).toHaveBeenCalledWith("mentat")
+  expect(shown()).toBeUndefined()
+})
+
+test("an unreachable product takes nothing away and can be tried again", async () => {
+  const { access, listener, standings, views, site } = realms({ mentat: new Error("offline") })
+  await access.restore(["mentat"])
+  expect(site("mentat")).toEqual({ product: "mentat", access: "checking", load: "failed" })
+  expect(listener.failed).toHaveBeenCalledExactlyOnceWith("mentat", "checking", new Error("offline"))
+  expect(listener.keep).not.toHaveBeenCalled()
+  standings["mentat"] = "signedIn"
+  access.reload("mentat")
+  await settled()
+  expect(views.open).toHaveBeenCalledOnce()
+})
+
+test("revoked content disappears when the tab is opened again", async () => {
+  const { access, standings, views, listener, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  standings["mentat"] = "refused"
+  access.open("mentat")
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "denied" })
+  expect(views.forget).toHaveBeenCalledExactlyOnceWith("mentat")
+  expect(shown()).toBeUndefined()
+  expect(access.state.active).toBeUndefined()
+  expect(listener.keep).toHaveBeenLastCalledWith([])
+})
+
+test("signing in after a refusal waits until the refused account's session is gone", async () => {
+  const { access, standings, views, listener, change, site } = realms({ mentat: "refused" })
+  let cleared = () => {}
+  views.forget.mockImplementation(() => new Promise(resolve => { cleared = resolve }))
+  await access.restore(["mentat"])
+  expect(site("mentat")).toMatchObject({ access: "denied" })
+  const signingIn = access.signIn("mentat")
+  await settled()
+  expect(views.open).not.toHaveBeenCalled()
+  cleared()
+  await signingIn
+  expect(views.open).toHaveBeenCalledOnce()
+
+  // A session that couldn't be cleared opens the site again. The product's own answer still comes first.
+  views.forget.mockRejectedValue(new Error("busy"))
+  listener.publish.mockClear()
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "denied" })
+  expect(listener.publish.mock.calls.flatMap(([{ open }]) => open.map(({ access }: Site) => access))).not.toContain("member")
+  expect(listener.failed).toHaveBeenCalledExactlyOnceWith("mentat", "forgetting", new Error("busy"))
+  standings["mentat"] = "signedIn"
+  expect(await access.signIn("mentat")).toMatchObject({ ok: true })
+})
+
+test("content that the product doesn't confirm stays hidden and can be tried again", async () => {
+  const { access, standings, views, listener, change, shown, site } = realms({ mentat: new Error("offline") })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "checking", load: "failed" })
+  expect(views.close).toHaveBeenCalledWith("mentat")
+  expect(shown()).toBeUndefined()
+  expect(listener.keep).not.toHaveBeenCalled()
+  standings["mentat"] = "signedIn"
+  access.reload("mentat")
+  await settled()
+  expect(views.open).toHaveBeenCalledTimes(2)
+})
+
+test.each(["public", "noAccess"] as const)("a first sign-in that moves on to a %s page while it is checked shows that page", async landing => {
+  const { access, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  change("mentat", { load: "ready", landing })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "signIn" })
+  expect(shown()).toBe("mentat")
+})
+
+test("a first sign-in that falls back to the form while it is checked shows the form", async () => {
+  const { access, views, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  change("mentat", { load: "ready", landing: "signIn" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "signIn" })
+  expect(shown()).toBe("mentat")
+  expect(views.close).not.toHaveBeenCalled()
+})
+
+test("an account without an organisation may read the product's public pages", async () => {
+  const { access, views, change, site } = realms({ mentat: "refused" })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "noAccess" })
+  change("mentat", { load: "ready", landing: "public" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "signIn" })
+  expect(views.forget).not.toHaveBeenCalled()
+})
+
+test("products that couldn't be saved are named until a later try works", async () => {
+  const { access, listener, change } = realms()
+  listener.keep.mockResolvedValueOnce({ ok: false, error: { code: "denied", reason: "Disk full", recovery: "retry" } })
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  expect(access.state).toMatchObject({ unsaved: "Disk full" })
+  expect(listener.publish).toHaveBeenLastCalledWith(expect.objectContaining({ unsaved: "Disk full" }))
+  access.open("mentat")
+  await settled()
+  expect(listener.keep).toHaveBeenLastCalledWith(["mentat"])
+  expect(access.state.unsaved).toBeUndefined()
+  access.open("mentat")
+  await settled()
+  expect(listener.keep).toHaveBeenCalledTimes(2)
+})
+
+test("one page that the member may not open doesn't take the product away", async () => {
+  const { access, views, change, shown, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  change("mentat", { load: "ready", landing: "noAccess" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "member" })
+  expect(shown()).toBe("mentat")
+  expect(views.close).not.toHaveBeenCalled()
+})
+
+test("signing out on the site leaves its public page, and the product no longer counts as connected", async () => {
+  const { access, standings, views, change, site } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  standings["mentat"] = "signedOut"
+  change("mentat", { load: "ready", landing: "public" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "signIn" })
+  expect(views.close).not.toHaveBeenCalled()
+})
+
+test("a late answer about an earlier page doesn't count", async () => {
+  const answers: ((standing: Standing) => void)[] = []
+  const { access, read, change, site } = realms()
+  read.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
+  await access.signIn("mentat")
+  change("mentat", { load: "ready", landing: "content" })
+  change("mentat", { load: "ready", landing: "content" })
+  answers[1]?.("signedIn")
+  answers[0]?.("refused")
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "member" })
+})
+
+test("a site's failure reaches the window and ends with the next page", async () => {
+  const { access, listener, views, change } = realms()
+  await access.signIn("mentat")
+  change("mentat", { load: "failed", refused: { name: "elsewhere.test", signingIn: false } })
+  expect(listener.publish).toHaveBeenLastCalledWith({
+    open: [{ product: "mentat", access: "signIn", load: "failed", refused: { name: "elsewhere.test", signingIn: false } }], active: "mentat",
+  })
+  access.reload("mentat")
+  expect(views.reload).toHaveBeenCalledExactlyOnceWith("mentat")
+  change("mentat", { load: "loading" })
+  expect(listener.publish).toHaveBeenLastCalledWith({ open: [{ product: "mentat", access: "signIn", load: "loading" }], active: "mentat" })
+})
+
+test("unknown products and tabs that aren't open are refused", async () => {
   const { access, views } = realms()
-  expect(access.signIn("other")).toMatchObject({ ok: false, error: { code: "unsupported" } })
+  expect(await access.signIn("other")).toMatchObject({ ok: false, error: { code: "unsupported" } })
   expect(access.open("mentat")).toMatchObject({ ok: false, error: { recovery: "signIn" } })
   expect(access.reload("mentat")).toMatchObject({ ok: false })
   expect(views.open).not.toHaveBeenCalled()

@@ -17,6 +17,8 @@ interface IpcDependencies {
   readonly preferences: Preferences
   readonly realms: RealmAccess
   readonly openInstructions: (tool: Tool) => Promise<void>
+  /** Opens a product in the member's own browser. */
+  readonly browse: (product: string) => Promise<void>
 }
 
 /** Connects the trusted window's named operations to the use cases. */
@@ -35,17 +37,20 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.setup, setupRequestSchema, request => setup.run(request))
   handle(CHANNEL.select, profileSchema, profile => preferences.select(profile))
   handle(CHANNEL.defer, nothing, () => preferences.defer())
+  handle(CHANNEL.enlarge, z.boolean(), large => preferences.enlarge(large))
+  handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
   handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
+  handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
   handle(CHANNEL.ready, nothing, () => {
     send({ type: "computer", name: deps.computer, products: [...realms.products] })
+    send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
-    const { open, active } = realms.state
-    send({ type: "sites", open, ...(active !== undefined && { active }) })
+    send({ type: "sites", ...realms.state })
   })
 }
 

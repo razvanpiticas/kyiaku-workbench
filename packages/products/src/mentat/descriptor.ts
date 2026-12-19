@@ -1,4 +1,5 @@
 import type { ProductDescriptor } from "../descriptor.ts"
+import { mentatAccess } from "./access.ts"
 
 export const mentat: ProductDescriptor = {
   id: "mentat",
@@ -6,4 +7,7 @@ export const mentat: ProductDescriptor = {
   origin: "https://mentat.business",
   home: "https://mentat.business/dashboard",
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/mentat/" },
+  session: "https://mentat.business/api/auth/session",
+  membership: "https://gateway.mentat.business/tenancy/me",
+  agentAccess: mentatAccess,
 }

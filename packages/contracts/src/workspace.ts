@@ -2,6 +2,8 @@ import { z } from "zod"
 
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
+const PRODUCT_ID = /^[a-z]+$/
+
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
   deviceId: z.uuid(),
@@ -9,11 +11,13 @@ export const settingsSchema = z.strictObject({
   selected: profileSchema.optional(),
   large: z.boolean(),
   enabled: z.boolean(),
+  /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */
+  products: z.array(z.string().regex(PRODUCT_ID)).default([]),
   lastSeenUtc: z.iso.datetime().optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 
-export const productIdSchema = z.string().regex(/^[a-z]+$/)
+export const productIdSchema = z.string().regex(PRODUCT_ID)
 
 export const productSchema = z.strictObject({
   id: productIdSchema,
@@ -23,9 +27,14 @@ export type Product = z.infer<typeof productSchema>
 
 export const siteSchema = z.strictObject({
   product: productIdSchema,
+  /**
+   * What the member may see: nothing while a sign-in is checked, the product's own sign-in, the product
+   * itself, or nothing again because the kept sign-in ended or the product refused the account.
+   */
+  access: z.enum(["checking", "signIn", "member", "ended", "denied"]),
   load: z.enum(["loading", "ready", "failed"]),
-  /** The last page the view refused to open. Mail links and blank pages have no host. */
-  refused: z.strictObject({ host: z.string().min(1).optional(), signingIn: z.boolean() }).optional(),
+  /** The last page the view refused to open, by its host or its provider's name. Mail links and blank pages have neither. */
+  refused: z.strictObject({ name: z.string().min(1).optional(), signingIn: z.boolean() }).optional(),
 })
 export type Site = z.infer<typeof siteSchema>
 
@@ -50,7 +59,14 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     supported: z.array(setupActionSchema),
     failure: failureSchema.optional(),
   }),
-  z.strictObject({ type: z.literal("sites"), open: z.array(siteSchema), active: productIdSchema.optional() }),
+  z.strictObject({ type: z.literal("window"), fullscreen: z.boolean() }),
+  z.strictObject({
+    type: z.literal("sites"),
+    open: z.array(siteSchema),
+    active: productIdSchema.optional(),
+    /** Why the open products aren't saved for the next start. */
+    unsaved: z.string().min(1).optional(),
+  }),
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
@@ -59,10 +75,13 @@ export const CHANNEL = {
   setup: "workbench:setup",
   select: "workbench:select",
   defer: "workbench:defer",
+  enlarge: "workbench:enlarge",
+  fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
   signIn: "workbench:sign-in",
   open: "workbench:open",
   reload: "workbench:reload",
+  browse: "workbench:browse",
   place: "workbench:place",
   ready: "workbench:ready",
   event: "workbench:event",
@@ -73,10 +92,15 @@ export interface WorkbenchBridge {
   setup(request: SetupRequest): Promise<Result<Row>>
   select(profile: Profile): Promise<Result<Settings>>
   defer(): Promise<Result<Settings>>
+  /** Larger or standard text in the console. */
+  enlarge(large: boolean): Promise<Result<Settings>>
+  fullscreen(on: boolean): Promise<void>
   instructions(tool: Tool): Promise<void>
   signIn(product: string): Promise<Result<Site>>
   open(product: string): Promise<Result<Site>>
   reload(product: string): Promise<Result<Site>>
+  /** Opens the product in the member's own browser. */
+  browse(product: string): Promise<void>
   place(bounds: Bounds | null): Promise<void>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void

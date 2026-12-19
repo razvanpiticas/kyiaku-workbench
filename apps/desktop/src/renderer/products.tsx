@@ -8,13 +8,16 @@ interface WebsiteProps {
   readonly products: readonly Product[]
   readonly sites: readonly Site[]
   readonly active: string | undefined
+  readonly unsaved: string | undefined
 }
 
-export function Website({ products, sites, active }: WebsiteProps) {
+export function Website({ products, sites, active, unsaved }: WebsiteProps) {
   const [choosing, setChoosing] = useState(false)
   const site = sites.find(({ product }) => product === active)
-  const open = products.filter(({ id }) => sites.some(({ product }) => product === id))
+  // A product that refused the account leaves nothing behind but the offer to sign in again.
+  const open = products.filter(({ id }) => sites.some(({ product, access }) => product === id && access !== "denied"))
   const closed = products.filter(product => !open.includes(product))
+  const denied = sites.filter(({ access }) => access === "denied").map(({ product }) => product)
   const showChoice = choosing || !site
   const select = (product: string) => {
     setChoosing(false)
@@ -38,33 +41,67 @@ export function Website({ products, sites, active }: WebsiteProps) {
           </button>}
       </div>
       <div className="grow" />
-      {!showChoice &&
+      {!showChoice && site.access !== "ended" &&
         <button type="button" title="Reload website" aria-label="Reload website" onClick={() => void window.workbench.reload(site.product)}>
           <RotateCw />
         </button>}
     </div>
     {showChoice
-      ? <SignInChoice products={closed} signIn={signIn} />
-      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} />}
+      ? <SignInChoice first={open.length === 0} products={closed} denied={denied} signIn={signIn} />
+      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} />}
   </section>
 }
 
-function SignInChoice({ products, signIn }: { products: readonly Product[], signIn: (product: string) => void }) {
+interface SignInChoiceProps {
+  /** No product has a tab yet. */
+  readonly first: boolean
+  readonly products: readonly Product[]
+  readonly denied: readonly string[]
+  readonly signIn: (product: string) => void
+}
+
+function SignInChoice({ first, products, denied, signIn }: SignInChoiceProps) {
   return <div className="choice">
-    <h1>Sign in to a product to get started.</h1>
+    <h1>{first ? "Sign in to a product to get started." : "Sign in to another product"}</h1>
     <p>Each product keeps its own account. Agents don’t get access from this sign-in.</p>
     <div className="choices">
-      {products.map(({ id, label }) =>
-        <button key={id} type="button" className="outlined" onClick={() => signIn(id)}><Mark product={id} />Sign in to {label}</button>)}
+      {products.map(({ id, label }) => <div key={id}>
+        {denied.includes(id) && <p role="status">Access denied. Your account no longer has access to {label}.</p>}
+        <button type="button" className="outlined" onClick={() => signIn(id)}><Mark product={id} />Sign in to {label}</button>
+      </div>)}
     </div>
   </div>
 }
 
-function SitePane({ site, label }: { site: Site, label: string }) {
+interface SitePaneProps {
+  readonly site: Site
+  readonly label: string
+  readonly unsaved: string | undefined
+}
+
+function SitePane({ site, label, unsaved }: SitePaneProps) {
+  if (site.access === "ended") {
+    return <div className="choice">
+      <h1>Your {label} session ended.</h1>
+      <p>Sign in again to continue. Other products keep their own sessions.</p>
+      <div className="choices">
+        <button type="button" className="outlined" onClick={() => void window.workbench.signIn(site.product)}><Mark product={site.product} />Sign in to {label}</button>
+      </div>
+    </div>
+  }
+  // A page that is there already still waits for the product's word about the member.
+  const loading = site.load === "loading" || (site.load === "ready" && site.access === "checking")
   return <div className="site">
-    {site.refused && <p className="notice" role="status">{refusalText(site.refused, label)}</p>}
+    <div className="notices">
+      {unsaved !== undefined && <div className="notice"><p role="alert">{unsaved}</p></div>}
+      {site.refused && <div className="notice">
+        <p role="status">{refusalText(site.refused, label)}</p>
+        {site.refused.signingIn && site.refused.name !== undefined &&
+          <button type="button" className="outlined" onClick={() => void window.workbench.browse(site.product)}>Continue in browser</button>}
+      </div>}
+    </div>
     <SiteSlot>
-      {site.load === "loading" && <p role="status">Loading {label}…</p>}
+      {loading && <p role="status">Loading {label}…</p>}
       {site.load === "failed" && !site.refused && <div role="alert">
         <h1>Couldn’t load {label}</h1>
         <p>The connection was interrupted. Try loading the page again.</p>
@@ -74,10 +111,12 @@ function SitePane({ site, label }: { site: Site, label: string }) {
   </div>
 }
 
-function refusalText({ host, signingIn }: NonNullable<Site["refused"]>, label: string): string {
-  if (host === undefined) return "That link can’t open here."
-  if (signingIn) return `${host} can’t open here. Sign in with your email and password.`
-  return `${host} isn’t part of ${label}, so it can’t open here.`
+function refusalText({ name, signingIn }: NonNullable<Site["refused"]>, label: string): string {
+  if (name === undefined) return "That link can’t open here."
+  if (signingIn) {
+    return `${name} can’t open here. Sign in with your email and password, or continue in your browser. This tab stays signed out then.`
+  }
+  return `${name} isn’t part of ${label}, so it can’t open here.`
 }
 
 /** Keeps the host's website view exactly over this element, and hides it when the element goes away. */

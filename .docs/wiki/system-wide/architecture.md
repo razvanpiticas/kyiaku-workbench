@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs and removal exist. Agent sessions, page tools, approvals, a running helper and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, and removal exist. Agent sessions, page tools, approvals, a running helper and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -123,13 +123,28 @@ flowchart LR
 - `Setup` in `apps/desktop/src/application/setup.ts` runs one operation per tool. A repeated request joins the running one. After a cancelled or failed step it reads the computer again, so the row shows what is really installed. Leaving skips that check. A copy opened while the last one still stops makes it start again once.
 - `start` in `packages/agents/src/process.ts` starts every outside program. It stops waiting for output one second after the program ended, because a background program can hold it open. Every request to `codex app-server` ends when the step is cancelled or its time is up.
 - Every row names what its tool needs. A signed-in Codex without a working `app-server` is ready without an account name.
+- While a step runs, its button stays in place without effect and Cancel stands beside it. A double click therefore can't start and cancel the same step.
 - Every adapter lists the actions it supports. The window names a row's next step, and offers a button only when the adapter supports it. An unsupported request fails explicitly.
 - An installation needs a reviewed plan. The adapter reads the publisher's metadata again before it runs and stops when a checksum changed. It writes and removes a trial file in the install folder before any download. A start removes downloads that a crash left.
 - Claude Code: the release list must carry Anthropic's signature, checked against a key kept in the source, and the program must match its checksum before it runs and after it is installed. Windows and macOS also check the platform signature.
 - Codex: OpenAI's release host and GitHub must list the same checksums for the installer script and the package. Windows also checks the script's signature. The verified script checks the package itself. The Linux Sigstore bundle is not checked.
-- Publisher requests use their own in-memory Electron session. Product sites each use a persistent one.
+- Publisher requests use their own in-memory Electron session, and so do requests for agent access. Product sites each use a persistent one.
 - The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
 - Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
+
+### Product sites and agent access
+
+- `RealmAccess` in `apps/desktop/src/application/realm-access.ts` decides what a tab may show. `RealmViews` reports which page opened, and `landingOf` in `packages/products` reads the product's answer from its address: its content, its sign-in, or a page without access. Nothing in the page itself is read.
+- `settings.json` names the products the member signed in to. At a start, `RealmMemberships` asks each of them who is signed in before its page opens. An ended session keeps its tab and offers Sign in. A lost connection takes nothing away and offers Reload.
+- A product's token can outlive the membership, so its site may still open for a removed account. After every sign-in the page stays hidden, and isn't counted or saved, until the product confirmed the member. Without an answer it stays hidden and offers Reload.
+- A revoked membership closes the view, removes the tab and deletes everything the site kept on this computer. The next sign-in therefore starts with the form.
+- If `settings.json` can't be written, the window says that the open products may be missing after a restart. Choosing the tab tries again.
+- The check uses the site's own session token for one question to the same product. The token is never kept, logged or given to an agent. It runs again after every page load and when a tab is chosen. Only `hasTenant: false` or status 403 counts as denied. Status 409 counts as admitted, because the test organisation of Mentat gets it while its site works. Any other refusal counts as no answer.
+- A page that shows nothing for 30 seconds, or comes with a server error, counts as interrupted. Reload asks again for the same address. A sign-in starts over, because a page that answered a form can't be loaded again.
+- Google and GitHub don't sign a member in inside another program. Workbench stops those buttons before the realm sees them, so the form on screen keeps working, and offers the member's own browser. Products have no way to hand that session back, so the tab stays signed out.
+- `AccessTool` in `apps/desktop/src/infrastructure/access/` is one row of the checklist for each agent and product. It signs in through the member's browser with PKCE, the product's registered client and its fixed local address, port 8125 for Mentat and 8123 for Fuseki. Only one sign-in waits at a time. A busy port is a failure with Retry.
+- Each pair keeps its own refresh token in `access/`, protected by the system's own storage. Linux without a keyring connects nothing. The agent's profile is never changed.
+- Ready means that `server_info` listed the read tool and one free read answered. Access denied means that the product refused the pair. Reconnect then lets the member choose another account.
 
 ## Core Flows
 

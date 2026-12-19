@@ -43,3 +43,9 @@ test("damaged settings are reported and left as they are", async () => {
   await expect(new FileSettingsStore(file()).read()).rejects.toThrow(/damaged/)
   expect(await readFile(file(), "utf8")).toBe("{\"schema\":2}")
 })
+
+test("settings written before products were kept still open", async () => {
+  const { products: _, ...older } = await new FileSettingsStore(file()).read()
+  await writeFile(file(), JSON.stringify({ ...older, setup: "deferred" }))
+  expect(await new FileSettingsStore(file()).read()).toEqual({ ...older, setup: "deferred", products: [] })
+})
