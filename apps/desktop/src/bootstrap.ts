@@ -1,14 +1,17 @@
+import { createHash } from "node:crypto"
 import { mkdir } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { toolSchema, type HostEvent } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent } from "@workbench/contracts"
+import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { PRODUCTS } from "@workbench/products"
 import { app, dialog, session, shell, type BrowserWindow, type Session } from "electron"
 
 import { Preferences } from "./application/preferences.ts"
+import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
 import { Setup } from "./application/setup.ts"
 import { AccessTool } from "./infrastructure/access/access-tool.ts"
@@ -17,8 +20,10 @@ import { GrantStore } from "./infrastructure/access/grant-store.ts"
 import { systemVault } from "./infrastructure/access/system-vault.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
+import { LocalHelperLink } from "./infrastructure/helper-link.ts"
 import { HelperTool } from "./infrastructure/helper-tool.ts"
 import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
+import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
 import { FileSettingsStore } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
@@ -69,13 +74,6 @@ async function compose(): Promise<void> {
     // An installer that outlived Workbench may still hold its file. The next start tries again.
     console.error(`removing old downloads failed: ${safeCause(error)}`)
   })
-  const helper = new HelperTool({
-    file: process.execPath,
-    args: app.isPackaged ? [] : [app.getAppPath()],
-    version: app.getVersion(),
-    cwd: neutralFolder,
-  })
-
   const preferences = await Preferences.load(
     new FileSettingsStore(join(data, "settings.json")),
     {
@@ -83,9 +81,34 @@ async function compose(): Promise<void> {
       failed: error => console.error(`saving settings failed: ${safeCause(error)}`),
     },
   )
+  const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
+  const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
+  const presence = new Presence({
+    name: hostname(),
+    version: app.getVersion(),
+    consent: preferences,
+    registration: createLoginRegistration({
+      name: startupEntry(data),
+      label: `${currentChannel.productName} background routines`,
+      file: program.file,
+      args: helperArgs(HELPER_COMMAND.run),
+      launchArgs: helperArgs(HELPER_COMMAND.launch),
+      folder: data,
+    }),
+    link: new LocalHelperLink(new HelperFolder(data)),
+    // No product reports its routines to Workbench yet.
+    routines: [],
+    now: () => new Date(),
+    publish,
+    failed: (action, error) => console.error(`background ${action} failed: ${safeCause(error)}`),
+  })
   const setup = new Setup({
     device: preferences.current.deviceId,
-    tools: [...createAgentTools(host), helper, ...createAccessTools(join(data, "access"), session.fromPartition(ACCESS_PARTITION))],
+    tools: [
+      ...createAgentTools(host),
+      new HelperTool({ ...program, version: app.getVersion(), cwd: neutralFolder }, presence),
+      ...createAccessTools(join(data, "access"), session.fromPartition(ACCESS_PARTITION)),
+    ],
     publish,
     log: {
       failure: ({ operationId, tool, action, error }) =>
@@ -109,6 +132,7 @@ async function compose(): Promise<void> {
     computer: hostname(),
     setup,
     preferences,
+    presence,
     realms,
     openInstructions: async tool => {
       const url = SETUP_INSTRUCTIONS[tool]
@@ -123,7 +147,9 @@ async function compose(): Promise<void> {
   })
   installApplicationMenu()
 
-  manageLifetime(window, setup)
+  manageLifetime(window, () => Promise.all([setup.dispose(), presence.dispose()]))
+  presence.watch()
+  void presence.refresh()
   const restored = realms.restore(preferences.current.products)
   await openLocalPage(window)
   await restored
@@ -141,14 +167,20 @@ function createAccessTools(folder: string, network: Session): AccessTool[] {
   return PRODUCTS.flatMap(({ id, agentAccess }) => agentAccess ? [new AccessTool(toolSchema.parse(id), agentAccess, deps)] : [])
 }
 
+/** A copy run from its source keeps its own entry, apart from an installed Workbench and from other copies. */
+function startupEntry(data: string): string {
+  if (app.isPackaged) return currentChannel.startupEntry
+  return `${currentChannel.startupEntry}.source-${createHash("sha256").update(data).digest("hex").slice(0, 12)}`
+}
+
 /** Names an error for the log without its message, which can hold paths and account names. */
 function safeCause(error: unknown): string {
   if (!(error instanceof Error)) return "unknown"
   return "code" in error && typeof error.code === "string" ? error.code : error.name
 }
 
-/** Keeps one copy open, and ends running installers and sign-ins before the program leaves. */
-function manageLifetime(window: BrowserWindow, setup: Setup): void {
+/** Keeps one copy open, and ends running installers, sign-ins and helper starts before the program leaves. */
+function manageLifetime(window: BrowserWindow, dispose: () => Promise<unknown>): void {
   let leaving = false
   let stopped = false
   let reopening = false
@@ -158,7 +190,7 @@ function manageLifetime(window: BrowserWindow, setup: Setup): void {
     event.preventDefault()
     if (leaving) return
     leaving = true
-    void setup.dispose().finally(() => {
+    void dispose().finally(() => {
       stopped = true
       app.quit()
     })

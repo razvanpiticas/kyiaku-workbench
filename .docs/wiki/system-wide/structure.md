@@ -7,7 +7,7 @@
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, or the helper when called with `--helper` |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
-| `apps/helper/src/bootstrap.ts` | Helper entry. It answers one identity check today |
+| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation and sign-in for Claude Code and Codex, and read-only checks for last30days and Treg |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, and how agents get access to Mentat and Fuseki |

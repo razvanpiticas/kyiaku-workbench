@@ -1,3 +1,4 @@
+export * from "./device.ts"
 export * from "./helper.ts"
 export * from "./release.ts"
 export * from "./setup.ts"

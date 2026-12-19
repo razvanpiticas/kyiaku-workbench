@@ -1,0 +1,240 @@
+import type { DeviceEvent, HelperRequest, Result, Routine, Settings } from "@workbench/contracts"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
+
+import { CONTACT_INTERVAL_MS, Presence, START_TIMEOUT_MS, type HelperAnswer, type RoutineSource } from "./presence.ts"
+
+const START = new Date("2026-12-19T10:00:00.000Z")
+const ID = "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11"
+
+/** A computer whose startup entry, helper and settings file are plain values. */
+function computer(options: { routines?: RoutineSource[] } = {}) {
+  const pc = {
+    done: [] as string[],
+    entry: false,
+    running: false,
+    silent: false,
+    version: "0.1.0",
+    checkedIn: undefined as Date | undefined,
+    settings: { schema: 1, deviceId: ID, setup: "deferred", large: false, enabled: false } as Settings,
+    breaks: new Set<"register" | "start" | "remove" | "close" | "save" | "answer">(),
+    events: [] as DeviceEvent[],
+    failures: [] as unknown[],
+  }
+  const step = (name: "register" | "start" | "remove" | "close", effect: () => void) => async () => {
+    pc.done.push(name)
+    await Promise.resolve()
+    if (pc.breaks.has(name)) throw new Error(`no ${name}`)
+    effect()
+  }
+  const presence = new Presence({
+    name: "pc",
+    version: "0.1.0",
+    routines: options.routines ?? [],
+    now: () => new Date(),
+    publish: event => pc.events.push(event),
+    failed: (_action, error) => pc.failures.push(error),
+    consent: {
+      get current() { return pc.settings },
+      allowBackground: (enabled, lastSeenUtc): Promise<Result<Settings>> => {
+        if (pc.breaks.has("save")) return Promise.resolve({ ok: false, error: { code: "denied", reason: "not saved", recovery: "retry" } })
+        pc.done.push(enabled ? "allow" : "withdraw")
+        pc.settings = { ...pc.settings, enabled, ...(lastSeenUtc !== undefined && { lastSeenUtc }) }
+        return Promise.resolve({ ok: true, value: pc.settings })
+      },
+    },
+    registration: {
+      isRegistered: () => Promise.resolve(pc.entry),
+      register: step("register", () => { pc.entry = true }),
+      start: step("start", () => { pc.running = !pc.breaks.has("answer") }),
+      remove: step("remove", () => { pc.entry = false }),
+    },
+    link: {
+      open: () => Promise.resolve(),
+      ask: (request: HelperRequest): Promise<HelperAnswer> => {
+        if (request === "stop") pc.done.push("stop")
+        if (!pc.running) return Promise.resolve({ contact: "absent" })
+        if (pc.silent) return Promise.resolve({ contact: "silent" })
+        pc.checkedIn = new Date()
+        if (request === "stop") pc.running = false
+        return Promise.resolve({ contact: "answered", status: { id: ID, protocol: 1, version: pc.version, lastSeenUtc: pc.checkedIn.toISOString() } })
+      },
+      lastCheckIn: () => Promise.resolve(pc.checkedIn),
+      close: step("close", () => { pc.checkedIn = undefined }),
+    },
+  })
+  return { pc, presence, last: () => pc.events.at(-1) }
+}
+
+beforeEach(() => vi.useFakeTimers({ now: START }))
+afterEach(() => vi.useRealTimers())
+
+test("consent is saved only after the entry exists and the helper answered", async () => {
+  const { pc, presence, last } = computer()
+  const result = await presence.enable()
+  expect(pc.done).toEqual(["register", "start", "allow"])
+  expect(result).toEqual({ ok: true, value: {
+    id: ID, name: "pc", protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: START.toISOString(), routines: [],
+  } })
+  expect(pc.events.map(({ action, working }) => [action, working])).toEqual([["enable", true], ["enable", false]])
+  expect(last()).toMatchObject({ device: { enabled: true } })
+  expect(last()?.failure).toBeUndefined()
+})
+
+test.each([
+  ["register", "The helper couldn’t be added to this computer’s startup."],
+  ["start", "The helper couldn’t be added to this computer’s startup."],
+  ["save", "not saved"],
+] as const)("a failed %s takes everything back", async (broken, reason) => {
+  const { pc, presence, last } = computer()
+  pc.breaks.add(broken)
+  expect(await presence.enable()).toMatchObject({ ok: false, error: { reason, recovery: "retry" } })
+  expect(pc).toMatchObject({ entry: false, running: false, settings: { enabled: false } })
+  expect(last()).toMatchObject({ action: "enable", working: false, device: { enabled: false, available: false }, failure: { reason } })
+
+  pc.breaks.clear()
+  expect(await presence.enable()).toMatchObject({ ok: true })
+  expect(last()?.failure).toBeUndefined()
+})
+
+test("a helper that never answers is taken back when its time is up", async () => {
+  const { pc, presence } = computer()
+  pc.breaks.add("answer")
+  const result = presence.enable()
+  await vi.advanceTimersByTimeAsync(START_TIMEOUT_MS - 1000)
+  expect(pc.entry).toBe(true)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(await result).toMatchObject({ ok: false, error: { code: "timeout", reason: "The helper didn’t answer." } })
+  expect(pc).toMatchObject({ entry: false, settings: { enabled: false } })
+})
+
+test("leaving during a start takes it back first", async () => {
+  const { pc, presence } = computer()
+  pc.breaks.add("answer")
+  const result = presence.enable()
+  await vi.advanceTimersByTimeAsync(1000)
+  const left = presence.dispose()
+  await vi.advanceTimersByTimeAsync(1000)
+  await left
+  expect(await result).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(pc).toMatchObject({ entry: false, settings: { enabled: false } })
+})
+
+test("turning on what is already on starts nothing again", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.done.length = 0
+  expect(await presence.enable()).toMatchObject({ ok: true })
+  expect(pc.done).toEqual(["register", "allow"])
+})
+
+test("another version of the helper isn't accepted", async () => {
+  const { pc, presence } = computer()
+  pc.version = "0.0.9"
+  expect(await presence.enable()).toMatchObject({ ok: false, error: { code: "invalid" } })
+  expect(pc).toMatchObject({ entry: false, running: false })
+})
+
+test("repeated requests share one start, and any of them can cancel it", async () => {
+  const { pc, presence } = computer()
+  const [first, second] = await Promise.all([presence.enable(), presence.enable()])
+  expect(second).toEqual(first)
+  expect(pc.done).toEqual(["register", "start", "allow"])
+  await presence.stop()
+
+  pc.breaks.add("answer")
+  const cancelled = new AbortController()
+  const both = [presence.enable(), presence.enable(cancelled.signal)]
+  await vi.advanceTimersByTimeAsync(1000)
+  cancelled.abort()
+  await vi.advanceTimersByTimeAsync(1000)
+  for (const result of await Promise.all(both)) expect(result).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(pc).toMatchObject({ entry: false, settings: { enabled: false } })
+})
+
+test("stopping removes the startup entry first and keeps the last check-in", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.done.length = 0
+  vi.advanceTimersByTime(60_000)
+  expect(await presence.stop()).toMatchObject({ ok: true, value: { enabled: false, available: false, lastSeenUtc: "2026-12-19T10:01:00.000Z" } })
+  expect(pc.done).toEqual(["remove", "stop", "close", "withdraw"])
+  expect(pc.settings).toMatchObject({ enabled: false, lastSeenUtc: "2026-12-19T10:01:00.000Z" })
+})
+
+test("a stop during a start waits for it", async () => {
+  const { pc, presence } = computer()
+  const [on, off] = await Promise.all([presence.enable(), presence.stop()])
+  expect([on.ok, off.ok]).toEqual([true, true])
+  expect(pc).toMatchObject({ entry: false, running: false, settings: { enabled: false } })
+})
+
+test("leaving right after Stop still stops everything", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  const stopped = presence.stop()
+  await presence.dispose()
+  expect(await stopped).toMatchObject({ ok: true, value: { enabled: false } })
+  expect(pc).toMatchObject({ entry: false, running: false, settings: { enabled: false } })
+})
+
+test("a helper that doesn't end is reported, and stopping again finishes it", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.breaks.add("close")
+  expect(await presence.stop()).toMatchObject({ ok: false, error: { reason: "The helper is still running or still in this computer’s startup." } })
+  expect(pc.entry).toBe(false)
+  expect(pc.failures).toHaveLength(1)
+  pc.breaks.clear()
+  expect(await presence.stop()).toMatchObject({ ok: true, value: { enabled: false } })
+})
+
+test("starting a lost helper again never withdraws the consent given before", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.running = false
+  pc.breaks.add("start")
+  expect(await presence.enable()).toMatchObject({ ok: false })
+  expect(pc).toMatchObject({ entry: true, settings: { enabled: true } })
+  expect(await presence.refresh()).toMatchObject({ value: { enabled: true, available: false } })
+})
+
+test("an entry removed outside Workbench shows as disabled", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.entry = false
+  expect(await presence.refresh()).toMatchObject({ value: { enabled: false, available: true } })
+})
+
+test("an open window follows the helper only while it is turned on", async () => {
+  const { pc, presence, last } = computer()
+  await presence.refresh()
+  presence.watch()
+  const quiet = pc.events.length
+  await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS)
+  expect(pc.events).toHaveLength(quiet)
+
+  await presence.enable()
+  await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS)
+  expect(last()?.device?.lastSeenUtc).toBe("2026-12-19T10:01:00.000Z")
+  pc.silent = true
+  await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS * 2)
+  expect(last()?.device?.available).toBe(true)
+  await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS)
+  expect(last()?.device).toMatchObject({ enabled: true, available: false, lastSeenUtc: "2026-12-19T10:01:00.000Z" })
+
+  await presence.dispose()
+  const ended = pc.events.length
+  await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS * 3)
+  expect(pc.events).toHaveLength(ended)
+})
+
+test("routines come from their products, and stopping leaves them as they are", async () => {
+  const rows: Routine[] = [{ id: "1", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2026-12-20T02:00:00.000Z" }, { id: "2", label: "Mentat · New", selected: false }]
+  const { presence, last } = computer({ routines: [
+    { read: () => Promise.resolve({ ok: true, value: rows }) },
+    { read: () => Promise.resolve({ ok: false, error: { code: "denied", reason: "Fuseki: Access denied", recovery: "connect" } }) },
+  ] })
+  expect(await presence.enable()).toMatchObject({ value: { routines: rows } })
+  expect(last()?.unread).toMatchObject({ reason: "Fuseki: Access denied" })
+  expect(await presence.stop()).toMatchObject({ value: { routines: rows } })
+})

@@ -5,8 +5,11 @@ import { join, resolve } from "node:path"
 import { expect, test } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { turnOn } from "../e2e/routines.ts"
+import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
-import { INSTALLER, installedFolder, installedProgram, NativeWindow, powershell, removeSilently, runAs, startAs } from "./windows.ts"
+import { Startup } from "../fixtures/startup.ts"
+import { INSTALLER, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, removeSilently, runAs, startAs } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 const ENTRY = currentChannel.startupEntry
@@ -21,6 +24,7 @@ test.beforeEach(async () => {
   await runAs(computer, INSTALLER, ["/S"])
 })
 test.afterEach(async () => {
+  await new Startup(computer).clear()
   await powershell(`Get-ScheduledTask -TaskName '${ENTRY}*' -ErrorAction Ignore | Unregister-ScheduledTask -Confirm:$false`)
   await removeSilently(computer)
   await computer.dispose()
@@ -53,6 +57,29 @@ test("#39 removing Workbench takes its helper and startup entry, and nothing els
   expect(await shortcuts()).toEqual([])
   expect(existsSync(credentials)).toBe(true)
   expect(existsSync(plugin)).toBe(true)
+})
+
+test("#39 removing Workbench ends a running helper without asking to close anything", async () => {
+  const { app, window } = await openInstalled(computer)
+  await turnOn(window)
+  await leave(app)
+  const startup = new Startup(computer)
+  expect(await startup.entries()).toEqual([{ name: ENTRY, command: expect.stringContaining(installedFolder(computer)) }])
+  expect(await startup.helpers()).toHaveLength(1)
+
+  startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
+  const uninstall = new NativeWindow("Workbench Test Uninstall")
+  await uninstall.read("Uninstall Workbench Test")
+  // Until the member confirms, the helper stays.
+  expect(await startup.helpers()).toHaveLength(1)
+  await uninstall.press("Uninstall")
+  await uninstall.read("Finish")
+  await uninstall.save(join(SCREENS, "win-uninstalled-with-helper.png"))
+  await uninstall.press("Finish")
+  await expect.poll(() => existsSync(installedFolder(computer)), { timeout: 30_000 }).toBe(false)
+  expect(await startup.helpers()).toEqual([])
+  expect(await running()).toBe("")
+  expect(await registered()).toEqual([])
 })
 
 test("#39 cancelling the removal keeps everything", async () => {

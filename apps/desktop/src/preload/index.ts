@@ -8,6 +8,7 @@ const bridge: WorkbenchBridge = {
   enlarge: large => ipcRenderer.invoke(CHANNEL.enlarge, large),
   fullscreen: on => ipcRenderer.invoke(CHANNEL.fullscreen, on),
   instructions: tool => ipcRenderer.invoke(CHANNEL.instructions, tool),
+  helper: action => ipcRenderer.invoke(CHANNEL.helper, action),
   signIn: product => ipcRenderer.invoke(CHANNEL.signIn, product),
   open: product => ipcRenderer.invoke(CHANNEL.open, product),
   reload: product => ipcRenderer.invoke(CHANNEL.reload, product),

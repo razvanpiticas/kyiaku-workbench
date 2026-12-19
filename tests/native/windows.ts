@@ -5,8 +5,9 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { expect } from "@playwright/test"
+import { _electron, expect } from "@playwright/test"
 
+import type { Workbench } from "../e2e/workbench.ts"
 import type { Computer } from "../fixtures/computer.ts"
 
 const run = promisify(execFile)
@@ -43,6 +44,14 @@ export function powershell(command: string, env: Record<string, string> = {}) {
 /** Starts a program as the throwaway member and leaves it running. */
 export function startAs(computer: Computer, file: string, args: readonly string[] = []): void {
   spawn(file, [...args], { env: { ...computer.env }, detached: true, stdio: "ignore" }).unref()
+}
+
+/** Opens the installed program in a way the test can drive. */
+export async function openInstalled(computer: Computer): Promise<Workbench> {
+  const app = await _electron.launch({
+    executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`], env: { ...computer.env },
+  })
+  return { app, window: await app.firstWindow() }
 }
 
 export async function runAs(computer: Computer, file: string, args: readonly string[]): Promise<void> {

@@ -1,35 +1,59 @@
 import { posix } from "node:path"
 
+import { HELPER_SWITCH } from "@workbench/contracts"
+
 import type { Channel } from "./channel.ts"
 
 /** launchctl's answer when the agent isn't loaded. */
 const NOT_LOADED = 3
 
-interface MacSystem {
+interface MacStartup {
   readonly home: string
-  readonly bundle: string
-  /** Returns launchctl's exit code. */
+  /** Ends the helper too. Returns launchctl's exit code. */
   unload(label: string): Promise<number>
   removeFile(path: string): Promise<void>
+}
+
+interface MacSystem extends MacStartup {
+  readonly bundle: string
   trash(path: string): Promise<void>
 }
 
 /** Removes the startup entry first, so a failure never leaves one that points at a missing app. */
 export async function removeFromMac({ startupEntry }: Channel, system: MacSystem): Promise<void> {
-  const code = await system.unload(startupEntry)
-  if (code !== 0 && code !== NOT_LOADED) throw new Error(`The helper's startup entry couldn't be stopped (${code}).`)
-  await system.removeFile(posix.join(system.home, "Library", "LaunchAgents", `${startupEntry}.plist`))
+  await removeMacStartup(startupEntry, system)
   await system.trash(system.bundle)
+}
+
+export async function removeMacStartup(entry: string, system: MacStartup): Promise<void> {
+  const code = await system.unload(entry)
+  if (code !== 0 && code !== NOT_LOADED) throw new Error(`The helper's startup entry couldn't be stopped (${code}).`)
+  await system.removeFile(posix.join(system.home, "Library", "LaunchAgents", `${entry}.plist`))
 }
 
 /**
  * Hooks for the Windows installer. It always installs for one member and never asks for administrator rights,
  * so its last page can start the app directly. The uninstaller also runs during updates, and only a real
- * removal may touch the login task.
+ * removal may touch the login task. The helper has no window the member could close, so it is ended before
+ * the installer asks to close Workbench.
  */
 export function windowsInstallerHooks({ productName, startupEntry }: Channel): string {
   const leftBehind = `${productName} was removed, but its startup entry ${startupEntry} could not be deleted. Delete it in Task Scheduler.`
-  return `!macro customInstallMode
+  return `!include "getProcessInfo.nsh"
+Var pid
+
+!macro customCheckAppRunning
+  nsExec::ExecToStack '"$SYSDIR\\schtasks.exe" /End /TN "${startupEntry}"'
+  Pop $0
+  Pop $1
+  \${if} $0 == 0
+    Sleep 500
+  \${endIf}
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
+!macroend
+
+!macro customInstallMode
   StrCpy $isForceCurrentInstall "1"
 !macroend
 
@@ -72,10 +96,11 @@ export function windowsInstallerHooks({ productName, startupEntry }: Channel): s
 }
 
 /**
- * Runs as root before dpkg or rpm deletes the files. Each member's own entry is removed as that member.
+ * Runs as root before dpkg or rpm deletes the files. Each member's own entry is removed as that member, and
+ * then every running helper ends. An open window is the member's to close.
  * dpkg passes "remove" or "upgrade". rpm passes how many versions stay.
  */
-export function linuxBeforeRemove({ startupEntry }: Channel): string {
+export function linuxBeforeRemove({ productName, executable, startupEntry }: Channel): string {
   return `#!/bin/sh
 set -e
 case "$1" in
@@ -87,6 +112,23 @@ getent passwd | while IFS=: read -r user _ _ _ _ home _; do
   if [ -e "$entry" ] || [ -L "$entry" ]; then
     runuser -u "$user" -- rm -f -- "$entry"
   fi
+done
+
+helpers() {
+  for process in /proc/[0-9]*; do
+    # Chromium rewrites its own command line into one text.
+    case "$(tr '\\0' ' ' < "$process/cmdline")" in
+      "/opt/${productName}/${executable} "*"${HELPER_SWITCH} "*) echo "\${process#/proc/}" ;;
+    esac
+  done
+}
+signal=TERM
+for attempt in 1 2 3 4 5 6; do
+  running=$(helpers 2>/dev/null)
+  [ -n "$running" ] || break
+  [ "$attempt" -lt 6 ] || signal=KILL
+  kill -s "$signal" $running 2>/dev/null || true
+  sleep 1
 done
 `
 }

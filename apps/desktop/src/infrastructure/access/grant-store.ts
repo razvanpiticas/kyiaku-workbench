@@ -2,9 +2,8 @@ import { readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { Profile } from "@workbench/contracts"
+import { writeWhole } from "@workbench/helper/whole-file"
 import { grantSchema, type Grant } from "@workbench/products"
-
-import { writeWhole } from "../whole-file.ts"
 
 /** The system's own protection for secrets of this member. */
 export interface Vault {

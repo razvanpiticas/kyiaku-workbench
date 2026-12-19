@@ -18,6 +18,9 @@ as_member --project=native install.linux --grep @clean
 as_member --project=e2e
 apt-get install -y -qq curl > /dev/null
 as_member --project=native install.linux --grep @publishers
+# dex runs a desktop's autostart entries the way a sign-in does. The helper it leaves is there for the removal.
+apt-get install -y -qq --no-install-recommends dex > /dev/null
+as_member --project=native presence.linux
 $TESTS --project=native remove.linux
 apt-get install -y -qq zsh fish tcsh > /dev/null
 as_member --project=native shells.linux

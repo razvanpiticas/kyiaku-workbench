@@ -8,8 +8,19 @@ runuser -u member -- mkdir -p /home/member/.config/autostart /home/member/.local
 runuser -u member -- touch "/home/member/.config/autostart/$entry" /home/member/.config/autostart/independent.desktop /home/member/.local/bin/claude
 runuser -u member -- env HOME=/home/member xvfb-run -a "/opt/Workbench Test/workbench-test" --helper identity | grep '"protocol":1'
 
+# A helper that is turned on runs while the package is removed.
+data="/home/member/.config/Workbench Test"
+runuser -u member -- mkdir -p "$data/helper"
+printf '{"deviceId":"8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11","secret":"%064d"}' 0 | runuser -u member -- tee "$data/helper/enrolment.json" > /dev/null
+runuser -u member -- env HOME=/home/member "/opt/Workbench Test/workbench-test" --helper run "--user-data-dir=$data" &
+helper=$!
+sleep 3
+kill -0 "$helper"
+test -S "$data/helper/control.sock"
+
 dnf remove -y -q workbench-test
 test ! -e "/opt/Workbench Test"
+if kill -0 "$helper" 2> /dev/null; then echo "The helper still runs"; exit 1; fi
 test ! -e /usr/bin/workbench-test
 test ! -e "/home/member/.config/autostart/$entry"
 test -e /home/member/.config/autostart/independent.desktop

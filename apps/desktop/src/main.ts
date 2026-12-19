@@ -1,23 +1,33 @@
-import { HELPER_SWITCH } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH } from "@workbench/contracts"
 import { app } from "electron"
 
 import { registerLocalScheme } from "./infrastructure/local-page.ts"
 
 const helperAt = process.argv.indexOf(HELPER_SWITCH)
+const helperCommand = helperAt === -1 ? undefined : process.argv[helperAt + 1]
 
 if (helperAt === -1) {
   registerLocalScheme()
   const { startDesktop } = await import("./bootstrap.ts")
   // Electron becomes ready only after this module finished loading, so nothing here may wait for it.
   void startDesktop()
+} else if (helperCommand === HELPER_COMMAND.launch) {
+  // Electron closes everything it inherited before it starts the next process. Node has no way to.
+  app.relaunch({ args: process.argv.slice(1).with(helperAt, HELPER_COMMAND.run) })
+  app.exit(0)
 } else {
   const { runHelper } = await import("@workbench/helper")
-  await runHelper({
-    command: process.argv[helperAt + 1],
+  // Waiting here keeps Electron from getting ready, so the helper never opens a window or starts Chromium.
+  const code = await runHelper({
+    command: helperCommand,
     version: app.getVersion(),
+    data: () => app.getPath("userData"),
     write: line => new Promise((resolve, reject) => {
       process.stdout.write(line, error => error ? reject(error) : resolve())
     }),
+  }).then(() => 0, (error: unknown) => {
+    console.error(error)
+    return 1
   })
-  app.exit(0)
+  app.exit(code)
 }

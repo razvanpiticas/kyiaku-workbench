@@ -8,7 +8,7 @@
 | `pnpm test` | Vitest: unit tests and the shared agent adapter suite |
 | `pnpm test:e2e` | Builds, then drives the app with Playwright |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
-| `pnpm package` then `pnpm test:native` | Installs, opens and removes the signed Windows test package |
+| `pnpm package` then `pnpm test:native` | Installs, opens and removes the signed Windows test package, and runs its helper |
 
 The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md) has its own checks.
 
@@ -45,6 +45,7 @@ They need Microsoft Edge, which plays the member's own browser with an empty pro
 - Fakes live under `tests/`. The app has no test switch.
 - `servePublishers` in `tests/e2e/workbench.ts` answers requests inside one Electron session. An address without an answer fails like a lost connection. End-to-end tests start the app with a dead proxy, so none of them reaches a live site.
 - `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `member`, `agent` and `broken` fields choose what the product answers. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. The `products` fixture connects it to the app and can cut the connection.
+- `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
 - `tests/fixtures/fake-agent.mjs` stands in for the agent commands and records every call. `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: slow, silent or missing `app-server`, and a background program that holds the output.
 
 ## Fixtures and Factories
@@ -57,7 +58,9 @@ They need Microsoft Edge, which plays the member's own browser with an empty pro
 - A revoked membership and a refused agent are proven only with `ProductRealm`. The test logins can't lose their access. The live test replaces Mentat's membership answer to prove that the real site then asks for a new sign-in.
 - Server errors are proven only with `ProductRealm`.
 - The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
-- macOS is untested. Its removal code has unit tests with fakes.
+- macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent is checked.
+- No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.
+- Routine rows are shown only from a message the test sends, because no product reports them yet.
 - The mock's `check.mjs` verifies the two panes, product tabs, connection to the matching record, sample states, review decisions and offline launch.
 
 ## Test Types

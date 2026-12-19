@@ -1,0 +1,266 @@
+import { existsSync } from "node:fs"
+import { readdir, stat } from "node:fs/promises"
+import { hostname } from "node:os"
+import { join } from "node:path"
+
+import type { DeviceEvent } from "@workbench/contracts"
+
+import { Startup } from "../fixtures/startup.ts"
+import { CHECK_IN, consent, helper, openRoutines, turnOn } from "./routines.ts"
+import { expect, leave, row, test as base } from "./workbench.ts"
+
+const shot = (name: string) => `artifacts/screens/routines-${name}.png`
+
+/** Entries and helpers of a test are real. They carry its own data folder in their name and go when it ends. */
+const test = base.extend<{ startup: Startup }>({
+  startup: [async ({ computer }, use) => {
+    const startup = new Startup(computer)
+    await use(startup)
+    await startup.clear()
+  }, { auto: true }],
+})
+
+test("#34 the member turns the helper on in Settings, and only that starts", async ({ computer, start, startup }) => {
+  await computer.install("claude", { version: "2.1.352", signedIn: true })
+  await computer.install("codex", { version: "0.179.0", signedIn: true })
+  const { window } = await start()
+  await openRoutines(window)
+  await expect(window.locator(".computer")).toContainText(hostname())
+  await expect(helper(window)).toContainText(/Disabled.*Unavailable.*Last check-in.*Never/)
+  await expect(window.getByText("No routines available")).toBeVisible()
+  await window.screenshot({ path: shot("off") })
+
+  await window.getByRole("button", { name: "Settings" }).click()
+  const routines = row(window, "background-routines")
+  await expect(routines).toContainText(/0\.1\.0.*Installed/)
+  await routines.getByRole("button", { name: "Enable" }).click()
+  await window.screenshot({ path: shot("consent-settings") })
+  await routines.getByRole("button", { name: "Cancel" }).click()
+  await expect(routines.getByRole("button", { name: "Enable" })).toBeFocused()
+  expect(await startup.entries()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
+
+  await routines.getByRole("button", { name: "Enable" }).click()
+  await consent(window)
+  await expect(routines).toContainText(/0\.1\.0.*Ready/, { timeout: 30_000 })
+  await expect(routines.getByRole("button", { name: "Test" })).toBeVisible()
+  await window.screenshot({ path: shot("ready-settings") })
+  await routines.getByRole("button", { name: "Test" }).click()
+  await expect(routines).toContainText("Testing…")
+  await expect(routines).toContainText(/0\.1\.0.*Ready/)
+
+  expect(await startup.helpers()).toHaveLength(1)
+  const entries = await startup.entries()
+  expect(entries).toEqual([{ name: expect.stringContaining("com.kyiaku.workbench.test.helper.source-"), command: expect.stringMatching(/--helper"? "?run/) }])
+  expect(await computer.settings()).toMatchObject({ enabled: true })
+
+  await openRoutines(window)
+  await expect(helper(window)).toContainText(/Enabled.*Available/)
+  await expect(helper(window)).toContainText(CHECK_IN)
+  await expect(window.getByText("No routines available")).toBeVisible()
+  await window.screenshot({ path: shot("on") })
+  // Neither agent was asked anything but read-only questions.
+  expect(new Set([...await computer.calls("claude"), ...await computer.calls("codex")])).toEqual(new Set([
+    "claude --version", "claude auth status --json", "claude plugin list --json", "claude mcp get treg",
+    "codex --version", "codex login status", "codex app-server", "codex app-server initialize", "codex app-server initialized", "codex app-server account/read",
+  ]))
+})
+
+test("#34 asking twice starts one helper", async ({ start, startup }) => {
+  const { window } = await start()
+  await openRoutines(window)
+  const results = await window.evaluate(() => Promise.all([
+    self.workbench.helper("enable"), self.workbench.helper("enable"),
+    self.workbench.setup({ profile: { agent: "codex", profileId: "default" }, tool: "background-routines", action: "enable", operationId: crypto.randomUUID() }),
+  ]))
+  expect(results.map(({ ok }) => ok)).toEqual([true, true, true])
+  expect(await startup.helpers()).toHaveLength(1)
+  expect(await startup.entries()).toHaveLength(1)
+  expect(await window.evaluate(() => self.workbench.helper("enable"))).toMatchObject({ ok: true })
+  expect(await startup.helpers()).toHaveLength(1)
+})
+
+test("#34 a start the system refuses changes nothing, and Retry works once it is allowed", async ({ computer, start, startup }) => {
+  const { window } = await start()
+  await openRoutines(window)
+  const allow = await startup.block()
+  try {
+    await helper(window).getByRole("button", { name: "Enable" }).click()
+    await consent(window)
+    await expect(helper(window).getByRole("alert")).toContainText("Couldn’t start background routines.")
+    await expect(helper(window)).toContainText(/Disabled.*Unavailable/)
+    await window.screenshot({ path: shot("failed") })
+    expect(await startup.entries()).toEqual([])
+    expect(await startup.helpers()).toEqual([])
+    expect(await computer.settings()).toMatchObject({ enabled: false })
+    expect(existsSync(join(computer.data, "helper"))).toBe(false)
+  } finally {
+    await allow()
+  }
+  const retry = helper(window).getByRole("button", { name: "Retry" })
+  await expect(retry).toBeFocused()
+  await retry.click()
+  await expect(helper(window)).toContainText(/Enabled.*Available/, { timeout: 30_000 })
+  await expect(helper(window).getByRole("alert")).toBeHidden()
+  await expect(helper(window).getByRole("button", { name: "Stop" })).toBeFocused()
+})
+
+test("#34 cancelling the start in Settings takes it back", async ({ computer, start, startup }) => {
+  const { window } = await start()
+  const routines = row(window, "background-routines")
+  await routines.getByRole("button", { name: "Enable" }).click()
+  await consent(window)
+  // The pressed button keeps its place while Cancel stands beside it.
+  await expect(routines.getByRole("button", { name: "Enable" })).toHaveAttribute("aria-disabled", "true")
+  await routines.getByRole("button", { name: "Cancel" }).click()
+  await expect(routines).toContainText(/Cancelled.*Enable/, { timeout: 30_000 })
+  expect(await startup.entries()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
+  expect(await computer.settings()).toMatchObject({ enabled: false })
+})
+
+test("#35 one helper stays after the window closes, and the startup command brings it back", async ({ computer, start, startup }) => {
+  test.setTimeout(150_000)
+  const first = await start()
+  await turnOn(first.window)
+  const before = await startup.helpers()
+  expect(before).toHaveLength(1)
+  await leave(first.app)
+  expect(await startup.helpers()).toEqual(before)
+  // Nothing of the window that started it is left in it, such as its files and connections.
+  if (process.platform === "linux") expect((await readdir(`/proc/${before[0]}/fd`)).length).toBeLessThan(40)
+  // It keeps checking in with nobody there.
+  const seen = () => stat(join(computer.data, "helper", "check-in")).then(({ mtimeMs }) => mtimeMs)
+  const left = await seen()
+  await expect.poll(seen, { timeout: 45_000 }).toBeGreaterThan(left)
+
+  const second = await start()
+  await openRoutines(second.window)
+  await expect(helper(second.window)).toContainText(/Enabled.*Available/)
+  await expect(helper(second.window)).toContainText(CHECK_IN)
+  expect(await startup.helpers()).toEqual(before)
+  await leave(second.app)
+
+  // Signing out ends the helper, and signing in runs the registered command.
+  await startup.signOut()
+  await expect.poll(() => startup.helpers()).toEqual([])
+  await startup.signIn()
+  await expect.poll(() => startup.helpers()).toHaveLength(1)
+  const after = await startup.helpers()
+  expect(after).not.toEqual(before)
+  await expect.poll(seen).toBeGreaterThan(left)
+
+  // Running it once more leaves the one that is there.
+  await startup.signIn()
+  await new Promise(resolve => setTimeout(resolve, 3000))
+  expect(await startup.helpers()).toEqual(after)
+
+  const third = await start()
+  await openRoutines(third.window)
+  await expect(helper(third.window)).toContainText(/Enabled.*Available/)
+  expect(await startup.helpers()).toEqual(after)
+  await third.window.screenshot({ path: shot("after-sign-in") })
+})
+
+test("#35 a helper that is gone is shown as unavailable and starts again on Retry", async ({ start, startup }) => {
+  const { window } = await start()
+  await turnOn(window)
+  await startup.signOut()
+  await openRoutines(window)
+  await window.getByRole("button", { name: "Workspace", exact: true }).click()
+  await openRoutines(window)
+  await expect(helper(window)).toContainText(/Enabled.*Unavailable/)
+  await expect(helper(window).getByRole("alert")).toContainText("Couldn’t start background routines. The helper isn’t running.")
+  await window.screenshot({ path: shot("unavailable") })
+  await helper(window).getByRole("button", { name: "Retry" }).click()
+  await expect(helper(window)).toContainText(/Enabled.*Available/, { timeout: 30_000 })
+  expect(await startup.helpers()).toHaveLength(1)
+})
+
+test("#36 Stop ends the helper and its startup, and keeps the last check-in", async ({ computer, start, startup }) => {
+  const first = await start()
+  await turnOn(first.window)
+  await helper(first.window).getByRole("button", { name: "Stop" }).click()
+  await expect(helper(first.window)).toContainText(/Disabled.*Unavailable/, { timeout: 30_000 })
+  await expect(helper(first.window)).toContainText(CHECK_IN)
+  await expect(helper(first.window).getByRole("button", { name: "Enable" })).toBeVisible()
+  await first.window.screenshot({ path: shot("stopped") })
+  expect(await startup.entries()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
+  expect(existsSync(join(computer.data, "helper"))).toBe(false)
+  expect(await computer.settings()).toMatchObject({ enabled: false, lastSeenUtc: expect.any(String) })
+  await leave(first.app)
+
+  const second = await start()
+  await openRoutines(second.window)
+  await expect(helper(second.window)).toContainText(/Disabled.*Unavailable/)
+  await expect(helper(second.window)).toContainText(CHECK_IN)
+  await second.window.getByRole("button", { name: "Settings" }).click()
+  await expect(row(second.window, "background-routines")).toContainText(/Installed.*Enable/)
+})
+
+test("#36 an entry switched off in the system's own settings shows as disabled and can be stopped", async ({ start, startup }) => {
+  const { window } = await start()
+  await turnOn(window)
+  await startup.switchOff()
+  await window.getByRole("button", { name: "Workspace", exact: true }).click()
+  await openRoutines(window)
+  await expect(helper(window)).toContainText(/Disabled.*Available/)
+  await helper(window).getByRole("button", { name: "Stop" }).click()
+  await expect(helper(window)).toContainText(/Disabled.*Unavailable/, { timeout: 30_000 })
+  expect(await startup.entries()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
+})
+
+test("Escape closes the question first and leaves full screen only when pressed again", async ({ start }) => {
+  const { window } = await start()
+  await openRoutines(window)
+  await window.getByRole("button", { name: "Full screen", exact: true }).click()
+  const leaveFull = window.getByRole("button", { name: "Exit full screen" })
+  await expect(leaveFull).toBeVisible()
+  await helper(window).getByRole("button", { name: "Enable" }).click()
+  const question = window.getByRole("region", { name: /Start at login/ })
+  await expect(question).toBeFocused()
+  await window.keyboard.press("Escape")
+  await expect(question).toBeHidden()
+  await window.waitForTimeout(500)
+  await expect(leaveFull).toBeVisible()
+  await window.keyboard.press("Escape")
+  await expect(window.getByRole("button", { name: "Full screen", exact: true })).toBeVisible()
+})
+
+test("Routines works from the keyboard at every width, and shows what a product reports", async ({ start }) => {
+  const { app, window } = await start()
+  await openRoutines(window)
+  await helper(window).getByRole("button", { name: "Enable" }).focus()
+  await window.keyboard.press("Enter")
+  const question = window.getByRole("region", { name: /Start at login/ })
+  await expect(question).toBeFocused()
+  await window.screenshot({ path: shot("consent") })
+  await window.keyboard.press("Escape")
+  await expect(question).toBeHidden()
+  await expect(helper(window).getByRole("button", { name: "Enable" })).toBeFocused()
+
+  // No product adapter reports routines yet, so the test sends the host's message itself.
+  const event: DeviceEvent = {
+    type: "device", action: "status", working: false,
+    device: {
+      id: crypto.randomUUID(), name: hostname(), protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: new Date().toISOString(),
+      routines: [
+        { id: "distiller", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2030-01-02T02:00:00.000Z" },
+        { id: "linker", label: "Fuseki · Weekly linker", selected: false },
+      ],
+    },
+  }
+  await app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
+  const routines = window.getByRole("region", { name: "Routines on this computer" })
+  await expect(routines.getByRole("listitem").nth(0)).toContainText(/Mentat · Nightly distiller.*Next .*2030.*On/)
+  await expect(routines.getByRole("listitem").nth(1)).toHaveText("Fuseki · Weekly linkerOff")
+  await expect(window.getByText("No routines available")).toBeHidden()
+  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
+    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width + 2)
+    expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await window.screenshot({ path: shot(`fixture-${width}`) })
+  }
+})

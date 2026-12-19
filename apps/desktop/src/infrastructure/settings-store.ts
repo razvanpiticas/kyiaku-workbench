@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 
 import { settingsSchema, type Settings } from "@workbench/contracts"
+import { writeWhole } from "@workbench/helper/whole-file"
 
 import type { SettingsStore } from "../application/preferences.ts"
-import { writeWhole } from "./whole-file.ts"
 
 export class FileSettingsStore implements SettingsStore {
   readonly #file: string

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { existsSync } from "node:fs"
-import { chown, mkdir, readFile, writeFile } from "node:fs/promises"
+import { chown, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -18,8 +18,10 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   await autostart("/home/member", "independent.desktop")
   const agents = ["/home/member/.local/bin/claude", "/home/member/.local/bin/codex", "/home/member/.codex/config.toml"]
   for (const file of agents) expect(existsSync(file), file).toBe(true)
+  expect(await helpers()).toHaveLength(1)
 
   await run("apt-get", ["remove", "-y", "workbench-test"])
+  expect(await helpers()).toEqual([])
   expect(existsSync("/opt/Workbench Test")).toBe(false)
   expect(existsSync("/usr/bin/workbench-test")).toBe(false)
   expect(existsSync("/usr/share/applications/workbench-test.desktop")).toBe(false)
@@ -29,6 +31,13 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   const { stdout } = await run("runuser", ["-u", "member", "--", "/bin/bash", "-lc", "claude --version; codex --version"])
   expect(stdout).toMatch(/\(Claude Code\)[\s\S]*codex-cli/)
 })
+
+/** Every helper of the installed Workbench, whoever runs it. */
+async function helpers(): Promise<string[]> {
+  const pids = (await readdir("/proc")).filter(name => /^\d+$/.test(name))
+  const commands = await Promise.all(pids.map(pid => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")))
+  return commands.filter(command => command.startsWith("/opt/Workbench Test/") && command.replaceAll("\0", " ").includes(" --helper "))
+}
 
 /** Writes an entry as the member who owns the home folder. */
 async function autostart(home: string, name: string): Promise<void> {

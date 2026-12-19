@@ -54,6 +54,11 @@ export class Preferences {
     return this.#change(settings => ({ ...settings, products: [...products] }), NOT_KEPT)
   }
 
+  /** Keeps the member's consent to the background helper, with its last check-in once it is turned off. */
+  allowBackground(enabled: boolean, lastSeenUtc?: string): Promise<Result<Settings>> {
+    return this.#change(settings => ({ ...settings, enabled, ...(lastSeenUtc !== undefined && { lastSeenUtc }) }))
+  }
+
   /** One change at a time, each made to what the one before it saved. */
   #change(apply: (settings: Settings) => Settings, notSaved = NOT_SAVED): Promise<Result<Settings>> {
     const change = this.#saved.then(async (): Promise<Result<Settings>> => {

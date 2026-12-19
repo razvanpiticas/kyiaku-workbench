@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, and removal exist. Agent sessions, page tools, approvals, a running helper and updates are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, Codex sign-in, postponed setup, product tabs with their sign-ins, each agent's own access to Mentat and Fuseki, the idle helper and removal exist. Agent sessions, page tools, approvals, scheduled jobs and updates are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -130,7 +130,24 @@ flowchart LR
 - Codex: OpenAI's release host and GitHub must list the same checksums for the installer script and the package. Windows also checks the script's signature. The verified script checks the package itself. The Linux Sigstore bundle is not checked.
 - Publisher requests use their own in-memory Electron session, and so do requests for agent access. Product sites each use a persistent one.
 - The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
-- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper and delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
+
+### Background helper
+
+The helper only waits and checks in. `apps/helper` has no code that starts an agent, a schedule or a job.
+
+- **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back.
+- **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
+- **Startup entry** — `apps/desktop/src/infrastructure/login-registration.ts` uses a Task Scheduler logon task on Windows, a LaunchAgent on macOS and XDG autostart on Linux. A copy run from source gets its own entry name.
+- **Launch** — Windows and macOS start the helper themselves. On Linux a plain child would keep the desktop's open files, so the program starts itself again through Electron's `app.relaunch`, which closes them.
+- **Private folder** — `helper/` in the app data folder exists only while the helper is on. It holds the shared secret, the lock and the last check-in. Without it the helper ends.
+- **One helper** — Node has no file lock, so `apps/helper/src/infrastructure/lock.ts` holds an exclusive SQLite transaction. The system releases it when the process ends.
+- **Conversation** — Node can't name the account behind a pipe or socket. Both sides prove that they know the secret with a fresh random number each. A stranger gets one random number.
+- **Availability** — An answer means available, a closed address means unavailable. A helper that says nothing counts as available for 90 seconds after its last check-in. It checks in every 30 seconds.
+- **No window** — `main.ts` never lets Electron get ready in helper mode, so Chromium doesn't start. An idle helper takes about 55 MB.
+- **Routines** — `RoutineSource` is the read-only port for product routines. No product adapter fills it yet, so the page shows "No routines available".
+
+On Linux, package removal looks only in `~/.config/autostart`. A member with another `XDG_CONFIG_HOME` keeps an entry that starts nothing, because `TryExec` finds no program.
 
 ### Product sites and agent access
 

@@ -33,6 +33,7 @@ export const SETUP_ACTION = {
   install: "install",
   signIn: "signIn",
   connect: "connect",
+  enable: "enable",
   test: "test",
   disconnect: "disconnect",
   cancel: "cancel",

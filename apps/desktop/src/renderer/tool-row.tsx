@@ -1,5 +1,8 @@
 import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Failure, type Plan, type RowEvent, type SetupAction, type Tool } from "@workbench/contracts"
-import { useEffect, useRef } from "react"
+import { useRef, useState } from "react"
+
+import { Review } from "./review.tsx"
+import { BackgroundConsent } from "./routines.tsx"
 
 interface ToolRowProps {
   readonly tool: Tool
@@ -22,10 +25,11 @@ const NEXT_LABEL: Readonly<Record<Next, string>> = {
   test: "Test",
 }
 
-/** Installing always starts with a review. */
+/** Installing always starts with a review, and turning the helper on with a question. */
 const NEXT_REQUEST: Readonly<Partial<Record<Next, SetupAction>>> = {
   install: SETUP_ACTION.preview,
   signIn: SETUP_ACTION.signIn,
+  enable: SETUP_ACTION.enable,
   connect: SETUP_ACTION.connect,
   test: SETUP_ACTION.test,
 }
@@ -34,6 +38,7 @@ const WORKING_LABEL: Readonly<Partial<Record<SetupAction, string>>> = {
   [SETUP_ACTION.install]: "Installing…",
   [SETUP_ACTION.signIn]: "Signing in…",
   [SETUP_ACTION.connect]: "Connecting…",
+  [SETUP_ACTION.enable]: "Starting…",
   [SETUP_ACTION.test]: "Testing…",
 }
 
@@ -43,6 +48,7 @@ const STEP: Readonly<Partial<Record<SetupAction, Next>>> = {
   [SETUP_ACTION.install]: "install",
   [SETUP_ACTION.signIn]: "signIn",
   [SETUP_ACTION.connect]: "connect",
+  [SETUP_ACTION.enable]: "enable",
   [SETUP_ACTION.test]: "test",
 }
 
@@ -78,9 +84,16 @@ function stateText(event: RowEvent): string {
 
 export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }: ToolRowProps) {
   const action = useRef<HTMLButtonElement>(null)
+  const [consenting, setConsenting] = useState(false)
   const close = () => {
     dismiss()
+    setConsenting(false)
     action.current?.focus()
+  }
+  const request = (next: SetupAction) => next === SETUP_ACTION.enable ? setConsenting(true) : act(next)
+  const enable = () => {
+    setConsenting(false)
+    act(SETUP_ACTION.enable)
   }
   if (!event) return <li className="row"><strong>{TOOL_LABEL[tool]}</strong><span className="state">Checking…</span></li>
 
@@ -90,11 +103,12 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }
     <strong>{TOOL_LABEL[tool]}</strong>
     <span className="detail">{detail}</span>
     <span className="state">{stateText(event)}</span>
-    <span className="action"><RowAction event={event} act={act} cancel={cancel} signIn={signIn} button={action} /></span>
+    <span className="action"><RowAction event={event} act={request} cancel={cancel} signIn={signIn} button={action} /></span>
     {row.prerequisites.length > 0 && <p className="needs">Needs {row.prerequisites.join(" · ")}</p>}
     {row.status === ROW_STATUS.working && <progress aria-label={`${TOOL_LABEL[tool]} progress`} max={1} value={row.progress} />}
     {row.status === ROW_STATUS.failed && failure && <p className="failure" role="alert">{failure.reason}</p>}
     {reviewing && row.plan && <InstallReview tool={tool} plan={row.plan} install={id => act(SETUP_ACTION.install, id)} close={close} />}
+    {consenting && <BackgroundConsent enable={enable} close={close} />}
   </li>
 }
 
@@ -150,21 +164,7 @@ interface InstallReviewProps {
 }
 
 function InstallReview({ tool, plan, install, close }: InstallReviewProps) {
-  const panel = useRef<HTMLElement>(null)
-  useEffect(() => panel.current?.focus(), [])
-  const title = `review-${tool}`
-  return <section
-    className="review"
-    ref={panel}
-    tabIndex={-1}
-    aria-labelledby={title}
-    onKeyDown={event => {
-      if (event.key !== "Escape") return
-      event.preventDefault()
-      close()
-    }}
-  >
-    <h3 id={title}>Install {TOOL_LABEL[tool]}</h3>
+  return <Review id={`review-${tool}`} question={`Install ${TOOL_LABEL[tool]}`} close={close}>
     <dl>
       <div><dt>Publisher</dt><dd>{plan.publisher}</dd></div>
       <div><dt>Version</dt><dd>{plan.version}</dd></div>
@@ -178,7 +178,7 @@ function InstallReview({ tool, plan, install, close }: InstallReviewProps) {
       <button type="button" className="outlined" onClick={close}>Cancel</button>
       <button type="button" className="primary" onClick={() => install(plan.id)}>Install</button>
     </div>
-  </section>
+  </Review>
 }
 
 function Lines({ of }: { of: readonly string[] }) {

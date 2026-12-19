@@ -2,10 +2,11 @@ import { rm } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname } from "node:path"
 
-import { run } from "@workbench/agents"
 import { currentChannel } from "@workbench/packaging/channel"
 import { removeFromMac } from "@workbench/packaging/remove"
 import { app, dialog, Menu, shell } from "electron"
+
+import { unloadMacAgent } from "./login-registration.ts"
 
 /** Windows and Linux have no menu bar and remove Workbench through the system. macOS needs both here. */
 export function installApplicationMenu(): void {
@@ -46,15 +47,7 @@ async function uninstall(): Promise<void> {
       home: homedir(),
       // .../Workbench.app/Contents/MacOS/Workbench
       bundle: dirname(dirname(dirname(app.getPath("exe")))),
-      unload: async label => {
-        const { code } = await run({
-          file: "/bin/launchctl",
-          args: ["bootout", `gui/${process.getuid?.() ?? 0}/${label}`],
-          env: process.env,
-          cwd: homedir(),
-        }, AbortSignal.timeout(15_000))
-        return code
-      },
+      unload: unloadMacAgent,
       removeFile: file => rm(file, { force: true }),
       trash: file => shell.trashItem(file),
     })

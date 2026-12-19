@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto"
 import { mkdir, open, rename, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 
-/** Keeps a file whole: the new version replaces the old one only after it reached the disk. */
+/**
+ * Keeps a file whole, even after a power cut: the new version replaces the old one only after it reached the disk.
+ * Only this member can read it.
+ */
 export async function writeWhole(file: string, content: string | Uint8Array): Promise<void> {
   await mkdir(dirname(file), { recursive: true })
   const next = `${file}.${randomUUID()}.next`

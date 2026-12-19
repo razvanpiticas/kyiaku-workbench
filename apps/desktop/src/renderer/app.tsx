@@ -1,13 +1,14 @@
 import { AGENT, DEFAULT_PROFILE_ID, type Profile } from "@workbench/contracts"
-import { Columns2, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
+import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
 import kyiaku from "./marks/kyiaku.svg"
+import { Routines } from "./routines.tsx"
 import { Workspace } from "./workspace.tsx"
 
-type Screen = "workspace" | "tools"
+type Screen = "workspace" | "routines" | "tools"
 
 /** Shown until the member picks an agent. Nothing is saved or started for it. */
 const FIRST_PROFILE: Profile = { agent: AGENT.claudeCode, profileId: DEFAULT_PROFILE_ID }
@@ -42,12 +43,13 @@ export function App() {
       <div className="brand"><img alt="" src={kyiaku} /><strong>Workbench</strong></div>
       {!first && <nav aria-label="Workbench">
         <NavButton label="Workspace" icon={<Columns2 />} current={screen === "workspace"} choose={() => setScreen("workspace")} />
+        <NavButton label="Routines" icon={<History />} current={screen === "routines"} choose={() => setScreen("routines")} />
         <NavButton label="Settings" icon={<SettingsIcon />} current={screen === "tools"} choose={() => setScreen("tools")} />
       </nav>}
       <div className="grow" />
       <FullscreenButton on={fullscreen} />
     </header>
-    {first || screen === "tools" ? checklist : <Workspace
+    {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
       sites={state.sites}
       active={state.activeSite}

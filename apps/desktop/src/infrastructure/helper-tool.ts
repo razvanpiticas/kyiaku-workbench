@@ -1,9 +1,10 @@
 import { run } from "@workbench/agents"
 import {
   HELPER_COMMAND, HELPER_SWITCH, helperIdentitySchema, ROW_STATUS, SETUP_ACTION, TOOL,
-  type Result, type Row, type SetupAction, type SetupRequest,
+  type Device, type Result, type Row, type SetupAction, type SetupRequest,
 } from "@workbench/contracts"
 
+import type { Presence } from "../application/presence.ts"
 import type { SetupTool } from "../application/setup.ts"
 
 interface HelperLocation {
@@ -14,25 +15,53 @@ interface HelperLocation {
   readonly cwd: string
 }
 
-/** Checks that the helper shipped with this version starts and matches it. */
+/** The helper as one row of the checklist. It is ready once it is turned on and answers. */
 export class HelperTool implements SetupTool {
   readonly tool = TOOL.routines
-  readonly supported: readonly SetupAction[] = [SETUP_ACTION.probe, SETUP_ACTION.cancel]
+  readonly supported: readonly SetupAction[] = [SETUP_ACTION.probe, SETUP_ACTION.enable, SETUP_ACTION.test, SETUP_ACTION.cancel]
   readonly #location: HelperLocation
+  readonly #presence: Presence
 
-  constructor(location: HelperLocation) {
+  constructor(location: HelperLocation, presence: Presence) {
     this.#location = location
+    this.#presence = presence
   }
 
   async run(request: SetupRequest, signal: AbortSignal): Promise<Result<Row>> {
-    if (request.action !== SETUP_ACTION.probe) throw new Error(`The helper was asked to ${request.action}`)
+    switch (request.action) {
+      case SETUP_ACTION.probe:
+      case SETUP_ACTION.test:
+        return await this.#mismatch(signal) ?? this.#row(await this.#presence.refresh())
+      case SETUP_ACTION.enable:
+        return this.#row(await this.#presence.enable(signal))
+      default:
+        throw new Error(`The helper was asked to ${request.action}`)
+    }
+  }
+
+  #row(device: Result<Device>): Result<Row> {
+    if (!device.ok) return device
+    const { enabled, available } = device.value
+    return {
+      ok: true,
+      value: {
+        tool: this.tool,
+        status: enabled && available ? ROW_STATUS.ready : ROW_STATUS.installed,
+        version: this.#location.version,
+        prerequisites: [],
+      },
+    }
+  }
+
+  /** Starts the bundled helper once and compares what it says about itself. */
+  async #mismatch(signal: AbortSignal): Promise<Result<Row> | undefined> {
     const { file, args, version, cwd } = this.#location
     const { stdout } = await run({ file, args: [...args, HELPER_SWITCH, HELPER_COMMAND.identity], env: process.env, cwd }, signal)
     const identity = helperIdentitySchema.safeParse(parse(stdout))
     if (!identity.success || identity.data.version !== version) {
       return { ok: false, error: { code: "invalid", reason: "The bundled helper doesn't match this version.", recovery: "retry" } }
     }
-    return { ok: true, value: { tool: this.tool, status: ROW_STATUS.installed, version, prerequisites: [] } }
+    return undefined
   }
 }
 

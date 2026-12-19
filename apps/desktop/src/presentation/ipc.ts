@@ -1,11 +1,12 @@
 import {
-  boundsSchema, CHANNEL, productIdSchema, profileSchema, setupRequestSchema, toolSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, productIdSchema, profileSchema, setupRequestSchema, toolSchema,
   type HostEvent, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
 import type { Preferences } from "../application/preferences.ts"
+import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
 import type { Setup } from "../application/setup.ts"
 
@@ -15,6 +16,7 @@ interface IpcDependencies {
   readonly computer: string
   readonly setup: Setup
   readonly preferences: Preferences
+  readonly presence: Presence
   readonly realms: RealmAccess
   readonly openInstructions: (tool: Tool) => Promise<void>
   /** Opens a product in the member's own browser. */
@@ -23,7 +25,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, realms } = deps
+  const { window, setup, preferences, presence, realms } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -40,6 +42,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.enlarge, z.boolean(), large => preferences.enlarge(large))
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
+  handle(CHANNEL.helper, deviceActionSchema, action => presence.run(action))
   handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
@@ -50,6 +53,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
+    send(presence.state)
     send({ type: "sites", ...realms.state })
   })
 }

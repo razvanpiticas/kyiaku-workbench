@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/bootstrap.ts" },
+  "exports": {
+    ".": "./src/bootstrap.ts",
+    "./conversation": "./src/presentation/conversation.ts",
+    "./folder": "./src/infrastructure/helper-folder.ts",
+    "./whole-file": "./src/infrastructure/whole-file.ts"
+  },
   "dependencies": { "@workbench/contracts": "workspace:*" }
 }

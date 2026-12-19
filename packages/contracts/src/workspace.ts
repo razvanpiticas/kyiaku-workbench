@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 const PRODUCT_ID = /^[a-z]+$/
@@ -10,9 +11,11 @@ export const settingsSchema = z.strictObject({
   setup: z.enum(["new", "deferred", "continued"]),
   selected: profileSchema.optional(),
   large: z.boolean(),
+  /** The member agreed to background routines on this computer. */
   enabled: z.boolean(),
   /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */
   products: z.array(z.string().regex(PRODUCT_ID)).default([]),
+  /** The helper's last check-in before it was turned off. While it is on, the helper records its own. */
   lastSeenUtc: z.iso.datetime().optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
@@ -67,9 +70,20 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** Why the open products aren't saved for the next start. */
     unsaved: z.string().min(1).optional(),
   }),
+  z.strictObject({
+    type: z.literal("device"),
+    action: deviceActionSchema,
+    working: z.boolean(),
+    /** Missing until this computer was read once. */
+    device: deviceSchema.optional(),
+    failure: failureSchema.optional(),
+    /** Why a product's routines are missing from the list. */
+    unread: failureSchema.optional(),
+  }),
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
+export type DeviceEvent = Extract<HostEvent, { type: "device" }>
 
 export const CHANNEL = {
   setup: "workbench:setup",
@@ -78,6 +92,7 @@ export const CHANNEL = {
   enlarge: "workbench:enlarge",
   fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
+  helper: "workbench:helper",
   signIn: "workbench:sign-in",
   open: "workbench:open",
   reload: "workbench:reload",
@@ -96,6 +111,7 @@ export interface WorkbenchBridge {
   enlarge(large: boolean): Promise<Result<Settings>>
   fullscreen(on: boolean): Promise<void>
   instructions(tool: Tool): Promise<void>
+  helper(action: DeviceAction): Promise<Result<Device>>
   signIn(product: string): Promise<Result<Site>>
   open(product: string): Promise<Result<Site>>
   reload(product: string): Promise<Result<Site>>
