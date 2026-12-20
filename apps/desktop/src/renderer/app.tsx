@@ -61,6 +61,7 @@ export function App() {
     computer={state.computer}
     profile={profile}
     rows={state.rows}
+    readyTools={state.ready}
     update={state.update}
     restarting={restarting}
     sites={state.sites}

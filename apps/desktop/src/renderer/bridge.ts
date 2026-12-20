@@ -1,4 +1,4 @@
-import { TOOL, type Approval, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type OpenDecision, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type Approval, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type OpenDecision, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -31,6 +31,8 @@ interface WorkbenchState {
   readonly approval: Approval | undefined
   /** What closing the window would do to this, once the member tried to. */
   readonly closing: OpenDecision | undefined
+  /** Tools that were ready when their last check ended. A check that runs now may still say otherwise. */
+  readonly ready: ReadonlySet<string>
   /** Agents that were never connected to a product. */
   readonly missing: ConnectionsEvent["missing"]
 }
@@ -52,6 +54,7 @@ const INITIAL: WorkbenchState = {
   trace: undefined,
   approval: undefined,
   closing: undefined,
+  ready: new Set(),
   missing: [],
 }
 
@@ -79,7 +82,7 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
     case "window":
       return { ...state, fullscreen: event.fullscreen }
     case "row":
-      return { ...state, rows: new Map(state.rows).set(rowKey(event.row.tool, event.profile.agent), event) }
+      return reduceRow(state, event)
     case "session":
       return { ...state, session: event.session }
     case "output":
@@ -101,4 +104,14 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
     case "closing":
       return { ...state, closing: event.decision }
   }
+}
+
+function reduceRow(state: WorkbenchState, event: RowEvent): WorkbenchState {
+  const key = rowKey(event.row.tool, event.profile.agent)
+  const rows = new Map(state.rows).set(key, event)
+  if (event.row.status === ROW_STATUS.checking) return { ...state, rows }
+  const ready = new Set(state.ready)
+  if (event.row.status === ROW_STATUS.ready) ready.add(key)
+  else ready.delete(key)
+  return { ...state, rows, ready }
 }

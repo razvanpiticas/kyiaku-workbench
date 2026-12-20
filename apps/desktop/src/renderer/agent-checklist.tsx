@@ -1,5 +1,5 @@
 import {
-  AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
+  AGENT, SETUP_ACTION, TOOL, TOOL_LABEL,
   type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
@@ -18,6 +18,8 @@ interface AgentChecklistProps {
   readonly computer: string
   readonly profile: Profile
   readonly rows: ReadonlyMap<string, RowEvent>
+  /** Tools that were ready when their last check ended. */
+  readonly readyTools: ReadonlySet<string>
   readonly update: UpdateEvent | undefined
   readonly restarting: Restarting
   readonly sites: readonly Site[]
@@ -38,7 +40,7 @@ const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 const PRODUCTS: readonly Tool[] = [TOOL.mentat, TOOL.fuseki]
 
-export function AgentChecklist({ first, connecting, computer, profile, rows, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, connecting, computer, profile, rows, readyTools, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState(connecting)
   const products = useRef<HTMLElement>(null)
@@ -101,7 +103,9 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, upd
     />)}
     {last}
   </ul>
-  const ready = rows.get(rowKey(agent, agent))?.row.status === ROW_STATUS.ready
+  // Every visit checks the agent again. Continue stays on meanwhile, because a button that turns off under the member's
+  // press does nothing and doesn't say why. The start checks the agent itself.
+  const ready = readyTools.has(rowKey(agent, agent))
   const other = session && session.exitCode === undefined && session.profile.agent !== agent ? session.profile.agent : undefined
   const spoken = announced && rows.get(rowKey(announced, profile.agent))
 

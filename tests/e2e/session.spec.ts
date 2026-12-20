@@ -165,6 +165,36 @@ test("#10 an agent that was removed in the meantime offers Install", async ({ co
   await expect(window.getByRole("button", { name: "Continue" })).toBeDisabled()
 })
 
+test("#10 Continue works while Settings checks a ready agent again", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { window } = await start()
+  const proceed = window.getByRole("button", { name: "Continue" })
+  await expect(proceed).toBeEnabled()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
+  await window.getByRole("button", { name: "Settings" }).click()
+  await held(computer, "claude", true)
+  await expect(row(window, "claude-code")).toContainText("Checking…")
+  // A button that turns off under the member's press does nothing and doesn't say why.
+  await expect(proceed).toBeEnabled()
+  await proceed.click()
+  await expect(window.getByRole("button", { name: "Starting…" })).toBeVisible()
+  await computer.release("claude")
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+})
+
+test("#10 a new check that finds the agent signed out turns Continue off", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { window } = await start()
+  const proceed = window.getByRole("button", { name: "Continue" })
+  await expect(proceed).toBeEnabled()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await computer.install("claude", { version: CLAUDE_VERSION })
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect(row(window, "claude-code").getByRole("button", { name: "Sign in" })).toBeVisible()
+  await expect(proceed).toBeDisabled()
+})
+
 test("#11 Set up later gives up a start that is still being checked", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { app, window } = await start()
