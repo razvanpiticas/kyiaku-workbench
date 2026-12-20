@@ -68,7 +68,7 @@ test("#40 setup exits and first sessions of two installations are measured, and 
 
   // Another start isn't another installation.
   const again = await start(sendTo(collector))
-  await expect(again.window.getByRole("button", { name: "Start session" })).toBeVisible()
+  await expect(again.window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
   await leave(again.app)
   expect(collector.kinds()).toHaveLength(8)
   expect(new Set(collector.events.map(({ installation }) => installation)).size).toBe(2)
@@ -108,7 +108,7 @@ test("#40 a session whose agent uses the products counts the member's account, a
     expect(dataOf(await computer.ask(codex.command, "mentat_list_work_items", { request: { projectId: project.id } }))).toEqual({ records: project.records })
   }
   await window.keyboard.type("exit 0\r")
-  await expect(window.getByRole("button", { name: "Start session" })).toBeVisible()
+  await expect(window.locator(".status [role=status]")).not.toContainText("Codex")
   await leave(app)
 
   expect(activeKeys()).toEqual([memberKey])
@@ -153,7 +153,8 @@ test("#40 a change counts as saved, as shown once its own record is outlined, an
   // The next session is another run. Its only change is never seen.
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
   await window.keyboard.type("exit 0\r")
-  await window.getByRole("button", { name: "Start session" }).click()
+  await expect(window.locator(".status [role=status]")).not.toContainText("Claude Code")
+  await window.keyboard.type("claude\r")
   await expect(changes(window)).toHaveCount(0)
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   await ask("fuseki_update_work_item", rename)
@@ -204,7 +205,8 @@ test("#40 a destination that fails or says nothing never disturbs the member, an
 
   collector.status = 202
   await window.keyboard.type("exit 0\r")
-  await window.getByRole("button", { name: "Start session" }).click()
+  await expect(window.locator(".status [role=status]")).not.toContainText("Claude Code")
+  await window.keyboard.type("claude\r")
   await expect.poll(() => collector.kinds()).toEqual(["installed", "step", "step", "session", "session"])
 
   // Leaving doesn't wait for an answer either, not even for one that would never be given up.
@@ -212,7 +214,8 @@ test("#40 a destination that fails or says nothing never disturbs the member, an
   await app.evaluate(() => { AbortSignal.timeout = () => new AbortController().signal })
   const before = collector.received.length
   await window.keyboard.type("exit 0\r")
-  await window.getByRole("button", { name: "Start session" }).click()
+  await expect(window.locator(".status [role=status]")).not.toContainText("Claude Code")
+  await window.keyboard.type("claude\r")
   await expect.poll(() => collector.received.length).toBe(before + 1)
   await leave(app)
 })
@@ -223,7 +226,7 @@ test("#40 without a destination, or with a wrong one, the app works and sends no
     const { app, window } = await start(env)
     let output = ""
     app.process().stderr?.on("data", (data: Buffer) => { output += data.toString("utf8") })
-    await window.getByRole("button", { name: /^(Continue|Start session)$/ }).click()
+    await window.getByRole("button", { name: /^(Continue|Claude Code)$/ }).click()
     await expect(screen(window, "Claude Code terminal")).toContainText("> ")
     await leave(app)
     expect(output).not.toContain("hunter2")

@@ -132,6 +132,8 @@ async function session(name, profile, servers) {
   const terminal = `${process.stdout.isTTY ? process.env.TERM : "no terminal"}`
   process.stdout.write(`${name} ${version}\r\naccount ${email}\r\nprofile ${profile}\r\nfolder ${process.cwd()}\r\nterminal ${terminal}\r\n`)
   writeFileSync(`${stateFile}.session`, String(process.pid))
+  appendFileSync(`${stateFile}.sessions`, `${JSON.stringify({ pid: process.pid, folder: process.cwd(), args })}\n`)
+  say("idle")
   // Reads single keys like a real agent. Node notices a new window size on Windows only in this mode.
   const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: true, prompt: "> " })
   process.stdin.on("keypress", (_text, { name: key }) => {
@@ -155,13 +157,21 @@ async function session(name, profile, servers) {
       lines.close()
       return { code: spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit" }).status }
     }
-    if (word === "columns") process.stdout.write(`columns ${argument} ${process.stdout.getWindowSize()[0]}\r\n`)
+    if (word === "work" || word === "ask") say(word === "work" ? "working" : "blocked:kind=permission")
+    else if (word === "rest") say("done")
+    else if (word === "crash") process.kill(process.pid, "SIGKILL")
+    else if (word === "columns") process.stdout.write(`columns ${argument} ${process.stdout.getWindowSize()[0]}\r\n`)
     else if (word === "env") process.stdout.write(`${argument}=${process.env[argument] ?? "unset"}\r\n`)
     else if (word === "flood") for (let index = 0; index < Number(argument); index += 1) process.stdout.write(`line ${index} ${"x".repeat(60)}\r\n`)
     else process.stdout.write(`you said ${line}\r\n`)
     lines.prompt()
   }
   return {}
+}
+
+/** Like both real agents, it tells its terminal what it does. */
+function say(status) {
+  process.stdout.write(`\x1b]7501;state=${status}:app=fake\x1b\\`)
 }
 
 /** The real program itself in the member's terminal, with a scripted model. */
@@ -246,9 +256,13 @@ async function answerTest(tools) {
     const ask = join(dirname(stateFile), file)
     const taken = ask.replace(".ask-", ".taken-")
     if (taking.has(file)) continue
+    // Several sessions of one agent can run, each in a folder of its own.
+    const { tool, input, folder } = JSON.parse(await readFile(ask, "utf8").catch(() => "{}"))
+    if (folder !== undefined && folder !== process.cwd()) continue
+    // Another round may have read the same question meanwhile.
+    if (taking.has(file)) continue
     taking.add(file)
     await rename(ask, taken)
-    const { tool, input } = JSON.parse(await readFile(taken, "utf8"))
     const answer = await tools
       .then(client => tool === undefined ? client.listTools() : client.callTool({ name: tool, arguments: input }, { timeout: 60_000 }))
       .catch(error => ({ failed: error.message }))

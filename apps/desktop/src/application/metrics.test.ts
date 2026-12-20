@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest"
 import { MAX_WAITING, Metrics, type Tracking } from "./metrics.ts"
 
 const DEVICE = "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11"
-const SESSION = { id: "0b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10", profile: { agent: "codex", profileId: "default" } } as const
+const [RUN, OTHER] = ["0b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10", "9b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10"] as const
 const ACCOUNT = "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21"
 const FRIDAY = "2026-12-18T16:00:00.000Z"
 const MONDAY = "2026-12-21T08:00:00.000Z"
@@ -78,7 +78,7 @@ test("a member counts as active once a week, and only while an agent runs", asyn
   await settle()
   expect(said()).toEqual([])
 
-  metrics.session(SESSION)
+  metrics.began(RUN)
   metrics.worked()
   metrics.member("fuseki", ACCOUNT)
   await settle()
@@ -92,18 +92,18 @@ test("a member counts as active once a week, and only while an agent runs", asyn
   expect(said()).toEqual(["session", "active", "active", "active"])
   expect(events[3]).toMatchObject({ memberKey: pseudonym(`mentat:${ACCOUNT}`), atUtc: MONDAY })
 
-  metrics.session({ ...SESSION, exitCode: 0 })
+  metrics.stopped(RUN)
   state.now = "2026-12-28T08:00:00.000Z"
   metrics.worked()
   await settle()
   expect(events).toHaveLength(4)
 })
 
-test("the end of an older session leaves the running one active", async () => {
+test("the end of one agent leaves the other ones active", async () => {
   const { metrics, said } = metricsWith()
-  metrics.session({ ...SESSION, id: "9b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10" })
-  metrics.session(SESSION)
-  metrics.session({ ...SESSION, id: "9b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10", exitCode: 0 })
+  metrics.began(OTHER)
+  metrics.began(RUN)
+  metrics.stopped(OTHER)
   metrics.member("mentat", ACCOUNT)
   await settle()
   expect(said()).toEqual(["session", "session", "active"])
@@ -124,19 +124,19 @@ test("no identifier leaves as it is", async () => {
   const { metrics, events } = metricsWith()
   metrics.opened()
   metrics.member("mentat", ACCOUNT)
-  metrics.session(SESSION)
+  metrics.began(RUN)
   metrics.saved({ runId: "run of agent@example.test", operationId: "Rename Big spenders" })
   await settle()
   expect(events.length).toBeGreaterThan(4)
   const sent = JSON.stringify(events)
-  for (const secret of [DEVICE, ACCOUNT, SESSION.id, "example", "spenders", "mentat", "codex"]) expect(sent).not.toContain(secret)
+  for (const secret of [DEVICE, ACCOUNT, RUN, "example", "spenders", "mentat", "codex"]) expect(sent).not.toContain(secret)
 })
 
 test("nothing happens without a destination", async () => {
   const { metrics, take, failures } = metricsWith({ off: true })
   metrics.opened()
   metrics.member("mentat", ACCOUNT)
-  metrics.session(SESSION)
+  metrics.began(RUN)
   metrics.saved({ runId: "run", operationId: "operation" })
   await settle()
   expect(take).not.toHaveBeenCalled()

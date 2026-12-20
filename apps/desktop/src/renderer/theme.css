@@ -10,7 +10,7 @@
   --popup:#232322;--text-scale:1;
   --success:#a3dc69;--accent:#ff795c;--focus:#ff957d;--ink:#fffcf6;--grain:.057;--lift:#fff4db0b;
   --selection:#833a2e;--saved:#212e1f;
-  --fuseki:#af99fd;--benevox:#ff9870;
+  --fuseki:#af99fd;--benevox:#ff9870;--claude:#e08a6d;--codex:#c8bdad;
   --left:clamp(436px,36vw,740px);--edge:clamp(17px,1.8vw,32px);
   --terminal:clamp(.895rem,1.135vw,1.14rem);--toolbar:clamp(46px,3.2vw,54px);
   /* A website always lies above the window, so a menu of the console ends before the divider. */
@@ -76,25 +76,39 @@ nav [aria-current] svg{color:var(--accent)}
 .messages .ways{display:flex;gap:10px}
 .workspace{display:grid;grid-template:minmax(0,1fr)/var(--left) minmax(0,1fr);min-height:0}
 .workspace>section{min-width:0;display:grid;grid-template-rows:var(--toolbar) minmax(0,1fr)}
-.workspace>.left{border-right:1px solid var(--split);grid-template-rows:var(--toolbar) auto minmax(0,1fr) auto;background:radial-gradient(ellipse at 68% 28%,#fff5ed04,transparent 70%),var(--base)}
+.workspace>.left{grid-template-columns:minmax(0,1fr);border-right:1px solid var(--split);grid-template-rows:var(--toolbar) auto minmax(0,1fr) auto;background:radial-gradient(ellipse at 68% 28%,#fff5ed04,transparent 70%),var(--base)}
 .right{background:var(--site)}
 .tools{background:var(--bar);color:var(--dim);border-bottom:1px solid var(--rule);padding-right:10px;gap:2px}
-.left .tools{background:transparent;border-color:transparent;padding-top:10px}
-.agent{display:flex;align-items:center;gap:10px;margin-left:var(--edge);color:var(--text);font-size:1.06em;font-weight:600}
-.agent svg{width:20px;height:20px}
 .dropdown{position:relative}
-.dropdown.start>button{margin-left:calc(var(--edge) - 8px);padding-left:8px;gap:10px;color:var(--text);font-size:1.06em;font-weight:600}
-.dropdown.start>button svg:first-child{width:20px;height:20px}
-.dropdown.start>button svg:last-child{width:14px;color:var(--quiet)}
 .popup{position:absolute;top:calc(100% + 6px);z-index:5;min-width:min(205px,var(--popup-room));width:max-content;max-width:min(256px,var(--popup-room));background:var(--popup);padding:5px;border:1px solid var(--split);box-shadow:0 10px 24px #0003;border-radius:9px;color:var(--text);font:500 16px/1.4 var(--sans)}
-.start .popup{left:calc(var(--edge) - 8px)}
+.dropdown.start{position:static}
+.left .tools{position:relative}
+.start .popup{left:var(--edge)}
 .end .popup{right:0}
 .popup button{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:35px}
 .popup button svg{width:16px}
-.popup p{margin:7px 10px;font-weight:400;color:var(--dim);max-width:23ch}
+/* Where a new tab starts, and with what. In an empty console the same list stands on the page. */
+.popup:has(.new-tab){width:calc(var(--popup-room) - 2px);min-width:0;max-width:360px}
+.start .new-tab{margin-bottom:1.2em}
+.new-tab{width:100%;max-width:360px;font:500 16px/1.4 var(--sans);letter-spacing:normal}
+.new-tab fieldset{min-width:0;margin:0;padding:0 0 5px;border:0}
+.new-tab legend{padding:5px 10px 3px;color:var(--quiet);font-size:.94em}
+.new-tab label{position:relative;display:block;cursor:pointer}
+.new-tab input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.new-tab label span{display:flex;align-items:baseline;gap:10px;min-height:32px;padding:5px 10px;border-radius:5px;color:var(--dim)}
+.new-tab b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.new-tab small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet);font-size:.88em;font-weight:400}
+.new-tab input:hover+span{background:var(--hover);color:var(--text)}
+.new-tab input:checked+span{background:var(--selected);color:var(--text);box-shadow:inset 0 1px var(--lift)}
+.new-tab input:focus-visible+span{outline:2px solid var(--focus);outline-offset:-2px}
+.left .new-tab button{display:flex;justify-content:flex-start;gap:10px;width:100%;min-height:35px;padding:0 10px}
+.new-tab button small{margin-left:auto}
+.new-tab hr{margin:5px 10px;border:0;border-top:1px solid var(--rule)}
+.new-tab [role=group]{padding-top:5px;border-top:1px solid var(--rule)}
 .console{container:console/size;display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
 .console h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
+.notices .ways{display:flex;flex-wrap:wrap;gap:10px}
 /* At least four rows, also after both are rounded to whole pixels. Without room for everything the list of changes gives
    way first, and then the terminal down to one row. */
 .terminal-pane{flex:1 1000000 6.3em;align-self:stretch;min-height:1.75em;min-width:0;overflow:hidden}
@@ -129,8 +143,6 @@ nav [aria-current] svg{color:var(--accent)}
 .receipts .note{margin-top:4px;color:var(--text)}
 .thread{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;fill:none;stroke:var(--line);stroke-width:1}
 .terminal-pane+.start{margin-top:1em;padding-top:1.2em;border-top:1px solid var(--rule)}
-.refusal{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.65em 0 1.2em}
-.console .refusal p{margin:0;color:var(--text)}
 .console button{font-weight:500;min-height:2.6em;padding:0 1em}
 .status{gap:20px;border-top:1px solid var(--rule);height:44px;color:var(--dim);padding:0 var(--edge);font-size:.89em;background:var(--title)}
 .status i{width:1px;height:14px;background:var(--split)}
@@ -151,6 +163,21 @@ nav [aria-current] svg{color:var(--accent)}
 .tabs button.out:hover{color:var(--dim)}
 .out .fuseki,.out .benevox{color:inherit}
 .out img{filter:grayscale(1)}
+/* The console's tabs are the same, with a button to close each. They scroll once they don't fit. */
+.sessions{min-width:0;overflow-x:auto;scrollbar-width:none}
+.session{position:relative;display:flex;flex:0 1 auto;min-width:72px;max-width:190px;height:100%}
+.sessions .session>button:first-child{flex:1;justify-content:flex-start;min-width:0;padding:0 30px 0 13px;gap:8px;color:var(--dim)}
+.sessions .session>button[aria-pressed=true]{background:var(--base);color:var(--text)}
+.session:first-child>button[aria-pressed=true]{border-left:0}
+.session span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sessions .session .close{position:absolute;right:4px;top:calc(50% - 12px);width:24px;height:24px;min-height:0;padding:0;border-radius:5px;color:var(--quiet)}
+.session .close svg{width:14px;height:14px}
+.claude{color:var(--claude)}
+.codex{color:var(--codex)}
+.session i{flex:none;width:8px;height:8px;border-radius:50%;border:1px solid var(--strong)}
+.session i.waiting{background:var(--line);border-color:var(--line)}
+.session i.changed{background:var(--success);border-color:var(--success)}
+.session i.working{border-color:var(--dim);border-right-color:transparent}
 .site{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:9px var(--edge);background:var(--panel);border-bottom:1px solid var(--rule);color:var(--dim)}
 .slot{padding:clamp(28px,6vh,72px) var(--edge);color:var(--dim);min-height:0}
@@ -159,6 +186,8 @@ nav [aria-current] svg{color:var(--accent)}
 .slot .ways{display:flex;flex-wrap:wrap;gap:10px}
 @media(prefers-reduced-motion:no-preference){
   .popup{animation:appear .14s cubic-bezier(.16,1,.3,1)}
+  .session i.working{animation:turn 1.2s linear infinite}
+  @keyframes turn{to{transform:rotate(1turn)}}
   @keyframes appear{from{transform:translateY(-3px);opacity:.6}to{transform:none;opacity:1}}
 }
 @media(max-width:1120px){
@@ -178,13 +207,11 @@ nav [aria-current] svg{color:var(--accent)}
 @media(max-width:745px){
   :root{--left:46vw;--edge:10px}
   .messages>.notice{flex-wrap:wrap}
-  .tabs span,nav span,.status i,.status .connected{display:none}
+  .right .tabs span,nav span,.status i,.status .connected{display:none}
 }
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}
-  /* The narrowest console still holds the longest agent name and the button after it. */
-  .left .dropdown.start>button{gap:6px;padding-right:4px}
-  .left .dropdown.end>button{padding:0 5px}
+  .left .dropdown>button{padding:0 5px}
   nav::before{display:none}
   nav{margin-left:0;gap:0}
   nav button{padding:0 7px}

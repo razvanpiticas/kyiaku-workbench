@@ -1,6 +1,7 @@
 import type { Product, Receipt, Result, Site, Trace } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import type { SessionReveals } from "./page-tools.ts"
 import { UNSAVED_CHANGES } from "./realm-access.ts"
 import { RevealChange, type RecordPage, type RecordStanding, type SavedChange, type Sight } from "./reveal-change.ts"
 
@@ -55,6 +56,12 @@ const marks = {
 const failed = vi.fn()
 const measures = { saved: vi.fn(), shown: vi.fn() }
 const RUN = "11111111-1111-4111-8111-111111111111"
+/** Two tabs of the console. The first one is on screen unless a test says otherwise. */
+const [TAB, OTHER] = ["aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-1111-4111-8111-111111111111"] as const
+let inFront: string
+let agent: SessionReveals
+/** What the console lists in each tab. */
+let lists: Map<string, Receipt[]>
 /** The record that was opened last, as the window hears it. */
 let latest: { operationId: string, opening: number } | undefined
 /** Lets everything run until a page was asked for. */
@@ -68,45 +75,53 @@ beforeEach(() => {
   interrupted = undefined
   admitted = true
   receipts = []
+  lists = new Map()
+  inFront = TAB
   latest = undefined
   traces = []
   sights = new Map([["A-1", { matches: 1, middle: 40.5 }], ["A-2", { matches: 1, middle: 80.5 }]])
   reveals = new RevealChange({
     realms, records, marks, measures, failed,
+    inFront: session => session === inFront,
     publish: event => {
-      if (event.type === "receipts") ({ receipts, latest } = event)
-      else traces.push(event.trace)
+      if (event.type === "trace") {
+        traces.push(event.trace)
+        return
+      }
+      lists.set(event.session, event.receipts)
+      if (event.session === TAB) ({ receipts, latest } = event)
     },
   })
-  reveals.begin(RUN)
+  reveals.begin(TAB, RUN)
+  agent = reveals.of(TAB)
 })
 afterEach(() => vi.useRealTimers())
 
 test("only saved changes count for the list that a restart takes away, and a new session starts at none", async () => {
   expect(reveals.saved).toBe(0)
-  reveals.save(change("A-1"))
-  reveals.save(change("A-1"))
-  await reveals.showAddress(page("A-2").webUrl, signal)
+  agent.save(change("A-1"))
+  agent.save(change("A-1"))
+  await agent.showAddress(page("A-2").webUrl, signal)
   expect(receipts).toHaveLength(3)
   expect(reveals.saved).toBe(2)
-  reveals.begin(RUN)
+  reveals.begin(TAB, RUN)
   expect(reveals.saved).toBe(0)
 })
 
 test("a saved change is listed, opened as the agent's page, outlined and traced", async () => {
-  const id = reveals.save(change("A-1"))
+  const id = agent.save(change("A-1"))
   expect(receipts).toEqual([{ runId: RUN, operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
-  await reveals.showSaved(id, signal)
+  await agent.showSaved(id, signal)
   expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "agent", expect.any(AbortSignal))
   expect(receipts).toMatchObject([{ reveal: "shown", title: "Same title" }])
   expect(traces).toEqual([{ operationId: id, product: "fuseki", middle: 40.5 }])
 })
 
 test("two records with the same title stay apart, and only the latest one shown has the line", async () => {
-  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
-  await reveals.showSaved(first, signal)
+  const [first, second] = [agent.save(change("A-1")), agent.save(change("A-2"))]
+  await agent.showSaved(first, signal)
   const before = see
-  await reveals.showSaved(second, signal)
+  await agent.showSaved(second, signal)
   expect(traces.at(-1)).toEqual({ operationId: second, product: "fuseki", middle: 80.5 })
   // Whatever still comes from the page before counts no more.
   before({ matches: 1, middle: 1 })
@@ -115,8 +130,8 @@ test("two records with the same title stay apart, and only the latest one shown 
 })
 
 test("the line goes when the record leaves the view and comes back for the same record", async () => {
-  const id = reveals.save(change("A-1"))
-  await reveals.showSaved(id, signal)
+  const id = agent.save(change("A-1"))
+  await agent.showSaved(id, signal)
   see({ matches: 1 })
   expect(traces.at(-1)).toBeUndefined()
   see({ matches: 0 })
@@ -131,7 +146,7 @@ test("the line goes when the record leaves the view and comes back for the same 
 
 test("two matches are named only when they stay, and one that is left is shown again", async () => {
   sights.set("A-1", { matches: 2 })
-  const shown = reveals.showAddress("https://fuseki.dev/A-1", signal)
+  const shown = agent.showAddress("https://fuseki.dev/A-1", signal)
   await vi.advanceTimersByTimeAsync(500)
   expect(receipts).toMatchObject([{ reveal: "opening" }])
   await vi.advanceTimersByTimeAsync(600)
@@ -148,7 +163,7 @@ test.each([
   [{ found: false, denied: true }, "denied", "Access denied", 0],
 ] as const)("what the product says about a record decides what the member reads: %j", async (standing, reveal, note, visits) => {
   records.read.mockResolvedValueOnce(standing)
-  expect(await reveals.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: false, error: { reason: note } })
+  expect(await agent.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: false, error: { reason: note } })
   expect(receipts).toMatchObject([{ reveal, note }])
   expect(realms.visit).toHaveBeenCalledTimes(visits)
   expect(marks.follow).not.toHaveBeenCalled()
@@ -157,7 +172,7 @@ test.each([
 
 test("a page without the mark stays open and says that nothing is outlined", async () => {
   sights.clear()
-  const shown = reveals.showAddress("https://fuseki.dev/A-1", signal)
+  const shown = agent.showAddress("https://fuseki.dev/A-1", signal)
   await vi.advanceTimersByTimeAsync(15_000)
   expect(await shown).toMatchObject({ ok: false })
   expect(receipts).toMatchObject([{ reveal: "unmarked", note: "The record is open, but it can’t be marked on this page.", title: "Title from Fuseki" }])
@@ -176,7 +191,7 @@ test.each([
 ] as const)("a product that didn't answer at first is asked again before anything is said about an unmarked page: %s", async (reveal, second, note) => {
   sights.clear()
   records.read.mockImplementationOnce(offline).mockImplementationOnce(second)
-  const shown = reveals.showAddress("https://fuseki.dev/A-1", signal)
+  const shown = agent.showAddress("https://fuseki.dev/A-1", signal)
   await vi.advanceTimersByTimeAsync(14_000)
   expect(receipts).toMatchObject([{ reveal: "opening" }])
   await vi.advanceTimersByTimeAsync(1000)
@@ -188,7 +203,7 @@ test("a record that appears while the product is asked again counts as shown", a
   sights.clear()
   const answer = Promise.withResolvers<RecordStanding>()
   records.read.mockImplementationOnce(offline).mockReturnValueOnce(answer.promise)
-  const shown = reveals.showAddress("https://fuseki.dev/A-1", signal)
+  const shown = agent.showAddress("https://fuseki.dev/A-1", signal)
   await vi.advanceTimersByTimeAsync(15_000)
   see({ matches: 1, middle: 5.5 })
   answer.resolve({ found: false, denied: false })
@@ -197,16 +212,16 @@ test("a record that appears while the product is asked again counts as shown", a
 })
 
 test("an untrusted address never opens and leaves nothing in the console", async () => {
-  expect(await reveals.showAddress("https://elsewhere.test/A-1", signal)).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Untrusted address") } })
+  expect(await agent.showAddress("https://elsewhere.test/A-1", signal)).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Untrusted address") } })
   expect(records.read).not.toHaveBeenCalled()
   expect(realms.visit).not.toHaveBeenCalled()
-  expect(reveals.state.receipts).toEqual([])
+  expect(reveals.state).toEqual([{ type: "receipts", session: TAB, receipts: [] }])
 })
 
 test("a page that can't open keeps the receipt with the reason", async () => {
-  const id = reveals.save(change("A-1"))
+  const id = agent.save(change("A-1"))
   realms.visit.mockResolvedValueOnce({ ok: false, error: UNSAVED_CHANGES })
-  await reveals.showSaved(id, signal)
+  await agent.showSaved(id, signal)
   expect(receipts).toMatchObject([{ reveal: "failed", note: UNSAVED_CHANGES.reason, saved: { verb: "Updated" } }])
   admitted = false
   await reveals.choose(id)
@@ -222,7 +237,7 @@ test("a page that can't open keeps the receipt with the reason", async () => {
 test("behind another screen the record counts as shown only once the member looks at it", async () => {
   onScreen = undefined
   realms.seen.mockRejectedValueOnce(new Error("covered"))
-  expect(await reveals.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: false, error: { code: "stale" } })
+  expect(await agent.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: false, error: { code: "stale" } })
   expect(receipts[0]).not.toHaveProperty("reveal")
   expect(traces).toEqual([])
   onScreen = FUSEKI
@@ -231,30 +246,30 @@ test("behind another screen the record counts as shown only once the member look
 })
 
 test("the member's choice wins over what was still to be shown by itself", async () => {
-  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
+  const [first, second] = [agent.save(change("A-1")), agent.save(change("A-2"))]
   const held = Promise.withResolvers<Result<Site>>()
   realms.visit.mockImplementationOnce((_product, _address, _by, limit) => new Promise((resolve, reject) => {
     limit.addEventListener("abort", () => reject(limit.reason))
     void held.promise.then(resolve)
   }))
-  const automatic = reveals.showSaved(first, signal)
+  const automatic = agent.showSaved(first, signal)
   await visiting(1)
   await reveals.choose(first)
   await automatic
-  await reveals.showSaved(second, signal)
+  await agent.showSaved(second, signal)
   expect(realms.visit.mock.calls.map(([, address, by]) => [address, by])).toEqual([["https://fuseki.dev/A-1", "agent"], ["https://fuseki.dev/A-1", "member"]])
   expect(receipts).toMatchObject([{ reveal: "shown" }, { operationId: second }])
   expect(receipts[1]).not.toHaveProperty("reveal")
   // What is saved from now on opens by itself again.
-  await reveals.showSaved(reveals.save(change("A-2")), signal)
+  await agent.showSaved(agent.save(change("A-2")), signal)
   expect(traces.at(-1)).toMatchObject({ middle: 80.5 })
 })
 
 test("an agent that shows a saved record gets the receipt that is there, and a new session starts empty", async () => {
-  const id = reveals.save(change("A-1"))
-  expect(await reveals.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: true })
+  const id = agent.save(change("A-1"))
+  expect(await agent.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: true })
   expect(receipts).toMatchObject([{ operationId: id, title: "Same title" }])
-  reveals.begin("22222222-2222-4222-8222-222222222222")
+  reveals.begin(TAB, "22222222-2222-4222-8222-222222222222")
   expect([receipts, latest, traces.at(-1)]).toEqual([[], undefined, undefined])
   await reveals.choose(id)
   expect(realms.visit).toHaveBeenCalledOnce()
@@ -269,10 +284,10 @@ const livesInOne = (chosen: { project: string }) => ({ entity, webUrl }: RecordP
 test("a record that was found keeps its full address, whatever project is chosen or named later", async () => {
   const chosen = { project: "ONE" }
   records.read.mockImplementation(livesInOne(chosen))
-  expect(await reveals.showAddress(page("A-1").webUrl, signal)).toMatchObject({ ok: true })
+  expect(await agent.showAddress(page("A-1").webUrl, signal)).toMatchObject({ ok: true })
   chosen.project = "TWO"
   for (const address of [page("A-1"), within("A-1", "ONE"), within("A-1", "TWO")]) {
-    expect(await reveals.showAddress(address.webUrl, signal)).toMatchObject({ ok: true })
+    expect(await agent.showAddress(address.webUrl, signal)).toMatchObject({ ok: true })
   }
   await reveals.choose(receipts[0]?.operationId ?? "")
   expect(receipts).toMatchObject([{ reveal: "shown", title: "In one" }])
@@ -282,18 +297,18 @@ test("a record that was found keeps its full address, whatever project is chosen
 test("a record that was missing under one address is found under the next one, and its result opens it", async () => {
   records.read.mockImplementation(livesInOne({ project: "TWO" }))
   for (const address of [page("A-1"), within("A-1", "TWO")]) {
-    expect(await reveals.showAddress(address.webUrl, signal)).toMatchObject({ ok: false, error: { reason: "This item is missing." } })
+    expect(await agent.showAddress(address.webUrl, signal)).toMatchObject({ ok: false, error: { reason: "This item is missing." } })
   }
-  expect(await reveals.showAddress(within("A-1", "ONE").webUrl, signal)).toMatchObject({ ok: true })
+  expect(await agent.showAddress(within("A-1", "ONE").webUrl, signal)).toMatchObject({ ok: true })
   await reveals.choose(receipts[0]?.operationId ?? "")
   expect(receipts).toMatchObject([{ reveal: "shown", title: "In one" }])
 })
 
 test("every result of a record opens the address that the product confirmed with a change", async () => {
   records.read.mockImplementation(livesInOne({ project: "TWO" }))
-  await reveals.showAddress(page("A-1").webUrl, signal)
+  await agent.showAddress(page("A-1").webUrl, signal)
   expect(receipts).toMatchObject([{ reveal: "missing" }])
-  reveals.save({ ...change("A-1"), webUrl: within("A-1", "ONE").webUrl })
+  agent.save({ ...change("A-1"), webUrl: within("A-1", "ONE").webUrl })
   await reveals.choose(receipts[0]?.operationId ?? "")
   expect(receipts).toMatchObject([{ reveal: "shown" }, { saved: { verb: "Updated" } }])
 })
@@ -301,7 +316,7 @@ test("every result of a record opens the address that the product confirmed with
 const REPLACED = "Another page was opened in its place."
 test("a page that takes the place of the record's is named at once, and never called unmarked", async () => {
   sights.clear()
-  const id = reveals.save(change("A-1"))
+  const id = agent.save(change("A-1"))
   marks.follow.mockImplementationOnce((_record, onSight, onLeft) => {
     see = onSight
     onLeft()
@@ -316,7 +331,7 @@ test("a page that takes the place of the record's is named at once, and never ca
   expect(receipts[0]).not.toHaveProperty("note")
 
   // It comes while the record is still awaited.
-  const shown = reveals.showAddress("https://fuseki.dev/A-2", signal)
+  const shown = agent.showAddress("https://fuseki.dev/A-2", signal)
   await vi.advanceTimersByTimeAsync(3000)
   expect(receipts.at(-1)).toMatchObject({ reveal: "opening" })
   leave()
@@ -325,25 +340,25 @@ test("a page that takes the place of the record's is named at once, and never ca
 })
 
 test("a page that the member opens after the record was outlined changes nothing about its receipt", async () => {
-  await reveals.showSaved(reveals.save(change("A-1")), signal)
+  await agent.showSaved(agent.save(change("A-1")), signal)
   leave()
   expect(receipts).toMatchObject([{ reveal: "shown" }])
   expect(receipts[0]).not.toHaveProperty("note")
 })
 
 test("an ended session leaves the record one press away, and a page that never comes says so", async () => {
-  const id = reveals.save(change("A-1"))
+  const id = agent.save(change("A-1"))
   const never = (_product: string, _address: string, _by: string, limit: AbortSignal) =>
     new Promise<never>((_resolve, reject) => { limit.addEventListener("abort", () => reject(limit.reason)) })
   realms.visit.mockImplementation(never)
   const ended = new AbortController()
-  const ending = reveals.showSaved(id, ended.signal)
+  const ending = agent.showSaved(id, ended.signal)
   await visiting(1)
   ended.abort()
   await ending
   expect(receipts[0]).not.toHaveProperty("reveal")
   const late = new AbortController()
-  const waiting = reveals.showSaved(id, late.signal)
+  const waiting = agent.showSaved(id, late.signal)
   await visiting(2)
   late.abort(new DOMException("late", "TimeoutError"))
   await waiting
@@ -352,14 +367,14 @@ test("an ended session leaves the record one press away, and a page that never c
 })
 
 test("a change counts as saved at once, and as shown only after its own record was outlined", async () => {
-  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
+  const [first, second] = [agent.save(change("A-1")), agent.save(change("A-2"))]
   const write = (operationId: string) => [{ runId: RUN, operationId }]
   expect(measures.saved.mock.calls).toEqual([write(first), write(second)])
   expect(measures.shown).not.toHaveBeenCalled()
 
   // Nothing carries the record's id, and then two elements do.
   sights.set("A-1", { matches: 0 })
-  const showing = reveals.showSaved(first, signal)
+  const showing = agent.showSaved(first, signal)
   await vi.advanceTimersByTimeAsync(15_000)
   await showing
   see({ matches: 2 })
@@ -368,7 +383,7 @@ test("a change counts as saved at once, and as shown only after its own record w
   see({ matches: 1 })
   expect(measures.shown).not.toHaveBeenCalled()
   const before = see
-  await reveals.showSaved(second, signal)
+  await agent.showSaved(second, signal)
   expect(measures.shown.mock.calls).toEqual([write(second)])
   // The page before it says nothing about its record any more.
   before({ matches: 1, middle: 5.5 })
@@ -380,28 +395,52 @@ test("a change counts as saved at once, and as shown only after its own record w
 })
 
 test("a record that changed twice counts for the change it was outlined for", async () => {
-  const [, second] = [reveals.save(change("A-1")), reveals.save(change("A-1"))]
-  await reveals.showSaved(second, signal)
+  const [, second] = [agent.save(change("A-1")), agent.save(change("A-1"))]
+  await agent.showSaved(second, signal)
   expect(measures.shown.mock.calls).toEqual([[{ runId: RUN, operationId: second }]])
 })
 
 test("a change whose page doesn't open, and a record that was only shown, don't count as shown", async () => {
   admitted = false
-  await reveals.showSaved(reveals.save(change("A-1")), signal)
+  await agent.showSaved(agent.save(change("A-1")), signal)
   admitted = true
-  expect(await reveals.showAddress("https://fuseki.dev/A-2", signal)).toMatchObject({ ok: true })
+  expect(await agent.showAddress("https://fuseki.dev/A-2", signal)).toMatchObject({ ok: true })
   expect(measures.saved).toHaveBeenCalledOnce()
   expect(measures.shown).not.toHaveBeenCalled()
 })
 
 test("every opening is announced with the record it is about, also one that fails at once", async () => {
-  const [first, second] = [reveals.save(change("A-1")), reveals.save(change("A-2"))]
+  const [first, second] = [agent.save(change("A-1")), agent.save(change("A-2"))]
   expect(latest).toBeUndefined()
-  await reveals.showSaved(first, signal)
+  await agent.showSaved(first, signal)
   expect(latest).toEqual({ operationId: first, opening: 1 })
   admitted = false
-  await reveals.showSaved(second, signal)
+  await agent.showSaved(second, signal)
   expect([receipts.at(-1)?.note, latest]).toEqual(["Sign in to Fuseki to see this record.", { operationId: second, opening: 2 }])
   await reveals.choose(second)
   expect(latest).toEqual({ operationId: second, opening: 3 })
+})
+
+test("a tab that isn't on screen keeps its changes to itself until the member chooses one", async () => {
+  const shown = agent.save(change("A-1"))
+  reveals.begin(OTHER, "33333333-3333-4333-8333-333333333333")
+  const behind = reveals.of(OTHER)
+  await agent.showSaved(shown, signal)
+  const before = traces.length
+  const id = behind.save(change("A-2"))
+  await behind.showSaved(id, signal)
+  expect(await behind.showAddress(page("A-3").webUrl, signal)).toMatchObject({ ok: false, error: { reason: expect.stringContaining("another tab of the console") } })
+  expect(realms.visit).toHaveBeenCalledOnce()
+  expect(traces).toHaveLength(before)
+  expect([receipts.map(({ title }) => title), lists.get(OTHER)?.map(({ title }) => title)]).toEqual([["Same title"], ["Same title", "A-3"]])
+  inFront = OTHER
+  await reveals.choose(id)
+  expect(lists.get(OTHER)).toMatchObject([{ operationId: id, reveal: "shown", runId: "33333333-3333-4333-8333-333333333333" }, {}])
+  expect(traces.at(-1)).toMatchObject({ operationId: id })
+  // The end of one tab takes nothing from the other.
+  reveals.end(TAB)
+  expect(traces.at(-1)).toMatchObject({ operationId: id })
+  expect(reveals.saved).toBe(1)
+  reveals.end(OTHER)
+  expect(traces.at(-1)).toBeUndefined()
 })

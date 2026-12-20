@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import type { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
-import { closeWindow, columnsOf, DESKTOP, expect, expectToFit, leave, pointAt, recordBrowser, resize, row, screen, siteOf, slotOf, test, views } from "./workbench.ts"
+import { closeWindow, columnsOf, DESKTOP, expect, expectToFit, leave, openTab, pointAt, recordBrowser, resize, row, screen, siteOf, slotOf, tabs, terminalText, test, views } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 const alive = (pid: number) => {
@@ -28,18 +28,18 @@ test("#11 setup can wait: Workspace offers the products, no agent starts and pro
   await first.window.getByRole("button", { name: "Set up later" }).click()
 
   await expect(first.window.getByRole("group", { name: "Products" }).getByRole("button")).toHaveText(["Mentat", "Fuseki", "Benevox"])
-  await expect(first.window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
-  await expect(first.window.getByText("No agent running")).toBeVisible()
+  await expect(first.window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
+  await expect(first.window.getByText("No tab open")).toBeVisible()
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
   await first.window.screenshot({ path: "artifacts/screens/workspace-deferred.png" })
   await first.app.close()
 
   const second = await start()
-  await expect(second.window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
+  await expect(second.window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
   await second.window.getByRole("button", { name: "Agents and tools" }).click()
   await expect(row(second.window, "claude-code")).toContainText(/2\.1\.352.*Ready/)
   await second.window.getByRole("button", { name: "Back to Workspace" }).click()
-  await expect(second.window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
+  await expect(second.window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
   // Only read-only checks ever ran.
   expect(new Set(await computer.calls("claude"))).toEqual(new Set([
     "claude --version", "claude auth status --json", "claude plugin list --json", "claude mcp get treg",
@@ -67,11 +67,12 @@ for (const { tool, command, name, version, profile } of [
     await expect(terminal).toContainText(`${name} ${version}`)
     await expect(terminal).toContainText("terminal xterm-256color")
     // Lines wrap where the pane ends.
-    await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.home, profile))
-    await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.data, "workspace"))
+    await expect.poll(() => terminalText(window, name)).toContain(join(computer.home, profile))
+    // Nobody chose a folder yet, so it is the member's own.
+    await expect.poll(() => terminalText(window, name)).toContain(`folder ${computer.home}terminal`)
     await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
     await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
-    expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool } })
+    expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool }, folders: [computer.home] })
 
     // The terminal has the keyboard from the start.
     await window.keyboard.type("hello\r")
@@ -86,14 +87,14 @@ for (const { tool, command, name, version, profile } of [
     expect(await computer.session(command)).toBe(pid)
 
     await window.keyboard.type("exit 3\r")
-    await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
-    await expect(window.getByText(`${name} stopped with code 3.`)).toBeVisible()
-    await expect(terminal).toContainText("you said hello")
+    // The tab goes on with the member's shell, where the same agent starts again.
+    const shell = tabs(window).getByRole("button", { name: process.platform === "win32" ? "PowerShell in Home" : "sh in Home", exact: true })
+    await expect(shell).toBeVisible()
+    await expect(window.locator(".terminal .xterm-rows")).toContainText("you said hello")
     await window.screenshot({ path: shot(`session-ended-${tool}`) })
-    await window.getByRole("button", { name: "Start session" }).click()
+    await window.keyboard.type(`${command}\r`)
     await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
-    await expect(terminal).not.toContainText("you said hello")
-    await expect(terminal).toContainText(`${name} ${version}`)
+    await expect.poll(() => computer.session(command)).not.toBe(pid)
 
     // Closing Workbench ends the agent it started.
     const last = await computer.session(command)
@@ -125,25 +126,18 @@ test("#10 an agent that signed out in the meantime doesn't start, and the runnin
   const codex = screen(window, "Codex terminal")
   await expect(codex).toContainText("Codex 0.179.0")
   const pid = await computer.session("codex")
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await expect(window.getByText("Switching agents ends this session.")).toBeVisible()
-  await window.screenshot({ path: shot("agent-menu"), animations: "disabled" })
-  await window.keyboard.press("Escape")
-  await expect(window.getByText("Switching agents ends this session.")).toBeHidden()
-  await expect(window.getByRole("button", { name: "Choose agent" })).toBeFocused()
-
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Claude Code", exact: true }).click()
+  await openTab(window, "Claude Code")
   await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toContainText("Claude Code is signed out.")
   await window.screenshot({ path: shot("switch-refused") })
   await expect(codex).toContainText("Codex 0.179.0")
   expect(alive(pid)).toBe(true)
 
+  // Both run beside each other, and the refusal goes.
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Claude Code", exact: true }).click()
+  await openTab(window, "Claude Code")
   await expect(screen(window, "Claude Code terminal")).toContainText("Claude Code 2.1.352")
-  await expect.poll(() => alive(pid)).toBe(false)
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
+  expect(alive(pid)).toBe(true)
 })
 
 test("#10 an agent that was removed in the meantime offers Install", async ({ computer, start }) => {
@@ -201,19 +195,19 @@ test("#11 Set up later gives up a start that is still being checked", async ({ c
   await expect(window.getByRole("button", { name: "Starting…" })).toBeVisible()
   await held(computer, "claude", true)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
-  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  await expect(window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
+  await expect(window.locator(".status [role=status]")).toHaveText("No tab open")
   await window.screenshot({ path: shot("later-while-starting") })
   await held(computer, "claude", false)
   await computer.release("claude")
-  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  await expect(window.locator(".status [role=status]")).toHaveText("No tab open")
   // Nothing starts an agent any more once Workbench is gone.
   await leave(app)
   expect((await computer.calls("claude")).filter(call => call.includes("--mcp-config"))).toEqual([])
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
 })
 
-test("#10 switching agents can be cancelled while the other one is checked", async ({ computer, start }) => {
+test("#10 another agent can be given up while it is checked, and the running one stays", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
   const { app, window } = await start()
@@ -222,8 +216,7 @@ test("#10 switching agents can be cancelled while the other one is checked", asy
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   const pid = await computer.session("claude")
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  await openTab(window, "Codex")
   await expect(status).toContainText("Starting Codex…")
   await held(computer, "codex", true)
   await window.screenshot({ path: shot("switch-pending") })
@@ -253,58 +246,28 @@ test("#10 closing Workbench while Claude Code replaces its own program leaves th
   await expect.poll(() => computer.has("claude")).toBe(true)
 
   const again = await start()
-  await again.window.getByRole("button", { name: "Start session" }).click()
+  await openTab(again.window, "Claude Code")
   await expect(screen(again.window, "Claude Code terminal")).toContainText("Claude Code 2.2.0")
 })
 
-test("#10 choosing another agent doesn't hide the start that is running", async ({ computer, start }) => {
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+test("#10 two agents can be checked at once, and both get their tab", async ({ computer, start }) => {
+  for (const [command, version] of [["claude", CLAUDE_VERSION], ["codex", CODEX_VERSION]] as const) await computer.install(command, { version, signedIn: true, holds: true })
   const { window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Settings" }).click()
-  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
-  await window.getByRole("button", { name: "Continue" }).click()
-  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
-  await window.keyboard.type("exit\r")
-  await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
-  await window.getByRole("button", { name: "Start session" }).click()
-  await held(computer, "claude", true)
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Codex", exact: true }).click()
-  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toHaveText("Another agent is still starting.")
   const status = window.locator(".status")
+  await openTab(window, "Claude Code")
   await expect(status).toContainText("Starting Claude Code…")
+  await openTab(window, "Codex")
+  await held(computer, "codex", true)
   await expect(status.getByRole("button", { name: "Cancel" })).toBeVisible()
-  await expect(window.getByRole("button", { name: "Start session" })).toBeDisabled()
-  await window.screenshot({ path: shot("start-other-refused") })
+  await window.screenshot({ path: shot("start-two") })
+  await computer.release("codex")
+  await expect(screen(window, "Codex terminal")).toContainText("> ")
+  await expect(status).toContainText("Starting Claude Code…")
   await computer.release("claude")
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  await expect(tabs(window).locator(".session")).toHaveCount(2)
   await expect(status).toContainText("Claude Code ready")
-  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
-})
-
-test("#10 cancelling a start takes the refusal of another agent along", async ({ computer, start }) => {
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
-  const { window } = await start()
-  // Only an agent that the member chose can be started from Workspace.
-  await window.getByRole("radio", { name: "Codex" }).click()
-  await window.getByRole("radio", { name: "Claude Code" }).click()
-  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
-  // Windows keeps a command file busy while a check still runs it.
-  for (const tool of ["last30days", "treg"]) await expect(row(window, tool)).not.toContainText("Checking…")
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
-  await window.getByRole("button", { name: "Start session" }).click()
-  await held(computer, "claude", true)
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Codex", exact: true }).click()
-  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toHaveText("Another agent is still starting.")
-  await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
-  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
-  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
-  await window.screenshot({ path: shot("start-cancelled-after-refusal") })
 })
 
 test("#10 text without a key press, as the emoji panel sends it, reaches the agent once", async ({ computer, start }) => {
@@ -329,33 +292,36 @@ test("#10 text without a key press, as the emoji panel sends it, reaches the age
   await expect(terminal).toContainText(/you said a🎉\s+țbdictated words課\s*>/)
 })
 
-test("#10 the agent menu stays beside an open website at every width", async ({ computer, products, start }) => {
+test("#10 the tabs and the list for a new one stay beside an open website at every width", async ({ computer, products, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { app, window } = await start()
-  await window.getByRole("button", { name: "Continue" }).click()
   products.mentat.member = "member"
   await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  for (let tab = 0; tab < 5; tab += 1) await openTab(window, process.platform === "win32" ? "Command Prompt" : "sh")
+  await expect(tabs(window).locator(".session")).toHaveCount(6)
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const site = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds().x ?? 0)
   for (const [width, height] of [[1440, 900], [940, 700], [745, 700], [390, 844]] as const) {
     await resize(app, window, width, height)
     const left = window.locator(".left")
     await expect.poll(async () => Math.abs(await site() - ((await left.boundingBox())?.width ?? 0))).toBeLessThan(1)
-    // The longest name leaves the last button of the console whole, and is itself not cut off.
-    const agentName = window.getByRole("button", { name: "Choose agent" })
-    await expect(agentName).toHaveText("Claude Code")
-    const [consoleBox, options, name] = await Promise.all([left, window.getByRole("button", { name: "Console options" }), agentName].map(part => part.boundingBox()))
+    // The tab on screen and both buttons behind the tabs are always there, however many tabs there are.
+    const add = window.getByRole("button", { name: "New tab" })
+    for (const part of [add, window.getByRole("button", { name: "Console options" }), tabs(window).locator("[aria-pressed=true]")]) await expect(part).toBeInViewport({ ratio: 0.9 })
+    const [consoleBox, options, plus] = await Promise.all([left, window.getByRole("button", { name: "Console options" }), add].map(part => part.boundingBox()))
     expect((options?.x ?? 0) + (options?.width ?? 0)).toBeLessThan(consoleBox?.width ?? 0)
-    expect(options?.x ?? 0).toBeGreaterThanOrEqual((name?.x ?? 0) + (name?.width ?? 0))
-    expect(await agentName.evaluate(button => button.scrollWidth <= button.clientWidth)).toBe(true)
-    await agentName.click()
+    expect(options?.x ?? 0).toBeGreaterThanOrEqual((plus?.x ?? 0) + (plus?.width ?? 0))
+    await add.click()
     const menu = await window.locator(".popup").boundingBox()
-    if (!menu) throw new Error("The menu isn't open")
+    if (!menu) throw new Error("The list isn't open")
     expect(menu.x).toBeGreaterThanOrEqual(0)
     expect(menu.x + menu.width).toBeLessThanOrEqual(await site())
     expect(await window.locator(".popup").evaluate(popup => popup.scrollWidth <= popup.clientWidth)).toBe(true)
-    await window.screenshot({ path: shot(`agent-menu-${width}`), animations: "disabled" })
+    await window.screenshot({ path: shot(`new-tab-${width}`), animations: "disabled" })
     await window.keyboard.press("Escape")
+    await expect(add).toBeFocused()
   }
 })
 
@@ -369,10 +335,12 @@ test("#10 nothing starts by itself after a restart, and one click does", async (
   const calls = (await computer.calls("codex")).length
 
   const { window } = await start()
-  await expect(window.getByRole("heading", { name: "Codex isn’t running" })).toBeVisible()
+  await expect(window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
   expect(await computer.calls("codex")).toHaveLength(calls)
   await window.screenshot({ path: shot("session-not-running") })
-  await window.getByRole("button", { name: "Start session" }).click()
+  // The list begins with the folder and the agent of the last time.
+  await expect(window.getByRole("radio", { name: "Home" })).toBeChecked()
+  await openTab(window, "Codex")
   await expect(screen(window, "Codex terminal")).toContainText("Codex 0.179.0")
 })
 

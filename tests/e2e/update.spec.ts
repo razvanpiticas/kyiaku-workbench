@@ -79,7 +79,7 @@ test("#37 a restart names what it would end, beside a stopped change, at every w
   await tell(app, { status: "ready", version: "0.2.0" })
   await send(app, { type: "sites", tabs: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" })
   const effects: RestartEffect[] = [
-    { kind: "session", id: crypto.randomUUID(), agent: "claude-code" },
+    { kind: "session", id: crypto.randomUUID(), name: "Claude Code", folder: "/work/launch", agent: "claude-code" },
     { kind: "starting", agent: "codex" },
     { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
@@ -89,7 +89,7 @@ test("#37 a restart names what it would end, beside a stopped change, at every w
   const question = window.locator(".restart")
   await expect(window.getByText("Workbench stopped a change on this page")).toBeVisible()
   await update.getByRole("button", { name: "Restart" }).click()
-  await expect(question).toContainText("Restarting ends the Claude Code session")
+  await expect(question).toContainText("Restarting ends Claude Code in launch")
   await expect(question).toContainText("The start of Codex is cancelled.")
   await expect(question).toContainText("The console’s list of 2 changes goes away. The changes stay saved.")
   await expect(question).toContainText("Claude Code is updating itself.")

@@ -1,7 +1,7 @@
 import type { Failure, Product, Result } from "@workbench/contracts"
 
 import { UNSAVED_CHANGES, type RealmAccess } from "./realm-access.ts"
-import type { RevealChange, SavedChange } from "./reveal-change.ts"
+import type { RecordPage, SavedChange } from "./reveal-change.ts"
 
 /** Where the page on screen is. */
 export interface PageView {
@@ -48,14 +48,25 @@ export interface PageDriver {
 
 export interface PageDrivers {
   open(product: string): PageDriver
+  /** Numbers the next reading. The sessions share the pages, so no two readings of them have the same number. */
+  nextReading(): number
   /** Lets go of every page. */
   release(): void
+}
+
+/** The records of one session. */
+export interface SessionReveals {
+  save(change: SavedChange): string
+  showSaved(operationId: string, signal: AbortSignal): Promise<void>
+  showAddress(webUrl: string, signal: AbortSignal): Promise<Result<RecordPage>>
 }
 
 interface PageToolsDependencies {
   readonly realms: Pick<RealmAccess, "onScreen" | "interrupted" | "visit" | "settled" | "seen" | "takeStayed">
   readonly drivers: PageDrivers
-  readonly reveals: Pick<RevealChange, "save" | "showSaved" | "showAddress">
+  readonly reveals: SessionReveals
+  /** Whether the member sees the tab of this session. The page belongs to that one. */
+  readonly inFront: () => boolean
   /** The product and exact page an agent may open, or nothing for any other address. */
   readonly findPage: (webUrl: string) => { readonly product: string, readonly address: string } | undefined
   readonly log: { failure(error: unknown): void }
@@ -94,6 +105,8 @@ const UNPICTURED: Readonly<Record<PictureProblem, Failure>> = {
   unknown: { code: "denied", reason: "The page embeds something that Workbench can't check for secrets. No picture was taken. Read the page instead.", recovery: "review" },
   tooLarge: { code: "invalid", reason: "The picture is larger than 4 MB. Read the page instead.", recovery: "review" },
 }
+/** Another session may use the page now, and whatever this one did there would move what the member sees. */
+const BEHIND = refusal("denied", "The member is looking at another tab of the console, so this session can't use the page. The products' own tools work as before. Ask the member to come back to this tab when you need the page.", "review")
 const SESSION_ENDED = refusal("denied", "This session ended.", "review")
 
 /**
@@ -117,7 +130,7 @@ export class PageTools {
 
   read(signal: AbortSignal): Promise<Result<PageReading>> {
     return this.#inTurn(signal, limit => this.#look(limit, async (driver, document) => {
-      this.#reading = { number: this.#reading.number + 1, document }
+      this.#reading = { number: this.#deps.drivers.nextReading(), document }
       const value = await driver.read(this.#reading.number, { bytes: MAX_TEXT_BYTES, handles: MAX_HANDLES }, limit)
       return { ok: true, value }
     }))
@@ -132,7 +145,8 @@ export class PageTools {
 
   navigate(webUrl: string, signal: AbortSignal): Promise<Result<PageReport>> {
     return this.#inTurn(signal, async limit => {
-      const { realms, findPage } = this.#deps
+      const { realms, findPage, inFront } = this.#deps
+      if (!inFront()) return BEHIND
       const page = findPage(webUrl)
       if (!page) return refusal("denied", "Untrusted address. Only pages of the product sites open here.", "review")
       const visit = await realms.visit(page.product, page.address, "agent", limit)
@@ -231,6 +245,7 @@ export class PageTools {
   /** The page the member sees at this moment. */
   async #open(limit: AbortSignal): Promise<Result<{ product: Product, driver: PageDriver, document: string }>> {
     limit.throwIfAborted()
+    if (!this.#deps.inFront()) return BEHIND
     const product = this.#deps.realms.onScreen
     if (!product) {
       const interrupted = this.#deps.realms.interrupted

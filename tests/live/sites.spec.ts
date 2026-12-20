@@ -170,7 +170,7 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await next.click()
     await expect(previous).toBeEnabled({ timeout: 20_000 })
     await look(FUSEKI, "21-fuseki-second-page")
-    await expect(window.getByRole("button", { name: "Start session" })).toBeEnabled()
+    await expect(window.getByRole("button", { name: "New tab" })).toBeEnabled()
   })
 
   await test.step("#19 #20 the window changes around the live site, which keeps its own theme and place", async () => {

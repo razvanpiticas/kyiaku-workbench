@@ -3,11 +3,12 @@ import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from 
 import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
-import { useWorkbench } from "./bridge.ts"
+import { useTabKeys, useWorkbench } from "./bridge.ts"
 import { RestartNotice, useRestart } from "./leaving.tsx"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
-import { useStarting } from "./start.ts"
+import { useOpening } from "./start.ts"
+import { useTabs } from "./tabs.ts"
 import { UpdateNotice } from "./updates.tsx"
 import { Workspace } from "./workspace.tsx"
 
@@ -17,12 +18,17 @@ export function App() {
   const state = useWorkbench()
   const [screen, setScreen] = useState<Screen>("workspace")
   const restarting = useRestart()
-  const starting = useStarting(() => setScreen("workspace"))
+  const starting = useOpening(() => setScreen("workspace"))
   const show = (next: Screen) => {
     starting.dismiss()
     setScreen(next)
   }
-  const { settings, session, fullscreen } = state
+  const { settings, sessions, activeSession, fullscreen } = state
+  const { tabs, hear } = useTabs(sessions, activeSession, () => show("workspace"))
+  useTabKeys(key => {
+    // Before the first agent there is no console.
+    if (settings && settings.setup !== "new") hear(key)
+  })
   const drawn = settings !== undefined
   // An effect runs only after the whole page was drawn without an error.
   useEffect(() => {
@@ -51,9 +57,13 @@ export function App() {
     restarting={restarting}
     products={state.products}
     sites={state.sites}
-    session={session}
+    sessions={sessions}
     starting={starting}
     leave={() => show("workspace")}
+    goTo={session => {
+      show("workspace")
+      tabs.select(session)
+    }}
   />
   return <div id="workbench" className={settings.large ? "larger" : undefined}>
     <header className="titlebar">
@@ -68,7 +78,7 @@ export function App() {
       <FullscreenButton on={fullscreen} />
     </header>
     <div className="messages">
-      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
+      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} home={state.home} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
@@ -76,9 +86,13 @@ export function App() {
       active={state.activeSite}
       unsaved={state.unsavedSites}
       settings={settings}
-      session={session}
-      receipts={state.receipts}
-      latest={state.latest}
+      sessions={sessions}
+      activeSession={activeSession}
+      news={state.news}
+      changes={state.changes}
+      shells={state.shells}
+      home={state.home}
+      tabs={tabs}
       trace={state.trace}
       starting={starting}
       openTools={() => show("tools")}

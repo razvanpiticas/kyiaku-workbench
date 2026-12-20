@@ -1,0 +1,13 @@
+# bash reads this in place of the member's own files, so it reads those as bash itself does.
+if [ -n "$WORKBENCH_LOGIN" ]; then
+  unset WORKBENCH_LOGIN
+  [ -r /etc/profile ] && . /etc/profile
+  for workbench_file in ~/.bash_profile ~/.bash_login ~/.profile; do
+    if [ -r "$workbench_file" ]; then . "$workbench_file"; break; fi
+  done
+  unset workbench_file
+else
+  [ -r /etc/bash.bashrc ] && . /etc/bash.bashrc
+  [ -r ~/.bashrc ] && . ~/.bashrc
+fi
+. "${BASH_SOURCE[0]%/*}/first.sh"

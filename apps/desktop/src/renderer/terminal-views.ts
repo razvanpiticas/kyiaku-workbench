@@ -1,6 +1,11 @@
 import type { HostEvent } from "@workbench/contracts"
 import { FitAddon } from "@xterm/addon-fit"
 import { Terminal, type ITheme } from "@xterm/xterm"
+import { useSyncExternalStore } from "react"
+
+import { PROGRAM_STATUS, ProgramStatus, SUPPORTED, type Activity } from "./program-status.ts"
+
+export type { Activity } from "./program-status.ts"
 
 const SCROLLBACK = 5000
 /** JetBrains Mono is 1.32 high by itself, which makes the 1.48 of the design. */
@@ -11,8 +16,13 @@ const windows = navigator.platform.startsWith("Win")
 /** Holds every terminal outside React, so its program keeps drawing while the member looks at another screen. */
 class TerminalViews {
   readonly #views = new Map<string, TerminalView>()
-  /** The terminal of the session and of each row that signs in. */
+  /** The terminal of each row that signs in. */
   readonly #shown = new Map<string, string>()
+  /** The terminals of the console's tabs. */
+  #sessions: readonly string[] = []
+  /** What the programs in the terminals say about themselves. */
+  #activity: ReadonlyMap<string, Activity> = new Map()
+  readonly #watchers = new Set<() => void>()
   #fullscreen = false
 
   /** Draws output, and lets go of a terminal as soon as nothing shows it any more. */
@@ -21,9 +31,14 @@ class TerminalViews {
       case "output":
         this.#view(event.terminal).write(event.data)
         return
-      case "session":
-        this.#replace("session", event.session.id)
-        if (event.session.exitCode !== undefined) this.#view(event.session.id).end()
+      case "sessions":
+        for (const id of this.#sessions) if (!event.sessions.some(session => session.id === id)) this.#remove(id)
+        this.#sessions = event.sessions.map(({ id }) => id)
+        for (const { id, agent, exitCode } of event.sessions) {
+          if (exitCode !== undefined) this.#view(id).end()
+          // One that was ended from outside never took its last word back.
+          if (!agent) this.#views.get(id)?.forgetStatus()
+        }
         return
       case "row":
         this.#replace(`${event.profile.agent}/${event.row.tool}`, event.row.terminal)
@@ -37,8 +52,28 @@ class TerminalViews {
       case "device":
       case "receipts":
       case "trace":
+      case "shells":
+      case "update":
         return
     }
+  }
+
+  /** True when the agent of a terminal said that it has nothing to do. One that never says anything may be at work. */
+  isAtRest(id: string): boolean {
+    return this.#activity.get(id) === "resting"
+  }
+
+  focus(id: string): void {
+    this.#views.get(id)?.focus()
+  }
+
+  get activity(): ReadonlyMap<string, Activity> {
+    return this.#activity
+  }
+
+  watch(watcher: () => void): () => void {
+    this.#watchers.add(watcher)
+    return () => this.#watchers.delete(watcher)
   }
 
   /** Shows a terminal in this element until the returned function runs. */
@@ -49,18 +84,30 @@ class TerminalViews {
   #view(id: string): TerminalView {
     const existing = this.#views.get(id)
     if (existing) return existing
-    const view = new TerminalView(id, () => this.#fullscreen)
+    const view = new TerminalView(id, () => this.#fullscreen, activity => this.#report(id, activity))
     this.#views.set(id, view)
     return view
+  }
+
+  #report(id: string, activity: Activity | undefined): void {
+    if (this.#activity.get(id) === activity) return
+    const next = new Map(this.#activity)
+    if (activity) next.set(id, activity)
+    else next.delete(id)
+    this.#activity = next
+    for (const watcher of this.#watchers) watcher()
+  }
+
+  #remove(id: string): void {
+    this.#views.get(id)?.dispose()
+    this.#views.delete(id)
+    this.#report(id, undefined)
   }
 
   #replace(place: string, id: string | undefined): void {
     const previous = this.#shown.get(place)
     if (previous === id) return
-    if (previous !== undefined) {
-      this.#views.get(previous)?.dispose()
-      this.#views.delete(previous)
-    }
+    if (previous !== undefined) this.#remove(previous)
     if (id === undefined) this.#shown.delete(place)
     else this.#shown.set(place, id)
   }
@@ -83,9 +130,15 @@ class TerminalView {
   readonly #fit = new FitAddon()
   /** One letter wide, so it changes whenever the member or the window changes the text size. */
   readonly #ruler = document.createElement("i")
+  readonly #status: ProgramStatus
 
-  constructor(id: string, fullscreen: () => boolean) {
+  constructor(id: string, fullscreen: () => boolean, report: (activity: Activity | undefined) => void) {
     this.#id = id
+    this.#status = new ProgramStatus(report)
+    this.#terminal.parser.registerOscHandler(PROGRAM_STATUS, words => {
+      if (this.#status.hear(words)) this.#terminal.input(SUPPORTED, false)
+      return true
+    })
     this.#element.className = "terminal"
     this.#ruler.className = "ruler"
     this.#element.append(this.#ruler)
@@ -99,6 +152,14 @@ class TerminalView {
 
   write(data: string): void {
     this.#terminal.write(data, () => void window.workbench.acknowledge(this.#id, data.length))
+  }
+
+  focus(): void {
+    this.#terminal.focus()
+  }
+
+  forgetStatus(): void {
+    this.#status.forget()
   }
 
   /** Keeps the last output readable without a cursor that suggests more. */
@@ -182,3 +243,8 @@ function variable(name: string): string {
 }
 
 export const terminalViews = new TerminalViews()
+
+/** What each terminal's program does, by the id of the terminal. */
+export function useActivity(): ReadonlyMap<string, Activity> {
+  return useSyncExternalStore(watcher => terminalViews.watch(watcher), () => terminalViews.activity)
+}

@@ -1,15 +1,16 @@
-import { windowsShell } from "@workbench/agents"
+import { windowsShell, type Command } from "@workbench/agents"
 import { spawn, type IPty } from "node-pty"
 
 import type { StartProgram, TerminalCommand, TerminalProgram } from "../application/terminals.ts"
+import { isRunning } from "./processes.ts"
 import { memberShell, shellQuoted } from "./shell-environment.ts"
 
 /** How long a program may take to finish after its terminal closed. */
 const CLOSING_MS = 2000
 
 export const startProgram: StartProgram = (command, { columns, rows }, events) => {
-  const { file, args } = inShell(command)
-  const pty = spawn(file, args, {
+  const { file, args } = command
+  const pty = spawn(file, typeof args === "string" ? args : [...args], {
     cols: columns,
     rows,
     cwd: command.cwd,
@@ -49,19 +50,10 @@ export const startProgram: StartProgram = (command, { columns, rows }, events) =
   return program
 }
 
-/** The agent replaces the shell that started it, so the terminal ends together with the agent. */
-function inShell(command: TerminalCommand): { file: string, args: string | string[] } {
-  if (process.platform === "win32") return windowsShell(command)
-  return { file: memberShell(), args: ["-c", `exec ${[command.file, ...command.args].map(shellQuoted).join(" ")}`] }
-}
-
-function isRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
+/** One command in the member's shell. It replaces that shell, so the terminal ends together with it. */
+export function inShell(command: Command): TerminalCommand {
+  if (process.platform === "win32") return { ...command, ...windowsShell(command) }
+  return { ...command, file: memberShell(), args: ["-c", `exec ${[command.file, ...command.args].map(shellQuoted).join(" ")}`] }
 }
 
 /**

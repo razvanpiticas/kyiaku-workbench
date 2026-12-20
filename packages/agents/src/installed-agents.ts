@@ -2,7 +2,7 @@ import { AGENT, type Agent } from "@workbench/contracts"
 
 import { claudeCommand } from "./claude-code/probe.ts"
 import { findCodex } from "./codex/probe.ts"
-import type { AgentHost } from "./host.ts"
+import type { AgentHost, Environment } from "./host.ts"
 import type { AgentCommand } from "./process.ts"
 import { unlessAborted } from "./unless-aborted.ts"
 
@@ -27,14 +27,14 @@ export class InstalledAgents {
     return update
   }
 
-  /** Waits for an update only when the program is away. */
-  async find(agent: Agent, signal: AbortSignal): Promise<AgentCommand | undefined> {
+  /** Waits for an update only when the program is away. `env` is another shell's than the one that Workbench asked. */
+  async find(agent: Agent, signal: AbortSignal, env?: Environment): Promise<AgentCommand | undefined> {
     const before = this.#updates.get(agent)
-    const command = await this.#look(agent, signal)
+    const command = await this.#look(agent, signal, env)
     const update = this.#updates.get(agent) ?? before
     if (command || !update) return command
     await unlessAborted(update.catch(() => undefined), signal)
-    return this.#look(agent, signal)
+    return this.#look(agent, signal, env)
   }
 
   /**
@@ -52,12 +52,12 @@ export class InstalledAgents {
     return asked.value
   }
 
-  #look(agent: Agent, signal: AbortSignal): Promise<AgentCommand | undefined> {
+  #look(agent: Agent, signal: AbortSignal, env?: Environment): Promise<AgentCommand | undefined> {
     switch (agent) {
       case AGENT.claudeCode:
-        return claudeCommand(this.#host, signal)
+        return claudeCommand(this.#host, signal, env)
       case AGENT.codex:
-        return findCodex(this.#host, signal)
+        return findCodex(this.#host, signal, env)
     }
   }
 }

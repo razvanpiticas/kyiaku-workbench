@@ -37,8 +37,8 @@ export function send(socket: Socket, message: unknown): Promise<void> {
   })
 }
 
-/** Returns a function that waits for the other side's next message. It rejects once the connection ends. */
-export function receive(socket: Socket): () => Promise<unknown> {
+/** Returns a function that waits for the other side's next message. It rejects once the connection ends, or after `most` bytes without one. */
+export function receive(socket: Socket, most = MAX_MESSAGE): () => Promise<unknown> {
   // An error also closes the connection, and that is what the waiting side hears.
   socket.on("error", () => undefined)
   return async () => {
@@ -51,7 +51,7 @@ export function receive(socket: Socket): () => Promise<unknown> {
         if (end + 1 < bytes.length) socket.unshift(bytes.subarray(end + 1))
         return JSON.parse(bytes.toString("utf8", 0, end))
       }
-      if (bytes.length > MAX_MESSAGE) throw new Error("The message is too long")
+      if (bytes.length > most) throw new Error("The message is too long")
     }
   }
 }

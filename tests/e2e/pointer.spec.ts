@@ -93,8 +93,8 @@ for (const scale of [1, 1.5]) {
         await expectScreen(`Settings ${when}`, ["Back to Workspace", "Continue", "Sign in to Benevox"])
         await press("Workspace")
         await expect(window.getByRole("region", { name: "Console" })).toBeVisible()
-        await expectScreen(`Workspace ${when}`, ["Routines", "Settings", "Full screen", "Choose agent", "Console options", ...workspace])
-        for (const [menu, choice] of [["Choose agent", "Codex"], ["Console options", "Larger terminal text"]] as const) {
+        await expectScreen(`Workspace ${when}`, ["Routines", "Settings", "Full screen", "New tab", "Console options", ...workspace])
+        for (const [menu, choice] of [["New tab", "Codex"], ["Console options", "Larger terminal text"]] as const) {
           await press(menu)
           await expect(button(window, menu)).toHaveAttribute("aria-expanded", "true")
           await expectScreen(`${menu} ${when}`, [choice])
@@ -134,7 +134,7 @@ for (const scale of [1, 1.5]) {
 
         // The notice of an update lies in the title bar, and what a restart ends below it, on every screen.
         await tell(app, { status: "ready", version: "0.2.0" })
-        const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, agent: "claude-code" }, { kind: "changes", count: 1 }]
+        const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, name: "Claude Code", folder: "/work/launch", agent: "claude-code" }, { kind: "changes", count: 1 }]
         const accepted = await answerRestart(app, effects)
         const restart = window.locator(".update").getByRole("button")
         const question = window.locator(".messages .notice")

@@ -1,12 +1,12 @@
-import { DEVICE_ACTION, SETUP_ACTION, TOOL, type RestartEffect } from "@workbench/contracts"
+import { DEVICE_ACTION, SETUP_ACTION, TOOL, TOOL_LABEL, type RestartEffect } from "@workbench/contracts"
 
 import type { Presence } from "./presence.ts"
 import type { RevealChange } from "./reveal-change.ts"
-import type { Session } from "./session.ts"
+import type { Sessions } from "./sessions.ts"
 import type { Setup } from "./setup.ts"
 
 interface RestartDependencies {
-  readonly session: Pick<Session, "latest" | "starting" | "updating">
+  readonly sessions: Pick<Sessions, "state" | "starting" | "updating">
   readonly reveals: Pick<RevealChange, "saved">
   readonly setup: Pick<Setup, "steps">
   readonly presence: Pick<Presence, "state">
@@ -34,13 +34,14 @@ export class Restart {
   }
 
   #effects(): RestartEffect[] {
-    const { session: { latest, starting, updating }, reveals: { saved }, setup, presence } = this.#deps
+    const { sessions: { state: { sessions }, starting, updating }, reveals: { saved }, setup, presence } = this.#deps
     const { action, working } = presence.state
     const steps = setup.steps.map((step): RestartEffect => ({ kind: "step", ...step }))
     const enabling: RestartEffect = { kind: "step", tool: TOOL.routines, action: SETUP_ACTION.enable }
     return [
-      ...latest && latest.exitCode === undefined ? [{ kind: "session", id: latest.id, agent: latest.profile.agent } as const] : [],
-      ...starting ? [{ kind: "starting", agent: starting } as const] : [],
+      ...sessions.filter(({ exitCode }) => exitCode === undefined).map(({ id, shell, folder, agent }) =>
+        ({ kind: "session", id, folder, ...agent ? { name: TOOL_LABEL[agent.tool], agent: agent.tool } : { name: shell.label } } as const)),
+      ...starting.map(agent => ({ kind: "starting", agent } as const)),
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),
       ...steps,

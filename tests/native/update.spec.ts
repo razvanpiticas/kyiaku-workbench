@@ -12,7 +12,7 @@ import { endProgramsIn } from "../../apps/desktop/src/infrastructure/running-pro
 import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import { takeLock } from "../../apps/helper/src/infrastructure/lock.ts"
 import { helper, openRoutines, turnOn } from "../e2e/routines.ts"
-import { row, screen } from "../e2e/workbench.ts"
+import { openTab, row, screen } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
@@ -151,7 +151,7 @@ test("#37 a restart names the session and the agent's own update it meets, and t
   // On Windows the update inherited the debugging port of the window that started it, so the new window has none.
   await endProgramsIn(versionsFolder())
   const second = await openWorkbench()
-  await second.window.getByRole("button", { name: "Start session" }).click()
+  await openTab(second.window, "Claude Code")
   await expect(screen(second.window, "Claude Code terminal")).toContainText("Claude Code 2.2.0")
   expect(host.downloads).toBe(1)
 })

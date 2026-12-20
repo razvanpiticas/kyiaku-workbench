@@ -1,10 +1,14 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
+import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 
 import { expect, test } from "@playwright/test"
 
-import { startProgram } from "../../apps/desktop/src/infrastructure/pty.ts"
+import type { JoinedAgent } from "../../apps/desktop/src/application/sessions.ts"
+import { inShell, startProgram } from "../../apps/desktop/src/infrastructure/pty.ts"
+import { LocalTabDoors } from "../../apps/desktop/src/infrastructure/session/tab-doors.ts"
+import { MemberShells } from "../../apps/desktop/src/infrastructure/shells.ts"
 import { shellEnvironment } from "../../apps/desktop/src/infrastructure/shell-environment.ts"
 
 test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
@@ -96,7 +100,7 @@ for (const shell of new Set(SHELLS.map(({ shell }) => shell))) {
     let text = ""
     const exitCode = await new Promise<number>(resolve => {
       const program = startProgram(
-        { file, args: ["--no-daemon", "-c", SETTING], env: { ...process.env, MARK: "from-profile" }, cwd: home },
+        inShell({ file, args: ["--no-daemon", "-c", SETTING], env: { ...process.env, MARK: "from-profile" }, cwd: home }),
         { columns: 50, rows: 20 },
         { output: data => { text += data }, ended: resolve },
       )
@@ -105,5 +109,81 @@ for (const shell of new Set(SHELLS.map(({ shell }) => shell))) {
     expect(text).toContain("--no-daemon hello xterm-256color 20 50 from-profile")
     expect(text).toContain(SETTING)
     expect(exitCode).toBe(4)
+  })
+}
+
+/** A member's own file that puts the real agent before everything else, as the publishers' installers write it. */
+const FIRST = [
+  { shell: "/bin/sh", file: ".shinit", text: "PATH=\"$HOME/.local/bin:$PATH\"\nMINE=read\nexport MINE\n" },
+  { shell: "/bin/bash", file: ".bashrc", text: "export PATH=\"$HOME/.local/bin:$PATH\" MINE=read\n" },
+  { shell: "/usr/bin/zsh", file: ".zshrc", text: "export PATH=\"$HOME/.local/bin:$PATH\" MINE=read\n" },
+  { shell: "/usr/bin/fish", file: ".config/fish/config.fish", text: "set -gx PATH $HOME/.local/bin $PATH\nset -gx MINE read\n" },
+]
+
+for (const { shell, file, text } of FIRST) {
+  test(`#10 in a tab ${shell} reads ${file}, starts the agent it was opened for, and connects one that is typed later`, async () => {
+    const real = join(home, ".local", "bin", "claude")
+    for (const folder of [dirname(real), dirname(join(home, file))]) await mkdir(folder, { recursive: true })
+    await writeFile(real, "#!/bin/sh\nfor word; do printf '[%s]' \"$word\"; done\necho \" tab=$WORKBENCH_TAB mine=$MINE\"\n[ \"$2\" = wait ] && read -r answer && echo \"heard $answer\"\nexit 3\n")
+    await chmod(real, 0o755)
+    await writeFile(join(home, file), text)
+    process.env = { ...original, HOME: home, SHELL: shell, ...(shell === "/bin/sh" && { ENV: join(home, file) }) }
+
+    const desktop = join(import.meta.dirname, "..", "..", "apps", "desktop")
+    const launcher = join(desktop, "dist", "launcher")
+    const asked: (readonly string[])[] = []
+    const door = await new LocalTabDoors({
+      folder: join(home, "doors"), commands: join(launcher, "commands"),
+      program: { file: createRequire(import.meta.url)("electron") as unknown as string, args: [desktop] },
+    }).open(crypto.randomUUID(), ({ args, env }): Promise<JoinedAgent> => {
+      asked.push(args)
+      expect(env["PATH"]).not.toContain(launcher)
+      return Promise.resolve({ file: real, connection: { args: ["--session"] } })
+    })
+    const shells = await MemberShells.find(launcher, home)
+    const [own] = shells.all
+    if (!own) throw new Error("No shell was found")
+    expect(own.label).toBe(shell.split("/").at(-1))
+    let seen = ""
+    let end: (code: number) => void = () => undefined
+    const ended = new Promise<number>(resolve => { end = resolve })
+    const program = startProgram(shells.command(own, { folder: home, variables: door.variables, agent: "claude-code" }), { columns: 200, rows: 20 }, {
+      output: data => {
+        seen += data
+        // fish asks its terminal who it is before it goes on.
+        if (data.includes("\x1b[c") || data.includes("\x1b[0c")) program.write("\x1b[?1;2c")
+      },
+      ended: end,
+    })
+    // eslint-disable-next-line no-control-regex -- A terminal gets its colours and titles between control characters.
+    const plain = () => seen.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b[()=>][0-9A-Z]?/g, "")
+    /** A shell may drop keys that arrive while it draws its prompt. */
+    const settled = async () => {
+      for (let before = ""; before !== seen;) {
+        before = seen
+        await new Promise(resolve => setTimeout(resolve, 700))
+      }
+    }
+    await expect.poll(plain).toContain("[--session] tab= mine=read")
+    await settled()
+    program.write("claude wait \"two  words\" 'it\"s $HOME'\r")
+    await expect.poll(plain).toContain("[--session][wait][two  words][it\"s $HOME] tab= mine=read")
+    if (shell !== "/bin/sh") {
+      // The shell can put it aside and take it back.
+      program.write("\x1a")
+      await expect.poll(plain).toMatch(/stopped|suspended/i)
+      await settled()
+      program.write("fg\r")
+      await settled()
+    }
+    program.write("on\r")
+    await expect.poll(plain).toContain("heard on")
+    expect(asked).toEqual([[], ["wait", "two  words", "it\"s $HOME"]])
+    // Without the window the real one starts all the same.
+    await door.close()
+    program.write("claude alone\r")
+    await expect.poll(plain).toMatch(/Workbench couldn't connect this agent[\s\S]*\[alone\] tab=/)
+    program.write("exit\r")
+    await ended
   })
 }

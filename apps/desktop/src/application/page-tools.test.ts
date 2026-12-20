@@ -25,6 +25,9 @@ const driver = {
   takeStopped: vi.fn<PageDriver["takeStopped"]>(),
 }
 const release = vi.fn()
+/** Every session counts on from the last reading of any other. */
+let readings: number
+let inFront: boolean
 const reveals = {
   save: vi.fn((_change: SavedChange) => "operation"),
   showSaved: vi.fn((_operation: string, _signal: AbortSignal) => Promise.resolve()),
@@ -44,10 +47,12 @@ const realms = {
 beforeEach(() => {
   vi.clearAllMocks()
   shown = FUSEKI
+  readings = 0
+  inFront = true
   interrupted = undefined
   document = "doc-1 /dashboard"
   tools = new PageTools({
-    realms, reveals, drivers: { open: () => driver, release }, log: { failure },
+    realms, reveals, drivers: { open: () => driver, nextReading: () => ++readings, release }, inFront: () => inFront, log: { failure },
     findPage: webUrl => webUrl.startsWith("https://fuseki.dev/") ? { product: "fuseki", address: webUrl } : undefined,
   })
 })
@@ -230,4 +235,25 @@ test("a change that is confirmed after the session ended stays out of the next o
   await tools.close()
   tools.saved(CHANGE)
   expect(reveals.save).not.toHaveBeenCalled()
+})
+
+test("a session whose tab isn't on screen can't use or read the page, and its changes are still kept", async () => {
+  inFront = false
+  for (const result of [
+    await tools.read(signal), await tools.currentView(signal), await tools.screenshot(signal), await tools.navigate("https://fuseki.dev/dashboard", signal),
+    await tools.click("e1-0", signal), await tools.type("e1-0", "text", signal), await tools.scroll(5, signal),
+  ]) expect(result).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("another tab of the console") } })
+  expect(realms.visit).not.toHaveBeenCalled()
+  expect(driver.document).not.toHaveBeenCalled()
+  tools.saved(CHANGE)
+  expect(reveals.save).toHaveBeenCalledOnce()
+  inFront = true
+  expect(await tools.read(signal)).toMatchObject({ ok: true })
+})
+
+test("a handle of one session never fits the reading of another", async () => {
+  await tools.read(signal)
+  readings += 1
+  expect(await tools.click("e2-0", signal)).toMatchObject({ ok: false, error: { code: "stale" } })
+  expect(driver.click).not.toHaveBeenCalled()
 })

@@ -1,12 +1,15 @@
-import { CHANNEL, hostEventSchema, type WorkbenchBridge } from "@workbench/contracts"
+import { CHANNEL, hostEventSchema, tabKeySchema, type WorkbenchBridge } from "@workbench/contracts"
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron"
 
 const bridge: WorkbenchBridge = {
   setup: request => ipcRenderer.invoke(CHANNEL.setup, request),
   select: profile => ipcRenderer.invoke(CHANNEL.select, profile),
   defer: () => ipcRenderer.invoke(CHANNEL.defer),
-  start: profile => ipcRenderer.invoke(CHANNEL.start, profile),
+  openTab: tab => ipcRenderer.invoke(CHANNEL.openTab, tab),
   cancelStart: () => ipcRenderer.invoke(CHANNEL.cancelStart),
+  selectTab: session => ipcRenderer.invoke(CHANNEL.selectTab, session),
+  closeTab: session => ipcRenderer.invoke(CHANNEL.closeTab, session),
+  chooseFolder: () => ipcRenderer.invoke(CHANNEL.chooseFolder),
   writeInput: (terminal, data) => ipcRenderer.invoke(CHANNEL.writeInput, { terminal, data }),
   resize: (terminal, size) => ipcRenderer.invoke(CHANNEL.resize, { terminal, size }),
   acknowledge: (terminal, characters) => ipcRenderer.invoke(CHANNEL.acknowledge, { terminal, characters }),
@@ -31,6 +34,11 @@ const bridge: WorkbenchBridge = {
     ipcRenderer.on(CHANNEL.event, receive)
     void ipcRenderer.invoke(CHANNEL.ready)
     return () => ipcRenderer.off(CHANNEL.event, receive)
+  },
+  hearKeys: listener => {
+    const receive = (_event: IpcRendererEvent, key: unknown) => listener(tabKeySchema.parse(key))
+    ipcRenderer.on(CHANNEL.key, receive)
+    return () => ipcRenderer.off(CHANNEL.key, receive)
   },
   drawn: () => ipcRenderer.invoke(CHANNEL.drawn),
 }

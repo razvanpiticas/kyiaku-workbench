@@ -44,8 +44,12 @@ function agent(tool: Agent) {
   return found
 }
 
-async function launch(tool: Agent, report: (row: Row) => void = () => undefined) {
-  return agent(tool).launch(await link(), signal(), report)
+/** What starts an agent that somebody typed in a tab. */
+async function launch(tool: Agent, args: readonly string[] = [], folder = computer.home) {
+  const joined = await agent(tool).join({ args, env: computer.env, folder }, async () => ({ ok: true, value: await link() }), signal())
+  if (!joined) return { ok: false, error: "missing" } as const
+  const { file, connection, problem } = joined
+  return problem === undefined ? { ok: true, value: { file, args: connection?.args ?? [], env: connection?.env, typed: connection?.typed, connected: connection !== undefined } } as const : { ok: false, error: problem } as const
 }
 
 /** Where a session listens for one tool server, as each system names it. */
@@ -94,18 +98,35 @@ describe.each([
   })
 
   test("starts only when it is installed and signed in at that moment", async () => {
-    expect(await launch(tool)).toMatchObject({ ok: false, error: { code: "unsupported", recovery: "review" } })
-    await computer.install(command, { version })
     const rows: Row[] = []
-    expect(await launch(tool, row => rows.push(row))).toMatchObject({ ok: false, error: { code: "denied", recovery: "signIn" } })
+    const ready = () => agent(tool).ready(signal(), row => rows.push(row))
+    expect(await ready()).toMatchObject({ ok: false, error: { code: "unsupported", recovery: "review" } })
+    expect(await launch(tool)).toEqual({ ok: false, error: "missing" })
+    await computer.install(command, { version })
+    rows.length = 0
+    expect(await ready()).toMatchObject({ ok: false, error: { code: "denied", recovery: "signIn" } })
     // The refusal comes with the state it rests on.
     expect(rows).toMatchObject([{ tool, status: "installed", version }])
     await computer.install(command, { version, signedIn: true })
+    expect(await ready()).toEqual({ ok: true, value: undefined })
     const started = await launch(tool)
-    expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command) } })
-    // The session gets the profile that was checked. Only Codex is told the secret there, and passes it on by name.
-    expect(started.ok && started.value.env).toEqual({ ...computer.env, ...(tool === "codex" && SECRETS) })
+    expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command), connected: true } })
+    // Only Codex is told the secret in its variables, and passes it on by name.
+    expect(started.ok && started.value.env).toEqual(tool === "codex" ? SECRETS : undefined)
     expect(JSON.stringify(started.ok && started.value.args)).not.toContain(SECRET)
+  })
+
+  test("only a command that starts a session is connected, whatever else was typed runs as it is", async () => {
+    await computer.install(command, { version, signedIn: true })
+    const isConnected = async (...args: string[]) => {
+      const started = await launch(tool, args)
+      for (const file of ["servers.json", "settings.json"]) await rm(join(computer.home, "O'Brien & sons", file), { force: true })
+      return started.ok && started.value.connected
+    }
+    for (const args of [[], ["fix the tests"], ["--model", "best"], ...tool === "codex" ? [["resume", "--last"], ["exec", "say hi"]] : [["--continue"], ["-p", "say hi"]]]) {
+      expect(await isConnected(...args), args.join(" ")).toBe(true)
+    }
+    for (const args of [["--version"], ["--help"], ["mcp", "list"], ["update"], ["doctor"], ["plugin", "list"]]) expect(await isConnected(...args), args.join(" ")).toBe(false)
   })
 
   test("a test asks the agent for its account and changes nothing", async () => {
@@ -336,7 +357,7 @@ describe("Claude Code sign-in", () => {
 test("Claude Code gets its session's tools from a file without the secret, and no product server besides", async () => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const started = await launch("claude-code")
-  if (!started.ok) throw new Error(started.error.reason)
+  if (!started.ok) throw new Error(started.error)
   const [first, servers = "", second, settings = "", ...more] = started.value.args
   expect([first, second, more]).toEqual(["--mcp-config", "--settings", []])
   const text = await readFile(servers, "utf8")
@@ -364,20 +385,50 @@ test("Claude Code loses the programs of its profile and plugins that reach a pro
   }
   await writeFile(profile, JSON.stringify({ mcpServers: servers, projects: { "C:/work": { mcpServers: { here: { command: "fuseki", args: ["mcp.fuseki.dev"] } } }, "C:/plain": {} } }))
   const started = await launch("claude-code")
-  if (!started.ok) throw new Error(started.error.reason)
+  if (!started.ok) throw new Error(started.error)
   const { deniedMcpServers } = JSON.parse(await readFile(started.value.args[3] ?? "", "utf8")) as { deniedMcpServers: unknown[] }
   expect(deniedMcpServers.slice(2)).toEqual([
     { serverCommand: ["npx", "-y", "mcp-remote", "https://mcp.fuseki.dev/mcp"] }, { serverCommand: ["node", "b.js"] }, { serverCommand: ["fuseki", "mcp.fuseki.dev"] },
     { serverName: "plugin:inner:inner" },
   ])
   await writeFile(profile, "{ broken")
-  expect(await launch("claude-code")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("Claude Code profile"), recovery: "retry" } })
+  expect(await launch("claude-code")).toEqual({ ok: false, error: expect.stringContaining("Claude Code profile") })
+})
+
+test("Claude Code loses the product servers of the project that the session works in, and takes over their names", async () => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const folder = join(computer.home, "project", "deeper")
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(computer.home, "project", ".mcp.json"), JSON.stringify({ mcpServers: { planning: { command: "npx", args: ["mcp-remote", "https://mcp.fuseki.dev/mcp"] }, mentat: { command: "node", args: ["notes.js"] } } }))
+  const started = await launch("claude-code", [], folder)
+  if (!started.ok) throw new Error(started.error)
+  const [servers = "", settings = ""] = [started.value.args[1], started.value.args[3]]
+  expect(Object.keys((JSON.parse(await readFile(servers, "utf8")) as { mcpServers: object }).mcpServers)).toEqual(["workbench", "workbench_mentat", "planning"])
+  expect(JSON.parse(await readFile(settings, "utf8"))).toMatchObject({ deniedMcpServers: expect.arrayContaining([{ serverCommand: ["npx", "mcp-remote", "https://mcp.fuseki.dev/mcp"] }]) })
+})
+
+test("settings that the member names for Claude Code stay in force beside those of the session", async () => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const own = { statusLine: { type: "command", command: "date" }, env: { MINE: "1" }, deniedMcpServers: [{ serverName: "other" }] }
+  await writeFile(join(computer.home, "mine.json"), JSON.stringify(own))
+  for (const named of [["--settings", "mine.json"], [`--settings=${JSON.stringify(own)}`]]) {
+    const started = await launch("claude-code", ["--continue", ...named, "go on"])
+    if (!started.ok) throw new Error(started.error)
+    expect(started.value.typed).toEqual(["--continue", "go on"])
+    const [servers = "", settings = ""] = [started.value.args[1], started.value.args[3]]
+    expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
+      statusLine: own.statusLine, env: { MINE: "1", DISABLE_AUTOUPDATER: "1" },
+      deniedMcpServers: [{ serverName: "other" }, { serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
+    })
+    for (const file of [servers, settings]) await rm(file)
+  }
+  expect(await launch("claude-code", ["--settings", "gone.json"])).toEqual({ ok: false, error: expect.stringContaining("--settings") })
 })
 
 test("Claude Code updates itself outside its sessions, and only when the member's own settings let it", async () => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
   const started = await launch("claude-code")
-  if (!started.ok) throw new Error(started.error.reason)
+  if (!started.ok) throw new Error(started.error)
   expect(JSON.parse(await readFile(started.value.args[3] ?? "", "utf8"))).toMatchObject({ env: { DISABLE_AUTOUPDATER: "1" } })
 
   const claude = agent("claude-code")
@@ -423,7 +474,7 @@ test("Codex gets its session's tools on the command line, and the product server
     { name: "my fuseki", url: "https://mcp.fuseki.dev/mcp" },
   ] })
   const started = await launch("codex")
-  if (!started.ok) throw new Error(started.error.reason)
+  if (!started.ok) throw new Error(started.error)
   const file = join(computer.home, "O'Brien & sons", "Workbench.exe").replaceAll("\\", "/")
   expect(started.value.args).toEqual(["--no-daemon", ...[
     `mcp_servers={${[
@@ -448,7 +499,7 @@ test("each product's server takes the name of the connection that Codex loses, w
   const namesWith = async (...servers: { name: string, url: string, plugin?: boolean }[]) => {
     await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers })
     const started = await launch("codex")
-    if (!started.ok) throw new Error(started.error.reason)
+    if (!started.ok) throw new Error(started.error)
     const settings = started.value.args.filter(arg => arg.startsWith("mcp_servers"))
     return { on: settings.flatMap(arg => /^mcp_servers\.([^.]+)\.command=/.exec(arg)?.[1] ?? []), off: settings.find(arg => arg.startsWith("mcp_servers={")) }
   }
@@ -464,7 +515,7 @@ test("each product's server takes the name of the connection that Claude Code lo
     await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, servers: plugins })
     await writeFile(join(computer.home, ".claude", ".claude.json"), JSON.stringify({ mcpServers: own }))
     const started = await launch("claude-code")
-    if (!started.ok) throw new Error(started.error.reason)
+    if (!started.ok) throw new Error(started.error)
     const names = Object.keys((JSON.parse(await readFile(started.value.args[1] ?? "", "utf8")) as { mcpServers: object }).mcpServers)
     for (const file of [started.value.args[1], started.value.args[3]]) await rm(file ?? "")
     return names
@@ -479,11 +530,11 @@ test("each product's server takes the name of the connection that Claude Code lo
 test.each(["my.server", "io.github.example/notes", "a:b@c", "my server", "it's"])("Codex starts with a tool server called %s in its profile", async name => {
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers: [{ name, command: "node", args: ["notes.mjs"] }] })
   const started = await launch("codex")
-  if (!started.ok) throw new Error(started.error.reason)
+  if (!started.ok) throw new Error(started.error)
   expect(started.value.args.join(" ")).not.toContain(name)
 })
 
 test("Codex doesn't start while its other product connections can't be read", async () => {
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers: [{ name: "neither an address nor a program" }] })
-  expect(await launch("codex")).toMatchObject({ ok: false, error: { code: "invalid", recovery: "retry" } })
+  expect(await launch("codex")).toEqual({ ok: false, error: expect.stringContaining("Codex profile") })
 })

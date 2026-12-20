@@ -1,7 +1,7 @@
 import type { SessionDoor } from "@workbench/contracts"
 import { z } from "zod"
 
-import type { LaunchRequest } from "../agent-adapter.ts"
+import type { Connection, LaunchRequest } from "../agent-adapter.ts"
 import { SetupFailure } from "../failure.ts"
 import type { ProductServer } from "../host.ts"
 import { run, type AgentCommand, type Command } from "../process.ts"
@@ -26,12 +26,24 @@ type Transport = Server["transport"]
 /** Settings of one session, by name. */
 type Settings = Readonly<Record<string, string>>
 
+/** Its commands that neither start nor continue a conversation on this computer. */
+const OTHER_COMMANDS = new Set([
+  "agents", "login", "logout", "mcp", "plugin", "app-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue",
+  "archive", "delete", "migrate-rollouts", "migrate-nfs-db", "unarchive", "exec-server", "features", "help",
+])
+/** Options that only print something, or that work on another computer. */
+const OTHER_OPTIONS = new Set(["-h", "--help", "-V", "--version", "--cloud", "--remote"])
+
+export function startsCodexSession(args: readonly string[]): boolean {
+  return !OTHER_COMMANDS.has(args[0] ?? "") && !args.some(arg => OTHER_OPTIONS.has(arg))
+}
+
 /**
  * Settings on the command line count for this session only and leave Codex's own file alone. Codex gives a tool server
  * just the variables it is told to, by name, so no secret stands in an argument. Its shell commands get every variable,
  * so these are emptied for them.
  */
-export async function launchCodex({ host, command, link, signal }: LaunchRequest): Promise<Command> {
+export async function connectCodex({ host, command, link, signal }: LaunchRequest): Promise<Connection> {
   const listed = await listServers({ ...command, args: LIST }, signal)
   const connections = connectionsIn(listed, host.productServers)
   const names = await namesFor(host.productServers, { listed, connections, signal, command, file: link.file })
@@ -42,8 +54,7 @@ export async function launchCodex({ host, command, link, signal }: LaunchRequest
     ...Object.fromEntries(link.doors.map(({ variable }) => [`shell_environment_policy.set.${variable.name}`, text("")])),
   }
   return {
-    ...command,
-    env: { ...command.env, ...Object.fromEntries(link.doors.map(({ variable: { name, value } }) => [name, value])) },
+    env: Object.fromEntries(link.doors.map(({ variable: { name, value } }) => [name, value])),
     // Without the first one Codex leaves a server running after the session and hands it to the next one.
     args: ["--no-daemon", ...argumentsOf(settings)],
   }

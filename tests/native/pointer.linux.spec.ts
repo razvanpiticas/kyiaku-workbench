@@ -127,10 +127,10 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
   })
 
   await test.step("the agent picker and typing in the terminal", async () => {
-    await press("Choose agent")
+    await press("New tab")
     await press("Codex")
     await expect(window.locator(".status")).toContainText("Codex ready")
-    await press("Choose agent")
+    await press("New tab")
     await press("Claude Code")
     await expect(window.locator(".status")).toContainText("Claude Code ready")
     const terminal = screen(window, "Claude Code terminal")
@@ -206,17 +206,17 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
     const restart = window.locator(".update").getByRole("button")
     const question = window.locator(".messages .notice")
     await tell(app, { status: "ready", version: "0.2.0" })
-    const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, agent: "claude-code" }]
+    const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, name: "Claude Code", folder: "/work/launch", agent: "claude-code" }]
     const accepted = await answerRestart(app, effects)
     await hands.press(restart)
-    await expect(question).toContainText("Restarting ends the Claude Code session")
+    await expect(question).toContainText("Restarting ends Claude Code in launch")
     await window.screenshot({ path: shot("restart-question") })
     await press("Not now")
     await expect(question).toHaveCount(0)
     for (const name of ["Settings", "Routines"]) {
       await press(name)
       await hands.press(restart)
-      await expect(question).toContainText("Restarting ends the Claude Code session")
+      await expect(question).toContainText("Restarting ends Claude Code in launch")
       await press("Not now")
       await expect(question).toHaveCount(0)
     }

@@ -1,6 +1,6 @@
 import {
   AGENT, METRIC_KIND, metricSchema, ROW_STATUS, SETUP_STAGE, SETUP_STAGES,
-  type Metric, type MetricKind, type Row, type Session, type Settings, type SetupStage,
+  type Metric, type MetricKind, type Row, type Settings, type SetupStage,
 } from "@workbench/contracts"
 
 import { weekOf } from "../domain/week.ts"
@@ -54,7 +54,8 @@ export class Metrics implements WriteMeasures {
   #waiting: Metric[] = []
   #sending = false
   #stage: SetupStage | undefined
-  #running: string | undefined
+  /** The agents at work. */
+  readonly #running = new Set<string>()
 
   constructor(deps: MetricsDependencies) {
     this.#deps = deps
@@ -74,15 +75,15 @@ export class Metrics implements WriteMeasures {
     if (status === ROW_STATUS.ready) this.#reach(SETUP_STAGE.agentReady)
   }
 
-  /** An agent session opened or ended. */
-  session({ id, exitCode }: Session): void {
-    if (exitCode === undefined) {
-      this.#running = id
-      this.#record(METRIC_KIND.session, [id], {})
-      this.worked()
-    } else if (this.#running === id) {
-      this.#running = undefined
-    }
+  /** An agent began to work in a tab. */
+  began(run: string): void {
+    this.#running.add(run)
+    this.#record(METRIC_KIND.session, [run], {})
+    this.worked()
+  }
+
+  stopped(run: string): void {
+    this.#running.delete(run)
   }
 
   /** A product said which account its site is signed in to, or that there is none any more. */
@@ -122,7 +123,7 @@ export class Metrics implements WriteMeasures {
   }
 
   #active(memberKey: string): void {
-    if (this.#running === undefined) return
+    if (this.#running.size === 0) return
     this.#record(METRIC_KIND.active, [memberKey, weekOf(this.#deps.now())], { memberKey })
   }
 

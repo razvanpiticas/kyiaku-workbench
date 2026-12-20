@@ -31,8 +31,8 @@ export function findClaude(env: Environment): Promise<string | undefined> {
   return findExecutable("claude", env, [installFolder(env)])
 }
 
-export async function claudeCommand(host: AgentHost, signal: AbortSignal): Promise<AgentCommand | undefined> {
-  const env = await host.environment(signal)
+export async function claudeCommand(host: AgentHost, signal: AbortSignal, known?: Environment): Promise<AgentCommand | undefined> {
+  const env = known ?? await host.environment(signal)
   const file = await findClaude(env)
   return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
 }

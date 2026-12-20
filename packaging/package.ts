@@ -50,7 +50,8 @@ function configuration({ windowsCertificate }: Signing, { version, output, insta
       "!**/*.pdb",
       ...program?.files ?? [],
     ],
-    asarUnpack: ["**/node-pty/**"],
+    // Shells start the files of the launcher themselves.
+    asarUnpack: ["**/node-pty/**", "dist/launcher/**"],
     extraResources: [{ from: join(import.meta.dirname, "resources", "licenses"), to: "licenses" }],
     artifactName: `${executable}-\${version}-\${os}-\${arch}.\${ext}`,
     npmRebuild: false,

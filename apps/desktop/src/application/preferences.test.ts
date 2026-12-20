@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest"
 
 import { Preferences } from "./preferences.ts"
 
-const NEW: Settings = { schema: 1, deviceId: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", setup: "new", large: false, enabled: false, products: [] }
+const NEW: Settings = { schema: 1, deviceId: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", setup: "new", large: false, enabled: false, products: [], folders: [] }
 
 /** A disk that answers later, like a real one. */
 function slowStore() {
@@ -35,7 +35,7 @@ test("choices made before the first one is saved are all kept", async () => {
 test("starting an agent remembers it and finishes setup", async () => {
   const preferences = await Preferences.load(slowStore(), { publish: vi.fn(), failed: vi.fn() })
   const profile = { agent: "codex", profileId: "default" } as const
-  expect(await preferences.begin(profile)).toEqual({ ok: true, value: { ...NEW, setup: "continued", selected: profile } })
+  expect(await preferences.opened({ folder: "/work", profile })).toEqual({ ok: true, value: { ...NEW, setup: "continued", selected: profile, folders: ["/work"] } })
   expect(await preferences.defer()).toMatchObject({ value: { setup: "continued" } })
 })
 
@@ -66,4 +66,14 @@ test("kept products that couldn't be saved say what is lost", async () => {
   store.failNext = true
   expect(await preferences.keep(["mentat"])).toMatchObject({ ok: false, error: { reason: expect.stringContaining("may stay gray after a restart") } })
   expect(await preferences.keep(["mentat"])).toMatchObject({ ok: true })
+})
+
+test("the last folders come first, each once, and a shell counts until another one is chosen", async () => {
+  const preferences = await Preferences.load(slowStore(), { publish: vi.fn(), failed: vi.fn() })
+  for (const folder of ["/a", "/b", "/c", "/a", "/d", "/e", "/f"]) await preferences.opened({ folder })
+  expect(preferences.current.folders).toEqual(["/f", "/e", "/d", "/a", "/c"])
+  expect(preferences.current.setup).toBe("new")
+  await preferences.opened({ folder: "/a", shell: "cmd" })
+  await preferences.opened({ folder: "/b" })
+  expect(preferences.current).toMatchObject({ shell: "cmd", folders: ["/b", "/a", "/f", "/e", "/d"] })
 })

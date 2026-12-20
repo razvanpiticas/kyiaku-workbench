@@ -20,7 +20,7 @@ export class FileSettingsStore implements SettingsStore {
   async read(): Promise<Settings> {
     const text = await this.#text()
     if (text !== undefined) return this.#parse(text)
-    const settings: Settings = { schema: 1, deviceId: randomUUID(), setup: "new", large: false, enabled: false, products: [] }
+    const settings: Settings = { schema: 1, deviceId: randomUUID(), setup: "new", large: false, enabled: false, products: [], folders: [] }
     await this.write(settings)
     return settings
   }

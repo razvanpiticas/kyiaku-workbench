@@ -1,7 +1,7 @@
 import {
-  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, productIdSchema, profileSchema, restartEffectSchema, setupRequestSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, restartEffectSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
-  type HostEvent, type Tool,
+  type HostEvent, type Shell, type TabKey, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
@@ -11,7 +11,7 @@ import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
 import type { Restart } from "../application/restart.ts"
 import type { RevealChange } from "../application/reveal-change.ts"
-import type { Session } from "../application/session.ts"
+import type { Sessions } from "../application/sessions.ts"
 import type { Setup } from "../application/setup.ts"
 import type { Terminals } from "../application/terminals.ts"
 import type { Updates } from "../application/updates.ts"
@@ -31,7 +31,12 @@ interface IpcDependencies {
   readonly restart: Restart
   /** Called once the window shows the state it was sent. */
   readonly drawn: () => void
-  readonly session: Session
+  readonly sessions: Sessions
+  readonly shells: readonly Shell[]
+  /** The member's own folder. */
+  readonly home: string
+  /** Asks the member for a folder. */
+  readonly chooseFolder: () => Promise<string | undefined>
   readonly terminals: Terminals
   /** False when the page that asks gets no input and is about to be replaced. */
   readonly getsInput: () => Promise<boolean>
@@ -45,7 +50,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, reveals, updates, session, terminals } = deps
+  const { window, setup, preferences, presence, realms, reveals, updates, sessions, terminals } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -60,11 +65,14 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.select, profileSchema, profile => preferences.select(profile))
   handle(CHANNEL.defer, nothing, async () => {
     // Whoever postpones setup wants no agent, not even one that is about to start.
-    await session.cancelStart()
+    await sessions.cancelStart()
     return preferences.defer()
   })
-  handle(CHANNEL.start, profileSchema, profile => session.start(profile))
-  handle(CHANNEL.cancelStart, nothing, () => session.cancelStart())
+  handle(CHANNEL.openTab, openTabSchema, tab => sessions.open(tab))
+  handle(CHANNEL.cancelStart, nothing, () => sessions.cancelStart())
+  handle(CHANNEL.selectTab, z.uuid(), session => sessions.select(session))
+  handle(CHANNEL.closeTab, z.uuid(), session => sessions.close(session))
+  handle(CHANNEL.chooseFolder, nothing, () => deps.chooseFolder())
   handle(CHANNEL.writeInput, terminalInputSchema, ({ terminal, data }) => {
     terminals.write(terminal, data)
     deps.worked()
@@ -98,11 +106,12 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
-    if (session.latest) send({ type: "session", session: session.latest })
+    send({ type: "shells", shells: [...deps.shells], home: deps.home })
+    send({ type: "sessions", ...sessions.state, sessions: [...sessions.state.sessions] })
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })
     send({ type: "sites", ...realms.state })
-    send(reveals.state)
+    for (const receipts of reveals.state) send(receipts)
   })
 }
 
@@ -113,6 +122,10 @@ function supported(updates: Updates | undefined): Updates {
 
 export function sendEvent(window: BrowserWindow, event: HostEvent): void {
   if (!window.isDestroyed()) window.webContents.send(CHANNEL.event, event)
+}
+
+export function sendKey(window: BrowserWindow, key: TabKey): void {
+  if (!window.isDestroyed()) window.webContents.send(CHANNEL.key, key)
 }
 
 function requireTrustedSender({ senderFrame }: IpcMainInvokeEvent, window: BrowserWindow, origin: string): void {

@@ -20,7 +20,7 @@ const [ENTRY, OTHER] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4
 /** The process that links the running session to the window. Every start of the agent brings a new one. */
 async function linkOf(computer: Computer): Promise<string> {
   const sessions = join(computer.data, "sessions")
-  const [folder = ""] = await readdir(sessions)
+  const folder = (await readdir(sessions)).find(name => !name.endsWith(".tab")) ?? ""
   const servers = JSON.parse(await readFile(join(sessions, folder, "servers.json"), "utf8")) as { mcpServers: { workbench: { args: string[] } } }
   const address = servers.mcpServers.workbench.args.at(-2) ?? ""
   const { stdout } = process.platform === "win32"
@@ -57,7 +57,7 @@ test("#10 the real Claude Code doesn't update itself with the settings of its se
 async function settleClaude(computer: Computer, settings: object): Promise<void> {
   const profile = join(computer.home, ".claude")
   await writeFile(join(profile, ".claude.json"), JSON.stringify({
-    hasCompletedOnboarding: true, projects: { [join(computer.data, "workspace").replaceAll("\\", "/")]: { hasTrustDialogAccepted: true } },
+    hasCompletedOnboarding: true, projects: { [computer.home.replaceAll("\\", "/")]: { hasTrustDialogAccepted: true } },
   }))
   await writeFile(join(profile, "settings.json"), JSON.stringify(settings))
 }

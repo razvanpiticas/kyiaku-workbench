@@ -13,15 +13,30 @@ const PAGE_TYPE = "text/html"
 const JPEG_QUALITY = 85
 
 /** Uses the pages of the product tabs through Chromium's own debugger. It opens no port, and agents see none of its commands. */
-export class SiteDebuggers implements PageDrivers {
+export class SiteDebuggers {
   readonly #views: RealmViews
   readonly #open = new Map<WebContents, SiteDebugger>()
+  #users = 0
+  #readings = 0
 
   constructor(views: RealmViews) {
     this.#views = views
   }
 
-  open(product: string): PageDriver {
+  /** The pages for one more session. Once the last one released them, they go back to the member alone. */
+  use(): PageDrivers {
+    this.#users += 1
+    return {
+      open: product => this.#driver(product),
+      nextReading: () => ++this.#readings,
+      release: () => {
+        this.#users -= 1
+        if (this.#users === 0) this.#release()
+      },
+    }
+  }
+
+  #driver(product: string): PageDriver {
     const page = this.#views.page(product)
     if (!page) throw new Error(`${product} has no open view`)
     const { contents } = page
@@ -33,7 +48,7 @@ export class SiteDebuggers implements PageDrivers {
     return driver
   }
 
-  release(): void {
+  #release(): void {
     for (const driver of this.#open.values()) driver.release()
     this.#open.clear()
   }

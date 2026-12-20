@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test"
 import { PRODUCTS } from "@workbench/products"
 
 import { turnOn } from "../e2e/routines.ts"
-import { screen } from "../e2e/workbench.ts"
+import { openTab, screen } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { ProductRealm } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
@@ -69,16 +69,15 @@ test("#37 a restart for an update names the session, its changes and an agent's 
   const restart = notice(first.window).getByRole("button", { name: "Restart" })
   const effects = first.window.locator(".restart")
   await restart.click()
-  await expect(effects).toContainText("Restarting ends the Claude Code session")
+  await expect(effects).toContainText("Restarting ends Claude Code in Home")
   await expect(effects).toContainText("The console’s list of one change goes away. The change stays saved.")
   await first.window.screenshot({ path: shot("names-session") })
   await effects.getByRole("button", { name: "Not now" }).click()
   await expect(effects).toHaveCount(0)
 
-  // Another agent that is still checked would take the session's place.
+  // Another agent is still checked.
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
-  await first.window.getByRole("button", { name: "Choose agent" }).click()
-  await first.window.getByRole("button", { name: "Codex", exact: true }).click()
+  await openTab(first.window, "Codex")
   await expect(first.window.locator(".status").getByRole("button", { name: "Cancel" })).toBeVisible()
   await restart.click()
   await expect(effects).toContainText("The start of Codex is cancelled.")
@@ -86,13 +85,13 @@ test("#37 a restart for an update names the session, its changes and an agent's 
   await effects.getByRole("button", { name: "Restart now" }).click()
   await expect.poll(() => first.browser.isConnected(), { timeout: 60_000 }).toBe(false)
 
-  const second = await connectTo("Claude Code isn’t running", first.port)
+  const second = await connectTo("Open a tab", first.port)
   open.push(second)
   await inUse(versionsOf(computer), "0.2.0")
   await expect(second.window.getByRole("list", { name: "Changes" })).toHaveCount(0)
   expect(mentat.records.get(SEGMENT)?.title).toBe("Solo")
 
-  await second.window.getByRole("button", { name: "Start session" }).click()
+  await openTab(second.window, "Claude Code")
   await expect(screen(second.window, "Claude Code terminal")).toContainText("> ")
   expect((await rename("Solo again")).isError).toBeFalsy()
   expect(mentat.records.get(SEGMENT)?.title).toBe("Solo again")

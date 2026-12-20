@@ -4,7 +4,7 @@ import {
 } from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
-import { currentPlatform, type AgentHost, type Platform } from "./host.ts"
+import { currentPlatform, type AgentHost, type Environment, type Platform } from "./host.ts"
 import type { InstalledAgents } from "./installed-agents.ts"
 import type { AgentCommand, Command } from "./process.ts"
 import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
@@ -27,11 +27,40 @@ export interface SignInRequest {
   runInTerminal(command: Command): Promise<void>
 }
 
+/** An agent's command as the member typed it in a shell. */
+export interface TypedCommand {
+  readonly args: readonly string[]
+  /** The shell's own, which decides which program and which profile it is. */
+  readonly env: Environment
+  readonly folder: string
+}
+
 export interface LaunchRequest {
   readonly host: AgentHost
+  /** Runs in the member's folder, because a project can have tool servers and plugins of its own. */
   readonly command: AgentCommand
+  readonly typed: readonly string[]
   readonly link: SessionLink
   readonly signal: AbortSignal
+}
+
+/** What connects an agent to its session. */
+export interface Connection {
+  /** They go in front of what the member typed. */
+  readonly args: readonly string[]
+  /** What the member typed, when something in it had to change. */
+  readonly typed?: readonly string[]
+  /** Variables for the agent itself. */
+  readonly env?: Readonly<Record<string, string>>
+}
+
+/** The program behind a typed command. */
+export interface JoinedAgent {
+  readonly file: string
+  /** Missing for a command that opens no session, such as one that shows the version. */
+  readonly connection?: Connection
+  /** Why a session couldn't be connected. */
+  readonly problem?: string
 }
 
 /** What differs between agents. */
@@ -46,8 +75,10 @@ export interface AgentProvider {
   /** Empty when the provider's own page offers every choice. */
   readonly signInMethods: readonly SignInOption[]
   signIn(request: SignInRequest): Promise<void>
-  /** The interactive session: the link to its own tools, and no other connection to the products. The profile stays as it is. */
-  launch(request: LaunchRequest): Promise<Command>
+  /** Says whether a typed command starts the agent at work, and not one of its commands for settings and the like. */
+  startsSession(args: readonly string[]): boolean
+  /** The link to the session's own tools, and no other connection to the products. The profile stays as it is, and counts as it is. */
+  connect(request: LaunchRequest): Promise<Connection>
   /** Brings the agent up to date apart from its sessions, for one that would otherwise do it inside them. Resolves at the end. */
   update?(host: AgentHost, signal: AbortSignal, began: () => void): Promise<void>
 }
@@ -92,21 +123,36 @@ export class AgentAdapter {
     })
   }
 
-  /** Checks the agent again, reports what it found and answers the verified program that starts an interactive session. */
-  launch(link: SessionLink, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Command>> {
+  /** Checks the agent again and reports what it found. Refuses one that isn't installed or signed in. */
+  ready(signal: AbortSignal, report: (row: Row) => void): Promise<Result<undefined>> {
     return settle(async () => {
       const row = await this.#probe(signal)
       report(row)
       const { status } = row
-      const command = await this.#agents.find(this.tool, signal)
-      if (status === ROW_STATUS.missing || !command) {
+      if (status === ROW_STATUS.missing) {
         throw new SetupFailure("unsupported", `${TOOL_LABEL[this.tool]} isn't installed any more.`, "review")
       }
       if (status !== ROW_STATUS.ready) {
         throw signedOut(this.tool)
       }
-      return this.#provider.launch({ host: this.#host, command, link, signal })
+      return undefined
     })
+  }
+
+  /**
+   * Finds the program behind a typed command, and connects it when it starts a session. Nothing comes back when the
+   * agent isn't installed. One that can't be connected still runs, as it would in any other terminal.
+   */
+  async join({ args, env, folder }: TypedCommand, openLink: () => Promise<Result<SessionLink>>, signal: AbortSignal): Promise<JoinedAgent | undefined> {
+    const command = await this.#agents.find(this.tool, signal, env)
+    if (!command) return undefined
+    const { file } = command
+    if (!this.#provider.startsSession(args)) return { file }
+    const link = await openLink()
+    if (!link.ok) return { file, problem: link.error.reason }
+    const connected = await settle(() =>
+      this.#provider.connect({ host: this.#host, command: { ...command, cwd: folder }, typed: args, link: link.value, signal }))
+    return connected.ok ? { file, connection: connected.value } : { file, problem: connected.error.reason }
   }
 
   /** The signal gives up only the question whether there is an update to make, and `began` hears that there is one. */

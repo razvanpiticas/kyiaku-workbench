@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
-import { mkdir, readFile, rm } from "node:fs/promises"
-import { hostname } from "node:os"
+import { mkdir, readFile, rm, stat } from "node:fs/promises"
+import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent, type TabKey } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
@@ -17,7 +17,7 @@ import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
 import { Restart } from "./application/restart.ts"
 import { RevealChange } from "./application/reveal-change.ts"
-import { Session } from "./application/session.ts"
+import { Sessions } from "./application/sessions.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { Updates } from "./application/updates.ts"
@@ -34,20 +34,25 @@ import { manageLifetime } from "./infrastructure/lifetime.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
 import { ownSession } from "./infrastructure/own-session.ts"
-import { startProgram } from "./infrastructure/pty.ts"
+import { processes } from "./infrastructure/processes.ts"
+import { inShell, startProgram } from "./infrastructure/pty.ts"
 import { PlainError, safeCause } from "./infrastructure/safe-cause.ts"
 import { SessionLinks } from "./infrastructure/session/session-links.ts"
+import { LocalTabDoors } from "./infrastructure/session/tab-doors.ts"
 import { FileSettingsStore, SETTINGS_FILE } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
+import { MemberShells } from "./infrastructure/shells.ts"
 import { SignedReleases } from "./infrastructure/signed-releases.ts"
+import { onTabKey } from "./infrastructure/tab-keys.ts"
 import { HttpTracking, pseudonym, trackingAddress, TRACKING_VARIABLE } from "./infrastructure/tracking.ts"
 import { isOnTrial, passTrial } from "./infrastructure/trial.ts"
 import { createBundleStore, installedProgram, restartWorkbench } from "./infrastructure/updater.ts"
+import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
 import { RecordOverlay } from "./infrastructure/views/overlay.ts"
 import { ProductRecords } from "./infrastructure/views/product-records.ts"
 import { RealmMemberships } from "./infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "./infrastructure/views/realm-view.ts"
-import { registerIpc, sendEvent } from "./presentation/ipc.ts"
+import { registerIpc, sendEvent, sendKey } from "./presentation/ipc.ts"
 
 /** Publisher metadata and downloads stay apart from every product's browser storage. */
 const PUBLISHER_PARTITION = "publishers"
@@ -87,9 +92,8 @@ async function compose(): Promise<void> {
   if (!onTrial) proven.resolve(true)
   const data = app.getPath("userData")
   const neutralFolder = join(data, "checks")
-  // Agents ask to trust the home folder on every start, so a session gets a folder of its own.
-  const sessionFolder = join(data, "workspace")
-  for (const folder of [neutralFolder, sessionFolder]) await mkdir(folder, { recursive: true })
+  await mkdir(neutralFolder, { recursive: true })
+  const home = homedir()
 
   serveLocalPage(join(import.meta.dirname, "..", "renderer"))
   const window = createMainWindow(join(import.meta.dirname, "..", "preload", "index.cjs"))
@@ -101,7 +105,7 @@ async function compose(): Promise<void> {
   const host: AgentHost = {
     environment: signal => shellEnvironment(neutralFolder, signal),
     fetch: (url, { signal }) => publishers.fetch(url, { signal, credentials: "omit", cache: "no-store" }),
-    terminal: (id, command, signal) => terminals.run(id, command, signal),
+    terminal: (id, command, signal) => terminals.run(id, inShell(command), signal),
     openExternal: url => shell.openExternal(url),
     neutralFolder,
     downloadFolder: join(data, "downloads"),
@@ -172,7 +176,9 @@ async function compose(): Promise<void> {
         console.error(`setup ${action} ${tool} ${operationId} failed: ${safeCause(error)}`),
     },
   })
-  const views = new RealmViews(window, PRODUCTS)
+  const hearKey = (key: TabKey) => sendKey(window, key)
+  onTabKey(window.webContents, hearKey)
+  const views = new RealmViews(window, PRODUCTS, hearKey)
   const memberships = new RealmMemberships(sites, (product, account) => metrics.member(product, account))
   const realms = new RealmAccess({
     products: PRODUCTS.map(({ id, label }) => ({ id, label })),
@@ -186,35 +192,51 @@ async function compose(): Promise<void> {
     },
   })
   for (const { product, access } of sites) access.watch(account => realms.identified(product.id, account?.name))
-  const reveals = new RevealChange({
+  const reveals: RevealChange = new RevealChange({
     realms,
     records: new ProductRecords(sites),
     marks: new RecordOverlay(views, error => console.error(`outlining a record failed: ${safeCause(error)}`)),
     measures: metrics,
+    inFront: session => sessions.state.active === session,
     publish,
     failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
   })
 
+  const debuggers = new SiteDebuggers(views)
+  const sessionFolder = join(data, "sessions")
   const links = new SessionLinks({
-    folder: join(data, "sessions"),
+    folder: sessionFolder,
     program,
-    desks: () => serveSession({ lines: sites.map(({ line }) => line), realms, reveals, views }),
+    desks: session => serveSession({
+      lines: sites.map(({ line }) => line), realms, reveals, debuggers, session, inFront: () => sessions.state.active === session,
+    }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
-  const session = new Session({
+  // A package keeps these outside its archive, because shells start them.
+  const launcher = join(import.meta.dirname, "..", "launcher").replace(/app\.asar(?=[\\/])/, "app.asar.unpacked")
+  const shells = await MemberShells.find(launcher, neutralFolder)
+  const sessions: Sessions = new Sessions({
     agents,
+    shells,
+    doors: new LocalTabDoors({ folder: sessionFolder, commands: join(launcher, "commands"), program }),
     terminals,
+    processes,
     tools: links,
     preferences,
-    folder: sessionFolder,
-    publish: current => {
-      metrics.session(current)
-      if (current.exitCode === undefined) reveals.begin(current.id)
-      publish({ type: "session", session: current })
+    home,
+    isFolder: folder => stat(folder).then(found => found.isDirectory(), () => false),
+    listener: {
+      publish: state => publish({ type: "sessions", ...state, sessions: [...state.sessions] }),
+      began: (session, run) => {
+        metrics.began(run)
+        reveals.begin(session, run)
+      },
+      stopped: run => metrics.stopped(run),
+      closed: session => reveals.end(session),
+      observed: (profile, row) => setup.observe(profile, row),
+      failed: ({ agent, step, error }) => console.error(`${agent ?? "a shell"} ${step} failed: ${safeCause(error)}`),
     },
-    observed: (profile, row) => setup.observe(profile, row),
-    log: { failure: ({ agent, step, error }) => console.error(`${agent} ${step} failed: ${safeCause(error)}`) },
   })
 
   const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
@@ -232,9 +254,15 @@ async function compose(): Promise<void> {
     reveals,
     version: app.getVersion(),
     updates,
-    restart: new Restart({ session, reveals, setup, presence, restart: restartWorkbench }),
+    restart: new Restart({ sessions, reveals, setup, presence, restart: restartWorkbench }),
     drawn: () => drawn.resolve(true),
-    session,
+    sessions,
+    shells: shells.all,
+    home,
+    chooseFolder: async () => {
+      const { filePaths: [folder] } = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"], defaultPath: preferences.current.folders[0] ?? home })
+      return folder
+    },
     terminals,
     worked: () => metrics.worked(),
     getsInput: () => input.passes(),
@@ -257,7 +285,7 @@ async function compose(): Promise<void> {
 
   manageLifetime(window, async () => {
     metrics.dispose()
-    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), updates?.dispose()])
+    await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), updates?.dispose()])
   })
   presence.watch()
   const helper = presence.restore()

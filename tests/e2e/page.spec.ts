@@ -432,7 +432,7 @@ for (const agent of AGENTS) {
   test(`#10 #24 ${agent.name} keeps its tools when it starts itself again, and its secret stays out of reach meanwhile`, async ({ computer, products, start }) => {
     const { window, read } = await openVideos(computer, products, start, agent)
     const sessions = join(computer.data, "sessions")
-    const secrets = async () => (await readdir(join(sessions, (await readdir(sessions))[0] ?? ""))).filter(name => name.endsWith(".secret"))
+    const secrets = async () => (await readdir(join(sessions, (await readdir(sessions)).find(name => !name.endsWith(".tab")) ?? ""))).filter(name => name.endsWith(".secret"))
     for (let round = 0; round < 3; round += 1) {
       expect((await read()).product).toBe("Benevox")
       await expect.poll(secrets).toEqual([])
@@ -456,7 +456,7 @@ test("#24 a program outside the session, a guess and an ended session get nothin
   for (const { args } of servers) for (const { secret } of servers) expect(args.join(" ")).not.toContain(secret)
   // The agent has the secret by now, so it no longer stands in a file.
   const sessions = join(computer.data, "sessions")
-  const [folder = ""] = await readdir(sessions)
+  const folder = (await readdir(sessions)).find(name => !name.endsWith(".tab")) ?? ""
   await expect.poll(async () => (await readdir(join(sessions, folder))).filter(name => name.endsWith(".secret"))).toEqual([])
 
   // The secret of another tool server opens this one just as little as a guess.
@@ -478,10 +478,11 @@ test("#24 a program outside the session, a guess and an ended session get nothin
 
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
   await window.keyboard.type("exit\r")
-  await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
+  await expect(window.locator(".status [role=status]")).not.toContainText("Claude Code")
   expect(await relay(computer, link.args, link.secret)).toEqual({ code: 1, output: "" })
-  expect(await readdir(sessions)).toEqual([])
-  await window.getByRole("button", { name: "Start session" }).click()
+  // Only the address of the tab is left on Linux and macOS, and that one opens nothing.
+  expect((await readdir(sessions)).filter(name => !name.endsWith(".tab"))).toEqual([])
+  await window.keyboard.type("claude\r")
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   // The new session has a secret of its own.
   const latest = async () => (await computer.link("claude")).servers[0] ?? link

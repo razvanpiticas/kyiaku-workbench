@@ -1,9 +1,10 @@
-import type { Bounds } from "@workbench/contracts"
+import type { Bounds, TabKey } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
 import type { Actor, SiteViews, Start, ViewChange } from "../../application/realm-access.ts"
 import { leaveFullscreenOnEscape } from "../fullscreen.ts"
+import { onTabKey } from "../tab-keys.ts"
 import { RequestGuard } from "./request-guard.ts"
 import { SiteConnection } from "./site-connection.ts"
 import { partitionOf } from "./site-session.ts"
@@ -44,12 +45,15 @@ export class RealmViews implements SiteViews {
   readonly #window: BrowserWindow
   readonly #products: readonly ProductDescriptor[]
   readonly #views = new Map<string, OpenView>()
+  readonly #onKey: (key: TabKey) => void
   #shown: string | undefined
   #bounds: Bounds | undefined
 
-  constructor(window: BrowserWindow, products: readonly ProductDescriptor[]) {
+  /** `onKey` hears the keys of the console's tabs while a site has the keyboard. */
+  constructor(window: BrowserWindow, products: readonly ProductDescriptor[], onKey: (key: TabKey) => void) {
     this.#window = window
     this.#products = products
+    this.#onKey = onKey
   }
 
   open(id: string, start: Start, onChange: Listener, onHeld: (held: boolean) => void): void {
@@ -66,6 +70,7 @@ export class RealmViews implements SiteViews {
     })
     denyPermissions(view.webContents.session)
     leaveFullscreenOnEscape(this.#window, view.webContents)
+    onTabKey(view.webContents, this.#onKey)
     const hold = (held: boolean) => {
       // The site's own background work can outlive its view.
       if (this.#views.get(id)?.guard === guard) onHeld(held)

@@ -60,16 +60,38 @@ function launch(command: Command): ChildProcess {
 
 /** How cmd.exe starts a program. npm installs agents as .cmd files, which nothing else can start. */
 export function windowsShell({ file, args, env }: Command): { readonly file: string, readonly args: string } {
-  const words = args.map(arg => {
-    if (PLAIN_ARGUMENT.test(arg)) return arg
-    if (arg === "" || UNQUOTABLE.test(arg)) throw new Error(`Unsafe argument for ${file}`)
-    return `"${arg}"`
-  })
+  return inCmd(file, env, args.map(cmdQuoted))
+}
+
+/**
+ * The one line that Windows gives a program as its arguments, ending with what the member typed. `line` has that as it
+ * arrived, and without it every argument is written out again.
+ */
+export function windowsLine({ file, args, env }: Omit<Command, "cwd">, typed: { readonly args: readonly string[], readonly line?: string | undefined }): { readonly file: string, readonly args: string } {
+  if (!/\.(cmd|bat)$/i.test(file)) {
+    return { file, args: [...args.map(windowsQuoted), ...typed.line === undefined ? typed.args.map(windowsQuoted) : [typed.line]].join(" ") }
+  }
+  return inCmd(file, env, [...args.map(cmdQuoted), ...typed.line === undefined ? typed.args.map(cmdQuoted) : [typed.line]])
+}
+
+function cmdQuoted(arg: string): string {
+  if (PLAIN_ARGUMENT.test(arg)) return arg
+  if (arg === "" || UNQUOTABLE.test(arg)) throw new Error("Unsafe argument for a command file")
+  return `"${arg}"`
+}
+
+function inCmd(file: string, env: Environment, words: readonly string[]): { readonly file: string, readonly args: string } {
   if (file.includes("\"") || file.includes("%")) throw new Error("Unsafe command path")
   return {
     file: readVariable(env, "ComSpec") ?? "cmd.exe",
     args: `/d /v:off /s /c "${[`"${file}"`, ...words].join(" ")}"`,
   }
+}
+
+/** Writes one argument so that a Windows program reads it unchanged. */
+function windowsQuoted(arg: string): string {
+  if (arg !== "" && !/[\s"]/.test(arg)) return arg
+  return `"${arg.replace(/(\\*)"/g, "$1$1\\\"").replace(/(\\+)$/, "$1$1")}"`
 }
 
 /**

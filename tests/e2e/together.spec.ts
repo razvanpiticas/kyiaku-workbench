@@ -66,7 +66,7 @@ for (const scale of [1, 1.5]) {
   })
 }
 
-test("#19 #25 #37 an update, a stopped change, the list of changes and the agent picker share the window at every size", async ({ computer, products, start }) => {
+test("#19 #25 #37 an update, a stopped change, the list of changes and the list for a new tab share the window at every size", async ({ computer, products, start }) => {
   const { mentat } = products
   mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
   mentat.records.set(SEGMENT, { title: "Solo developers" })
@@ -81,11 +81,11 @@ test("#19 #25 #37 an update, a stopped change, the list of changes and the agent
   const stopped = window.locator(".right .notice")
   await expect(stopped).toContainText("Workbench stopped a change on this page")
   await answerRestart(app, [
-    { kind: "session", id: PROJECT, agent: "claude-code" }, { kind: "changes", count: 1 },
+    { kind: "session", id: PROJECT, name: "Claude Code", folder: "/work/launch", agent: "claude-code" }, { kind: "changes", count: 1 },
   ])
   const update = window.locator(".update").getByRole("button", { name: "Restart" })
   const restart = window.locator(".restart")
-  const picker = window.getByRole("button", { name: "Choose agent" })
+  const picker = window.getByRole("button", { name: "New tab" })
 
   for (const size of ["standard", "larger"]) {
     if (size === "larger") {
@@ -122,7 +122,7 @@ test("#19 #25 #37 an update, a stopped change, the list of changes and the agent
         await window.keyboard.press("Escape")
 
         await update.click()
-        await expect(restart).toContainText("Restarting ends the Claude Code session and whatever it is doing. The console’s list of one change goes away. The change stays saved.")
+        await expect(restart).toContainText("Restarting ends Claude Code in launch and whatever it is doing. The console’s list of one change goes away. The change stays saved.")
         await shot("restart")
         await expectRoom()
         for (const name of ["Restart now", "Not now"]) await expect(restart.getByRole("button", { name })).toBeInViewport({ ratio: 1 })

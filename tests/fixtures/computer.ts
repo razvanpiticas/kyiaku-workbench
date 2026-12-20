@@ -155,6 +155,11 @@ export class Computer {
     await this.#put(command, `"${FAKE}" ${command} "${this.#state(command)}"`)
   }
 
+  /** Puts a copy of a real program on PATH, without anything made up in between. Only for Windows. */
+  async provideReal(command: string, program: string): Promise<void> {
+    await writeFile(this.#file(command), `@"${program.replaceAll("/", "\\")}" %*\r\n`)
+  }
+
   /** Lets go of everything the agent holds. */
   async release(command: Command): Promise<void> {
     await writeFile(`${this.#state(command)}.released`, "")
@@ -209,6 +214,19 @@ export class Computer {
     await writeFile(`${this.#state(command)}.signed-in`, "")
   }
 
+  /** Every interactive session so far, with the arguments it got. */
+  async sessions(command: Command): Promise<{ pid: number, folder: string, args: string[] }[]> {
+    const lines = await readFile(`${this.#state(command)}.sessions`, "utf8").catch(() => "")
+    return lines.split("\n").filter(Boolean).map(line => JSON.parse(line) as { pid: number, folder: string, args: string[] })
+  }
+
+  /** A new folder in the member's home. */
+  async folder(name: string): Promise<string> {
+    const folder = join(this.home, name)
+    await mkdir(folder, { recursive: true })
+    return folder
+  }
+
   /** The process of the last interactive session. */
   async session(command: Command): Promise<number> {
     return Number(await readFile(`${this.#state(command)}.session`, "utf8"))
@@ -216,13 +234,13 @@ export class Computer {
 
   /**
    * Lets the running agent use one of its session's tools, the way a model would. Without a tool it lists them. A
-   * product's own tool has the product in front here, such as mentat_add_entry.
+   * product's own tool has the product in front here, such as mentat_add_entry. `folder` names one of several sessions.
    */
-  async ask(command: Command, tool?: string, input: object = {}): Promise<ToolReply> {
+  async ask(command: Command, tool?: string, input: object = {}, folder?: string): Promise<ToolReply> {
     const id = randomUUID()
     const answer = `${this.#state(command)}.answer-${id}`
     const draft = `${this.#state(command)}.draft-${id}`
-    await writeFile(draft, JSON.stringify({ tool, input }))
+    await writeFile(draft, JSON.stringify({ tool, input, folder }))
     await rename(draft, `${this.#state(command)}.ask-${id}`)
     const until = Date.now() + 60_000
     while (!existsSync(answer)) {

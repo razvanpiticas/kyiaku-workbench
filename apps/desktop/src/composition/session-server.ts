@@ -12,8 +12,7 @@ import type { ProductLine } from "../infrastructure/access/product-line.ts"
 import { LineSource } from "../infrastructure/access/product-source.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
 import type { SessionDesks } from "../infrastructure/session/session-links.ts"
-import { SiteDebuggers } from "../infrastructure/views/debugger.ts"
-import type { RealmViews } from "../infrastructure/views/realm-view.ts"
+import type { SiteDebuggers } from "../infrastructure/views/debugger.ts"
 import { Bridge } from "../presentation/bridge.ts"
 import { ProductDesk } from "../presentation/product-desk.ts"
 
@@ -21,18 +20,22 @@ interface SessionParts {
   readonly lines: readonly ProductLine[]
   readonly realms: RealmAccess
   readonly reveals: RevealChange
-  readonly views: RealmViews
+  readonly debuggers: SiteDebuggers
+  /** The tab of the console that the agent works in. */
+  readonly session: string
+  readonly inFront: () => boolean
 }
 
 /** The tools of one session: the page the member sees, and each product's own as the account that is signed in there. */
-export function serveSession({ lines, realms, reveals, views }: SessionParts): SessionDesks {
+export function serveSession({ lines, realms, reveals, debuggers, session, inFront }: SessionParts): SessionDesks {
   const version = app.getVersion()
   const news = new AccountNews()
   const failed = (error: unknown) => console.error(`a session's tools failed: ${safeCause(error)}`)
   const pages = new PageTools({
     realms,
-    drivers: new SiteDebuggers(views),
-    reveals,
+    drivers: debuggers.use(),
+    reveals: reveals.of(session),
+    inFront,
     findPage: webUrl => agentPage(PRODUCTS, webUrl),
     log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
   })

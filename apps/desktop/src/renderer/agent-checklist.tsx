@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 import { rowKey } from "./bridge.ts"
 import type { Restarting } from "./leaving.tsx"
 import { ProductRow } from "./product-row.tsx"
-import type { Starting } from "./start.ts"
+import type { Opening } from "./start.ts"
 import { statusText, ToolRow, type Step } from "./tool-row.tsx"
 import { UpdateRow } from "./updates.tsx"
 
@@ -23,10 +23,12 @@ interface AgentChecklistProps {
   readonly restarting: Restarting
   readonly products: readonly Product[]
   readonly sites: readonly Site[]
-  readonly session: Session | undefined
-  readonly starting: Starting
+  readonly sessions: readonly Session[]
+  readonly starting: Opening
   /** Goes to Workspace. */
   readonly leave: () => void
+  /** Goes to a tab of the console. */
+  readonly goTo: (session: string) => void
 }
 
 /** A choice the host couldn't save, and the control that made it. */
@@ -39,7 +41,7 @@ const AGENTS: readonly Agent[] = [AGENT.claudeCode, AGENT.codex]
 const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 
-export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, session, starting, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, sessions, starting, leave, goTo }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
@@ -91,7 +93,7 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
   // Every visit checks the agent again. Continue stays on meanwhile, because a button that turns off under the member's
   // press does nothing and doesn't say why. The start checks the agent itself.
   const ready = readyTools.has(rowKey(agent, agent))
-  const other = session && session.exitCode === undefined && session.profile.agent !== agent ? session.profile.agent : undefined
+  const running = sessions.find(session => session.agent?.tool === agent)
   const spoken = announced && rows.get(rowKey(announced, profile.agent))
 
   return <main className="setup">
@@ -125,7 +127,7 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
       <footer>
         {starting.refusal
           ? <p id="continue" className="failure" role="alert">{starting.refusal.reason}</p>
-          : <p id="continue">{continueText(agent, ready, other)}</p>}
+          : <p id="continue">{continueText(agent, ready)}</p>}
         {unsaved?.choice === "later" && <p className="failure" role="alert">{unsaved.reason}</p>}
         {first
           ? <button type="button" className="outlined" onClick={() => void save("later", window.workbench.defer())}>Set up later</button>
@@ -135,7 +137,7 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
           className="primary"
           disabled={!ready || starting.pending !== undefined}
           aria-describedby="continue"
-          onClick={() => starting.start(agent)}
+          onClick={() => running ? goTo(running.id) : starting.open({ agent })}
         >{starting.pending ? "Starting…" : "Continue"}</button>
       </footer>
       <p className="spoken" role="status">{spoken && `${TOOL_LABEL[spoken.row.tool]}: ${statusText(spoken)}`}</p>
@@ -143,9 +145,8 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
   </main>
 }
 
-function continueText(agent: Agent, ready: boolean, running: Agent | undefined): string {
-  if (!ready) return `Continue opens ${TOOL_LABEL[agent]} once it is ready.`
-  return running ? `Continue ends the ${TOOL_LABEL[running]} session.` : ""
+function continueText(agent: Agent, ready: boolean): string {
+  return ready ? "" : `Continue opens ${TOOL_LABEL[agent]} once it is ready.`
 }
 
 function check(profile: Profile, tool: Tool): void {

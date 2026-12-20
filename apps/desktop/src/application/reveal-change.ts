@@ -1,6 +1,7 @@
-import { REVEAL, type Failure, type HostEvent, type Receipt, type Result, type Trace } from "@workbench/contracts"
+import { REVEAL, type Failure, type HostEvent, type LatestOpening, type Receipt, type Result, type Trace } from "@workbench/contracts"
 
 import type { WriteMeasures } from "./metrics.ts"
+import type { SessionReveals } from "./page-tools.ts"
 import type { Actor, RealmAccess } from "./realm-access.ts"
 
 /** A record of a product, found by its exact address. */
@@ -58,16 +59,33 @@ interface RevealDependencies {
   readonly records: Records
   readonly marks: RecordMarks
   readonly measures: WriteMeasures
+  /** Whether the member sees this tab of the console. Only its agent moves what they see on the sites. */
+  readonly inFront: (session: string) => boolean
   readonly publish: (event: Extract<HostEvent, { type: "receipts" | "trace" }>) => void
   readonly failed: (product: string, error: unknown) => void
 }
 
 interface Entry {
+  readonly shelf: Shelf
   /** Under the address that was named last. */
   record: RecordPage
   receipt: Receipt
   /** How often the member had chosen a record when this one was saved. */
   readonly turn: number
+}
+
+/** What the console lists for the agent of one tab. */
+interface Shelf {
+  readonly session: string
+  readonly run: string
+  entries: Entry[]
+  /** The record that was opened last, and how many were opened up to it. */
+  latest: LatestOpening | undefined
+  /**
+   * Where the product last had each record. An address may leave out the project, and the project that the site would
+   * look in changes with every page, so only this one leads to the record again.
+   */
+  readonly found: Map<string, string>
 }
 
 type Outcome = Pick<Receipt, "reveal" | "note">
@@ -90,22 +108,18 @@ const AMBIGUOUS = "No unique match"
 const UNMARKED = "The record is open, but it can’t be marked on this page."
 const UNSEEN = "The record is open, but the member doesn't see its page now."
 const REPLACED = "Another page was opened in its place."
+const BEHIND = "The member is looking at another tab of the console. The record waits in the list of this tab, one press away."
 const LATE = "The page didn’t answer in time."
 
-/** Shows the records an agent changed in place, in the order they were saved. It has no way to change one. */
+/**
+ * Shows the records that the agents changed in place, in the order they were saved. It has no way to change one. Every
+ * tab of the console has a list of its own, and the sites show one record at a time.
+ */
 export class RevealChange {
   readonly #deps: RevealDependencies
-  /** The session whose agent makes the changes. */
-  #run: string | undefined
-  #entries: Entry[] = []
-  /** The record that was opened last, and how many were opened up to it. */
-  #latest: { readonly operationId: string, readonly opening: number } | undefined
+  /** By the tab of the console. */
+  readonly #shelves = new Map<string, Shelf>()
   #openings = 0
-  /**
-   * Where the product last had each record. An address may leave out the project, and the project that the site would
-   * look in changes with every page, so only this one leads to the record again.
-   */
-  readonly #found = new Map<string, string>()
   /** The one record that may be outlined. */
   #current: Entry | undefined
   #running = new AbortController()
@@ -119,48 +133,67 @@ export class RevealChange {
     this.#deps = deps
   }
 
-  get state(): Extract<HostEvent, { type: "receipts" }> {
-    return { type: "receipts", receipts: this.#entries.map(({ receipt }) => receipt), ...(this.#latest && { latest: this.#latest }) }
+  get state(): Extract<HostEvent, { type: "receipts" }>[] {
+    return [...this.#shelves.values()].map(stateOf)
   }
 
-  /** How many changes the console lists. Nothing keeps the list once Workbench closed. */
+  /** How many changes the console lists. Nothing keeps the lists once Workbench closed. */
   get saved(): number {
-    return this.#entries.filter(({ receipt }) => receipt.saved !== undefined).length
+    return [...this.#shelves.values()].flatMap(({ entries }) => entries).filter(({ receipt }) => receipt.saved !== undefined).length
   }
 
-  /** A new session starts without the records of the last one. Its id is the run that every change counts under. */
-  begin(run: string): void {
+  /** Another agent in the same tab starts without the records of the last one. Every change counts under its run. */
+  begin(session: string, run: string): void {
+    this.end(session)
+    const shelf: Shelf = { session, run, entries: [], latest: undefined, found: new Map() }
+    this.#shelves.set(session, shelf)
+    this.#announce(shelf)
+  }
+
+  /** The tab is gone, and nothing leads to its records any more. */
+  end(session: string): void {
+    const shelf = this.#shelves.get(session)
+    if (!shelf) return
+    this.#shelves.delete(session)
+    if (this.#current?.shelf !== shelf) return
     this.#running.abort()
-    this.#run = run
-    this.#entries = []
-    this.#latest = undefined
-    this.#found.clear()
     this.#letGo()
-    this.#announce()
+  }
+
+  /** The records of one tab, for the tools of its agent. */
+  of(session: string): SessionReveals {
+    return {
+      save: change => this.#save(session, change),
+      showSaved: (operationId, signal) => this.#showSaved(operationId, signal),
+      showAddress: (webUrl, signal) => this.#showAddress(session, webUrl, signal),
+    }
   }
 
   /** Keeps what a product confirmed, and names it for `showSaved`. */
-  save({ webUrl, title, project, verb, fields }: SavedChange): string {
+  #save(session: string, { webUrl, title, project, verb, fields }: SavedChange): string {
     const record = this.#deps.records.find(webUrl)
     if (!record) throw new Error("A product confirmed a change of a record without an address")
-    this.#found.set(keyOf(record), record.webUrl)
-    const { receipt: { runId, operationId } } = this.#add(record, { title, saved: { verb, fields: [...fields] }, ...(project !== undefined && { project }) })
+    const shelf = this.#shelf(session)
+    shelf.found.set(keyOf(record), record.webUrl)
+    const { receipt: { runId, operationId } } = this.#add(shelf, record, { title, saved: { verb, fields: [...fields] }, ...(project !== undefined && { project }) })
     this.#deps.measures.saved({ runId, operationId })
     return operationId
   }
 
-  /** Shows a saved change by itself, unless the member chose what to look at since. */
-  async showSaved(operationId: string, signal: AbortSignal): Promise<void> {
+  /** Shows a saved change by itself, unless the member looks at another tab or chose what to look at since. */
+  async #showSaved(operationId: string, signal: AbortSignal): Promise<void> {
     const entry = this.#entry(operationId)
-    if (entry?.turn === this.#turn) await this.#reveal(entry, "agent", signal)
+    if (entry?.turn === this.#turn && this.#deps.inFront(entry.shelf.session)) await this.#reveal(entry, "agent", signal)
   }
 
   /** Shows the record of an address that the agent names. */
-  async showAddress(webUrl: string, signal: AbortSignal): Promise<Result<RecordPage>> {
+  async #showAddress(session: string, webUrl: string, signal: AbortSignal): Promise<Result<RecordPage>> {
     const record = this.#deps.records.find(webUrl)
     if (!record) return refusal("denied", "Untrusted address. Only the own page of a Mentat canvas entry, a Fuseki work item or a Benevox video can be shown.")
-    const entry = this.#entries.findLast(entry => keyOf(entry.record) === keyOf(record)) ?? this.#add(record, { title: record.entity })
+    const shelf = this.#shelf(session)
+    const entry = shelf.entries.findLast(entry => keyOf(entry.record) === keyOf(record)) ?? this.#add(shelf, record, { title: record.entity })
     entry.record = record
+    if (!this.#deps.inFront(session)) return refusal("stale", BEHIND)
     const { reveal, note } = await this.#reveal(entry, "agent", signal)
     switch (reveal) {
       case REVEAL.shown: return { ok: true, value: record }
@@ -183,15 +216,20 @@ export class RevealChange {
   }
 
   #entry(operationId: string): Entry | undefined {
-    return this.#entries.find(({ receipt }) => receipt.operationId === operationId)
+    return [...this.#shelves.values()].flatMap(({ entries }) => entries).find(({ receipt }) => receipt.operationId === operationId)
   }
 
-  #add(record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project">): Entry {
-    if (this.#run === undefined) throw new Error("No session is there to keep a record for")
+  #shelf(session: string): Shelf {
+    const shelf = this.#shelves.get(session)
+    if (!shelf) throw new Error("No agent is there to keep a record for")
+    return shelf
+  }
+
+  #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project">): Entry {
     const { product, label } = record
-    const entry = { record, turn: this.#turn, receipt: { runId: this.#run, operationId: crypto.randomUUID(), product, label, ...details } }
-    this.#entries = [...this.#entries, entry].slice(-MAX_RECEIPTS)
-    this.#announce()
+    const entry = { shelf, record, turn: this.#turn, receipt: { runId: shelf.run, operationId: crypto.randomUUID(), product, label, ...details } }
+    shelf.entries = [...shelf.entries, entry].slice(-MAX_RECEIPTS)
+    this.#announce(shelf)
     return entry
   }
 
@@ -201,7 +239,7 @@ export class RevealChange {
     this.#letGo()
     this.#current = entry
     this.#openings += 1
-    this.#latest = { operationId: entry.receipt.operationId, opening: this.#openings }
+    entry.shelf.latest = { operationId: entry.receipt.operationId, opening: this.#openings }
     this.#set(entry, { reveal: REVEAL.opening })
     const outcome = await this.#open(entry, by, AbortSignal.any([signal, running.signal])).catch((error: unknown): Outcome => {
       if (running.signal.aborted) return { note: REPLACED }
@@ -217,8 +255,8 @@ export class RevealChange {
     return outcome
   }
 
-  #addressOf({ record }: Entry): string {
-    return this.#found.get(keyOf(record)) ?? record.webUrl
+  #addressOf({ shelf, record }: Entry): string {
+    return shelf.found.get(keyOf(record)) ?? record.webUrl
   }
 
   async #open(entry: Entry, by: Actor, limit: AbortSignal): Promise<Outcome> {
@@ -260,7 +298,7 @@ export class RevealChange {
 
   /** What the product says about the record. Nothing comes back when it doesn't answer. */
   async #ask(entry: Entry, limit: AbortSignal): Promise<RecordStanding | undefined> {
-    const { record } = entry
+    const { record, shelf: { found } } = entry
     const standing = await this.#deps.records.read({ ...record, webUrl: this.#addressOf(entry) }, AbortSignal.any([limit, AbortSignal.timeout(READ_TIMEOUT_MS)])).catch((error: unknown) => {
       limit.throwIfAborted()
       this.#deps.failed(record.product, error)
@@ -268,9 +306,9 @@ export class RevealChange {
     })
     // Somebody may have asked for another record meanwhile, and only its page may open.
     limit.throwIfAborted()
-    if (standing?.found) this.#found.set(keyOf(record), standing.webUrl)
+    if (standing?.found) found.set(keyOf(record), standing.webUrl)
     // A refusal says nothing about where the record is.
-    else if (standing?.denied === false) this.#found.delete(keyOf(record))
+    else if (standing?.denied === false) found.delete(keyOf(record))
     if (standing?.found && standing.title !== undefined && !entry.receipt.saved) entry.receipt = { ...entry.receipt, title: standing.title }
     return standing
   }
@@ -340,7 +378,7 @@ export class RevealChange {
   #set(entry: Entry, outcome: Outcome): void {
     const { reveal: _reveal, note: _note, ...rest } = entry.receipt
     entry.receipt = { ...rest, ...outcome }
-    this.#announce()
+    this.#announce(entry.shelf)
   }
 
   #trace(trace: Trace | undefined): void {
@@ -349,9 +387,14 @@ export class RevealChange {
     this.#deps.publish({ type: "trace", ...(trace && { trace }) })
   }
 
-  #announce(): void {
-    this.#deps.publish(this.state)
+  /** A tab that is gone has no list any more. */
+  #announce(shelf: Shelf): void {
+    if (this.#shelves.get(shelf.session) === shelf) this.#deps.publish(stateOf(shelf))
   }
+}
+
+function stateOf({ session, entries, latest }: Shelf): Extract<HostEvent, { type: "receipts" }> {
+  return { type: "receipts", session, receipts: entries.map(({ receipt }) => receipt), ...(latest && { latest }) }
 }
 
 function goneOf({ missing }: RecordPage, { denied }: Extract<RecordStanding, { found: false }>): Outcome {

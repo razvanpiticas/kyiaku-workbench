@@ -8,9 +8,27 @@ interface MenuProps {
   readonly children: ReactNode
 }
 
+interface PopoverProps extends MenuProps {
+  /** What a pointer over the button reads. */
+  readonly hint?: string
+  readonly open: boolean
+  readonly setOpen: (open: boolean) => void
+}
+
 /** A button with a short list below it. A choice, Escape or a click elsewhere closes the list. */
-export function Menu({ label, trigger, side, children }: MenuProps) {
+export function Menu({ children, ...menu }: MenuProps) {
   const [open, setOpen] = useState(false)
+  const button = useRef<HTMLDivElement>(null)
+  return <div className="menu" ref={button}><Popover {...menu} open={open} setOpen={setOpen}>
+    <div onClick={() => {
+      button.current?.querySelector("button")?.focus()
+      setOpen(false)
+    }}>{children}</div>
+  </Popover></div>
+}
+
+/** A button with something below it, which Escape or a click elsewhere closes. */
+export function Popover({ label, hint = label, trigger, side, open, setOpen, children }: PopoverProps) {
   const menu = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -37,12 +55,9 @@ export function Menu({ label, trigger, side, children }: MenuProps) {
       document.removeEventListener("keydown", escape, { capture: true })
       window.removeEventListener("blur", dismiss)
     }
-  }, [open])
+  }, [open, setOpen])
   return <div className={`dropdown ${side}`} ref={menu}>
-    <button type="button" ref={button} title={label} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>{trigger}</button>
-    {open && <div className="popup" onClick={() => {
-      button.current?.focus()
-      setOpen(false)
-    }}>{children}</div>}
+    <button type="button" ref={button} title={hint} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>{trigger}</button>
+    {open && <div className="popup">{children}</div>}
   </div>
 }

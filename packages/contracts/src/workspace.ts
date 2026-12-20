@@ -5,7 +5,7 @@ import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
-import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
+import { agentSchema, failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
@@ -17,19 +17,49 @@ export const settingsSchema = z.strictObject({
   enabled: z.boolean(),
   /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */
   products: z.array(productIdSchema).default([]),
+  /** Where the tabs of the console started, the last one first. */
+  folders: z.array(z.string().min(1)).default([]),
+  /** The shell the member chose last, by its id. */
+  shell: z.string().min(1).optional(),
   /** The helper's last check-in before it was turned off. While it is on, the helper records its own. */
   lastSeenUtc: z.iso.datetime().optional(),
 })
 export type Settings = z.infer<typeof settingsSchema>
 
-/** An interactive agent in the member's shell. Its terminal has the same id. */
+/** A shell the member can open a tab with. */
+export const shellSchema = z.strictObject({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  /** False for one whose agents can't be connected to Workbench, such as a Linux inside Windows. */
+  connects: z.boolean(),
+})
+export type Shell = z.infer<typeof shellSchema>
+
+/** A tab of the console: the member's shell, and the agent that works in it. Its terminal has the same id. */
 export const sessionSchema = z.strictObject({
   id: z.uuid(),
-  profile: profileSchema,
-  /** Missing while the agent runs. */
+  shell: shellSchema,
+  /** Where the shell started, or where its agent works. */
+  folder: z.string().min(1),
+  /** Missing while the shell waits for a command. Every start of an agent is another run. */
+  agent: z.strictObject({ tool: agentSchema, run: z.uuid() }).optional(),
+  /** Missing while the shell runs. */
   exitCode: z.int().optional(),
 })
 export type Session = z.infer<typeof sessionSchema>
+
+/** What to open in a new tab. Without a folder it is the last one, and without an agent the shell alone. */
+export const openTabSchema = z.strictObject({
+  folder: z.string().min(1).optional(),
+  shell: z.string().min(1).optional(),
+  agent: agentSchema.optional(),
+})
+export type OpenTab = z.infer<typeof openTabSchema>
+
+/** What a key does with the tabs of the console, wherever the keyboard is. */
+export const TAB_KEY = { new: "new", next: "next", previous: "previous", close: "close" } as const
+export type TabKey = (typeof TAB_KEY)[keyof typeof TAB_KEY]
+export const tabKeySchema = z.enum(TAB_KEY)
 
 export const terminalSizeSchema = z.strictObject({
   columns: z.int().min(2).max(1000),
@@ -87,7 +117,9 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     supported: z.array(setupActionSchema),
     failure: failureSchema.optional(),
   }),
-  z.strictObject({ type: z.literal("session"), session: sessionSchema }),
+  /** Every tab of the console, in order, and the one on screen. */
+  z.strictObject({ type: z.literal("sessions"), sessions: z.array(sessionSchema), active: z.uuid().optional() }),
+  z.strictObject({ type: z.literal("shells"), shells: z.array(shellSchema).min(1), home: z.string().min(1) }),
   z.strictObject({ type: z.literal("output"), terminal: z.uuid(), data: z.string() }),
   z.strictObject({ type: z.literal("window"), fullscreen: z.boolean() }),
   z.strictObject({
@@ -110,8 +142,8 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** One reason for each product whose routines are missing from the list. */
     unread: z.array(failureSchema),
   }),
-  /** The records of the latest session, oldest first. */
-  z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
+  /** The records of the latest agent in one tab, oldest first. */
+  z.strictObject({ type: z.literal("receipts"), session: z.uuid(), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   updateEventSchema,
@@ -124,8 +156,11 @@ export const CHANNEL = {
   setup: "workbench:setup",
   select: "workbench:select",
   defer: "workbench:defer",
-  start: "workbench:start",
+  openTab: "workbench:open-tab",
   cancelStart: "workbench:cancel-start",
+  selectTab: "workbench:select-tab",
+  closeTab: "workbench:close-tab",
+  chooseFolder: "workbench:choose-folder",
   writeInput: "workbench:write-input",
   resize: "workbench:resize",
   acknowledge: "workbench:acknowledge",
@@ -148,18 +183,25 @@ export const CHANNEL = {
   ready: "workbench:ready",
   drawn: "workbench:drawn",
   event: "workbench:event",
+  key: "workbench:key",
 } as const
 
 /** The named operations the trusted window can ask the host for. */
 export interface WorkbenchBridge {
   setup(request: SetupRequest): Promise<Result<Row>>
   select(profile: Profile): Promise<Result<Settings>>
-  /** Also gives up a start that is still being checked. */
+  /** Also gives up every start that is still being checked. */
   defer(): Promise<Result<Settings>>
-  /** Checks the agent again, then opens it in the member's shell. A session of the same agent is kept. */
-  start(profile: Profile): Promise<Result<Session>>
-  /** Gives up a start that is still being checked. Resolves once nothing starts any more. */
+  /** Opens a tab with the member's shell. An agent is checked first and then started in that shell. */
+  openTab(tab: OpenTab): Promise<Result<Session>>
+  /** Gives up every start that is still being checked. Resolves once nothing starts any more. */
   cancelStart(): Promise<void>
+  /** Brings a tab of the console to the front. */
+  selectTab(session: string): Promise<void>
+  /** Ends whatever runs in a tab, and takes the tab away. */
+  closeTab(session: string): Promise<void>
+  /** Asks the member for a folder. Nothing comes back when they chose none. */
+  chooseFolder(): Promise<string | undefined>
   writeInput(terminal: string, data: string): Promise<void>
   resize(terminal: string, size: TerminalSize): Promise<void>
   /** Says how much output has been drawn, so a fast program waits for the window. */
@@ -195,6 +237,8 @@ export interface WorkbenchBridge {
   restart(accepted: readonly RestartEffect[]): Promise<RestartEffect[]>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
+  /** Hears each key for the tabs of the console until the returned function runs, also while a site has the keyboard. */
+  hearKeys(listener: (key: TabKey) => void): () => void
   /** Says that the window shows the state it was sent. A version on trial is kept only after that. */
   drawn(): Promise<void>
 }

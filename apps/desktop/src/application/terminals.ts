@@ -2,7 +2,8 @@ import type { TerminalSize } from "@workbench/contracts"
 
 export interface TerminalCommand {
   readonly file: string
-  readonly args: readonly string[]
+  /** Windows gives a program one line, and some programs read it in their own way. */
+  readonly args: readonly string[] | string
   readonly env: Readonly<Record<string, string | undefined>>
   readonly cwd: string
 }
@@ -21,7 +22,7 @@ interface ProgramEvents {
   ended(exitCode: number): void
 }
 
-/** Starts a command in the member's shell behind a pseudoterminal. */
+/** Starts a command behind a pseudoterminal. */
 export type StartProgram = (command: TerminalCommand, size: TerminalSize, events: ProgramEvents) => TerminalProgram
 
 /** Output the window may have waiting before the program is paused, and when it continues. */

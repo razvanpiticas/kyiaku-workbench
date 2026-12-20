@@ -1,6 +1,8 @@
 import { SETUP_ACTION, TOOL_LABEL, type RestartEffect } from "@workbench/contracts"
 import { useState } from "react"
 
+import { folderName } from "./folder.ts"
+
 /** The member's wish to restart Workbench, from any screen. */
 export interface Restarting {
   /** What the restart would end, once the host answered that there is something. */
@@ -30,9 +32,9 @@ export function useRestart(): Restarting {
 }
 
 /** Names everything the restart would end before the member confirms it. */
-export function RestartNotice({ restarting: { effects, accept, dismiss } }: { restarting: Restarting }) {
+export function RestartNotice({ restarting: { effects, accept, dismiss }, home }: { restarting: Restarting, home: string }) {
   return <div className="notice restart" role="alert">
-    <p>{effects.map(effectText).join(" ")}</p>
+    <p>{effects.map(effect => effectText(effect, home)).join(" ")}</p>
     <div className="ways">
       <button type="button" className="primary" onClick={accept}>Restart now</button>
       <button type="button" className="outlined" onClick={dismiss}>Not now</button>
@@ -40,9 +42,12 @@ export function RestartNotice({ restarting: { effects, accept, dismiss } }: { re
   </div>
 }
 
-function effectText(effect: RestartEffect): string {
+function effectText(effect: RestartEffect, home: string): string {
   switch (effect.kind) {
-    case "session": return `Restarting ends the ${TOOL_LABEL[effect.agent]} session and whatever it is doing.`
+    case "session": {
+      const tab = `${effect.name} in ${folderName(effect.folder, home)}`
+      return effect.agent ? `Restarting ends ${tab} and whatever it is doing.` : `Restarting closes ${tab}.`
+    }
     case "starting": return `The start of ${TOOL_LABEL[effect.agent]} is cancelled.`
     case "changes": return effect.count === 1 ? "The console’s list of one change goes away. The change stays saved." : `The console’s list of ${effect.count} changes goes away. The changes stay saved.`
     case "agentUpdate": return `${TOOL_LABEL[effect.agent]} is updating itself. That goes on, but it can look missing until it is done.`

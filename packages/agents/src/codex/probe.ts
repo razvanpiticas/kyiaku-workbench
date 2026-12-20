@@ -31,8 +31,8 @@ export function profileFolder(env: Environment): string {
   return readVariable(env, "CODEX_HOME") || join(homeFolder(env), ".codex")
 }
 
-export async function findCodex(host: AgentHost, signal: AbortSignal): Promise<AgentCommand | undefined> {
-  const env = await host.environment(signal)
+export async function findCodex(host: AgentHost, signal: AbortSignal, known?: Environment): Promise<AgentCommand | undefined> {
+  const env = known ?? await host.environment(signal)
   const file = await findExecutable("codex", env, [installFolder(env)])
   return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
 }

@@ -143,6 +143,39 @@ export function screen(window: Page, name: string) {
   return window.getByRole("region", { name }).locator(".xterm-rows")
 }
 
+/** The same as one line, because a terminal breaks a line where its pane ends. */
+export async function terminalText(window: Page, name: string): Promise<string> {
+  return (await screen(window, `${name} terminal`).innerText()).replaceAll("\n", "")
+}
+
+/** The tabs of the console. */
+export function tabs(window: Page): Locator {
+  return window.getByRole("group", { name: "Sessions" })
+}
+
+/** Opens a new tab with an agent or a shell, as the list names it, in the folder of that name or in the last one. */
+export async function openTab(window: Page, name: string, folder?: string): Promise<void> {
+  const add = window.getByRole("button", { name: "New tab" })
+  await base.expect(add).toBeVisible()
+  // Without any tab the list stands in the console.
+  const isFirst = await tabs(window).locator(".session").count() === 0
+  const list = window.locator(isFirst ? ".console .new-tab" : ".popup .new-tab")
+  if (!isFirst) await add.click()
+  if (folder === "Other folder…") await list.getByRole("button", { name: folder }).click()
+  else if (folder !== undefined) await list.getByRole("radio", { name: new RegExp(`^${folder}\\b`) }).check({ force: true })
+  await list.getByRole("button", { name, exact: true }).click()
+}
+
+/** Presses a key of the tabs with Ctrl as the system does, which Playwright can't. It goes to the window, or to a product's site. */
+export async function pressTabKey(app: ElectronApplication, key: "T" | "W" | "Tab", shift?: "shift", product?: string): Promise<void> {
+  await app.evaluate(({ BrowserWindow, session }, { keyCode, modifiers, site }) => {
+    const [window] = BrowserWindow.getAllWindows()
+    const views = (window?.contentView.children ?? []).flatMap(view => "webContents" in view ? [view.webContents as Electron.WebContents] : [])
+    const contents = site === undefined ? window?.webContents : views.find(view => view.session === session.fromPartition(`persist:${site}`))
+    for (const type of ["keyDown", "keyUp"] as const) contents?.sendInputEvent({ type, keyCode, modifiers: [...modifiers] })
+  }, { keyCode: key, modifiers: ["control", ...shift ? ["shift" as const] : []] as ("control" | "shift")[], site: product })
+}
+
 /** A terminal draws its text below a layer that takes the mouse. */
 export async function pointAt(window: Page, text: Locator): Promise<{ x: number, y: number }> {
   const box = await text.boundingBox()

@@ -2,3 +2,5 @@
 tests/fixtures/publishers/** -text
 *.woff2 binary
 *.sh text eol=lf
+# Shells read these, also the ones on Windows.
+apps/desktop/src/launcher/** text eol=lf

@@ -1,7 +1,18 @@
 import { z } from "zod"
 
+import { AGENT, agentSchema, type Agent } from "./setup.ts"
+
 /** Starts the bundled program as the link between an agent and the window that started it. */
 export const SESSION_SWITCH = "--session"
+
+/** Starts the bundled program to ask the window about an agent that somebody typed in a tab. Windows has a launcher for that. */
+export const JOIN_SWITCH = "--join"
+
+/** What the member types to start an agent. */
+export const AGENT_COMMAND: Readonly<Record<Agent, string>> = { [AGENT.claudeCode]: "claude", [AGENT.codex]: "codex" }
+
+/** Names the address where a tab of the console hears of an agent that was typed in it. It opens nothing by itself. */
+export const TAB_VARIABLE = "WORKBENCH_TAB"
 
 /** Names the file that holds it instead, for an agent that hands its variables to every program. */
 export const SESSION_FILE_VARIABLE = "WORKBENCH_SESSION_FILE"
@@ -33,6 +44,32 @@ export interface SessionLink {
   readonly folder: string
   readonly doors: readonly SessionDoor[]
 }
+
+/** An agent's command as somebody typed it in a tab. */
+export const typedAgentSchema = z.strictObject({
+  agent: agentSchema,
+  /** The process that the agent takes the place of, or that waits for it. */
+  pid: z.int().positive(),
+  folder: z.string().min(1),
+  args: z.array(z.string()),
+  /** The same arguments as Windows handed them over, so that they reach the agent unchanged. */
+  line: z.string().optional(),
+  env: z.record(z.string(), z.string()),
+})
+export type TypedAgent = z.infer<typeof typedAgentSchema>
+
+/** What to start in its place. */
+export const agentStartSchema = z.strictObject({
+  /** Missing when the agent isn't installed. */
+  file: z.string().min(1).optional(),
+  /** One line on Windows, as a program there gets its arguments. */
+  args: z.union([z.array(z.string()), z.string()]),
+  /** Variables to set for the agent, or to take away. */
+  env: z.record(z.string(), z.string().nullable()),
+  /** What the member should read first. */
+  notice: z.string().min(1).optional(),
+})
+export type AgentStart = z.infer<typeof agentStartSchema>
 
 /** 32 bytes as lower-case hex. */
 const token = z.string().regex(/^[0-9a-f]{64}$/)

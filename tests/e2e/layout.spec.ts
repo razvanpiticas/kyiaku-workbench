@@ -44,16 +44,17 @@ test("#19 the site opens at the right of the console, which names the agent, its
     const slot = await slotOf(window)
     expect(slot.x).toBe(Math.round(console?.width ?? 0))
     expect([slot.x + slot.width, slot.y + slot.height]).toEqual(await window.evaluate(() => [innerWidth, innerHeight]))
-    await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(slot)
+    await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(slot)
     await window.screenshot({ path: `artifacts/screens/layout-${width}.png` })
   }
   await resize(app, window, 1440, 900)
-  await expect(window.locator(".left .tools")).toContainText("No agent")
-  await expect(window.locator(".status")).toHaveText("No agent running1 product connected")
+  await expect(window.locator(".status")).toHaveText("No tab open1 product connected")
   await window.getByRole("button", { name: "Settings" }).click()
   await window.getByRole("radio", { name: "Codex" }).click()
   await window.getByRole("button", { name: "Back to Workspace" }).click()
-  await expect(window.locator(".left .tools")).toContainText("Codex")
+  // The next tab begins with the agent that was chosen there.
+  await window.getByRole("button", { name: "New tab" }).click()
+  await expect(window.locator(".console .new-tab").getByRole("button", { name: "Codex" })).toBeFocused()
 })
 
 test("#20 text size, full screen and window size change the console only, and one Escape does one thing", async ({ computer, products, start }) => {
@@ -79,7 +80,7 @@ test("#20 text size, full screen and window size change the console only, and on
   await window.getByRole("button", { name: "Full screen", exact: true }).click()
   await expect.poll(() => fullscreen(app)).toBe(true)
   await expect(window.getByRole("button", { name: "Exit full screen" })).toBeVisible()
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await options.click()
   await expect(window.getByRole("button", { name: "Standard terminal text" })).toBeVisible()
   await window.keyboard.press("Escape")
@@ -106,7 +107,7 @@ test("#20 text size, full screen and window size change the console only, and on
   await expect(options).toHaveAttribute("aria-expanded", "false")
 
   await resize(app, window, 700, 800)
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   const [left, right] = [await window.getByRole("region", { name: "Console" }).boundingBox(), await window.getByRole("region", { name: "Website" }).boundingBox()]
   expect(left?.x).toBe(0)
   expect(right?.x).toBe(left?.width)
@@ -121,7 +122,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   const terminal = screen(window, "Claude Code terminal")
   await expect(terminal).toContainText("> ")
   await expect(window.locator(".status")).toHaveText("Claude Code ready1 product connected")
-  await expect(window.locator(".left .tools")).toContainText("Claude Code")
+  await expect(window.getByRole("button", { name: "Claude Code in Home", exact: true })).toBeVisible()
   const pid = await computer.session("claude")
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
   // The program prints while the member uses the site, and the site stays as the member left it.
@@ -199,7 +200,7 @@ test("#21 the site's own controls work while the console stays available", async
 test("#20 a text size that can't be saved says so, and works once it can be", async ({ computer, start }) => {
   const { window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
+  await expect(window.getByRole("heading", { name: "Open a tab" })).toBeVisible()
   const unlockSettings = await computer.lockSettings()
   const enlarge = async () => {
     await window.getByRole("button", { name: "Console options" }).click()

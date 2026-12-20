@@ -1,14 +1,14 @@
 import { readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 
 import { SESSION_FILE_VARIABLE } from "@workbench/contracts"
 import { z } from "zod"
 
-import type { LaunchRequest } from "../agent-adapter.ts"
+import type { Connection, LaunchRequest } from "../agent-adapter.ts"
 import { homeFolder, readVariable } from "../executable.ts"
 import { SetupFailure } from "../failure.ts"
 import type { Environment, ProductServer } from "../host.ts"
-import type { AgentCommand, Command } from "../process.ts"
+import type { AgentCommand } from "../process.ts"
 import { freeName, productAt, productBehind, type LocalServer, type ProductConnection } from "../product-bridge.ts"
 import { readJson } from "../profile-tool.ts"
 import { UPDATES_OFF } from "./update.ts"
@@ -17,6 +17,9 @@ import { UPDATES_OFF } from "./update.ts"
 type DeniedServer = { readonly serverUrl: string } | { readonly serverCommand: readonly string[] } | { readonly serverName: string }
 
 const PLUGIN_LIST = ["plugin", "list", "--json"]
+const SETTINGS_OPTION = "--settings"
+/** A project shares its tool servers in this file. Claude Code reads it in every folder above the session's too. */
+const PROJECT_FILE = ".mcp.json"
 
 const serverSchema = z.union([
   z.object({ url: z.string() }),
@@ -28,6 +31,7 @@ const profileSchema = z.object({
   mcpServers: serversSchema,
   projects: z.record(z.string(), z.object({ mcpServers: serversSchema })).default({}),
 })
+const projectSchema = z.object({ mcpServers: serversSchema })
 const pluginsSchema = z.array(z.object({ id: z.string(), enabled: z.boolean().default(true), mcpServers: serversSchema }))
 
 /** What the member's profile and plugins already know of the products. */
@@ -40,14 +44,27 @@ interface KnownServers {
   readonly taken: ReadonlySet<string>
 }
 
+/** Its commands that neither start nor continue a conversation in this terminal. */
+const OTHER_COMMANDS = new Set([
+  "accept-program", "agents", "attach", "auth", "auto-mode", "doctor", "gateway", "import", "install", "logs", "mcp", "plugin", "plugins", "purge",
+  "respawn", "rm", "setup-token", "stop", "kill", "ultrareview", "update", "upgrade",
+])
+/** Options that only print something, or whose conversation goes on without this terminal. */
+const OTHER_OPTIONS = new Set(["-h", "--help", "-v", "--version", "--bg", "--background", "--cloud"])
+
+export function startsClaudeSession(args: readonly string[]): boolean {
+  return !OTHER_COMMANDS.has(args[0] ?? "") && !args.some(arg => OTHER_OPTIONS.has(arg))
+}
+
 /**
  * Both files belong to this session only, and stay as long as it does: Claude Code starts itself again with the same
  * arguments, for example after /tui. It hands its whole environment to every tool server and shell command, so each link
- * reads its secret from a file of its own.
+ * reads its secret from a file of its own. Everything in the member's profile counts as it is, such as the status line.
  */
-export async function launchClaude({ host, command, link, signal }: LaunchRequest): Promise<Command> {
+export async function connectClaude({ host, command, typed, link, signal }: LaunchRequest): Promise<Connection> {
   const known = await knownServers(command, host.productServers, signal)
   const names = namesFor(host.productServers, known)
+  const member = await settingsIn(typed, command.cwd)
   const [servers, settings] = [join(link.folder, "servers.json"), join(link.folder, "settings.json")]
   const mcpServers = await Promise.all(link.doors.map(async ({ server, args, secretFile }) =>
     [names.get(server) ?? server, { type: "stdio", command: link.file, args, env: { [SESSION_FILE_VARIABLE]: await secretFile() } }] as const))
@@ -59,8 +76,29 @@ export async function launchClaude({ host, command, link, signal }: LaunchReques
     ...known.plugins.flatMap(({ name, server }) => "command" in server ? [{ serverName: name }] : []),
   ]
   // Claude Code merges this list with the member's own. The addresses cover plugins and connectors too.
-  await writePrivate(settings, { deniedMcpServers, env: UPDATES_OFF })
-  return { ...command, args: ["--mcp-config", servers, "--settings", settings] }
+  await writePrivate(settings, {
+    ...member?.settings,
+    deniedMcpServers: [...member?.settings.deniedMcpServers ?? [], ...deniedMcpServers],
+    env: { ...member?.settings.env, ...UPDATES_OFF },
+  })
+  // The last one takes a single value, because the one before it would take the member's message for another file.
+  return { args: ["--mcp-config", servers, "--settings", settings], ...(member && { typed: member.others }) }
+}
+
+const typedSettingsSchema = z.looseObject({ deniedMcpServers: z.array(z.unknown()).optional(), env: z.record(z.string(), z.unknown()).optional() })
+
+/** Claude Code takes only one --settings, so the one that the member typed joins the session's own. It is a file or the text itself. */
+async function settingsIn(typed: readonly string[], folder: string): Promise<{ settings: z.infer<typeof typedSettingsSchema>, others: string[] } | undefined> {
+  const at = typed.findLastIndex(arg => arg === SETTINGS_OPTION || arg.startsWith(`${SETTINGS_OPTION}=`))
+  if (at === -1) return undefined
+  const inline = typed[at]?.startsWith(`${SETTINGS_OPTION}=`) === true
+  const value = inline ? typed[at]?.slice(SETTINGS_OPTION.length + 1) : typed[at + 1]
+  try {
+    const text = value?.trimStart().startsWith("{") ? value : await readFile(resolve(folder, value ?? ""), "utf8")
+    return { settings: typedSettingsSchema.parse(JSON.parse(text.replace(/^\uFEFF/, ""))), others: typed.toSpliced(at, inline ? 1 : 2) }
+  } catch {
+    throw new SetupFailure("invalid", "Workbench couldn't read the settings that you named with --settings.", "retry")
+  }
 }
 
 /**
@@ -82,14 +120,16 @@ function toolPrefix(name: string): string {
 async function knownServers(command: AgentCommand, products: readonly ProductServer[], signal: AbortSignal): Promise<KnownServers> {
   const profile = profileSchema.safeParse(await readProfile(command.env))
   const plugins = pluginsSchema.safeParse(await readJson(command, PLUGIN_LIST, signal))
-  if (!profile.success || !plugins.success) throw unreadable()
-  const own = connectionsIn(profile.data.mcpServers, products)
+  const projects = projectSchema.array().safeParse(await Promise.all(foldersAbove(command.cwd).map(folder => readServers(join(folder, PROJECT_FILE)))))
+  if (!profile.success || !plugins.success || !projects.success) throw unreadable()
+  const shared = projects.data.map(({ mcpServers }) => mcpServers)
+  const own = [profile.data.mcpServers, ...shared].flatMap(servers => connectionsIn(servers, products))
   return {
     own,
     plugins: plugins.data.filter(({ enabled }) => enabled).flatMap(({ id, mcpServers }) =>
       connectionsIn(mcpServers, products).map(connection => ({ ...connection, name: `plugin:${id.split("@")[0]}:${connection.name}` }))),
     elsewhere: Object.values(profile.data.projects).flatMap(({ mcpServers }) => connectionsIn(mcpServers, products)),
-    taken: new Set(Object.keys(profile.data.mcpServers).filter(name => !own.some(connection => connection.name === name)).map(toolPrefix)),
+    taken: new Set([profile.data.mcpServers, ...shared].flatMap(servers => Object.keys(servers)).filter(name => !own.some(connection => connection.name === name)).map(toolPrefix)),
   }
 }
 
@@ -106,8 +146,16 @@ function productOf(server: Server, products: readonly ProductServer[]): string |
 }
 
 /** The file that holds the servers a member added. No command of Claude Code lists them with their variables. */
-async function readProfile(env: Environment): Promise<unknown> {
-  const file = join(readVariable(env, "CLAUDE_CONFIG_DIR") || homeFolder(env), ".claude.json")
+function readProfile(env: Environment): Promise<unknown> {
+  return readServers(join(readVariable(env, "CLAUDE_CONFIG_DIR") || homeFolder(env), ".claude.json"))
+}
+
+function foldersAbove(folder: string): string[] {
+  const parent = dirname(folder)
+  return parent === folder ? [folder] : [folder, ...foldersAbove(parent)]
+}
+
+async function readServers(file: string): Promise<unknown> {
   try {
     return JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""))
   } catch (error) {

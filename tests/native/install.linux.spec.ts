@@ -9,7 +9,7 @@ import { promisify } from "node:util"
 import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test"
 import { verifyRelease } from "@workbench/packaging/release"
 
-import { leave, recordBrowser, row, screen } from "../e2e/workbench.ts"
+import { leave, openTab, recordBrowser, row, screen } from "../e2e/workbench.ts"
 
 const PROGRAM = "/opt/Workbench Test/workbench-test"
 const PACKAGE = "artifacts/packages/workbench-test-0.1.0-linux-amd64.deb"
@@ -182,9 +182,9 @@ test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, 
   await window.getByRole("button", { name: "Settings" }).click()
   await expect(claude).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
   await expect(proceed).toBeDisabled()
-  const refused = await window.evaluate(() => self.workbench.start({ agent: "claude-code", profileId: "default" }))
+  const refused = await window.evaluate(() => self.workbench.openTab({ agent: "claude-code" }))
   expect(refused).toMatchObject({ ok: false, error: { reason: "Claude Code is signed out." } })
-  expect(await window.evaluate(() => self.workbench.start({ agent: "codex", profileId: "default" })))
+  expect(await window.evaluate(() => self.workbench.openTab({ agent: "codex" })))
     .toMatchObject({ ok: false, error: { reason: "Codex is signed out." } })
 
   // Claude Code's own sign-in, started and cancelled.
@@ -227,14 +227,14 @@ test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, 
   const pids = await programs("claude")
   expect(pids).not.toEqual([])
 
-  await window.getByRole("button", { name: "Choose agent" }).click()
-  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  await openTab(window, "Codex")
   const other = screen(window, "Codex terminal")
   await expect(other).toContainText("OpenAI Codex", { timeout: 60_000 })
-  await expect.poll(() => programs("claude")).toEqual([])
+  // Both run beside each other, each in its own tab.
+  expect(await programs("claude")).not.toEqual([])
   await window.screenshot({ path: shot("codex-session") })
   expect(await programs("codex")).not.toEqual([])
   await leave(app)
-  await expect.poll(() => programs("codex")).toEqual([])
+  for (const name of ["claude", "codex"]) await expect.poll(() => programs(name)).toEqual([])
   await rm(join(home, ".codex", "auth.json"))
 })

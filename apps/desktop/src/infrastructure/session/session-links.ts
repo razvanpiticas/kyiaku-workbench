@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import { SESSION_SERVER, SESSION_SWITCH, type SessionDoor } from "@workbench/contracts"
 
-import type { OpenSessionTools, SessionTools } from "../../application/session.ts"
+import type { OpenSessionTools, SessionTools } from "../../application/sessions.ts"
 import { SecretFile } from "./secret-file.ts"
 import { SessionGate } from "./session-gate.ts"
 
@@ -18,7 +18,7 @@ export interface ToolDesk {
   close(): Promise<void>
 }
 
-/** The tool servers of one session: Workbench's own under `SESSION_SERVER`, and each product's under its id. */
+/** The tool servers of one agent in a tab: Workbench's own under `SESSION_SERVER`, and each product's under its id. */
 export type SessionDesks = Readonly<Record<string, ToolDesk>>
 
 interface OpenDoor {
@@ -27,11 +27,11 @@ interface OpenDoor {
 }
 
 interface SessionLinksDependencies {
-  /** Holds one private folder for each running session. */
+  /** Holds one private folder for each agent at work. */
   readonly folder: string
   /** How this program starts again. */
   readonly program: { readonly file: string, readonly args: readonly string[] }
-  readonly desks: () => SessionDesks
+  readonly desks: (session: string) => SessionDesks
   readonly failed: (error: unknown) => void
 }
 
@@ -48,13 +48,13 @@ export class SessionLinks implements SessionTools {
     await rm(this.#deps.folder, { recursive: true, force: true })
   }
 
-  async open(): Promise<OpenSessionTools> {
+  async open(session: string): Promise<OpenSessionTools> {
     const { program, desks, failed } = this.#deps
     const id = randomUUID()
     // Only this member can read it: by its mode here, by the profile's own access list on Windows.
     const folder = join(this.#deps.folder, id.slice(0, 8))
     await mkdir(folder, { recursive: true, mode: 0o700 })
-    const opening = await Promise.allSettled(Object.entries(desks()).map(([server, desk]) => this.#door(folder, id, server, desk)))
+    const opening = await Promise.allSettled(Object.entries(desks(session)).map(([server, desk]) => this.#door(folder, id, server, desk)))
     const doors = opening.flatMap(result => result.status === "fulfilled" ? [result.value] : [])
     const close = async () => {
       await Promise.all(doors.map(door => door.close()))

@@ -1,4 +1,4 @@
-import { HELPER_COMMAND, HELPER_SWITCH, SESSION_SWITCH } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, JOIN_SWITCH, SESSION_SWITCH } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { app, dialog } from "electron"
 
@@ -9,6 +9,7 @@ import { passOn } from "./infrastructure/updater.ts"
 const helperAt = process.argv.indexOf(HELPER_SWITCH)
 const helperCommand = helperAt === -1 ? undefined : process.argv[helperAt + 1]
 const sessionAt = process.argv.indexOf(SESSION_SWITCH)
+const joinAt = process.argv.indexOf(JOIN_SWITCH)
 
 // Chromium's own reading of the command line, which takes more spellings than process.argv shows.
 const refused = remoteControl(currentChannel.name, name => app.commandLine.hasSwitch(name))
@@ -16,7 +17,7 @@ const refused = remoteControl(currentChannel.name, name => app.commandLine.hasSw
 if (refused !== undefined) {
   // Chromium opens the connection only after this module, and no other start gets these arguments passed on.
   const reason = `Workbench doesn’t start with --${refused}, because it would let another program act in your place. Start it without that option.`
-  if (helperAt === -1 && sessionAt === -1) dialog.showErrorBox("Workbench can’t start this way", reason)
+  if (helperAt === -1 && sessionAt === -1 && joinAt === -1) dialog.showErrorBox("Workbench can’t start this way", reason)
   else console.error(reason)
   app.exit(1)
 } else if (sessionAt !== -1) {
@@ -26,6 +27,11 @@ if (refused !== undefined) {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   }))
+} else if (joinAt !== -1) {
+  const { joinTab } = await import("./infrastructure/session/join-tab.ts")
+  app.exit(await joinTab(process.argv.slice(joinAt + 1)).then(commands => new Promise<number>(resolve => {
+    process.stdout.write(commands, () => resolve(0))
+  }), () => 1))
 } else if (helperAt === -1 && await passOn("desktop") || helperCommand === HELPER_COMMAND.run && await passOn("helper")) {
   app.exit(0)
 } else if (helperAt === -1) {
