@@ -13,15 +13,10 @@ export const benevox: ProductDescriptor = {
   membership: "https://gateway.benevox.dev/tenancy/me",
   toolServer: "https://mcp.benevox.dev/mcp",
   reads: benevoxReads,
-  // Benevox has no ordinary change, so an agent can look around on its site and save nothing there.
-  agentActions: {
-    changes: [],
-    background: [
-      // Renews the member's session.
-      "POST benevox.dev/api/auth/session",
-      // Remembers the channel the member looked at last.
-      "PUT gateway.benevox.dev/studio/me/selection",
-    ],
+  memberOnly: {
+    // "Approve for publishing". Nothing on the site itself publishes a video.
+    publish: ["gateway.benevox.dev/studio/videos/*/approval"],
+    platform: ["gateway.benevox.dev/studio/platform/**"],
   },
   focus: benevoxFocus,
 }

@@ -1,5 +1,4 @@
 import type { ProductDescriptor } from "../descriptor.ts"
-import { mentatActions } from "./agent-actions.ts"
 import { mentatFocus } from "./focus.ts"
 import { mentatReads } from "./reads.ts"
 
@@ -14,6 +13,9 @@ export const mentat: ProductDescriptor = {
   membership: "https://gateway.mentat.business/tenancy/me",
   toolServer: "https://mcp.mentat.business/mcp",
   reads: mentatReads,
-  agentActions: mentatActions,
+  memberOnly: {
+    // Only platform administrators have the scanner, and a scan costs money.
+    platform: ["gateway.mentat.business/business-intelligence/platform/**", "gateway.mentat.business/opportunity-scanner/**"],
+  },
   focus: mentatFocus,
 }

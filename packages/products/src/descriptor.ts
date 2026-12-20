@@ -1,5 +1,5 @@
-import type { AgentActions } from "./agent-actions.ts"
 import type { RecordFocus } from "./focus.ts"
+import type { MemberOnlyAddresses } from "./member-only.ts"
 import type { ProductReads } from "./reads.ts"
 
 /** What Workbench knows about one product site. */
@@ -21,8 +21,8 @@ export interface ProductDescriptor {
   readonly toolServer: string
   /** What Workbench reads there itself. */
   readonly reads: ProductReads
-  /** What an agent may do by using the product's site. */
-  readonly agentActions: AgentActions
+  /** What an agent can't do on this site, beside what it can't do on any. */
+  readonly memberOnly: MemberOnlyAddresses
   /** How a record of the product is addressed and found on its pages. */
   readonly focus: RecordFocus
 }

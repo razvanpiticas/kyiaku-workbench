@@ -1,5 +1,4 @@
 import type { ProductDescriptor } from "../descriptor.ts"
-import { fusekiActions } from "./agent-actions.ts"
 import { fusekiFocus } from "./focus.ts"
 import { fusekiReads } from "./reads.ts"
 
@@ -14,6 +13,9 @@ export const fuseki: ProductDescriptor = {
   membership: "https://gateway.fuseki.dev/tenancy/me",
   toolServer: "https://mcp.fuseki.dev/mcp",
   reads: fusekiReads,
-  agentActions: fusekiActions,
+  memberOnly: {
+    people: ["gateway.fuseki.dev/projectmanagement/projects/*/members/**", "gateway.fuseki.dev/projectmanagement/teams/*/members/**"],
+    platform: ["gateway.fuseki.dev/projectmanagement/platform/**", "gateway.fuseki.dev/projectmanagement/admin/**"],
+  },
   focus: fusekiFocus,
 }
