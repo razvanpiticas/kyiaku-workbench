@@ -17,7 +17,7 @@ const [CLAUDE] = AGENTS
 const TITLE = "Solo developers launching their first SaaS"
 /** The least of the terminal that is still of use: a prompt with its frame, and a line above it. */
 const ROWS = 4
-const SIZES = [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const
+const SIZES = [[1440, 900], [1586, 992], [1280, 720], [1366, 728], [1920, 1080], [390, 844]] as const
 
 /** How the list of changes and the question share the console. */
 const boxesOf = (window: Page) => window.evaluate(() => {
@@ -39,72 +39,78 @@ const rowsOf = (window: Page) => window.getByRole("region", { name: "Claude Code
   return [...pane.querySelectorAll(".xterm-rows > div")].map(row => row.getBoundingClientRect()).filter(row => row.height > 0 && row.top >= top - 1 && row.bottom <= bottom + 1).length
 })
 
-test("#25 #31 a list of changes and a question fit together at every size, and the question loses nothing", async ({ computer, products, start }) => {
-  const { mentat } = products
-  mentat.projects = [{ id: PROJECT, name: "Workbench with a project name that is far longer than the console", records: [] }]
-  mentat.records.set(OLD, { title: `KWB-5 test ${"a very long title that has to wrap ".repeat(14)}`, code: "CS-02", revision: 12 })
-  mentat.records.set(SEGMENT, { title: "Solo developers" })
-  const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["mentat"])
-  const site = siteOf(app, mentat)
-  if (!site) throw new Error("Mentat has no view")
-  const ask = (tool: string, request: object) => computer.ask(CLAUDE.command, tool, { request })
-  for (const title of ["First draft", "Second draft", "Third draft", TITLE]) await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title })
-  await expect(changes(window)).toHaveCount(4)
-  await expectLine(app, window, site, TITLE, "main")
+// Letters and their lines fall on whole pixels of the screen, so each scale needs other room.
+for (const scale of [1, 1.5]) {
+  test.describe(`at ${scale * 100}% display scale`, () => {
+    test.use({ scale })
+    test("#25 #31 a list of changes and a question fit together at every size, and the question loses nothing", async ({ computer, products, start }) => {
+      const { mentat } = products
+      mentat.projects = [{ id: PROJECT, name: "Workbench with a project name that is far longer than the console", records: [] }]
+      mentat.records.set(OLD, { title: `KWB-5 test ${"a very long title that has to wrap ".repeat(14)}`, code: "CS-02", revision: 12 })
+      mentat.records.set(SEGMENT, { title: "Solo developers" })
+      const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["mentat"])
+      const site = siteOf(app, mentat)
+      if (!site) throw new Error("Mentat has no view")
+      const ask = (tool: string, request: object) => computer.ask(CLAUDE.command, tool, { request })
+      for (const title of ["First draft", "Second draft", "Third draft", TITLE]) await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title })
+      await expect(changes(window)).toHaveCount(4)
+      await expectLine(app, window, site, TITLE, "main")
 
-  const panel = window.locator(".approval")
-  const list = window.getByRole("list", { name: "Changes" })
-  const waiting = ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLD, canvasVersion: 12 })
-  await expect(panel).toBeVisible()
-  // The list moved up to make room, and the line goes with it.
-  await expectLine(app, window, site, TITLE, "main")
-  const boxes = () => boxesOf(window)
-  const rows = () => rowsOf(window)
-  for (const size of ["standard", "larger"]) {
-    if (size === "larger") {
-      await window.getByRole("button", { name: "Console options" }).click()
-      await window.getByRole("button", { name: "Larger terminal text" }).click()
-    }
-    for (const [width, height] of SIZES) {
-      await resize(app, window, width, height)
-      await test.step(`${size} text at ${width}`, async () => {
-        await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
-        // The narrowest window has no room for a whole title of many lines. The line starts at its last one.
-        await expect.poll(boxes).toEqual({ below: true, above: true, scrolls: false, result: size === "standard" || width > 390, end: true })
-        await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
-        await expectWholeQuestion(panel, ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."])
-        await expectLine(app, window, site, TITLE, "main")
-        await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
-        await site.screenshot({ path: `artifacts/screens/together-${size}-${width}-site.png` })
-      })
-    }
-    // Nothing else has room beside the question in the lowest windows, and everything comes back with the room.
-    for (const [width, height] of [[1000, 560], [390, 480]] as const) {
-      await resize(app, window, width, height)
-      await expect.poll(async () => (await boxes()).scrolls).toBe(false)
-      for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
-      await window.screenshot({ path: `artifacts/screens/together-lowest-${size}-${width}.png` })
-    }
-  }
-  await resize(app, window, 1440, 900)
-  await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
-  await expectLine(app, window, site, TITLE, "main")
+      const panel = window.locator(".approval")
+      const list = window.getByRole("list", { name: "Changes" })
+      const waiting = ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLD, canvasVersion: 12 })
+      await expect(panel).toBeVisible()
+      // The list moved up to make room, and the line goes with it.
+      await expectLine(app, window, site, TITLE, "main")
+      const boxes = () => boxesOf(window)
+      const rows = () => rowsOf(window)
+      for (const size of ["standard", "larger"]) {
+        if (size === "larger") {
+          await window.getByRole("button", { name: "Console options" }).click()
+          await window.getByRole("button", { name: "Larger terminal text" }).click()
+        }
+        for (const [width, height] of SIZES) {
+          await resize(app, window, width, height)
+          await test.step(`${size} text at ${width}`, async () => {
+            await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
+            // The narrowest window has no room for a whole title of many lines. The line starts at its last one.
+            await expect.poll(boxes).toEqual({ below: true, above: true, scrolls: false, result: size === "standard" || width > 390, end: true })
+            await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
+            await expectWholeQuestion(panel, ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."])
+            await expectLine(app, window, site, TITLE, "main")
+            await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
+            await site.screenshot({ path: `artifacts/screens/together-${size}-${width}-site.png` })
+          })
+        }
+        // Nothing else has room beside the question in the lowest windows, and everything comes back with the room.
+        for (const [width, height] of [[1000, 560], [390, 480]] as const) {
+          await resize(app, window, width, height)
+          await expect.poll(async () => (await boxes()).scrolls).toBe(false)
+          for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
+          await window.screenshot({ path: `artifacts/screens/together-lowest-${size}-${width}.png` })
+        }
+      }
+      await resize(app, window, 1440, 900)
+      await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
+      await expectLine(app, window, site, TITLE, "main")
 
-  // Another change is saved while the member still reads the question, which stays where it is.
-  const before = await panel.boundingBox()
-  await ask("mentat_add_entry", { projectId: PROJECT, title: "Agencies" })
-  await expectLine(app, window, site, "Agencies", "main")
-  expect(await panel.boundingBox()).toEqual(before)
-  await expectWholeQuestion(panel, ["CS-02", "This can’t be undone."])
-  await expect(panel.getByRole("button", { name: "Delete", exact: true })).toBeEnabled()
-  await panel.getByRole("button", { name: "Delete", exact: true }).click()
-  expect(dataOf(await waiting)).toMatchObject({ outcome: "answered", answer: { state: "deleted" } })
-  await panel.getByRole("button", { name: "Close" }).click()
-  await expect(panel).toHaveCount(0)
-  await expect(list.getByRole("listitem")).toHaveCount(5)
-  await expect.poll(() => path(window)).toMatch(/^M/)
-  await expectLine(app, window, site, "Agencies", "main")
-})
+      // Another change is saved while the member still reads the question, which stays where it is.
+      const before = await panel.boundingBox()
+      await ask("mentat_add_entry", { projectId: PROJECT, title: "Agencies" })
+      await expectLine(app, window, site, "Agencies", "main")
+      expect(await panel.boundingBox()).toEqual(before)
+      await expectWholeQuestion(panel, ["CS-02", "This can’t be undone."])
+      await expect(panel.getByRole("button", { name: "Delete", exact: true })).toBeEnabled()
+      await panel.getByRole("button", { name: "Delete", exact: true }).click()
+      expect(dataOf(await waiting)).toMatchObject({ outcome: "answered", answer: { state: "deleted" } })
+      await panel.getByRole("button", { name: "Close" }).click()
+      await expect(panel).toHaveCount(0)
+      await expect(list.getByRole("listitem")).toHaveCount(5)
+      await expect.poll(() => path(window)).toMatch(/^M/)
+      await expectLine(app, window, site, "Agencies", "main")
+    })
+  })
+}
 
 test("#19 #25 #31 #37 an update, a waiting delete, a stopped change, the list of changes and the agent picker share the window at every size", async ({ computer, products, start }) => {
   const { mentat } = products

@@ -202,11 +202,19 @@ nav [aria-current] svg{color:var(--accent)}
 /* The terminal, a result and the question at its full size don't fit together here. Without the lock, smaller letters
    show as much of a long title in two lines as in three. */
 @container console (max-height:37.5em){
+  .receipts:has(+.approval){margin-top:8px}
   .approval{padding:.8em}
   .question>svg{display:none}
   .question h1{font-size:1.1em;-webkit-line-clamp:2}
   .approval .choices{margin-top:.8em}
   .approval .choices button{min-height:2.5em}
+}
+/* Larger letters in a low window, such as a maximised one on a small laptop. */
+@container console (max-height:32.5em){
+  .receipts:has(+.approval){padding-bottom:3px}
+  .approval{margin-top:.5em;padding:.6em .8em}
+  .approval .choices{margin-top:.6em}
+  .approval .choices button{min-height:2.2em}
 }
 @media(max-width:940px){
   :root{--left:43vw;--terminal:.84rem}
