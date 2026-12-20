@@ -5,8 +5,6 @@ import { mentat } from "./mentat/descriptor.ts"
 
 export type { AgentAccess, ProductProject } from "./access.ts"
 export { checkAgentAccess } from "./check.ts"
-export { commitDeletion, concludeDeletion, reviewDeletion, type Commit } from "./commit.ts"
-export { deletionIn, type DeletableRecord, type DeletionTarget } from "./deletion.ts"
 export { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "./descriptor.ts"
 export { recordPage, type ChosenService, type FullAddress, type ProductRecord, type RecordFocus, type SavedRecord } from "./focus.ts"
 export { isOrdinaryChange, isSigningIn, maySend, mayUseTool, type AgentActions, type SiteRequest } from "./agent-actions.ts"

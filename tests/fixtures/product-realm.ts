@@ -73,7 +73,7 @@ const described = (name: string, fields: readonly string[], annotations?: object
   inputSchema: {
     type: "object",
     ...(fields.length > 0 && {
-      properties: { request: { type: "object", properties: Object.fromEntries(fields.map(field => [field, { type: "string" }])) } },
+      properties: { request: { type: "object", properties: Object.fromEntries(fields.map(field => [field, { type: field === "canvasVersion" ? "integer" : "string" }])) } },
       required: ["request"],
     }),
   },
@@ -101,15 +101,12 @@ export class ProductRealm {
   brokenTool: string | undefined
   /** Name of a tool that runs, while its answer gets lost on the way. */
   lost: string | undefined
-  /** Name of a tool whose request gets lost on the way, so it never runs. */
-  dropped: string | undefined
   /** Every record of the product. An agent's change adds its own. */
   readonly records: ProductRecords
   /** False for an account that isn't allowed to delete. */
   mayDelete = true
-  /** Who gave the agent its access, and who is signed in on the site. */
+  /** Who gave the agent its access. */
   account = MEMBER_ID
-  siteAccount = MEMBER_ID
   /** Body of every page under /dashboard that isn't a record's own. */
   page = "<h1>Product page</h1>"
   /** Requests whose address matches get an error with a page of its own. */
@@ -159,7 +156,7 @@ export class ProductRealm {
     if (address === agentAccess?.endpoint) return this.#mcp(method, address, body)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
-    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.siteAccount, "site-token") })
+    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(MEMBER_ID, "site-token") })
     if (address === membership) return this.#membership()
     if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url, body)
@@ -280,9 +277,8 @@ export class ProductRealm {
       ...mentat
         ? [described("update_entry", [project, "entryId", "title"], CHANGES), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
         : [described("update_work_item", ["referenceCode", "title"], CHANGES), described("add_comment", ["referenceCode", "bodyMarkdown"], CHANGES), described("close_sprint", [project], CHANGES)],
-      // The run and the change set of an approved delete belong to Workbench alone, and no agent gets their tools.
       ...(mentat ? ["start_run", "end_run"] : ["start_change_set", "complete_change_set"]).map(name => described(name, [project], CHANGES)),
-      ...this.mayDelete ? [described(mentat ? "delete_entry" : "delete_work_item", ["everything the product takes"], { readOnlyHint: false, destructiveHint: true })] : [],
+      ...this.mayDelete ? [described(mentat ? "delete_entry" : "delete_work_item", mentat ? [project, "entryId", "canvasVersion"] : ["referenceCode"], { readOnlyHint: false, destructiveHint: true })] : [],
       described("purge", [project]),
       described("get_access_token", [], READS),
     ]
@@ -353,7 +349,6 @@ export class ProductRealm {
       return content({ name: "Product", endpoint: "/mcp", tools: this.agent === "noPermission" ? [] : ["server_info", "list_projects", "list_portfolios", "list_routines"] })
     }
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
-    if (tool !== undefined && tool === this.dropped) return { status: 502 }
     const record = tool === undefined ? undefined : this.records.use(tool, message.params?.arguments?.request ?? {})
     if (record) return tool === this.lost ? { status: 502 } : content(record.value, record.isError)
     if (tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {

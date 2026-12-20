@@ -30,7 +30,7 @@ Claude Code or Codex runs on the left. Mentat, Fuseki and Benevox appear on the 
 
 - Cover the desktop, guided setup, interactive navigation and automatic routines in the MVP. Frame comments come later.
 - Reuse the member’s own installations, subscriptions and accounts. Verify agent, product sign-in and agent access separately. Setup is optional and cannot authorize spending or start jobs.
-- Ask before deleting or publishing. Keep interactive page tools out of background jobs.
+- Leave questions about changes and deletes to the agent’s own permissions. Agents can’t publish. Keep interactive page tools out of background jobs.
 - Preserve chat, plugin schedules and explicit device assignments. Show readiness, location, missed work and recovery. Each scheduled occurrence starts once.
 - Keep scanner operation with Mentat platform administrators. Chat remains the default. Members can read published findings.
 - Packaging, consent and integration contracts are in the [delivery plan](.docs/product/delivery-plan.md).

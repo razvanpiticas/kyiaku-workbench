@@ -2,8 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { Profile, Result } from "@workbench/contracts"
-import { requestGrant, type DeletionTarget, type ToolAnswer } from "@workbench/products"
+import type { Profile } from "@workbench/contracts"
+import { requestGrant } from "@workbench/products"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { Compare } from "../../apps/desktop/src/application/compare.ts"
@@ -22,17 +22,15 @@ let grants: LiveGrants
 let source: GrantedSource
 const used = vi.fn<(account: string) => void>()
 const failed = vi.fn()
-const remove = vi.fn<(target: DeletionTarget) => Promise<Result<ToolAnswer>>>()
 
 beforeEach(async () => {
   used.mockReset()
   failed.mockReset()
-  remove.mockReset()
   folder = await mkdtemp(join(tmpdir(), "workbench-source-"))
   realm = new ProductRealm("fuseki")
   realm.projects = [{ id: "KWB", name: "Workbench", records: ["First launch setup"] }]
   grants = new LiveGrants(new GrantStore(folder, openVault, failed))
-  source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
+  source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed })
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
 
@@ -69,7 +67,7 @@ test("access behind a locked keyring isn't called denied, and works again once t
   await connect()
   const started = (vault: typeof openVault) => {
     grants = new LiveGrants(new GrantStore(folder, vault, failed))
-    source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
+    source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed })
   }
   started(lockedVault)
   const before = realm.calls.length
@@ -131,7 +129,7 @@ test("a renewal that nobody waits for any more is still kept, and Workbench can 
     return response
   }
   const leaving = new AbortController()
-  const ending = new GrantedSource({ product: product(), profile, grants, fetch: slow, version: "1", used, failed, remove })
+  const ending = new GrantedSource({ product: product(), profile, grants, fetch: slow, version: "1", used, failed })
   const lost = ending.projects(leaving.signal)
   await asked.promise
   leaving.abort()
@@ -145,7 +143,7 @@ test("a renewal that nobody waits for any more is still kept, and Workbench can 
   expect(await read()).toMatchObject({ ok: true })
   // A start of Workbench knows no more than what was saved.
   grants = new LiveGrants(new GrantStore(folder, openVault, failed))
-  source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
+  source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed })
   expect(await read()).toMatchObject({ ok: true })
 })
 
@@ -158,22 +156,23 @@ test("a tool that isn't on the list is refused by name, with who has to do it in
   expect(realm.calls.flatMap(({ tool }) => tool ?? [])).toEqual([])
 })
 
-test("a delete is never sent. It goes to the member with exactly its own target", async () => {
+test("a delete goes to the product as it was asked, and only where the account may delete", async () => {
   await connect()
-  remove.mockResolvedValue({ ok: true, value: { refused: true, answer: "declined" } })
-  const ask = (request: object) => source.call("delete_work_item", request as Record<string, unknown>, signal)
-  expect(await ask({ request: { referenceCode: "KWB-5" } })).toEqual({ ok: true, value: { refused: true, answer: "declined" } })
-  expect(remove).toHaveBeenCalledExactlyOnceWith({ project: "KWB", record: "KWB-5" }, signal)
-  // Nothing that only looks like the request is cut down to it.
-  for (const wrong of [{}, { referenceCode: "KWB-5" }, { request: { referenceCode: "KWB-5/../KWB-6" } }, { request: { referenceCode: "KWB-5", changeSetId: "1" } }, { request: { referenceCode: "KWB-5" }, approved: true }]) {
-    expect(await ask(wrong)).toMatchObject({ ok: false, error: { code: "invalid" } })
-  }
-  expect(remove).toHaveBeenCalledOnce()
-  expect(realm.calls.flatMap(({ tool }) => tool ?? [])).toEqual([])
+  for (const code of ["KWB-5", "KWB-6"]) realm.records.set(code, { title: code })
+  const remove = (referenceCode: string) => source.call("delete_work_item", { request: { referenceCode } }, signal)
+  const deleted = await remove("KWB-5")
+  expect(deleted).toMatchObject({ ok: true, value: { refused: false } })
+  // There is no record left to show.
+  expect(deleted).not.toHaveProperty("value.saved")
+  expect(await remove("KWB-5")).toMatchObject({ ok: true, value: { refused: true, answer: { code: "NOT_FOUND" } } })
+  realm.lost = "delete_work_item"
+  expect(await remove("KWB-6")).toMatchObject({ error: { code: "uncertain", reason: "Fuseki didn't confirm the change. Read the record before trying again." } })
+  expect(realm.calls.filter(({ tool }) => tool === "delete_work_item")).toHaveLength(3)
+  expect(failed).not.toHaveBeenCalled()
   // An account that may not delete has no such tool.
   realm.mayDelete = false
   source.forget()
-  expect(await ask({ request: { referenceCode: "KWB-5" } })).toMatchObject({ error: { code: "unsupported" } })
+  expect(await remove("KWB-6")).toMatchObject({ error: { code: "unsupported" } })
 })
 
 test("a change whose answer got lost is reported as unknown, and a read as a lost connection", async () => {
@@ -203,7 +202,7 @@ test("the project comes from the record's code or the field, and only from what 
 
 test("a Mentat tool that takes a project and doesn't keep to it names none", async () => {
   realm = new ProductRealm("mentat")
-  const mentat = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
+  const mentat = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed })
   const request = { request: { projectId: "1", recordId: "2", runId: "3", documentId: "4" } }
   expect(mentat.projectOf("list_work_items", request)).toBe("1")
   // It reads any record's history.

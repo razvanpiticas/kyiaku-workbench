@@ -433,7 +433,6 @@ test("Codex gets its session's tools on the command line, and the product server
     `mcp_servers.workbench.args=['''--session''','''${ADDRESS.replaceAll("\\", "/")}''']`,
     "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
     "shell_environment_policy.set.WORKBENCH_SESSION=''''''",
-    "mcp_servers.workbench.tool_timeout_sec=720",
   ].flatMap(setting => ["-c", setting])])
   expect(await readdir(join(computer.home, ".codex"))).toEqual([])
 })

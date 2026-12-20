@@ -173,9 +173,9 @@ for (const { product, refused, ordinary } of [
       "Open charter": `PATCH ${MENTAT}/projects/1/charter-documents/2`, "Open instructions": `PATCH ${MENTAT}/portfolios/1/agents/2/documents/3`,
       "Start routine": `POST ${MENTAT}/projects/1/routines/2/enable`, "Save goal": `PUT ${MENTAT}/projects/1/goals/2`, "Decide": `POST ${MENTAT}/projects/1/hypotheses/5/decision`,
       "Pause run": `POST ${MENTAT}/projects/1/runs/2/pause`, "Invite": "POST gateway.mentat.business/tenancy/invitations",
-      "Approve comment": "POST gateway.kyiaku.com/articles/api/v1/comments/1/approve", "Something new": `POST ${MENTAT}/projects/1/added-later`,
+      "Approve comment": "POST gateway.kyiaku.com/articles/api/v1/comments/1/approve", "Delete project": `DELETE ${MENTAT}/projects/1`, "Something new": `POST ${MENTAT}/projects/1/added-later`,
     },
-    ordinary: { "Add entry": `POST ${MENTAT}/projects/1/entries`, "Save entry": `PATCH ${MENTAT}/projects/1/entries/2`, "Keep place": `PUT ${MENTAT}/me/selection` },
+    ordinary: { "Add entry": `POST ${MENTAT}/projects/1/entries`, "Save entry": `PATCH ${MENTAT}/projects/1/entries/2`, "Delete entry": `DELETE ${MENTAT}/projects/1/entries/2`, "Keep place": `PUT ${MENTAT}/me/selection` },
   },
   {
     product: "fuseki",
@@ -185,7 +185,7 @@ for (const { product, refused, ordinary } of [
     },
     ordinary: {
       "Add item": `POST ${FUSEKI}/projects/KWB/work-items`, "Save item": `PATCH ${FUSEKI}/work-items/KWB-5`, "Comment": `POST ${FUSEKI}/work-items/KWB-5/comments`,
-      "Next column": `POST ${FUSEKI}/work-items/KWB-5/transition`, "Move up": `PATCH ${FUSEKI}/work-items/KWB-5/rank`, "Renew": "POST fuseki.dev/api/auth/session",
+      "Next column": `POST ${FUSEKI}/work-items/KWB-5/transition`, "Move up": `PATCH ${FUSEKI}/work-items/KWB-5/rank`, "Delete item": `DELETE ${FUSEKI}/work-items/KWB-5`, "Renew": "POST fuseki.dev/api/auth/session",
     },
   },
 ] as const) {
@@ -318,7 +318,7 @@ test("#23 the message about a stopped change goes when the member moves on, save
   const item = "https://gateway.fuseki.dev/projectmanagement/work-items/KWB-5"
   const { app, window, site, ask, handleOf } = await openVideos(computer, products, start, AGENTS[0], { product: "fuseki", page: `<h1>Work item</h1>
     <button>Harmless</button>
-    <button id="delete" onclick="fetch('${item}', { method: 'DELETE' }).catch(() => {})">Delete</button>
+    <button id="unlink" onclick="fetch('${item}/links/1', { method: 'DELETE' }).catch(() => {})">Remove link</button>
     <button id="next" onclick="history.pushState({}, '', '/dashboard/items/KWB-6')">Next</button>
     <button id="filter" onclick="history.replaceState({}, '', '?filter=mine')">Filter</button>
     <button id="save" onclick="fetch('${item}', { method: 'PATCH' }).catch(() => {})">Save</button>` })
@@ -326,7 +326,7 @@ test("#23 the message about a stopped change goes when the member moves on, save
   await stopClock(app)
   const stopped = async () => {
     await ask("click", await handleOf("button \"Harmless\""))
-    await memberClicks(app, site, "delete")
+    await memberClicks(app, site, "unlink")
     await expect(notice).toBeVisible()
   }
   const changes = () => products.fuseki.calls.filter(({ method }) => method === "DELETE" || method === "PATCH").map(({ method }) => method)

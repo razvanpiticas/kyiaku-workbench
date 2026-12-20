@@ -19,7 +19,7 @@ The KWB descriptions incorporate the product owner’s revised MVP boundary and 
 | --- | --- | --- |
 | 1. Desktop workspace and agents | Launch a real shell, choose Claude Code or Codex and reopen only the product tabs the member can access. Repeat after restart and loss of membership. | KYI-14 §1–2, KYI-15 §6 |
 | 2. Guided installation and tool management | Start on a clean computer, verify one agent, defer optional tools, repair a blocked install and enable the helper without transferring a schedule. Repeat on a configured computer and preserve working profiles. | KYI-14 §6–7, KYI-15 §1–5, §7–8 |
-| 3. Interactive page navigation | After changing the beachhead Customer Segment, show the exact saved row. Check both agents, destructive action approval and denial of tab control to unrelated sessions and the helper. | KYI-14 §3–4, KYI-15 §6, §8 |
+| 3. Interactive page navigation | After changing the beachhead Customer Segment, show the exact saved row. Check both agents, deletes and denial of tab control to unrelated sessions and the helper. | KYI-14 §3–4, KYI-15 §6, §8 |
 | 4. Routine execution and device management | Move a routine between plugin and desktop, compete for the same occurrence, reconnect after sleep and follow the report. Separately verify scanner authority, stop and recovery. | KYI-14 §7–10, KYI-17 §1–10 |
 | 5. Benevox frame comments | When the editor is available, deliver a pinned element, frame and message to the intended agent through a supported channel or text fallback. | KYI-14 §5, KYI-16 goal |
 
@@ -66,7 +66,7 @@ Check last30days for the selected profile, including runtime and existing copies
 ### Show a saved change
 
 1. A member launches Claude Code or Codex inside Workbench. Only that interactive session gets the local page tools.
-2. The product applies the write under its own permissions. The interactive agent needs approval before deletion or publication.
+2. The product applies the write under its own permissions. The interactive agent’s own permission questions cover deletion. It can’t publish.
 3. The agent calls `show(webUrl)` with a focus address. Workbench selects the product tab, opens the page, finds the stable `data-entity` identity, scrolls and outlines the record.
 4. The member checks the saved row in the product. Repeat for Mentat segments, Fuseki items and Benevox content.
 
@@ -96,7 +96,7 @@ These are the original criteria, preserved in source order. Use the live KWB ite
 
 1. A member installs the app on Windows, macOS or Linux with no security warning, and it updates itself.
 2. After one sign-in per product, the member sees a tab for each product they belong to, and stays signed in after a restart.
-3. A Claude Code or Codex session started in the app reads the product page on screen, navigates, clicks and types in it, and asks before deleting or publishing.
+3. A Claude Code or Codex session started in the app reads the product page on screen, navigates, clicks and types in it. Its own permission questions cover changes and deletes.
 4. After an agent run changes a Mentat row, such as the beachhead Customer Segment, the Mentat tab opens it, scrolls to it and outlines it, without the member clicking.
 5. In Benevox's video editor, a member pins a message to an element on a frame, and the agent session gets the message, the element and the frame.
 6. On a clean machine the member can install and verify Claude Code or Codex from the app. Existing installations are reused. Optional last30days and Treg setup can be completed, skipped or repaired independently.
@@ -112,7 +112,7 @@ These are the original criteria, preserved in source order. Use the live KWB ite
 3. A member can continue with one connected agent and skip every optional tool, or choose **Set up later** and return without losing progress. Enabling background support opens the routine picker with no newly selected routines and starts no work.
 4. With one or both agents present, setup detects them, respects the chosen profile and leaves working configuration and unrelated tools intact. Skipping setup and returning later works. A cancelled, blocked or failed installation reports the cause and supports recovery.
 5. A member can install and verify last30days for the selected agent, connect and verify Treg through MCP without installing its CLI, and skip or disconnect either tool. Repeating setup creates no duplicates, incurs no paid calls and grants no automatic spending authority.
-6. After a restart, each signed-in product shows only the tabs and actions available to that member. Both interactive agents can inspect and navigate a page, click, type and call `show(webUrl)` to highlight a changed Mentat row. Delete and publish wait for approval.
+6. After a restart, each signed-in product shows only the tabs and actions available to that member. Both interactive agents can inspect and navigate a page, click, type and call `show(webUrl)` to highlight a changed Mentat row. Deletes follow the agent’s own permission questions. Nothing can be published.
 7. The same installer supplies the helper on all three platforms. Opt-in, login startup, closing the window, stopping the helper, restarting, upgrading and uninstalling give the expected visible status. Installation alone never takes over a schedule or starts an agent job.
 8. The helper cannot drive interactive product tabs. Removing the app cleans up its own startup registration and leaves independent agent installations, credentials and plugin schedules intact.
 

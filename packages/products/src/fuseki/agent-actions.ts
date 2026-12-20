@@ -1,5 +1,4 @@
 import type { AgentActions } from "../agent-actions.ts"
-import { fusekiDeletion } from "./deletion.ts"
 
 const SERVICE = "gateway.fuseki.dev/projectmanagement"
 
@@ -20,8 +19,8 @@ export const fusekiActions: AgentActions = {
     // An item moves to another column of its board, or to another place in the order.
     { tool: "transition_work_item", requests: [`POST ${SERVICE}/work-items/*/transition`] },
     { tool: "move_work_item", requests: [`PATCH ${SERVICE}/work-items/*/rank`] },
+    { tool: "delete_work_item", requests: [`DELETE ${SERVICE}/work-items/*`], deletes: true },
   ],
   // Renews the member's session.
   background: ["POST fuseki.dev/api/auth/session"],
-  deletion: fusekiDeletion,
 }

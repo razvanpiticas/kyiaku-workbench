@@ -53,14 +53,14 @@ test.each([
 const saved = (id: string, tool: string, request: object, answer: unknown): SavedRecord | undefined =>
   product(id).focus.saved?.({ tool, request: request as Record<string, unknown>, answer })
 
-test("every change an agent may make has a name in the console", () => {
+test("every change that leaves a record has a name in the console", () => {
   for (const { id, agentActions } of PRODUCTS) {
-    for (const { tool } of agentActions.changes) {
+    for (const { tool, deletes } of agentActions.changes) {
       const answer = {
         mentat: { id: ENTRY, title: "Same title", webUrl: `${SEGMENT}?project=${PROJECT}` },
         fuseki: tool === "add_comment" ? { commentId: ENTRY } : { body: { referenceCode: "KWB-7", title: "Same title" }, version: 7 },
       }[id]
-      expect([tool, saved(id, tool, { referenceCode: "KWB-7" }, answer)?.verb]).toEqual([tool, expect.any(String)])
+      expect([tool, saved(id, tool, { referenceCode: "KWB-7" }, answer)?.verb]).toEqual([tool, deletes ? undefined : expect.any(String)])
     }
   }
 })

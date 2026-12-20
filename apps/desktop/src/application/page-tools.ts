@@ -31,13 +31,6 @@ export type PictureProblem = "secret" | "unknown" | "tooLarge"
 /** Why a control couldn't be used. */
 export type ControlProblem = "stale" | "hidden" | "disabled" | "unsupported"
 
-/** A request of the site that only the member may cause. */
-export interface Stopped {
-  readonly request: string
-  /** Set for a delete that the member can approve. Says what came of asking. */
-  readonly outcome?: Promise<string>
-}
-
 /** The page of one product, as the host can use it. */
 export interface PageDriver {
   /** Names the document and its place in the site. Nothing comes back for a page that isn't the product's own content. */
@@ -49,8 +42,8 @@ export interface PageDriver {
   click(reading: number, index: number, signal: AbortSignal): Promise<ControlProblem | "done">
   type(reading: number, index: number, text: string, signal: AbortSignal): Promise<ControlProblem | "done">
   scroll(deltaY: number, signal: AbortSignal): Promise<void>
-  /** The request of the site that was stopped since the last question, because only the member may cause it. */
-  takeStopped(): Stopped | undefined
+  /** The request of the site that was stopped since somebody asked, because only the member may cause it. Names nothing it carried. */
+  takeStopped(): string | undefined
 }
 
 export interface PageDrivers {
@@ -210,7 +203,7 @@ export class PageTools {
       await pause(REACTION_MS, limit)
       await this.#deps.realms.settled(product.id, limit)
       const stopped = driver.takeStopped()
-      if (stopped) return refusal("denied", await explain(stopped, limit), "review")
+      if (stopped) return refusal("denied", explain(stopped), "review")
       if (this.#deps.realms.takeStayed(product.id)) return { ok: false, error: UNSAVED_CHANGES }
       const after = await this.#look(limit)
       if (after.ok || after.error.code !== "denied") return after
@@ -232,7 +225,7 @@ export class PageTools {
     const now = await this.#open(limit)
     if (!now.ok) return now
     if (now.value.product.id !== product.id || now.value.document !== document) return { ok: false, error: PROBLEM.stale }
-    return { ok: true, value: { product: product.label, ...view, ...(stopped && { stopped: await explain(stopped, limit) }), ...collected.value } }
+    return { ok: true, value: { product: product.label, ...view, ...(stopped && { stopped: explain(stopped) }), ...collected.value } }
   }
 
   /** The page the member sees at this moment. */
@@ -273,13 +266,7 @@ export class PageTools {
   }
 }
 
-function explain({ request, outcome }: Stopped, limit: AbortSignal): Promise<string> | string {
-  if (outcome) {
-    // The question stays open when the agent stops waiting for what came of asking.
-    return Promise.race([outcome, new Promise<never>((_resolve, reject) => {
-      limit.addEventListener("abort", () => reject(limit.reason), { once: true })
-    })])
-  }
+function explain(request: string): string {
   return `Workbench stopped this request of the site: ${request}. The member has to do that. An agent can't.`
 }
 

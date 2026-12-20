@@ -17,7 +17,7 @@ import { endPrograms, install, openInstalled, removeSilently } from "./windows.t
 
 const windows = process.platform === "win32"
 const PROJECT = "11111111-1111-4111-8111-111111111111"
-const [SEGMENT, OLD] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
+const SEGMENT = "22222222-2222-4222-8222-222222222222"
 const shot = (name: string) => `artifacts/screens/${windows ? "win" : "linux"}-restart-${name}.png`
 
 test.skip(process.platform === "darwin", "Needs a Mac")
@@ -36,7 +36,6 @@ test.beforeEach(async () => {
   mentat = new ProductRealm("mentat")
   mentat.member = "member"
   mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
-  mentat.records.set(OLD, { title: "Old", code: "CS-02", revision: 12 })
   mentat.records.set(SEGMENT, { title: "Solo developers" })
   host.products = [mentat]
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
@@ -57,7 +56,7 @@ test.afterEach(async () => {
   if (failures.length > 0) throw new AggregateError(failures, "Cleaning up failed")
 })
 
-test("#31 #37 a restart for an update names a waiting delete and an agent's start, deletes nothing, and the new version can ask again", async () => {
+test("#37 a restart for an update names the session, its changes and an agent's start, and the agent keeps its access in the new version", async () => {
   await connectMentat()
   host.publish("0.2.0")
   const first = await openWorkbench()
@@ -65,12 +64,8 @@ test("#31 #37 a restart for an update names a waiting delete and an agent's star
   await first.window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(first.window, "Claude Code terminal")).toContainText("> ")
   const ask = (tool: string, request: object) => computer.ask("claude", tool, { request })
-  const remove = () => ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLD, canvasVersion: 12 })
-  expect((await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title: "Solo" })).isError).toBeFalsy()
-  // The restart ends the agent, so nobody hears an answer to this one.
-  void remove().catch(() => undefined)
-  const question = first.window.locator(".approval")
-  await expect(question.getByRole("heading")).toHaveText("Delete “Old”?")
+  const rename = (title: string) => ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title })
+  expect((await rename("Solo")).isError).toBeFalsy()
   await expect(notice(first.window)).toContainText("0.2.0 is ready", { timeout: 120_000 })
 
   const restart = notice(first.window).getByRole("button", { name: "Restart" })
@@ -78,16 +73,14 @@ test("#31 #37 a restart for an update names a waiting delete and an agent's star
   await restart.click()
   await expect(effects).toContainText("Restarting ends the Claude Code session")
   await expect(effects).toContainText("The console’s list of one change goes away. The change stays saved.")
-  await expect(effects).toContainText("The question about deleting CS-02 goes away, and nothing is deleted.")
-  await first.window.screenshot({ path: shot("names-delete") })
+  await first.window.screenshot({ path: shot("names-session") })
   await effects.getByRole("button", { name: "Not now" }).click()
-  await expect(question.getByRole("heading")).toHaveText("Delete “Old”?")
+  await expect(effects).toHaveCount(0)
 
   // Another agent that is still checked would take the session's place.
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
   await first.window.getByRole("button", { name: "Choose agent" }).click()
   await first.window.getByRole("button", { name: "Codex", exact: true }).click()
-  // The waiting question has the status line's words, so only Cancel tells about the start.
   await expect(first.window.locator(".status").getByRole("button", { name: "Cancel" })).toBeVisible()
   await restart.click()
   await expect(effects).toContainText("The start of Codex is cancelled.")
@@ -98,24 +91,13 @@ test("#31 #37 a restart for an update names a waiting delete and an agent's star
   const second = await connectTo("Claude Code isn’t running", first.port)
   open.push(second)
   await inUse(versionsOf(computer), "0.2.0")
-  await expect(second.window.locator(".approval")).toHaveCount(0)
   await expect(second.window.getByRole("list", { name: "Changes" })).toHaveCount(0)
-  expect(deletes()).toBe(0)
-  expect(mentat.records.get(OLD)).toBeDefined()
   expect(mentat.records.get(SEGMENT)?.title).toBe("Solo")
 
-  // Nothing was approved by the restart. The same wish needs an answer of its own, with the access from before.
   await second.window.getByRole("button", { name: "Start session" }).click()
   await expect(screen(second.window, "Claude Code terminal")).toContainText("> ")
-  const again = remove()
-  const asked = second.window.locator(".approval")
-  await expect(asked.getByRole("heading")).toHaveText("Delete “Old”?")
-  await second.window.screenshot({ path: shot("asks-again") })
-  expect(deletes()).toBe(0)
-  await asked.getByRole("button", { name: "Delete", exact: true }).click()
-  expect((await again).isError).toBeFalsy()
-  await expect(asked.getByRole("heading")).toHaveText("Deleted")
-  expect([deletes(), mentat.records.get(OLD)]).toEqual([1, undefined])
+  expect((await rename("Solo again")).isError).toBeFalsy()
+  expect(mentat.records.get(SEGMENT)?.title).toBe("Solo again")
   await second.leave()
 
   await expectNoProductOnTrial()
@@ -156,8 +138,6 @@ async function expectNoProductOnTrial(): Promise<void> {
 
 /** Chromium fetches the dictionary for the spell checker of a product site from Google by itself. Everything else is a request of Workbench or a site. */
 const reached = () => host.asked.filter(({ address }) => !address.startsWith("https://redirector.gvt1.com/edgedl/chrome/dict/"))
-
-const deletes = () => mentat.calls.filter(({ tool }) => tool === "delete_entry").length
 
 /** Gives Claude Code its access to Mentat. Nothing may open in the browser of whoever runs the tests, so the page's address is only written down. */
 async function connectMentat(): Promise<void> {

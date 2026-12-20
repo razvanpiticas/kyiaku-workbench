@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
+import type { Page } from "@playwright/test"
+
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "../e2e/agent-session.ts"
 import type { Computer, ToolReply } from "../fixtures/computer.ts"
 import { expect, screen, siteOf, test } from "../e2e/workbench.ts"
@@ -12,7 +14,7 @@ import { expect, screen, siteOf, test } from "../e2e/workbench.ts"
 /** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
 const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
 const PROJECT = "11111111-1111-4111-8111-111111111111"
-const ENTRY = "22222222-2222-4222-8222-222222222222"
+const [ENTRY, OTHER] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
 
 /** The process that links the running session to the window. Every start of the agent brings a new one. */
 async function linkOf(computer: Computer): Promise<string> {
@@ -50,26 +52,61 @@ test("#10 the real Claude Code doesn't update itself with the settings of its se
   expect(stdout).toContain("Auto-updates: disabled (set by env: DISABLE_AUTOUPDATER)")
 })
 
-test("#11 the real Claude Code keeps its tools when it starts itself again for another renderer", async ({ computer, products, start }) => {
-  const real = REAL.claude
-  test.skip(real === undefined, "Name a copy in WORKBENCH_REAL_CLAUDE")
-  const [claude] = AGENTS
+/** Answers the questions of the first start in the test's own profile, so that a message is the next thing to type. */
+async function settleClaude(computer: Computer, settings: object): Promise<void> {
   const profile = join(computer.home, ".claude")
   await writeFile(join(profile, ".claude.json"), JSON.stringify({
     hasCompletedOnboarding: true, projects: { [join(computer.data, "workspace").replaceAll("\\", "/")]: { hasTrustDialogAccepted: true } },
   }))
-  await writeFile(join(profile, "settings.json"), JSON.stringify({ permissions: { allow: ["mcp__workbench"] } }))
-  await computer.install("claude", { version: claude.version, signedIn: true, interactive: true, ...(real !== undefined && { real }) })
-  const { app, window } = await start()
-  await window.getByRole("button", { name: "Continue" }).click()
+  await writeFile(join(profile, "settings.json"), JSON.stringify(settings))
+}
+
+/** Sends one message to the real Claude Code in the terminal, once it shows all of it. */
+async function typeTo(window: Page, text: string): Promise<void> {
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  await window.keyboard.type(text, { delay: 30 })
+  await expect(screen(window, "Claude Code terminal")).toContainText(text)
+  await window.keyboard.press("Enter")
+}
+
+test("#22 the real Claude Code asks the member in its terminal before it deletes, unless its own settings say otherwise", async ({ computer, products, start }) => {
+  const real = REAL.claude
+  test.skip(real === undefined, "Name a copy in WORKBENCH_REAL_CLAUDE")
+  const { mentat } = products
+  mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
+  for (const entry of [ENTRY, OTHER]) mentat.records.set(entry, { title: "KWB-5 test entry", revision: 3 })
+  // Its auto mode, which is the default of this version, lets the model decide about each call instead of the member.
+  await settleClaude(computer, { permissions: { defaultMode: "default" } })
+  const { window } = await connectAgent({ computer, products, start }, AGENTS[0], ["mentat"], { interactive: true, ...(real !== undefined && { real }) })
+  const terminal = screen(window, "Claude Code terminal")
+  // The tools connect a moment after the prompt is there.
+  await window.waitForTimeout(5000)
+  for (const [key, entry, left] of [["Enter", ENTRY, 1], ["Escape", OTHER, 1]] as const) {
+    const before = mentat.records.all.length
+    const answer = computer.ask("claude", "mentat_delete_entry", { request: { projectId: PROJECT, entryId: entry, canvasVersion: 3 } })
+    void answer.catch(() => undefined)
+    await typeTo(window, `Delete it, ${key}`)
+    await expect(terminal).toContainText("Mentat Delete Entry")
+    await expect(terminal).toContainText("Do you want to proceed?")
+    await expect(terminal).toContainText("❯ 1. Yes")
+    await window.screenshot({ path: `artifacts/screens/real-claude-asks-${key.toLowerCase()}.png` })
+    expect(mentat.records.all).toHaveLength(before)
+    await window.keyboard.press(key)
+    await expect(terminal).not.toContainText("Do you want to proceed?")
+    await expect.poll(() => mentat.records.all.length).toBe(left)
+    expect(mentat.records.get(OTHER)).toBeDefined()
+  }
+})
+
+test("#11 the real Claude Code keeps its tools when it starts itself again for another renderer", async ({ computer, products, start }) => {
+  const real = REAL.claude
+  test.skip(real === undefined, "Name a copy in WORKBENCH_REAL_CLAUDE")
+  const [claude] = AGENTS
+  await settleClaude(computer, { permissions: { allow: ["mcp__workbench"] } })
+  const { app, window } = await connectAgent({ computer, products, start }, claude, [], { interactive: true, ...(real !== undefined && { real }) })
   await openSite(products, app, window, "mentat")
   const terminal = screen(window, "Claude Code terminal")
-  const type = async (text: string) => {
-    await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
-    await window.keyboard.type(text, { delay: 30 })
-    await expect(terminal).toContainText(text)
-    await window.keyboard.press("Enter")
-  }
+  const type = (text: string) => typeTo(window, text)
   const use = async () => {
     let answer: ToolReply | undefined
     const asked = computer.ask("claude", "current_view").then(reply => { answer = reply })
@@ -81,7 +118,6 @@ test("#11 the real Claude Code keeps its tools when it starts itself again for a
     if (!answer) throw new Error("The tool was never used")
     return dataOf(answer)
   }
-  await expect(terminal).toContainText("❯")
   expect(await use()).toMatchObject({ product: "Mentat" })
   for (const renderer of ["classic", "fullscreen"]) {
     const before = await linkOf(computer)
@@ -138,7 +174,7 @@ for (const agent of AGENTS) {
     ].join("\n"))
     const plugin = agent.command === "claude" && real !== undefined ? await addPlugin(computer, real, program("inner", "https://mcp.fuseki.dev/mcp")) : undefined
 
-    const { app, window } = await connectAgent({ computer, products, start }, agent, ["mentat"], real)
+    const { app, window } = await connectAgent({ computer, products, start }, agent, ["mentat"], { ...(real !== undefined && { real }) })
     await openSite(products, app, window, "benevox")
     const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
     const handleOf = async (control: string) =>
@@ -184,18 +220,8 @@ for (const agent of AGENTS) {
     expect(textOf(await ask("navigate", { webUrl: "https://elsewhere.test/" }))).toContain("Untrusted address")
     await window.screenshot({ path: `artifacts/screens/real-${agent.command}.png` })
 
-    // The real program waits for the member, and hears the decision.
-    const panel = window.locator(".approval")
-    for (const [choice, state] of [["Cancel", "cancelled"], ["Delete", "deleted"]] as const) {
-      const waiting = ask("mentat_delete_entry", { request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 3 } })
-      await expect(panel.getByRole("heading")).toHaveText("Delete “KWB-5 test entry”?", { timeout: 30_000 })
-      await expect(panel.getByRole("button", { name: choice, exact: true })).toBeEnabled()
-      expect(products.mentat.records.all).toHaveLength(1)
-      await panel.getByRole("button", { name: choice, exact: true }).click()
-      expect(textOf(await waiting)).toContain(`"state":"${state}"`)
-    }
+    expect(dataOf(await ask("mentat_delete_entry", { request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 3 } }))).toMatchObject({ outcome: "answered" })
     expect(products.mentat.records.all).toEqual([])
-    await window.screenshot({ path: `artifacts/screens/real-${agent.command}-deleted.png` })
     other.close()
   })
 }

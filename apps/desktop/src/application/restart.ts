@@ -1,7 +1,5 @@
 import { DEVICE_ACTION, SETUP_ACTION, TOOL, type RestartEffect } from "@workbench/contracts"
 
-import type { Approval } from "./approval.ts"
-import { openDecision } from "./open-decision.ts"
 import type { Presence } from "./presence.ts"
 import type { RevealChange } from "./reveal-change.ts"
 import type { Session } from "./session.ts"
@@ -10,7 +8,6 @@ import type { Setup } from "./setup.ts"
 interface RestartDependencies {
   readonly session: Pick<Session, "latest" | "starting" | "updating">
   readonly reveals: Pick<RevealChange, "saved">
-  readonly approval: Pick<Approval, "current">
   readonly setup: Pick<Setup, "steps">
   readonly presence: Pick<Presence, "state">
   readonly restart: () => void
@@ -29,7 +26,7 @@ export class Restart {
   request(accepted: readonly RestartEffect[]): RestartEffect[] {
     if (this.#leaving) return []
     const effects = this.#effects()
-    const agreed = effects.every(effect => effect.kind !== "deleting" && accepted.some(one => isSame(one, effect)))
+    const agreed = effects.every(effect => accepted.some(one => isSame(one, effect)))
     if (!agreed) return effects
     this.#leaving = true
     this.#deps.restart()
@@ -37,8 +34,7 @@ export class Restart {
   }
 
   #effects(): RestartEffect[] {
-    const { session: { latest, starting, updating }, reveals: { saved }, approval, setup, presence } = this.#deps
-    const decision = openDecision(approval)
+    const { session: { latest, starting, updating }, reveals: { saved }, setup, presence } = this.#deps
     const { action, working } = presence.state
     const steps = setup.steps.map((step): RestartEffect => ({ kind: "step", ...step }))
     const enabling: RestartEffect = { kind: "step", tool: TOOL.routines, action: SETUP_ACTION.enable }
@@ -46,7 +42,6 @@ export class Restart {
       ...latest && latest.exitCode === undefined ? [{ kind: "session", id: latest.id, agent: latest.profile.agent } as const] : [],
       ...starting ? [{ kind: "starting", agent: starting } as const] : [],
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
-      ...decision ? [decision] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),
       ...steps,
       // The Routines page turns the helper on without the setup.

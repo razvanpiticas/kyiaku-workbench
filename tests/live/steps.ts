@@ -15,8 +15,20 @@ export async function siteOf(app: ElectronApplication, { origin, identity }: Liv
   return page
 }
 
-/** Stops and notes every change that a site wants to send to its services. `passes` names one that the site can't do without. Workbench's own guard uses the step before. */
-export async function refuseServiceWrites(app: ElectronApplication, products: readonly LiveProduct[], passes = ""): Promise<() => Promise<string[]>> {
+/** Signs in to each product in its own tab, with the email and password that its site asks for. */
+export async function signInTo(app: ElectronApplication, window: Page, products: readonly LiveProduct[]): Promise<void> {
+  for (const [index, product] of products.entries()) {
+    if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
+    await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
+    const site = await siteOf(app, product)
+    await site.locator("#username").waitFor()
+    await signInWith(product, site)
+    await expect(window.locator(".status .connected")).toHaveText(index === 0 ? "1 product connected" : `${index + 1} products connected`, { timeout: 45_000 })
+  }
+}
+
+/** Stops and notes every change that a site wants to send to its services. `passes` fits the ones that the test needs. Workbench's own guard uses the step before. */
+export async function refuseServiceWrites(app: ElectronApplication, products: readonly LiveProduct[], passes = /^$/): Promise<() => Promise<string[]>> {
   await app.evaluate(({ session }, [partitions, allowed]) => {
     const writes: string[] = []
     Object.assign(globalThis, { writes })
@@ -25,10 +37,10 @@ export async function refuseServiceWrites(app: ElectronApplication, products: re
         const { host, pathname } = new URL(url)
         const write = host.startsWith("gateway.") && !["GET", "HEAD", "OPTIONS"].includes(method)
         if (write) writes.push(`${method} ${host}${pathname}`)
-        decide({ cancel: write && `${method} ${host}${pathname}` !== allowed })
+        decide({ cancel: write && !new RegExp(allowed).test(`${method} ${host}${pathname}`) })
       })
     }
-  }, [products.map(({ id }) => `persist:${id}`), passes] as const)
+  }, [products.map(({ id }) => `persist:${id}`), passes.source] as const)
   return () => app.evaluate(() => (globalThis as unknown as { writes: string[] }).writes)
 }
 

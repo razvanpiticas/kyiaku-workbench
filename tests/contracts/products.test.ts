@@ -135,16 +135,13 @@ test.each(PRODUCTS_FOR_AGENTS)("%s: an agent is offered the reads and changes on
   const mentat = id === "mentat"
   const deletion = mentat ? "delete_entry" : "delete_work_item"
   expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual([...fake.changes, deletion])
-  // The delete takes only what the member will see, whatever else the product's own tool takes.
-  const offered = tools.filter(({ deletes }) => deletes)
-  expect(offered.map(({ name }) => name)).toEqual([deletion])
-  expect(offered[0]?.inputSchema).toMatchObject({ properties: { request: { additionalProperties: false, required: mentat ? ["projectId", "entryId", "canvasVersion"] : ["referenceCode"] } } })
+  expect(tools.filter(({ deletes }) => deletes).map(({ name }) => name)).toEqual([deletion])
   fake.mayDelete = false
   expect(await listTools(product, options())).toEqual(tools.filter(({ deletes }) => !deletes))
   expect(tools.filter(({ reads }) => reads).map(({ name }) => name).sort()).toEqual([
     ...mentat ? ["get_history"] : [], "get_insight", "get_work_item", ...mentat ? ["list_portfolios"] : [], "list_projects", "list_routines", "list_work_items", "server_info",
   ])
-  for (const name of ["delete_entry", "delete_work_item", "close_sprint", "create_routine", "purge", "get_access_token"]) {
+  for (const name of ["delete_goal", "retire_entry", "close_sprint", "create_routine", "purge", "get_access_token"]) {
     const tool = { name, description: "", inputSchema: {}, reads: true }
     expect(() => callTool(product, tool, {}, options())).toThrow("isn't for agents")
   }

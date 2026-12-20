@@ -124,14 +124,6 @@ export class RealmViews implements SiteViews {
     load(entry)
   }
 
-  /** Loads an agent's page again after a change from outside. A page that the member took over stays as it is. */
-  refresh(id: string): void {
-    const entry = this.#views.get(id)
-    if (!entry?.guard.isAgents) return
-    entry.guard.agentOpens()
-    entry.view.webContents.reload()
-  }
-
   /** The open page of a product, for the tools that work on it. */
   page(id: string): SitePage | undefined {
     const entry = this.#views.get(id)

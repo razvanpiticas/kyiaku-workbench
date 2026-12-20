@@ -149,13 +149,33 @@ test("#22 no tool beside the reads and ordinary changes is offered or runs", asy
   expect(sent.length).toBeGreaterThanOrEqual(before)
   expect(sent.flatMap(({ tool }) => tool ?? []).filter(tool => /delete|retire|purge|close|routine$|token|start_/.test(tool))).toEqual([])
 
-  // A change that takes nothing away goes through once, with the name of its project.
+  // An ordinary change goes through once, with the name of its project.
   expect(dataOf(await computer.ask("codex", "fuseki_create_work_item", { request: { projectKey: "KWB", title: "KWB-5 test" } })))
     .toEqual({
       product: "Fuseki", project: "Workbench", outcome: "answered", webUrl: "https://fuseki.dev/dashboard/items/KWB-1",
       answer: { body: { referenceCode: "KWB-1", title: "KWB-5 test" }, version: 1 },
     })
   expect(products.fuseki.changed).toEqual(["KWB-5 test"])
+})
+
+test("#22 a delete goes through at once, without a question of Workbench, and the console lists no record that is gone", async ({ computer, products, start }) => {
+  const entry = "33333333-3333-4333-8333-333333333333"
+  products.mentat.projects = [{ id: WORKBENCH, name: "Workbench", records: [] }]
+  products.mentat.records.set(entry, { title: "Old", revision: 12 })
+  products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
+  products.fuseki.records.set("KWB-7", { title: "Old item" })
+  const [claude] = AGENTS
+  const { window } = await connectAgent({ computer, products, start }, claude, ["mentat", "fuseki"])
+  const { tools = [] } = await computer.ask(claude.command)
+  // What the agent's own question to the member goes by.
+  const marked = tools.filter(({ annotations }) => annotations?.destructiveHint).map(({ name }) => name)
+  expect(marked).toEqual(["click", "mentat_delete_entry", "fuseki_delete_work_item"])
+  expect(dataOf(await computer.ask(claude.command, "mentat_delete_entry", { request: { projectId: WORKBENCH, entryId: entry, canvasVersion: 12 } })))
+    .toEqual({ product: "Mentat", project: "Workbench", outcome: "answered", answer: { canvasVersion: 13 } })
+  expect(dataOf(await computer.ask(claude.command, "fuseki_delete_work_item", { request: { referenceCode: "KWB-7" } })))
+    .toMatchObject({ product: "Fuseki", project: "Workbench", outcome: "answered", answer: { body: { referenceCode: "KWB-7" } } })
+  expect([products.mentat.records.all, products.fuseki.records.all]).toEqual([[], []])
+  await expect(window.getByRole("list", { name: "Changes" })).toHaveCount(0)
 })
 
 test("#22 access survives a session and a Workbench that end while it is renewed", async ({ computer, products, start }) => {

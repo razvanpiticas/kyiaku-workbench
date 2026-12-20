@@ -11,8 +11,6 @@ import { currentLayout } from "@workbench/packaging/install"
 import { PRODUCTS } from "@workbench/products"
 import { app, dialog, shell } from "electron"
 
-import { Approval } from "./application/approval.ts"
-import { Closing } from "./application/closing.ts"
 import { Metrics } from "./application/metrics.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
@@ -23,10 +21,9 @@ import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { Updates } from "./application/updates.ts"
-import { createAccessTools, createAgentAccess, createConnections, unansweredDeletes } from "./composition/agent-access.ts"
+import { createAccessTools, createAgentAccess, createConnections } from "./composition/agent-access.ts"
 import { serveSession } from "./composition/session-server.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
-import { SentDeletes } from "./infrastructure/access/sent-deletes.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
 import { LocalHelperLink } from "./infrastructure/helper-link.ts"
@@ -199,20 +196,10 @@ async function compose(): Promise<void> {
     failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
   })
 
-  const approval: Approval = new Approval({
-    publish: current => {
-      publish({ type: "approval", ...(current && { approval: current }) })
-      closing.follow()
-    },
-    now: () => Date.now(),
-    log: { failure: error => console.error(`an approved delete failed: ${safeCause(error)}`) },
-  })
-  const closing = new Closing({ approval, now: () => Date.now(), publish })
-  const sent = await SentDeletes.load(join(data, "sent-deletes.json"), new Date(), error => console.error(`keeping an approved delete failed: ${safeCause(error)}`))
   const links = new SessionLinks({
     folder: join(data, "sessions"),
     program,
-    server: profile => serveSession(profile, { access, realms, reveals, views, memberships, approval, sent, metrics }),
+    server: profile => serveSession(profile, { access, realms, reveals, views, metrics }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
@@ -246,13 +233,11 @@ async function compose(): Promise<void> {
     reveals,
     version: app.getVersion(),
     updates,
-    closing,
-    restart: new Restart({ session, reveals, approval, setup, presence, restart: restartWorkbench }),
+    restart: new Restart({ session, reveals, setup, presence, restart: restartWorkbench }),
     drawn: () => drawn.resolve(true),
     session,
     terminals,
     worked: () => metrics.worked(),
-    approval,
     connections,
     getsInput: () => input.passes(),
     openLink: url => shell.openExternal(url),
@@ -272,14 +257,10 @@ async function compose(): Promise<void> {
     if (!stopped.ok) throw new Error(stopped.error.reason)
   })
 
-  manageLifetime(window, {
-    mayClose: () => closing.request(),
-    dispose: async () => {
-      metrics.dispose()
-      sent.leave()
-      await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose(), updates?.dispose()])
-      await access.grants.settled()
-    },
+  manageLifetime(window, async () => {
+    metrics.dispose()
+    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), updates?.dispose()])
+    await access.grants.settled()
   })
   presence.watch()
   const helper = presence.restore()
@@ -292,7 +273,6 @@ async function compose(): Promise<void> {
   } else {
     window.once("ready-to-show", () => window.show())
   }
-  approval.resume(unansweredDeletes(sent, access))
   metrics.opened()
   const restored = realms.restore(preferences.current.products)
   if (!onTrial) await openLocalPage(window)

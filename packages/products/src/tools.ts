@@ -41,19 +41,6 @@ const FORBIDDEN_TOOL = /^(MCP error -?\d+: )?access forbidden/i
 
 class Forbidden extends Error {}
 
-/** Fuseki answers the second one when nothing it may show has that code. A read of one record contradicts nothing else. */
-const MISSING = new Set(["NOT_FOUND", "CONFLICT"])
-
-/** Waits for the read of one record. Nothing comes back when the product has none under that id. */
-export async function unlessMissing(read: Promise<unknown>): Promise<unknown> {
-  try {
-    return await read
-  } catch (error) {
-    if (error instanceof ToolRefusal && MISSING.has(error.code)) return undefined
-    throw error
-  }
-}
-
 /** Uses a product's tools with an agent's own access. Denied means that the product itself refused it. */
 export async function withTools<T>(
   endpoint: string, { accessToken, version, fetch, signal }: ToolOptions, work: (tools: OpenTools) => Promise<T>,
@@ -92,7 +79,7 @@ export async function withTools<T>(
 }
 
 /** The product itself refused this account. */
-export function isForbidden(error: unknown): boolean {
+function isForbidden(error: unknown): boolean {
   if (error instanceof SdkHttpError) return error.status === FORBIDDEN_STATUS
   return error instanceof Forbidden || (error instanceof ProtocolError && FORBIDDEN_TOOL.test(error.message))
 }

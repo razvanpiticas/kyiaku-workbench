@@ -2,7 +2,7 @@ import type { ProductDescriptor } from "@workbench/products"
 import { z } from "zod"
 
 import type { Memberships, Standing } from "../../application/realm-access.ts"
-import { accountOn, askAsMember } from "./site-session.ts"
+import { askAsMember } from "./site-session.ts"
 
 const membershipSchema = z.object({ hasTenant: z.boolean() })
 
@@ -33,11 +33,6 @@ export class RealmMemberships implements Memberships {
     const { standing, account } = await this.#ask(this.#product(id))
     this.#identified(id, account)
     return standing
-  }
-
-  /** The id of the account that is signed in on the site, or nothing. */
-  account(id: string): Promise<string | undefined> {
-    return accountOn(this.#product(id), AbortSignal.timeout(TIMEOUT_MS))
   }
 
   async #ask(product: ProductDescriptor): Promise<Answer> {

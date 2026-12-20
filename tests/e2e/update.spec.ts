@@ -1,4 +1,4 @@
-import type { Approval, RestartEffect, UpdateEvent } from "@workbench/contracts"
+import type { RestartEffect, UpdateEvent } from "@workbench/contracts"
 
 import { openSite } from "./agent-session.ts"
 import { answerRestart, send, tell } from "./host-messages.ts"
@@ -72,22 +72,16 @@ test("#37 and #38 every state of an update reads the same on every page and widt
   await expect(workbench).toContainText("The download was interrupted.")
 })
 
-const QUESTION: Approval = {
-  id: "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11", state: "waiting", product: "Fuseki", project: "Workbench", account: "member", title: "Old item", code: "KWB-9",
-  consequence: "It can't be undone.", changedAtUtc: "2026-12-20T00:00:00Z",
-}
-
-test("#37 a restart names what it would end, beside a waiting delete and a stopped change, at every width", async ({ products, start }) => {
+test("#37 a restart names what it would end, beside a stopped change, at every width", async ({ products, start }) => {
   const { app, window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
   await openSite(products, app, window, "fuseki")
   await tell(app, { status: "ready", version: "0.2.0" })
   await send(app, { type: "sites", open: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" })
-  await send(app, { type: "approval", approval: QUESTION })
   const effects: RestartEffect[] = [
-    { kind: "session", id: QUESTION.id, agent: "claude-code" },
+    { kind: "session", id: crypto.randomUUID(), agent: "claude-code" },
     { kind: "starting", agent: "codex" },
-    { kind: "question", id: QUESTION.id, code: "KWB-9" },
+    { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
   ]
   const accepted = await answerRestart(app, effects)
@@ -97,7 +91,7 @@ test("#37 a restart names what it would end, beside a waiting delete and a stopp
   await update.getByRole("button", { name: "Restart" }).click()
   await expect(question).toContainText("Restarting ends the Claude Code session")
   await expect(question).toContainText("The start of Codex is cancelled.")
-  await expect(question).toContainText("The question about deleting KWB-9 goes away, and nothing is deleted.")
+  await expect(question).toContainText("The console’s list of 2 changes goes away. The changes stay saved.")
   await expect(question).toContainText("Claude Code is updating itself.")
 
   for (const page of ["Workspace", "Settings"] as const) {
@@ -108,12 +102,8 @@ test("#37 a restart names what it would end, beside a waiting delete and a stopp
       for (const button of [update.getByRole("button"), question.getByRole("button", { name: "Restart now" }), question.getByRole("button", { name: "Not now" })]) {
         await expect(button).toBeInViewport({ ratio: 1 })
       }
-      if (page === "Settings") await expect(window.getByRole("button", { name: "Go to Workspace" })).toBeInViewport({ ratio: 1 })
-      else {
-        await expect(window.locator(".approval")).toBeInViewport()
-        // The website moves down with its frame and never covers the question.
-        await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
-      }
+      // The website moves down with its frame and never covers the question.
+      if (page === "Workspace") await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
       await window.screenshot({ path: shot(`restart-${page.toLowerCase()}-${width}`) })
     }
   }
@@ -126,18 +116,4 @@ test("#37 a restart names what it would end, beside a waiting delete and a stopp
   await expect(question).toBeHidden()
   await expect(update.getByRole("button", { name: "Restarting…" })).toBeDisabled()
   expect(await accepted()).toEqual([[], [], effects])
-})
-
-test("#37 a restart waits for a delete that isn't confirmed yet", async ({ start }) => {
-  const { app, window } = await start()
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await tell(app, { status: "ready", version: "0.2.0" })
-  await answerRestart(app, [{ kind: "deleting", id: QUESTION.id, code: "KWB-9" }])
-  await window.locator(".update").getByRole("button", { name: "Restart" }).click()
-  const question = window.locator(".restart")
-  await expect(question).toContainText("The delete of KWB-9 isn’t confirmed yet.")
-  await expect(question.getByRole("button", { name: "Restart now" })).toHaveCount(0)
-  await window.screenshot({ path: shot("restart-waits") })
-  await question.getByRole("button", { name: "Close" }).click()
-  await expect(question).toBeHidden()
 })

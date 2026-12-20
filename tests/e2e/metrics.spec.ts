@@ -127,7 +127,7 @@ test("#40 a session whose agent uses the products counts the agent's own account
   }
 })
 
-test("#40 a change counts as saved, as shown once its own record is outlined, and an approved delete counts as neither", async ({ collector, computer, products, start }) => {
+test("#40 a change counts as saved, as shown once its own record is outlined, and a delete counts as neither", async ({ collector, computer, products, start }) => {
   test.skip(!hasKeyring, "An agent gets no access without a keyring")
   const [claude] = AGENTS
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
@@ -148,13 +148,9 @@ test("#40 a change counts as saved, as shown once its own record is outlined, an
   const rename = { request: { referenceCode: "KWB-1", title: "Bigger spenders" } }
   await ask("fuseki_update_work_item", rename)
   await expect(changes(window).last()).toContainText("can’t be marked")
-  // Looking at a record changes nothing, and neither does a delete that the member approves.
+  // Looking at a record changes nothing, and a delete leaves nothing to show.
   expect((await ask("show", { webUrl: products.fuseki.addressOf("KWB-2") })).isError).toBeFalsy()
-  const removal = ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } })
-  const confirm = window.locator(".approval").getByRole("button", { name: "Delete", exact: true })
-  await expect(confirm).toBeEnabled()
-  await confirm.click()
-  expect(dataOf(await removal)).toMatchObject({ outcome: "answered", answer: { state: "deleted" } })
+  expect(dataOf(await ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } }))).toMatchObject({ outcome: "answered" })
   expect(products.fuseki.records.get("KWB-2")).toBeUndefined()
   await expect.poll(() => writes().map(({ kind }) => kind)).toEqual(["saved", "shown", "saved"])
   expect(new Set(writes().map(({ runId }) => runId)).size).toBe(1)

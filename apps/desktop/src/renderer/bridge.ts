@@ -1,4 +1,4 @@
-import { ROW_STATUS, TOOL, type Approval, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type OpenDecision, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -28,9 +28,6 @@ interface WorkbenchState {
   readonly latest: LatestOpening | undefined
   /** The record that is outlined on its site. */
   readonly trace: Trace | undefined
-  readonly approval: Approval | undefined
-  /** What closing the window would do to this, once the member tried to. */
-  readonly closing: OpenDecision | undefined
   /** Tools that were ready when their last check ended. A check that runs now may still say otherwise. */
   readonly ready: ReadonlySet<string>
   /** Agents that were never connected to a product. */
@@ -52,8 +49,6 @@ const INITIAL: WorkbenchState = {
   receipts: [],
   latest: undefined,
   trace: undefined,
-  approval: undefined,
-  closing: undefined,
   ready: new Set(),
   missing: [],
 }
@@ -99,10 +94,6 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, trace: event.trace }
     case "connections":
       return { ...state, missing: event.missing }
-    case "approval":
-      return { ...state, approval: event.approval }
-    case "closing":
-      return { ...state, closing: event.decision }
   }
 }
 

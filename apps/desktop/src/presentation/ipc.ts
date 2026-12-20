@@ -1,13 +1,11 @@
 import {
-  boundsSchema, CHANNEL, decisionSchema, deviceActionSchema, linkSchema, productIdSchema, profileSchema, restartEffectSchema, setupRequestSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, productIdSchema, profileSchema, restartEffectSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
   type HostEvent, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
-import type { Approval } from "../application/approval.ts"
-import type { Closing } from "../application/closing.ts"
 import type { Connections } from "../application/connections.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
@@ -32,16 +30,14 @@ interface IpcDependencies {
   /** Missing in a copy that can't update itself. */
   readonly updates: Updates | undefined
   readonly restart: Restart
-  readonly closing: Closing
   /** Called once the window shows the state it was sent. */
   readonly drawn: () => void
   readonly session: Session
   readonly terminals: Terminals
-  readonly approval: Approval
   readonly connections: Connections
   /** False when the page that asks gets no input and is about to be replaced. */
   readonly getsInput: () => Promise<boolean>
-  /** The member typed into a terminal, or decided about something the agent asked for. */
+  /** The member typed into a terminal. */
   readonly worked: () => void
   readonly openInstructions: (tool: Tool) => Promise<void>
   readonly openLink: (url: string) => Promise<void>
@@ -51,7 +47,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, reveals, updates, session, terminals, approval } = deps
+  const { window, setup, preferences, presence, realms, reveals, updates, session, terminals } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -96,13 +92,7 @@ export function registerIpc(deps: IpcDependencies): void {
     supported(updates)
     return deps.restart.request(accepted)
   })
-  handle(CHANNEL.close, nothing, () => window.close())
-  handle(CHANNEL.stay, nothing, () => deps.closing.stay())
   handle(CHANNEL.drawn, nothing, () => deps.drawn())
-  handle(CHANNEL.decide, decisionSchema, decision => {
-    approval.decide(decision)
-    deps.worked()
-  })
   handle(CHANNEL.ready, nothing, async () => {
     // The page shows no control before it knows the settings, so nobody presses one that can't react.
     if (!await deps.getsInput()) return
@@ -111,8 +101,6 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
     if (session.latest) send({ type: "session", session: session.latest })
-    if (approval.current) send({ type: "approval", approval: approval.current })
-    send(deps.closing.state)
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })
     send(deps.connections.state)

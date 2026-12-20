@@ -1,4 +1,3 @@
-import { idsIn, type Deletion } from "./deletion.ts"
 import { landingOf, type ProductDescriptor } from "./descriptor.ts"
 import { plainAddress } from "./plain-address.ts"
 
@@ -7,11 +6,16 @@ export interface AgentActions {
   /** Tools that were looked through and return no secret. The product has to mark them as read-only too. */
   readonly reads: readonly string[]
   /** The ordinary changes of content: the tool that makes one, and what the site sends when somebody makes it by hand. */
-  readonly changes: readonly { readonly tool: string, readonly requests: readonly string[] }[]
+  readonly changes: readonly ContentChange[]
   /** What the site sends by itself to go on working. A request is written as "METHOD host/path", with * for one name or id. */
   readonly background: readonly string[]
-  /** The delete that an agent can ask for. The member approves each one, so neither function below lets it through. */
-  readonly deletion?: Deletion
+}
+
+interface ContentChange {
+  readonly tool: string
+  readonly requests: readonly string[]
+  /** Set for a change that takes a record away. An agent asks the member more carefully before it uses such a tool. */
+  readonly deletes?: true
 }
 
 export interface SiteRequest {
@@ -43,7 +47,16 @@ export function isOrdinaryChange({ agentActions: { changes } }: ProductDescripto
 function matches({ method, url }: SiteRequest, requests: readonly string[]): boolean {
   const address = new URL(url)
   const sent = `${method} ${address.host}${address.pathname}`
-  return address.protocol === "https:" && requests.some(request => idsIn(sent, request) !== undefined)
+  return address.protocol === "https:" && requests.some(request => fits(sent, request))
+}
+
+const NAME_OR_ID = /^[\w-]+$/
+
+/** True when the request has a name or id in place of each * of the pattern, and is the same otherwise. */
+function fits(sent: string, pattern: string): boolean {
+  const parts = sent.split("/")
+  const expected = pattern.split("/")
+  return parts.length === expected.length && expected.every((part, index) => part === "*" ? NAME_OR_ID.test(parts[index] ?? "") : part === parts[index])
 }
 
 /** True for a page on the member's way back in. Agents can't use it, so nothing it sends is theirs. */

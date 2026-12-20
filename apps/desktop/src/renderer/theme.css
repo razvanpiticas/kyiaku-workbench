@@ -96,7 +96,7 @@ nav [aria-current] svg{color:var(--accent)}
 .console h1,.choice h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
 /* At least four rows, also after both are rounded to whole pixels. Without room for everything the list of changes gives
-   way first, down to one result, then the terminal down to one row, and the question last. */
+   way first, and then the terminal down to one row. */
 .terminal-pane{flex:1 1000000 6.3em;align-self:stretch;min-height:1.75em;min-width:0;overflow:hidden}
 .sign-in .terminal-pane{height:100%}
 /* The terminal sets every letter on a grid, so the console's own spacing would push the last column out of view. */
@@ -110,8 +110,6 @@ nav [aria-current] svg{color:var(--accent)}
   flex:0 1000000000 auto;min-height:0;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
   max-height:min(17em,46%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent
 }
-/* Beside a question the last result is enough, and the question takes its room first. */
-.receipts:has(+.approval){max-height:min(9em,46%);min-height:calc(1.48em + 7px)}
 .receipts li{padding-top:12px;overflow-wrap:anywhere}
 .receipts p{margin:0}
 .operation,.receipts small,.result,.receipts .note{position:relative;display:block;padding-left:2em}
@@ -134,24 +132,6 @@ nav [aria-current] svg{color:var(--accent)}
 .refusal{display:flex;flex-wrap:wrap;align-items:center;gap:.6em 1em;margin:.65em 0 1.2em}
 .console .refusal p{margin:0;color:var(--text)}
 .console button{font-weight:500;min-height:2.6em;padding:0 1em}
-/* The title and the project are cut short, so that everything an approval is bound to stays in view beside the choices.
-   Only in the smallest windows does the rest of the question scroll, and Delete waits until it was read. */
-.approval{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;align-self:stretch;margin:1.2em calc(var(--edge) - 10px) 0 0;max-height:calc(100% - 1.2em);padding:1.38em;border:1px solid var(--strong);border-radius:8px;background:linear-gradient(115deg,var(--lift),transparent 66%),var(--panel)}
-.approval:focus{outline:none}
-.approval:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.question{display:flex;align-items:flex-start;gap:1.26em;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent}
-.question>svg{width:2.06em;height:2.18em;stroke-width:1.35;color:var(--dim);margin-top:.08em}
-.question>div{min-width:0}
-.question h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere}
-.question p bdi{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-.question i{display:block;height:1px;margin-top:-1px}
-.console .unseen{margin:.65em 0 0;font-size:.96em;color:var(--text)}
-.console .question p{margin:.65em 0 0;font-size:.96em;letter-spacing:-.02em;overflow-wrap:anywhere}
-.console .question p+p{margin-top:.2em}
-.approval .choices{flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;gap:1.06em;margin-top:1.75em}
-.approval .choices button{min-height:2.85em;font-size:1.06em;border:1px solid var(--dim)}
-.approval .choices .primary{border-color:var(--action-border)}
-.approval .choices button:focus-visible{outline-offset:3px}
 .status{gap:20px;border-top:1px solid var(--rule);height:44px;color:var(--dim);padding:0 var(--edge);font-size:.89em;background:var(--title)}
 .status i{width:1px;height:14px;background:var(--split)}
 .status button{min-height:28px;margin-left:-16px;padding:0 6px;color:var(--text)}
@@ -191,29 +171,6 @@ nav [aria-current] svg{color:var(--accent)}
   .tools{padding-right:4px}
   nav{margin-left:4px;gap:4px}
   nav button{padding:0 9px}
-  .approval{padding:1.2em}
-  .question{gap:.9em}
-}
-@media(max-height:775px){
-  .approval{margin-top:.8em;max-height:calc(100% - .8em);padding:1.25em}
-  .approval .choices{margin-top:1.3em}
-}
-/* The terminal, a result and the question at its full size don't fit together here. Without the lock, smaller letters
-   show as much of a long title in two lines as in three. */
-@container console (max-height:37.5em){
-  .receipts:has(+.approval){margin-top:8px}
-  .approval{padding:.8em}
-  .question>svg{display:none}
-  .question h1{font-size:1.1em;-webkit-line-clamp:2}
-  .approval .choices{margin-top:.8em}
-  .approval .choices button{min-height:2.5em}
-}
-/* Larger letters in a low window, such as a maximised one on a small laptop. */
-@container console (max-height:32.5em){
-  .receipts:has(+.approval){padding-bottom:3px}
-  .approval{margin-top:.5em;padding:.6em .8em}
-  .approval .choices{margin-top:.6em}
-  .approval .choices button{min-height:2.2em}
 }
 @media(max-width:940px){
   :root{--left:43vw;--terminal:.84rem}
@@ -226,14 +183,6 @@ nav [aria-current] svg{color:var(--accent)}
   :root{--left:46vw;--edge:10px}
   .messages>.notice{flex-wrap:wrap}
   .tabs span,nav span,.status i,.status .connected{display:none}
-  .approval{margin-right:0;padding:1em}
-  .question>svg{display:none}
-  .question h1{font-size:1.22em;-webkit-line-clamp:2}
-  .approval .choices{gap:.6em;margin-top:1em}
-  /* Side by side in a lower window, where the terminal, a result and the facts of the question need the room. */
-  @container console (min-height:47em){
-    .approval .choices{grid-template-columns:minmax(0,1fr);grid-auto-flow:row}
-  }
 }
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}
@@ -250,7 +199,5 @@ nav [aria-current] svg{color:var(--accent)}
   .update{order:1;flex:0 0 calc(100% + var(--window-end));margin:0 calc(var(--window-end)*-1) 0 0}
   .update:not(:empty){height:40px}
   .update span{flex:1}
-  .approval{padding:.65em}
-  .console .approval .choices button{white-space:normal;padding:0 .3em;line-height:1.2}
   .choice button{white-space:normal;text-align:left;gap:8px;padding:6px 10px}
 }

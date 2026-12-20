@@ -1,8 +1,5 @@
-import { z } from "zod"
-
 import type { AgentAccess, ProductProject } from "./access.ts"
 import { mayUseTool, type AgentActions } from "./agent-actions.ts"
-import type { Deletion } from "./deletion.ts"
 import { ToolRefusal, withTools, type ToolOptions } from "./tools.ts"
 
 /** A tool of a product that an agent may use. */
@@ -12,7 +9,7 @@ export interface ProductTool {
   readonly inputSchema: Readonly<Record<string, unknown>>
   /** False for a tool that changes something. */
   readonly reads: boolean
-  /** Set for the tool that only asks the member for a delete. `callTool` never runs it. */
+  /** Set for a tool that takes a record away. */
   readonly deletes?: true
 }
 
@@ -34,14 +31,12 @@ export function listTools({ agentAccess, agentActions }: AgentProduct, options: 
     const tools = await list()
     // Every account that may use the product is offered this one.
     if (!tools.some(({ name }) => name === agentAccess.read.name)) return "denied"
-    const { deletion } = agentActions
-    return [
-      ...tools
-        .filter(({ name, annotations }) => mayUseTool(agentActions, name, annotations?.readOnlyHint === true))
-        .map(({ name, description = "", inputSchema }) => ({ name, description, inputSchema, reads: agentActions.reads.includes(name) })),
-      // Only an account that may delete is offered the product's own tool.
-      ...deletion && tools.some(({ name }) => name === deletion.tool) ? [deletionTool(deletion)] : [],
-    ]
+    return tools
+      .filter(({ name, annotations }) => mayUseTool(agentActions, name, annotations?.readOnlyHint === true))
+      .map(({ name, description = "", inputSchema }) => ({
+        name, description, inputSchema, reads: agentActions.reads.includes(name),
+        ...agentActions.changes.some(({ tool, deletes }) => tool === name && deletes) && { deletes: true as const },
+      }))
   })
 }
 
@@ -63,9 +58,4 @@ export function callTool(
 /** Every project the account can see, with free reads alone. */
 export function readProjects({ endpoint, projects }: AgentAccess, options: ToolOptions): Promise<ProductProject[] | "denied"> {
   return withTools(endpoint, options, ({ call }) => projects(call))
-}
-
-function deletionTool({ tool, description, request }: Deletion): ProductTool {
-  const inputSchema = z.toJSONSchema(z.object({ request }), { io: "input" })
-  return { name: tool, description, inputSchema, reads: false, deletes: true }
 }

@@ -3,8 +3,8 @@ import { PRODUCTS } from "@workbench/products"
 
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
-import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseServiceWrites, siteOf } from "./steps.ts"
+import { accountOf, hideAccount, LIVE_PRODUCTS, type LiveProduct } from "./accounts.ts"
+import { connectAgentTo, picture, refuseServiceWrites, signInTo, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -31,14 +31,7 @@ for (const agent of [...AGENTS].reverse()) {
 
     await window.getByRole("radio", { name: agent.name }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
-    for (const [index, product] of [...connected, BENEVOX].entries()) {
-      if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
-      await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
-      const site = await siteOf(app, product)
-      await site.locator("#username").waitFor()
-      await signInWith(product, site)
-      await expect(window.locator(".status .connected")).toHaveText(index === 0 ? "1 product connected" : `${index + 1} products connected`, { timeout: 45_000 })
-    }
+    await signInTo(app, window, [...connected, BENEVOX])
     const opened = await recordBrowser(app)
     await window.getByRole("button", { name: "Settings" }).click()
     for (const product of connected) await connectAgentTo(browser, window, product, opened)
@@ -52,14 +45,12 @@ for (const agent of [...AGENTS].reverse()) {
     if (!segments || !items) throw new Error("The test accounts have no project to compare")
     const tools = (await computer.ask(agent.command)).tools?.map(({ name }) => name) ?? []
     // The live products have every reading tool on the list and mark it as one. Nothing else comes through, beside the
-    // ordinary changes for an account that may make them, and the delete that the member approves. Mentat's test login
-    // may not delete.
+    // ordinary changes for an account that may make them.
     const listed = PRODUCTS.filter(({ id }) => connected.some(product => product.id === id))
     const names = (of: "reads" | "changes") => listed.flatMap(({ id, agentActions }) =>
       (of === "reads" ? agentActions.reads : agentActions.changes.map(({ tool }) => tool)).map(name => `${id}_${name}`))
     const offered = tools.filter(name => /^(mentat|fuseki|benevox)_/.test(name) && !names("changes").includes(name))
-    const deletes = connected.includes(FUSEKI) ? ["fuseki_delete_work_item"] : []
-    expect(offered.sort()).toEqual([...names("reads"), ...deletes].sort())
+    expect(offered.sort()).toEqual(names("reads").sort())
     test.info().annotations.push({ type: "tools offered", description: String(tools.length) })
 
     const { sources } = dataOf<Compared>(await ask("compare", { sources: [
@@ -86,9 +77,6 @@ for (const agent of [...AGENTS].reverse()) {
       ] }))
       expect(sprint).toMatchObject({ project: items.name, outcome: "failed", reason: expect.stringContaining("doesn't keep to one project") })
     }
-    // Nothing reaches the product for a tool that deletes.
-    expect((await ask("mentat_delete_entry", { request: { projectId: segments.id, entryId: segments.id } })).isError).toBe(true)
-
     // The sites need nothing beside what is named for them. A page that asked for more would say so here.
     for (const webUrl of [
       "https://mentat.business/dashboard/business-intelligence", `https://mentat.business/dashboard/business-intelligence/projects/${segments.id}`, "https://mentat.business/dashboard/business-intelligence/inbox",

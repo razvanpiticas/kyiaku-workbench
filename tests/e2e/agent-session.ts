@@ -1,6 +1,6 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 
-import type { Computer, ToolReply } from "../fixtures/computer.ts"
+import type { Computer, FakeAgent, ToolReply } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { answerFromBrowser } from "./access.ts"
 import { expect, recordBrowser, row, screen, views, type Products, type Workbench } from "./workbench.ts"
@@ -21,12 +21,12 @@ export function dataOf<T>({ content, failed }: ToolReply): T {
 
 export const textOf = ({ content, failed }: ToolReply): string => content?.map(({ text }) => text).join("\n") ?? failed ?? ""
 
-/** Installs an agent and lets the member connect it to the products a test names. */
+/** Installs an agent and lets the member connect it to the products a test names. `program` says what it is beside the fake one. */
 export async function connectAgent(
   { computer, products, start }: { computer: Computer, products: Products, start: () => Promise<Workbench> },
-  agent: TestAgent, connected: readonly ("mentat" | "fuseki")[], real?: string,
+  agent: TestAgent, connected: readonly ("mentat" | "fuseki")[], program: Partial<FakeAgent> = {},
 ): Promise<Workbench> {
-  await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
+  await computer.install(agent.command, { version: agent.version, signedIn: true, ...program })
   const workbench = await start()
   const { app, window } = workbench
   await products.serveAgents(app)
@@ -47,7 +47,7 @@ export async function connectAgent(
   }
   await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
   await window.getByRole("button", { name: "Continue" }).click()
-  await expect(screen(window, `${agent.name} terminal`)).toContainText("> ")
+  await expect(screen(window, `${agent.name} terminal`)).toContainText(program.interactive ? "❯" : "> ")
   return workbench
 }
 

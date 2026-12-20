@@ -37,7 +37,6 @@ class TerminalViews {
       case "device":
       case "receipts":
       case "trace":
-      case "approval":
         return
     }
   }
@@ -45,12 +44,6 @@ class TerminalViews {
   /** Shows a terminal in this element until the returned function runs. */
   show(id: string, container: HTMLElement): () => void {
     return this.#view(id).show(container)
-  }
-
-  /** Gives the keyboard back to the session's program. */
-  focus(): void {
-    const id = this.#shown.get("session")
-    if (id !== undefined) this.#view(id).focus()
   }
 
   #view(id: string): TerminalView {
@@ -132,10 +125,6 @@ class TerminalView {
       observer.disconnect()
       this.#element.remove()
     }
-  }
-
-  focus(): void {
-    this.#terminal.focus()
   }
 
   dispose(): void {

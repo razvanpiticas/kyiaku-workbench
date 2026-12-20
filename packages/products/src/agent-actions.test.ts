@@ -18,13 +18,15 @@ test("a reading tool needs the product's mark and a place on the list, and a cha
   expect(mayUseTool(agentActions, "get_work_item", false)).toBe(false)
   expect(mayUseTool(agentActions, "update_work_item", false)).toBe(true)
   // Whatever a product adds later, or says about a tool that takes something away.
-  for (const name of ["get_access_token", "delete_work_item", "close_sprint", "toString", ""]) expect(mayUseTool(agentActions, name, true)).toBe(false)
+  for (const name of ["get_access_token", "delete_comment", "close_sprint", "toString", ""]) expect(mayUseTool(agentActions, name, true)).toBe(false)
 })
 
 test.each([
   ["mentat", "POST", `${MENTAT}/projects/8d1f0b1e-0000-4000-8000-000000000001/entries`],
   ["mentat", "PATCH", `${MENTAT}/projects/1/entries/2`],
+  ["mentat", "DELETE", `${MENTAT}/projects/1/entries/2`],
   ["fuseki", "PATCH", `${FUSEKI}/work-items/KWB-5`],
+  ["fuseki", "DELETE", `${FUSEKI}/work-items/KWB-5`],
   ["fuseki", "POST", `${FUSEKI}/work-items/KWB-5/comments?from=page`],
   ["fuseki", "GET", "gateway.fuseki.dev/tenancy/billing"],
   ["benevox", "HEAD", "benevox.dev/dashboard"],
@@ -37,7 +39,13 @@ test.each([
 })
 
 test.each([
-  ["mentat", "DELETE", `${MENTAT}/projects/1/entries/2`],
+  ["mentat", "DELETE", `${MENTAT}/projects/1`],
+  ["mentat", "DELETE", `${MENTAT}/projects/1/entries/2/attachments/3`],
+  ["mentat", "DELETE", `${MENTAT}/projects/1/hypotheses/2`],
+  ["fuseki", "DELETE", `${FUSEKI}/work-items/KWB-5/links/1`],
+  ["fuseki", "DELETE", `${FUSEKI}/work-items/KWB-5%2F..`],
+  ["fuseki", "DELETE", "gateway.fuseki.dev.example.test/projectmanagement/work-items/KWB-5"],
+  ["benevox", "DELETE", "gateway.benevox.dev/studio/videos/1"],
   ["mentat", "PATCH", `${MENTAT}/projects/1/charter-documents/2`],
   ["mentat", "POST", `${MENTAT}/projects/1/routines/2/enable`],
   ["mentat", "PUT", `${MENTAT}/projects/1/goals/2`],

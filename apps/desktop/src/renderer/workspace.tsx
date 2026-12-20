@@ -1,8 +1,7 @@
-import { AGENT, REVEAL, TOOL_LABEL, type Agent, type Approval, type ConnectionsEvent, type Failure, type LatestOpening, type Product, type Profile, type Receipt, type Session, type Settings, type Site, type Tool, type Trace } from "@workbench/contracts"
+import { AGENT, REVEAL, TOOL_LABEL, type Agent, type ConnectionsEvent, type Failure, type LatestOpening, type Product, type Profile, type Receipt, type Session, type Settings, type Site, type Tool, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
 import { useRef, useState } from "react"
 
-import { Decision } from "./approval.tsx"
 import { Menu } from "./menu.tsx"
 import { Website } from "./products.tsx"
 import { Receipts } from "./receipts.tsx"
@@ -21,7 +20,6 @@ interface WorkspaceProps {
   readonly latest: LatestOpening | undefined
   readonly trace: Trace | undefined
   readonly starting: Starting
-  readonly approval: Approval | undefined
   /** Agents that were never connected to a product, without those the member put away. */
   readonly missing: ConnectionsEvent["missing"]
   readonly connect: (profile: Profile, product: Tool) => void
@@ -30,7 +28,7 @@ interface WorkspaceProps {
 }
 
 /** The console stays left and the website right at every width. */
-export function Workspace({ products, sites, active, unsaved, settings, session, receipts, latest, trace, starting, approval, missing, connect, decline, openTools }: WorkspaceProps) {
+export function Workspace({ products, sites, active, unsaved, settings, session, receipts, latest, trace, starting, missing, connect, decline, openTools }: WorkspaceProps) {
   const { selected, large } = settings
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -66,10 +64,9 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         {agent && !running && <StartPanel agent={agent} ended={shown} starting={starting} openTools={openTools} />}
         {running && starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} />}
         {receipts.length > 0 && <Receipts receipts={receipts} latest={latest} traced={trace?.operationId} source={title} />}
-        {approval && <Decision key={approval.id} approval={approval} />}
       </div>
       <div className="status">
-        <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} approval={approval} /></div>
+        <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} /></div>
         {starting.pending && <button type="button" onClick={starting.cancel}>Cancel</button>}
         <i />
         <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
@@ -89,11 +86,9 @@ interface StatusProps {
   readonly running: boolean
   readonly ended: Session | undefined
   readonly pending: Agent | undefined
-  readonly approval: Approval | undefined
 }
 
-function Status({ agent, running, ended, pending, approval }: StatusProps) {
-  if (approval?.state === "waiting") return <span className="waiting">Awaiting approval</span>
+function Status({ agent, running, ended, pending }: StatusProps) {
   if (pending) return <span className="waiting">Starting {TOOL_LABEL[pending]}…</span>
   if (agent && running) return <span className="ready">{TOOL_LABEL[agent]} ready</span>
   return <span>{ended ? "Session ended" : "No agent running"}</span>

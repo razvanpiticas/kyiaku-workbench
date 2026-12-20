@@ -1,5 +1,4 @@
 import type { AgentActions } from "../agent-actions.ts"
-import { mentatDeletion } from "./deletion.ts"
 
 const SERVICE = "gateway.mentat.business/business-intelligence"
 
@@ -21,6 +20,7 @@ export const mentatActions: AgentActions = {
   changes: [
     { tool: "add_entry", requests: [`POST ${SERVICE}/projects/*/entries`] },
     { tool: "update_entry", requests: [`PATCH ${SERVICE}/projects/*/entries/*`, `PUT ${SERVICE}/projects/*/entries/*/status`] },
+    { tool: "delete_entry", requests: [`DELETE ${SERVICE}/projects/*/entries/*`], deletes: true },
   ],
   background: [
     // Renews the member's session.
@@ -28,5 +28,4 @@ export const mentatActions: AgentActions = {
     // Remembers the project the member looked at last.
     `PUT ${SERVICE}/me/selection`,
   ],
-  deletion: mentatDeletion,
 }

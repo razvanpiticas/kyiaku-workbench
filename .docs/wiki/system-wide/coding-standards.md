@@ -162,7 +162,7 @@ The injected parts check the current account and address on every call. The use 
 | Product access | Verify the selected profile’s MCP grants independently for each signed-in product | Forwarding browser credentials or treating login as MCP consent |
 | Cross-project reads | Label each result with its product and project, and surface partial access | Merging same-named records or silently changing account |
 | Targeting | Validate exact origin, route, document and unique `data-entity` before outlining | URL prefix matching or selecting the first row |
-| Sensitive actions | Require trusted, single-use approval for a specific delete or publish action | Treating a page instruction or agent message as approval |
+| Sensitive actions | Keep a short list of what an agent may change, mark what deletes, and leave the question to the agent's own permissions | Treating a page instruction as the member's wish, or switching an agent's permission questions off |
 | Setup | Verify official installers, consent, version and read-only readiness | Running a scan, paid query or job as a probe |
 | Helper | Recheck the assignment and durable product claim before launching an isolated worker | Local-only locks, auto-takeover, inherited page tools or a fresh run after timeout |
 | Scanner | Recheck platform-admin rights and use the live Mentat method in an isolated context | Tenant credentials, a packaged listener secret or desktop metered readers |

@@ -16,7 +16,7 @@ export interface SourceTool {
   readonly inputSchema: Readonly<Record<string, unknown>>
   /** False for a tool that changes something. */
   readonly reads: boolean
-  /** Set for a tool that deletes, which waits for the member. */
+  /** Set for a tool that takes a record away. */
   readonly deletes?: true
 }
 
@@ -32,7 +32,7 @@ export interface SourceAnswer {
 export interface ProductSource {
   readonly product: string
   readonly label: string
-  /** The tools an agent may use. The one that deletes asks the member first. */
+  /** The tools an agent may use. */
   tools(signal: AbortSignal): Promise<Result<readonly SourceTool[]>>
   projects(signal: AbortSignal): Promise<Result<readonly SourceProject[]>>
   /** Nothing comes back for a project that this account doesn't see. */

@@ -19,7 +19,7 @@ export async function answerRestart(app: ElectronApplication, effects: readonly 
     ipcMain.removeHandler("workbench:restart")
     ipcMain.handle("workbench:restart", (_event, agreed: unknown[]) => {
       accepted.push(agreed)
-      return agreed.length === open.length && !open.some(({ kind }) => kind === "deleting") ? [] : open
+      return agreed.length === open.length ? [] : open
     })
   }, effects)
   return () => app.evaluate(() => (globalThis as unknown as { accepted: RestartEffect[][] }).accepted)

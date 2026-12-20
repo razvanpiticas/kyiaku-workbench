@@ -4,8 +4,8 @@ import { PRODUCTS } from "@workbench/products"
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { changes, expectLine, expectNoLine } from "../e2e/line.ts"
 import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
-import { accountOf, hideAccount, LIVE_PRODUCTS, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseServiceWrites, siteOf } from "./steps.ts"
+import { accountOf, hideAccount, LIVE_PRODUCTS, type LiveProduct } from "./accounts.ts"
+import { connectAgentTo, picture, refuseServiceWrites, signInTo, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -30,7 +30,7 @@ for (const agent of AGENTS) {
     await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
     const { app, window } = await start()
     // Mentat draws an entry only after it remembered the entry's project as the one this login looked at last.
-    const writes = await refuseServiceWrites(app, LIVE_PRODUCTS, "PUT gateway.mentat.business/business-intelligence/me/selection")
+    const writes = await refuseServiceWrites(app, LIVE_PRODUCTS, /^PUT gateway\.mentat\.business\/business-intelligence\/me\/selection$/)
     const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
     const show = (webUrl: string) => ask("show", { webUrl })
     const visible = async () => (await views(app)).find(({ visible }) => visible)?.url
@@ -44,14 +44,7 @@ for (const agent of AGENTS) {
 
     await window.getByRole("radio", { name: agent.name }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
-    for (const [index, product] of LIVE_PRODUCTS.entries()) {
-      if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
-      await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
-      const site = await siteOf(app, product)
-      await site.locator("#username").waitFor()
-      await signInWith(product, site)
-      await expect(window.locator(".status .connected")).toHaveText(index === 0 ? "1 product connected" : `${index + 1} products connected`, { timeout: 45_000 })
-    }
+    await signInTo(app, window, LIVE_PRODUCTS)
     const opened = await recordBrowser(app)
     await window.getByRole("button", { name: "Settings" }).click()
     for (const product of [MENTAT, FUSEKI]) await connectAgentTo(browser, window, product, opened)

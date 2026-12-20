@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
-import { CloseNotice, RestartNotice, useRestart } from "./leaving.tsx"
+import { RestartNotice, useRestart } from "./leaving.tsx"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
 import { useStarting } from "./start.ts"
@@ -45,7 +45,6 @@ export function App() {
   if (!settings) return <div id="workbench" aria-busy="true" />
 
   const first = settings.setup === "new"
-  const onWorkspace = !first && screen === "workspace"
   const profile = settings.selected ?? FIRST_PROFILE
   // Settings shows the selected agent, which may be another one than the session's.
   const connect = async (owner: Profile, product: Tool) => {
@@ -82,11 +81,7 @@ export function App() {
       <FullscreenButton on={fullscreen} />
     </header>
     <div className="messages">
-      {state.approval?.state === "waiting" && !onWorkspace && <div className="notice" role="alert">
-        <p>An agent asks to delete a record and waits for your answer.</p>
-        <button type="button" className="outlined" onClick={() => show("workspace")}>Go to Workspace</button>
-      </div>}
-      {state.closing ? <CloseNotice decision={state.closing} /> : restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
+      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
@@ -99,7 +94,6 @@ export function App() {
       latest={state.latest}
       trace={state.trace}
       starting={starting}
-      approval={state.approval}
       missing={state.missing.filter(({ profile: { agent }, product }) => !declined.includes(`${agent}/${product}`))}
       connect={(owner, product) => void connect(owner, product)}
       decline={({ agent }, product) => setDeclined([...declined, `${agent}/${product}`])}

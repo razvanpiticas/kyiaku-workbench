@@ -1,7 +1,7 @@
 import type { Failure, Profile, Result } from "@workbench/contracts"
 import {
   accountIn, callTool, listTools, readProjects, recordPage,
-  type AgentAccess, type DeletionTarget, type Fetch, type ProductDescriptor, type ProductProject, type ProductTool, type ToolAnswer,
+  type AgentAccess, type Fetch, type ProductDescriptor, type ProductProject, type ProductTool, type ToolAnswer,
 } from "@workbench/products"
 import { z } from "zod"
 
@@ -20,8 +20,6 @@ interface GrantedSourceDependencies {
   /** The product answered the agent under this account. */
   readonly used: (account: string) => void
   readonly failed: (product: string, error: unknown) => void
-  /** Asks the member for the one delete an agent may ask for, and answers once the member decided. */
-  readonly remove: (target: DeletionTarget, signal: AbortSignal) => Promise<Result<ToolAnswer>>
 }
 
 type Request = Readonly<Record<string, unknown>>
@@ -58,13 +56,13 @@ export class GrantedSource implements ProductSource {
   }
 
   async tools(signal: AbortSignal): Promise<Result<readonly ProductTool[]>> {
-    const tools = await this.use(signal, options => listTools(this.#deps.product, options))
+    const tools = await this.#use(signal, options => listTools(this.#deps.product, options))
     if (tools.ok) this.#tools = new Map(tools.value.map(tool => [tool.name, tool]))
     return tools
   }
 
   async projects(signal: AbortSignal): Promise<Result<readonly ProductProject[]>> {
-    const projects = await this.use(signal, options => readProjects(this.#access, options))
+    const projects = await this.#use(signal, options => readProjects(this.#access, options))
     if (projects.ok) this.#projects = projects.value
     return projects
   }
@@ -108,13 +106,13 @@ export class GrantedSource implements ProductSource {
     if (!tool) {
       return refusal("unsupported", `An agent can't use ${name} of ${this.label} here. The member has to do that in ${this.label}.`, "instructions")
     }
-    if (tool.deletes) return this.#remove(args, signal)
-    const answer = await this.use(signal, options => callTool(this.#deps.product, tool, args, options))
+    const answer = await this.#use(signal, options => callTool(this.#deps.product, tool, args, options))
     // Nobody knows whether a change arrived when its answer didn't.
     if (!answer.ok && !tool.reads && ["offline", "timeout", "uncertain"].includes(answer.error.code)) {
       return refusal("uncertain", `${this.label} didn't confirm the change. Read the record before trying again.`, "review")
     }
-    return answer.ok && !tool.reads && !answer.value.refused ? { ok: true, value: this.#withRecord(name, args, answer.value) } : answer
+    // Nothing is left to show of a record that is gone.
+    return answer.ok && !tool.reads && !tool.deletes && !answer.value.refused ? { ok: true, value: this.#withRecord(name, args, answer.value) } : answer
   }
 
   /** The change went through whether or not its record can be named, so the agent's answer stays the same. */
@@ -128,18 +126,11 @@ export class GrantedSource implements ProductSource {
     return value
   }
 
-  async #remove(args: Request, signal: AbortSignal): Promise<Result<ToolAnswer>> {
-    const { remove, product: { agentActions: { deletion } } } = this.#deps
-    if (!deletion) throw new Error(`${this.label} offers a delete it doesn't know`)
-    const request = z.strictObject({ request: deletion.request }).safeParse(args)
-    return request.success ? remove(request.data.request, signal) : refusal("invalid", z.prettifyError(request.error), "review")
-  }
-
   /**
    * Works with the access of this agent alone. Denied means that the product itself said so, invalid that there is no
    * access, and unsupported that the keyring keeps it from being read. The way on from the first two is to connect.
    */
-  async use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
+  async #use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
     const { grants, profile, version } = this.#deps
     const link = new Link(this.#deps.fetch, signal)
     link.limit(CALL_TIMEOUT_MS)

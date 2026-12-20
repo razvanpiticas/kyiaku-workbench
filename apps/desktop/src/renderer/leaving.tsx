@@ -1,4 +1,4 @@
-import { SETUP_ACTION, TOOL_LABEL, type OpenDecision, type RestartEffect } from "@workbench/contracts"
+import { SETUP_ACTION, TOOL_LABEL, type RestartEffect } from "@workbench/contracts"
 import { useState } from "react"
 
 /** The member's wish to restart Workbench, from any screen. */
@@ -31,25 +31,11 @@ export function useRestart(): Restarting {
 
 /** Names everything the restart would end before the member confirms it. */
 export function RestartNotice({ restarting: { effects, accept, dismiss } }: { restarting: Restarting }) {
-  const waits = effects.some(({ kind }) => kind === "deleting")
   return <div className="notice restart" role="alert">
     <p>{effects.map(effectText).join(" ")}</p>
     <div className="ways">
-      {!waits && <button type="button" className="primary" onClick={accept}>Restart now</button>}
-      <button type="button" className="outlined" onClick={dismiss}>{waits ? "Close" : "Not now"}</button>
-    </div>
-  </div>
-}
-
-/** Says what closing does to an open decision, in the window that stayed open for it. */
-export function CloseNotice({ decision: { kind, code } }: { decision: OpenDecision }) {
-  return <div className="notice closing" role="alert">
-    <p>{kind === "question"
-      ? `Workbench still waits for your answer about deleting ${code}. If you close it now, nothing is deleted.`
-      : `The delete of ${code} isn’t confirmed yet. If you close Workbench now, the next start shows how it ended. If it shows nothing, nothing was deleted.`}</p>
-    <div className="ways">
-      <button type="button" className="primary" onClick={() => void window.workbench.close()}>Close now</button>
-      <button type="button" className="outlined" onClick={() => void window.workbench.stay()}>Keep open</button>
+      <button type="button" className="primary" onClick={accept}>Restart now</button>
+      <button type="button" className="outlined" onClick={dismiss}>Not now</button>
     </div>
   </div>
 }
@@ -59,8 +45,6 @@ function effectText(effect: RestartEffect): string {
     case "session": return `Restarting ends the ${TOOL_LABEL[effect.agent]} session and whatever it is doing.`
     case "starting": return `The start of ${TOOL_LABEL[effect.agent]} is cancelled.`
     case "changes": return effect.count === 1 ? "The console’s list of one change goes away. The change stays saved." : `The console’s list of ${effect.count} changes goes away. The changes stay saved.`
-    case "question": return `The question about deleting ${effect.code} goes away, and nothing is deleted.`
-    case "deleting": return `The delete of ${effect.code} isn’t confirmed yet. Restart once you see how it ended.`
     case "agentUpdate": return `${TOOL_LABEL[effect.agent]} is updating itself. That goes on, but it can look missing until it is done.`
     case "step": return `${stepText(effect)} is cancelled.`
   }

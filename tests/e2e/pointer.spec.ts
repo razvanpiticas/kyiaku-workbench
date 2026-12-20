@@ -10,7 +10,7 @@ import { expect, recordBrowser, resize, row, screen, siteOf, test } from "./work
 test.skip(process.platform !== "win32", "The container uses a real mouse in tests/native/pointer.linux.spec.ts")
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
-const [SEGMENT, OLD, OLDER] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"]
+const SEGMENT = "22222222-2222-4222-8222-222222222222"
 
 const button = (window: Page, name: string) => window.getByRole("button", { name, exact: true })
 const state = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => {
@@ -51,8 +51,6 @@ for (const scale of [1, 1.5]) {
       mentat.member = fuseki.member = "member"
       mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
       mentat.records.set(SEGMENT, { title: "Solo developers" })
-      mentat.records.set(OLD, { title: "Old", code: "CS-02", revision: 12 })
-      mentat.records.set(OLDER, { title: "Older", code: "CS-03", revision: 12 })
       mentat.page = "<h1>Canvas</h1><button onclick=\"out.textContent = 'pressed'\">On the site</button><p id=out></p>"
       await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
       const { app, window } = await start()
@@ -139,43 +137,26 @@ for (const scale of [1, 1.5]) {
         await press("Not now")
         await expect(button(window, "Not now")).toHaveCount(0)
 
-        // A result and a question, whose buttons are the ones that matter most.
         await computer.ask("claude", "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
-        const waiting = computer.ask("claude", "mentat_delete_entry", { request: { projectId: PROJECT, entryId: OLD, canvasVersion: 12 } })
-        await expect(button(window, "Delete")).toBeEnabled()
-        await expectScreens("with a site and a question", ["Mentat", "Fuseki", "Reload website", "Sign in to another product", "Solo", "Cancel", "Delete"])
-        await press("Delete")
-        await waiting
-        await expect(window.locator(".approval")).toContainText("Deleted")
-        expect(mentat.records.all.map(({ id }) => id)).toEqual([SEGMENT, OLDER])
+        await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Reload website", "Sign in to another product", "Solo"])
 
-        // The notice of an update lies in the title bar, and what a restart or closing ends below it, on every screen.
-        const asked = () => computer.ask("claude", "mentat_delete_entry", { request: { projectId: PROJECT, entryId: OLDER, canvasVersion: 12 } })
-        const older = asked()
-        await expect(button(window, "Delete")).toBeEnabled()
+        // The notice of an update lies in the title bar, and what a restart ends below it, on every screen.
         await tell(app, { status: "ready", version: "0.2.0" })
-        const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, agent: "claude-code" }, { kind: "question", id: OLDER, code: "CS-03" }]
+        const effects: RestartEffect[] = [{ kind: "session", id: PROJECT, agent: "claude-code" }, { kind: "changes", count: 1 }]
         const accepted = await answerRestart(app, effects)
         const restart = window.locator(".update").getByRole("button")
         const question = window.locator(".messages .notice")
-        await expectScreens("with an update", ["Restart", "Cancel", "Delete"])
+        await expectScreens("with an update", ["Restart"])
         await pointer.press(restart)
-        await expect(question).toContainText("The question about deleting CS-03 goes away")
-        await expectScreens("with the restart question", ["Restart", "Restart now", "Not now", "Cancel", "Delete"])
+        await expect(question).toContainText("The console’s list of one change goes away")
+        await expectScreens("with the restart question", ["Restart", "Restart now", "Not now"])
         // The narrowest bar has a second row for the update.
         await resize(app, window, 390, 844)
         const narrow = await expectEveryControl(window, pointer, "Workspace with the restart question at 390")
-        for (const name of ["Workspace", "Restart", "Restart now", "Not now", "Delete"]) expect.soft(narrow).toContain(name)
+        for (const name of ["Workspace", "Restart", "Restart now", "Not now"]) expect.soft(narrow).toContain(name)
         await resize(app, window, 1440, 900)
         await press("Not now")
         await expect(question).toHaveCount(0)
-        await pressSystem(2)
-        await expect(question).toContainText("Workbench still waits for your answer about deleting CS-03.")
-        await expectScreen("Workspace with the question before closing", ["Close now", "Keep open", "Restart", "Cancel", "Delete"])
-        await press("Keep open")
-        await expect(question).toHaveCount(0)
-        await press("Cancel")
-        await older
         await pointer.press(restart)
         await press("Restart now")
         await expect(restart).toHaveText("Restarting…")

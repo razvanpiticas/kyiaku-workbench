@@ -5,13 +5,12 @@ import type { ElectronApplication, Locator, Page } from "@playwright/test"
 import type { RestartEffect } from "@workbench/contracts"
 
 import { answerFromBrowser } from "../e2e/access.ts"
-import { dataOf } from "../e2e/agent-session.ts"
 import { answerRestart, tell } from "../e2e/host-messages.ts"
 import { expect, recordBrowser, row, screen, siteOf, test, views } from "../e2e/workbench.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
-const [SEGMENT, OLD, OLDER] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"]
+const SEGMENT = "22222222-2222-4222-8222-222222222222"
 const shot = (name: string) => `artifacts/screens/linux-pointer-${name}.png`
 
 test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
@@ -75,13 +74,11 @@ const state = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => 
   return { fullscreen: window?.isFullScreen(), maximized: window?.isMaximized(), place: window?.getPosition() }
 })
 
-test("#1 #11 #19 #20 #25 #31 a real mouse and keyboard reach every screen, the bar, the terminal, a result and a question", async ({ computer, products, start }) => {
+test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, the terminal and a result", async ({ computer, products, start }) => {
   const { mentat, fuseki } = products
   mentat.member = fuseki.member = "member"
   mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
   mentat.records.set(SEGMENT, { title: "Solo developers" })
-  mentat.records.set(OLD, { title: "Old", code: "CS-02", revision: 12 })
-  mentat.records.set(OLDER, { title: "Older", code: "CS-03", revision: 12 })
   mentat.page = "<h1>Canvas</h1><button onclick=\"out.textContent = 'pressed'\">On the site</button><p id=out></p>"
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
@@ -204,29 +201,12 @@ test("#1 #11 #19 #20 #25 #31 a real mouse and keyboard reach every screen, the b
     await expect.poll(() => siteOf(app, mentat)?.url()).toBe(mentat.addressOf(SEGMENT))
   })
 
-  await test.step("Cancel and Delete in a question", async () => {
-    const remove = () => ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLD, canvasVersion: 12 })
-    const heading = window.locator(".approval").getByRole("heading")
-    const first = remove()
-    await press("Cancel")
-    expect(dataOf(await first)).toMatchObject({ outcome: "refused", answer: { state: "cancelled" } })
-    await expect(heading).toHaveText("Cancelled")
-    expect(mentat.records.all.map(({ id }) => id)).toContain(OLD)
-    const second = remove()
-    await expect(heading).toHaveText("Delete “Old”?")
-    await window.screenshot({ path: shot("question") })
-    await press("Delete")
-    expect(dataOf(await second)).toMatchObject({ outcome: "answered", answer: { state: "deleted" } })
-    await expect(heading).toHaveText("Deleted")
-    expect(mentat.records.all.map(({ id }) => id)).not.toContain(OLD)
-  })
-
   const system = (index: number) => window.evaluate(at => {
     const { windowControlsOverlay } = navigator as unknown as { windowControlsOverlay: { getTitlebarAreaRect: () => DOMRect } }
     const { right, height } = windowControlsOverlay.getTitlebarAreaRect()
     return [right + (innerWidth - right) / 3 * (at + 0.5), height / 2] as const
   }, index)
-  await test.step("an update, its restart question and the question before closing", async () => {
+  await test.step("an update and its restart question", async () => {
     const restart = window.locator(".update").getByRole("button")
     const question = window.locator(".messages .notice")
     await tell(app, { status: "ready", version: "0.2.0" })
@@ -251,15 +231,6 @@ test("#1 #11 #19 #20 #25 #31 a real mouse and keyboard reach every screen, the b
     expect(await accepted()).toEqual([[], [], [], [], effects])
     await tell(app, undefined)
     await expect(restart).toHaveCount(0)
-
-    const waiting = ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLDER, canvasVersion: 12 })
-    await expect(button(window, "Delete")).toBeEnabled()
-    await hands.click(await system(2))
-    await expect(question).toContainText("Workbench still waits for your answer about deleting CS-03.")
-    await press("Keep open")
-    await expect(question).toHaveCount(0)
-    await press("Cancel")
-    expect(dataOf(await waiting)).toMatchObject({ outcome: "refused", answer: { state: "cancelled" } })
   })
 
   await test.step("the system's own window buttons", async () => {

@@ -1,15 +1,10 @@
 import { isOrdinaryChange, isSigningIn, maySend, type ProductDescriptor, type SiteRequest } from "@workbench/products"
 import type { WebContents } from "electron"
 
-import type { Stopped } from "../../application/page-tools.ts"
-
 /** How long requests still count as the agent's after its last action, even when the member is busy on the page. */
 const SETTLE_MS = 2000
 
 const PRESSES = new Set(["mouseDown", "keyDown", "rawKeyDown", "touchStart"])
-
-/** Asks the member about a delete, and says what came of asking. Nothing comes back for any other request. */
-export type AskMember = (request: SiteRequest) => Promise<string> | undefined
 
 /**
  * Lets an agent cause only what the product's list of ordinary changes names. The site can't tell the agent from the
@@ -25,11 +20,7 @@ export class RequestGuard {
   #memberTookOver = false
   /** True while a page that the agent asked for is on its way. The page before it still belongs to whoever used it. */
   #opening = false
-  #stopped: Stopped | undefined
-  /** What came of asking for each delete since then, by its request. */
-  readonly #asked = new Map<string, Promise<string>>()
-  /** Set while a session's agent uses the page. */
-  askMember: AskMember | undefined
+  #stopped: string | undefined
 
   /** `onHeld` hears true when a change that may be the member's was stopped, and false once one of the member's went through. */
   constructor(product: ProductDescriptor, contents: WebContents, onHeld: (held: boolean) => void) {
@@ -62,16 +53,10 @@ export class RequestGuard {
     this.#opening = false
   }
 
-  /** True until the member uses the page that an agent used. */
-  get isAgents(): boolean {
-    return this.#lastAction !== undefined && !this.#memberTookOver
-  }
-
-  /** The request that was stopped since somebody asked, without what it carried. A delete comes before any other. */
-  takeStopped(): Stopped | undefined {
+  /** The first request that was stopped since somebody asked, without what it carried. */
+  takeStopped(): string | undefined {
     const stopped = this.#stopped
     this.#stopped = undefined
-    this.#asked.clear()
     return stopped
   }
 
@@ -101,26 +86,11 @@ export class RequestGuard {
         return
       }
       const stop = this.#isAgentsTurn()
-      if (stop) this.#stop({ method, url })
+      if (stop) this.#stopped ??= nameOf({ method, url })
       // The agent hears about its own requests. The member has to hear about one that may have been theirs.
       if (!stop || this.#memberTookOver) this.#onHeld(stop)
       decide({ cancel: stop })
     })
-  }
-
-  #stop(request: SiteRequest): void {
-    // The member who pressed something a moment ago hears about it on the page, and makes the change again.
-    const name = nameOf(request)
-    // A site may send the same request again when the first one fails.
-    if (this.#asked.has(name)) return
-    const outcome = this.#memberTookOver ? undefined : this.askMember?.(request)
-    if (!outcome) {
-      this.#stopped ??= { request: name }
-      return
-    }
-    this.#asked.set(name, outcome)
-    // One click can send several deletes. The agent has to hear about the one that the member is asked about too.
-    this.#stopped = { request: name, outcome: Promise.all(this.#asked.values()).then(outcomes => outcomes.join("\n")) }
   }
 
   #isAgentsTurn(): boolean {

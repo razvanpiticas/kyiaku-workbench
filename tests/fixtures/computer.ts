@@ -68,7 +68,7 @@ type Command = "claude" | "codex"
 export interface ToolReply {
   readonly content?: readonly { readonly type: string, readonly text?: string, readonly data?: string, readonly mimeType?: string }[]
   readonly isError?: boolean
-  readonly tools?: readonly { readonly name: string, readonly description?: string }[]
+  readonly tools?: readonly { readonly name: string, readonly description?: string, readonly annotations?: { readonly destructiveHint?: boolean } }[]
   /** Every tool server a real agent knows in this session. */
   readonly servers?: readonly { readonly name: string, readonly status?: string, readonly runtimeStatus?: string | null, readonly tools?: number }[]
   /** The variables that a shell command of the real Codex gets. */

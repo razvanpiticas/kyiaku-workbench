@@ -1,11 +1,10 @@
 import { z } from "zod"
 
-import { approvalSchema, type Decision } from "./approval.ts"
 import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
-import { openDecisionSchema, type RestartEffect } from "./restart.ts"
+import type { RestartEffect } from "./restart.ts"
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, toolSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 export const settingsSchema = z.strictObject({
@@ -114,10 +113,6 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   /** Agents that the member never connected to a product. Nothing here says that a product refused one. */
   z.strictObject({ type: z.literal("connections"), missing: z.array(z.strictObject({ profile: profileSchema, product: toolSchema })) }),
-  /** The delete that waits for the member, or how the last one ended. Nothing once the member put it away. */
-  z.strictObject({ type: z.literal("approval"), approval: approvalSchema.optional() }),
-  /** The member tried to close the window, which stays open until they heard what that does to this. Missing otherwise. */
-  z.strictObject({ type: z.literal("closing"), decision: openDecisionSchema.optional() }),
   updateEventSchema,
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
@@ -148,11 +143,8 @@ export const CHANNEL = {
   place: "workbench:place",
   show: "workbench:show",
   join: "workbench:join",
-  decide: "workbench:decide",
   retryUpdate: "workbench:retry-update",
   restart: "workbench:restart",
-  close: "workbench:close",
-  stay: "workbench:stay",
   ready: "workbench:ready",
   drawn: "workbench:drawn",
   event: "workbench:event",
@@ -192,8 +184,6 @@ export interface WorkbenchBridge {
   show(operationId: string): Promise<void>
   /** Says whether the console's end of the line is on screen, so that the website draws its part only then. */
   join(visible: boolean): Promise<void>
-  /** Answers the request with this id, and no other. The same answer again changes nothing. */
-  decide(decision: Decision): Promise<void>
   /** Looks for a new release again, and downloads one that failed before. */
   retryUpdate(): Promise<void>
   /**
@@ -201,10 +191,6 @@ export interface WorkbenchBridge {
    * unfinished instead, unless the member accepted all of it.
    */
   restart(accepted: readonly RestartEffect[]): Promise<RestartEffect[]>
-  /** Closes the window, as its own button does. */
-  close(): Promise<void>
-  /** Keeps the window open after all. */
-  stay(): Promise<void>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
   /** Says that the window shows the state it was sent. A version on trial is kept only after that. */
