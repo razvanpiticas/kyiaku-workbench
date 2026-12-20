@@ -84,9 +84,13 @@ interface Control {
  */
 export async function expectEveryControl(window: Page, pointer: WindowsPointer, when: string): Promise<string[]> {
   const controls = await window.evaluate(watchControls)
+  let last: Point | undefined
   try {
     for (const [index, { name, enabled }] of controls.entries()) {
       const spot = await window.evaluate(placeOf, index)
+      // A list that scrolled puts the next control under the mouse, where Workbench takes a fast press for a double click.
+      if (last && Math.hypot(spot[0] - last[0], spot[1] - last[1]) < 10) await window.waitForTimeout(600)
+      last = spot
       const hit = await pointer.click(spot)
       const what = `${when}: ${name} at ${spot.map(Math.round).join()}`
       expect.soft(hit, `${what}: who gets the click`).toBe(HIT.client)

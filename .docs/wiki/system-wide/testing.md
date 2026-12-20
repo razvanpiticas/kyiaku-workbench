@@ -114,6 +114,7 @@ Windows native tests read and press real windows through `tests/native/window.ps
 - Wait for the state a test needs, never for a time. The limits in `playwright.config.ts` and `vitest.config.ts` only say when a test gives up, so they are long. Name a longer one where the product itself takes its time, and a shorter one never. No test is repeated after it failed.
 - To test something that has to happen while something else still runs, hold that with `holds`, `hold` of `RealmServer`, `stopClock` in `page.spec.ts` or a fake that doesn't answer, and then let it go. A delay is too short on a busy computer.
 - A new control, menu or layer in the window belongs into `pointer.spec.ts`, which finds the controls of a screen by itself but has to open the screen first.
+- Workbench ignores a press on another control within half a second in the same place, as the second half of a double click. A test that presses two controls in one place has to wait that long.
 - A fixed wait is right only to show that nothing happens. Better wait for the end of what could still cause it, such as the program that was cancelled, or for Workbench to be gone.
 - Resize with `resize` in `tests/e2e/workbench.ts`. Windows rounds the size on a scaled display, and forgets it when the window moves to a screen with another scale. A window outside of every screen stays 14 pixels too large.
 - A process number counts only once the process did something that no other one can do. A helper that checks in holds the lock.
