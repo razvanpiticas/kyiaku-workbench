@@ -12,13 +12,27 @@ interface Ends {
   readonly edge: number
   /** The height where the website's part goes on. */
   readonly middle: number
+  /** How many of the screen's pixels one pixel of the window takes. */
+  readonly scale: number
+}
+
+/** A line that covers the screen's pixels only in part is drawn paler, so it is a whole number of them wide. */
+function lineWidth(scale: number): number {
+  return Math.max(1, Math.round(scale)) / scale
+}
+
+/** The middle of the line nearest to a position that fills whole pixels of the screen. */
+function onPixels(position: number, scale: number): number {
+  const half = lineWidth(scale) / 2
+  return Math.round((position - half) * scale) / scale + half
 }
 
 /** The console's part of the line: from the title to the divider, and along it when the record is higher or lower. */
-export function consoleLine({ title, edge, middle }: Ends): string {
+export function consoleLine({ title, edge, middle: end, scale }: Ends): string {
   const x = Math.round(Math.min(title.x + GAP, edge - STUB))
-  const y = Math.abs(title.y - middle) < STRAIGHT ? middle : Math.floor(title.y) + 0.5
-  const divider = edge - 0.5
+  const middle = onPixels(end, scale)
+  const y = Math.abs(title.y - middle) < STRAIGHT ? middle : onPixels(title.y, scale)
+  const divider = onPixels(edge - lineWidth(scale) / 2, scale)
   return y === middle ? `M${x} ${y}H${edge}` : `M${x} ${y}H${divider}V${middle}H${edge}`
 }
 
@@ -53,7 +67,10 @@ export function drawConnector({ line, title, list, pane, middle, onVisible }: Co
   const draw = () => {
     const path = pathNow()
     if (path === undefined) line.removeAttribute("d")
-    else line.setAttribute("d", path)
+    else {
+      line.style.strokeWidth = `${lineWidth(devicePixelRatio)}px`
+      line.setAttribute("d", path)
+    }
     tell(path !== undefined)
   }
   const pathNow = () => {
@@ -65,7 +82,7 @@ export function drawConnector({ line, title, list, pane, middle, onVisible }: Co
     const { left, top, bottom } = pane.getBoundingClientRect()
     // The host places the website on whole pixels.
     const height = Math.round(top) + middle()
-    return height > bottom ? undefined : consoleLine({ title: { x: end.right, y }, edge: Math.round(left), middle: height })
+    return height > bottom ? undefined : consoleLine({ title: { x: end.right, y }, edge: Math.round(left), middle: height, scale: devicePixelRatio })
   }
   /** Any number of changes costs one look per frame. */
   const update = () => {

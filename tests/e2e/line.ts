@@ -6,27 +6,41 @@ export const changes = (window: Page) => window.getByRole("list", { name: "Chang
 /** The window's half of the line. Nothing comes back while none is drawn. */
 export const path = (window: Page) => window.locator(".thread path").evaluateAll(([line]) => line?.getAttribute("d") ?? null)
 
-/** Colour of points on the live page of the visible site, in its own pixels. */
-function colours(app: ElectronApplication, points: readonly (readonly [number, number])[]): Promise<string[]> {
-  return app.evaluate(async ({ BrowserWindow }, at) => {
-    const view = BrowserWindow.getAllWindows()[0]?.contentView.children.find(child => "webContents" in child && child.getVisible())
-    const image = await (view as Electron.WebContentsView).webContents.capturePage()
+/** Colour of points on the live page of the visible site, or on the window's own page, each in that page's pixels. */
+function colours(app: ElectronApplication, points: readonly (readonly [number, number])[], part: "site" | "window" = "site"): Promise<string[]> {
+  return app.evaluate(async ({ BrowserWindow }, [at, drawnIn]) => {
+    const host = BrowserWindow.getAllWindows()[0]
+    const site = host?.contentView.children.find(child => "webContents" in child && child.getVisible()) as Electron.WebContentsView | undefined
+    const image = await (drawnIn === "site" ? site : host)?.webContents.capturePage()
+    if (!image) throw new Error("Nothing to look at")
     const { width } = image.getSize(1)
-    const scale = width / (view?.getBounds().width ?? width)
+    const scale = width / ((drawnIn === "site" ? site?.getBounds() : host?.getContentBounds())?.width ?? width)
     const pixels = image.toBitmap()
     return at.map(([x, y]) => {
       const start = (Math.floor(y * scale) * width + Math.floor(x * scale)) * 4
       return [pixels[start + 2], pixels[start + 1], pixels[start]].join()
     })
-  }, points)
+  }, [points, part] as const)
 }
 const LINE = "250,93,65"
+/** At a broken display scale a capture can be one pixel smaller than its page, and then a trace softer. A pale line is far off. */
+const isLine = (colour: string) => {
+  const line = LINE.split(",").map(Number)
+  return colour.split(",").every((part, index) => Math.abs(Number(part) - (line[index] ?? 0)) < 16)
+}
 
-/** Which points of the site carry the outline or the line. On a screen with half pixels the edges of a line are paler than its middle. */
+/** Which points of the site carry the outline or the line. */
 export async function areDrawn(app: ElectronApplication, points: readonly (readonly [number, number])[]): Promise<boolean[]> {
   const around = [-0.5, 0, 0.5, 1].flatMap(x => [-0.5, 0, 0.5, 1].map(y => [x, y] as const))
   const found = await colours(app, points.flatMap(([x, y]) => around.map(([right, down]) => [x + right, y + down] as const)))
-  return points.map((_, index) => found.slice(index * around.length, (index + 1) * around.length).includes(LINE))
+  return points.map((_, index) => found.slice(index * around.length, (index + 1) * around.length).some(isLine))
+}
+
+/** The screen's pixels from three above to three below a level stretch of the line: "line", or the colour in its place. */
+export async function acrossLine(app: ElectronApplication, part: "site" | "window", scale: number, [x, y]: readonly [number, number]): Promise<string[]> {
+  const row = Math.floor(y * scale)
+  const found = await colours(app, [-3, -2, -1, 0, 1, 2, 3].map(step => [x, (row + step + 0.5) / scale] as const), part)
+  return found.map(colour => isLine(colour) ? "line" : colour)
 }
 
 /** What the browser itself says is in view of an element. */
@@ -66,5 +80,5 @@ export async function expectLine(app: ElectronApplication, window: Page, site: P
 /** Neither half is drawn. The outline may stay when only the title is gone. */
 export async function expectNoLine(app: ElectronApplication, window: Page): Promise<void> {
   await expect.poll(() => path(window)).toBeNull()
-  await expect.poll(async () => (await colours(app, Array.from({ length: 60 }, (_, index) => [2, index * 10 + 5] as const))).includes(LINE)).toBe(false)
+  await expect.poll(async () => (await colours(app, Array.from({ length: 60 }, (_, index) => [2, index * 10 + 5] as const))).some(isLine)).toBe(false)
 }

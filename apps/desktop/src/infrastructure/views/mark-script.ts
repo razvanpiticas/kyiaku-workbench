@@ -48,6 +48,12 @@ export function installMarkScript(): void {
   drawing.append(outline, line)
   layer.attachShadow({ mode: "closed" }).append(drawing)
 
+  /** A line that covers the screen's pixels only in part is drawn paler, so every line here fills whole ones. */
+  const lineWidth = () => Math.max(1, Math.round(devicePixelRatio))
+  const pixelAt = (position: number) => Math.floor(position * devicePixelRatio)
+  /** The middle of a line whose first pixel is this one. */
+  const middleFrom = (pixel: number) => (pixel + lineWidth() / 2) / devicePixelRatio
+
   const erase = () => layer.remove()
 
   /** Every drawn element that carries the id. What lies behind an open dialog is hidden from the member's reader too. */
@@ -113,7 +119,7 @@ export function installMarkScript(): void {
 
   /** Edges that are cut off stay open, so nothing is drawn beside a scrolling area or over the rest of the site. */
   const outlineOf = (element: Element, { box, part }: ReturnType<typeof visiblePart>) => {
-    const inner = (near: number, far: number) => [Math.floor(near) + 0.5, Math.max(Math.floor(far) - 0.5, Math.floor(near) + 0.5)] as const
+    const inner = (near: number, far: number) => [middleFrom(pixelAt(near)), middleFrom(Math.max(pixelAt(far) - lineWidth(), pixelAt(near)))] as const
     const [[left, right], [top, bottom]] = [inner(part.left, part.right), inner(part.top, part.bottom)]
     const across = (y: number) => seenBetween(left, right, x => isSeen(element, part, x, y)).map(([from, to]) => `M${from} ${y}H${to}`)
     const down = (x: number) => seenBetween(top, bottom, y => isSeen(element, part, x, y)).map(([from, to]) => `M${x} ${from}V${to}`)
@@ -137,7 +143,7 @@ export function installMarkScript(): void {
   const middleOf = (element: Element, part: Part) => {
     const { left, top, right, bottom } = part
     if (right - left < 2 || bottom - top < 2) return undefined
-    const between = (from: number, to: number) => Math.floor((from + to) / 2) + 0.5
+    const between = (from: number, to: number) => middleFrom(pixelAt((from + to) / 2))
     const isSeenAt = (y: number) => isSeen(element, part, left, y)
     const middle = between(top, bottom)
     if (isSeenAt(middle)) return middle
@@ -165,8 +171,9 @@ export function installMarkScript(): void {
         document.documentElement.append(layer)
         layer.showPopover()
       }
+      drawing.setAttribute("stroke-width", String(lineWidth() / devicePixelRatio))
       outline.setAttribute("d", outlineOf(only, place))
-      line.setAttribute("d", joined ? `M0 ${middle}H${Math.floor(place.part.left) + 1}` : "")
+      line.setAttribute("d", joined ? `M0 ${middle}H${(pixelAt(place.part.left) + lineWidth()) / devicePixelRatio}` : "")
     } else {
       erase()
     }

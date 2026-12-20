@@ -1,6 +1,6 @@
 import type { Computer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
-import { areDrawn, changes, expectLine, expectNoLine, path } from "./line.ts"
+import { acrossLine, areDrawn, changes, expectLine, expectNoLine, path } from "./line.ts"
 import { expect, hasKeyring, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
@@ -169,6 +169,39 @@ test("#26 the underlined result opens its record past filters and 4,000 rows, an
     expect(Math.abs(Number(/V([\d.]+)H[\d.]+$/.exec(d ?? "")?.[1]) - slot.y - middle * 1.25)).toBeLessThan(2)
   }).toPass()
 })
+
+for (const { scale, thickness } of [{ scale: 1.25, thickness: 1 }, { scale: 1.5, thickness: 2 }]) {
+  test.describe(`at ${scale * 100}% display scale`, () => {
+    test.use({ scale })
+    test("#26 both halves of the line fill whole pixels of the screen in its full colour", async ({ computer, products, start }) => {
+      products.benevox.records.set(FIRST, { title: "Scaled", draws: `<main data-entity="${FIRST}" style="position:absolute;left:200px;width:300px;height:180px">Scaled</main>` })
+      const { app, window, site, show } = await openVideos({ computer, products, start })
+      await show(FIRST)
+      // Heights that fall on different parts of a pixel.
+      for (const top of [101, 102, 103, 104, 105]) {
+        await site.locator("main").evaluate((element, to) => { element.style.top = `${to}px` }, top)
+        await expect(async () => {
+          await expectLine(app, window, site, "Scaled", "main")
+          const slot = await slotOf(window)
+          const [, startX, startY, turn] = /^M([\d.]+) ([\d.]+)H([\d.]+)/.exec(await path(window) ?? "") ?? []
+          const halves = [
+            await acrossLine(app, "site", scale, [100, top + 90]),
+            await acrossLine(app, "window", scale, [(Number(startX) + Math.min(Number(turn), slot.x - 1)) / 2, Number(startY)]),
+          ]
+          for (const half of halves) {
+            const first = half.indexOf("line")
+            expect(half.filter(colour => colour === "line"), half.join(" ")).toHaveLength(thickness)
+            // The pixels right beside it look like those farther away.
+            const red = half.map(colour => Number(colour.split(",")[0]))
+            expect(Math.abs((red[first - 1] ?? 0) - (red[0] ?? 255)), half.join(" ")).toBeLessThan(8)
+            expect(Math.abs((red[first + thickness] ?? 0) - (red.at(-1) ?? 255)), half.join(" ")).toBeLessThan(8)
+          }
+        }).toPass()
+      }
+      await window.screenshot({ path: `artifacts/screens/focus-line-scale-${scale * 100}.png` })
+    })
+  })
+}
 
 test("#26 the shown result stays in the list through every layout, until the member scrolls it away", async ({ computer, products, start }) => {
   const titles = ["One", "Two", "Three", "Four", "Five", "Six"]

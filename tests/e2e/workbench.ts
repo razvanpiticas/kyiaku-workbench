@@ -29,6 +29,8 @@ interface Fixtures {
   readonly network: boolean
   /** A module that runs in Workbench before its own code. */
   readonly before: string | undefined
+  /** How many of the screen's pixels one pixel of a page takes. Undefined leaves it to the screen. */
+  readonly scale: number | undefined
   /** Starts the app, with other variables for this start if the test names some. */
   readonly start: (env?: Readonly<Record<string, string>>) => Promise<Workbench>
   readonly products: Products
@@ -53,16 +55,17 @@ type ProductId = "mentat" | "fuseki" | "benevox"
 export const test = base.extend<Fixtures>({
   network: [false, { option: true }],
   before: [linuxKeyring === undefined ? undefined : KEYRING, { option: true }],
+  scale: [undefined, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
   computer: async ({}, use) => {
     const computer = await Computer.create()
     await use(computer)
     await computer.dispose()
   },
-  start: async ({ computer, network, before }, use) => {
+  start: async ({ computer, network, before, scale }, use) => {
     const running: ElectronApplication[] = []
     await use(async env => {
-      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : [])], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })
