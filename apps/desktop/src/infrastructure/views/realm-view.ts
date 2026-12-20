@@ -170,7 +170,7 @@ export class RealmViews implements SiteViews {
     const follow = (address: string) => {
       if (mayOpen(product, address)) entry.page = new URL(address)
     }
-    // True from the start of a navigation until it brought a page, failed or was refused.
+    // True from the start of a navigation until it brought a page, became a download, failed or was refused.
     let awaiting = false
     const refuse = (address: string) => {
       awaiting = false
@@ -239,7 +239,9 @@ export class RealmViews implements SiteViews {
     })
     webContents.on("did-stop-loading", () => {
       // A download ends the navigation without a word and leaves the page that was there.
-      if (awaiting && !webContents.isLoadingMainFrame()) change({ load: entry.hasPage ? "ready" : "failed" })
+      if (!awaiting || webContents.isLoadingMainFrame()) return
+      awaiting = false
+      change({ load: entry.hasPage ? "ready" : "failed" })
     })
     webContents.on("render-process-gone", () => fail())
     webContents.on("will-navigate", details => {

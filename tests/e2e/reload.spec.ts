@@ -92,9 +92,21 @@ test("a download leaves the page that offered it", async ({ products, start }) =
     const { workbench } = globalThis as unknown as { workbench: WorkbenchBridge }
     workbench.subscribe(event => { if (event.type === "sites") loads.push(event.open[0]?.load ?? "") })
   })
+  const loads = () => window.evaluate(() => (globalThis as unknown as { loads: string[] }).loads)
+  // A new listener first hears how things stand, which can take longer than the download.
+  await expect.poll(loads).toEqual(["ready"])
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   await expect.poll(() => app.evaluate(() => "downloaded" in globalThis)).toBe(true)
-  await expect.poll(() => window.evaluate(() => (globalThis as unknown as { loads: string[] }).loads.slice(-2))).toEqual(["loading", "ready"])
+  await expect.poll(loads).toEqual(["ready", "loading", "ready"])
+  // Whatever the page loads into itself later says nothing about the download any more.
+  await siteOf(app, products.fuseki)?.evaluate(() => new Promise(resolve => {
+    const frame = document.createElement("iframe")
+    frame.addEventListener("load", resolve)
+    frame.src = "/dashboard/part"
+    document.body.append(frame)
+  }))
+  await expect.poll(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().some(contents => contents.isLoading()))).toBe(false)
+  expect(await loads()).toEqual(["ready", "loading", "ready"])
   expect((await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
 })
 
