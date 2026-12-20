@@ -4,6 +4,7 @@ import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, recordedPublishers, replace } from "../fixtures/publishers.ts"
+import { holdMessages } from "./host-messages.ts"
 import { expect, expectToFit, leave, pointAt, pressTwice, recordBrowser, resize, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
@@ -127,6 +128,35 @@ for (const { tool, name, download, progress, other } of [
   })
 }
 
+test("#4 the second press of a double click on Install reaches nothing that moved under the mouse", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  await servePublishers(app, { ...await recordedPublishers(), [codexInstaller()]: Buffer.alloc(64 * 1024) }, codexInstaller())
+  const proceed = window.getByRole("button", { name: "Continue" })
+  await expect(proceed).toBeEnabled()
+  await row(window, "codex").getByRole("button", { name: "Install" }).click()
+  const review = window.getByRole("region", { name: "Install Codex" })
+  const install = review.getByRole("button", { name: "Install" })
+  await install.scrollIntoViewIfNeeded()
+  // At some sizes the page shifts Continue there by itself once the review is gone. Here it does at every size.
+  const place = await install.boundingBox()
+  if (!place) throw new Error("The button isn't on the screen")
+  await window.addStyleTag({ content: `.setup:not(:has(.review)) footer .primary{position:fixed;left:${place.x}px;top:${place.y}px;width:${place.width}px;height:${place.height}px;z-index:9}` })
+  await pressTwice(window, install)
+  await expect(review).toBeHidden()
+  await expect(row(window, "codex")).toContainText("Installing…")
+  // Longer than a start of the agent needs to show itself.
+  await window.waitForTimeout(1500)
+  await expect(window.getByRole("heading", { name: "Set up your workspace" })).toBeVisible()
+  await expect(proceed).toBeEnabled()
+  expect((await computer.settings() as { setup: string }).setup).toBe("new")
+  await row(window, "codex").getByRole("button", { name: "Cancel" }).click()
+  await expect(row(window, "codex")).toContainText("Cancelled")
+  // A press of its own works in the same place.
+  await proceed.click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+})
+
 test("#6 and #8 Claude Code signs in with its own command, and leaving or cancelling keeps setup whole", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION })
   const { app, window } = await start()
@@ -225,6 +255,28 @@ test("#9 choosing the other agent shows its own account and tools, and leaves bo
   await shows(/Ready.*Test/, /Missing.*Install/)
   expect(await readdir(join(computer.home, ".claude"))).toEqual(["settings.json"])
   expect(await readFile(join(computer.home, ".codex", "config.toml"), "utf8")).toBe("model = \"mine\"\n")
+})
+
+test("#17 a step that is pressed before the window heard of the check runs after it", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { app, window } = await start()
+  const claude = row(window, "claude-code")
+  await expect(claude).toContainText(/Ready.*Test/)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
+  const deliver = await holdMessages(app)
+  await window.getByRole("button", { name: "Settings" }).click()
+  await expect.poll(() => computer.held("claude")).not.toEqual([])
+  const ended = window.evaluate(() => new Promise<string>(resolve => {
+    self.workbench.subscribe(event => {
+      if (event.type === "row" && event.row.tool === "claude-code" && event.action === "test" && event.row.status !== "working") resolve(event.row.status)
+    })
+  }))
+  await claude.getByRole("button", { name: "Test" }).click()
+  await deliver()
+  await expect(claude).toContainText("Checking…")
+  await computer.release("claude")
+  expect(await ended).toBe("ready")
 })
 
 test("#5 pressing a step twice starts it once, and pressing Cancel twice doesn't start it again", async ({ computer, start }) => {
