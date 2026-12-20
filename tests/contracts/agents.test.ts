@@ -48,17 +48,20 @@ async function launch(tool: Agent, report: (row: Row) => void = () => undefined)
   return agent(tool).launch(await link(), signal(), report)
 }
 
+/** Where an agent finds the secret that it isn't told. */
+const SECRET_FILE = "/private/secret"
+
 /** Where a session listens, as each system names it. */
 const ADDRESS = process.platform === "win32" ? "\\\\.\\pipe\\one" : "/tmp/one/tools.sock"
 
 /** What a session gives an agent to reach its tools. The path holds what real folders can hold. */
 async function link(): Promise<SessionLink> {
   const folder = join(computer.home, "O'Brien & sons")
-  const secretFolder = join(folder, "secret")
-  await mkdir(secretFolder, { recursive: true })
+  await mkdir(folder, { recursive: true })
   return {
     file: join(folder, "Workbench.exe"), args: ["--session", ADDRESS],
-    variable: { name: "WORKBENCH_SESSION", value: SECRET }, folder, secretFolder,
+    variable: { name: "WORKBENCH_SESSION", value: SECRET }, folder,
+    secretFile: () => Promise.resolve(SECRET_FILE),
   }
 }
 
@@ -328,15 +331,17 @@ describe("Claude Code sign-in", () => {
   })
 })
 
-test("Claude Code gets its session's tools from a private file, and no product server besides", async () => {
+test("Claude Code gets its session's tools from a file without the secret, and no product server besides", async () => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const started = await launch("claude-code")
   if (!started.ok) throw new Error(started.error.reason)
   const [first, servers = "", second, settings = "", ...more] = started.value.args
   expect([first, second, more]).toEqual(["--mcp-config", "--settings", []])
-  expect(servers).toContain(join("secret", "servers.json"))
-  expect(JSON.parse(await readFile(servers, "utf8"))).toEqual({
-    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", ADDRESS], env: { WORKBENCH_SESSION: SECRET } } },
+  const text = await readFile(servers, "utf8")
+  // This file stays, because Claude Code reads it again when it starts itself again.
+  expect(text).not.toContain(SECRET)
+  expect(JSON.parse(text)).toEqual({
+    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", ADDRESS], env: { WORKBENCH_SESSION_FILE: SECRET_FILE } } },
   })
   expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
     deniedMcpServers: [{ serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
@@ -427,6 +432,7 @@ test("Codex gets its session's tools on the command line, and the product server
     `mcp_servers.workbench.command='''${file}'''`,
     `mcp_servers.workbench.args=['''--session''','''${ADDRESS.replaceAll("\\", "/")}''']`,
     "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
+    "shell_environment_policy.set.WORKBENCH_SESSION=''''''",
     "mcp_servers.workbench.tool_timeout_sec=720",
   ].flatMap(setting => ["-c", setting])])
   expect(await readdir(join(computer.home, ".codex"))).toEqual([])

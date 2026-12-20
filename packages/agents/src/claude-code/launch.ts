@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { SESSION_SERVER } from "@workbench/contracts"
+import { SESSION_FILE_VARIABLE, SESSION_SERVER } from "@workbench/contracts"
 import { z } from "zod"
 
 import type { LaunchRequest } from "../agent-adapter.ts"
@@ -30,19 +30,20 @@ const profileSchema = z.object({
 const pluginsSchema = z.array(z.object({ id: z.string(), mcpServers: serversSchema }))
 
 /**
- * Both files belong to this session only. Claude Code hands its whole environment to every tool server and shell command,
- * so the session's secret stands in the first file instead.
+ * Both files belong to this session only, and stay as long as it does: Claude Code starts itself again with the same
+ * arguments, for example after /tui. It hands its whole environment to every tool server and shell command, so the link
+ * reads the session's secret from a file of its own.
  */
 export async function launchClaude({ host, command, link, signal }: LaunchRequest): Promise<Command> {
   const deniedMcpServers: DeniedServer[] = [
     ...host.productServers.map(origin => ({ serverUrl: `${origin}/*` })),
     ...await productBridges(command, host.productServers, signal),
   ]
-  const servers = join(link.secretFolder, "servers.json")
+  const servers = join(link.folder, "servers.json")
   const settings = join(link.folder, "settings.json")
   await writePrivate(servers, {
     mcpServers: {
-      [SESSION_SERVER]: { type: "stdio", command: link.file, args: link.args, env: { [link.variable.name]: link.variable.value } },
+      [SESSION_SERVER]: { type: "stdio", command: link.file, args: link.args, env: { [SESSION_FILE_VARIABLE]: await link.secretFile() } },
     },
   })
   // Claude Code merges this list with the member's own. The addresses cover plugins and connectors too.

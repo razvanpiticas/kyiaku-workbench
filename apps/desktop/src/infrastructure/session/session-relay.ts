@@ -2,17 +2,20 @@ import { once } from "node:events"
 import { createReadStream } from "node:fs"
 import { connect, type Socket } from "node:net"
 
-import { SESSION_PROTOCOL, SESSION_VARIABLE, sessionChallengeSchema } from "@workbench/contracts"
+import { SESSION_FILE_VARIABLE, SESSION_PROTOCOL, SESSION_VARIABLE, sessionChallengeSchema } from "@workbench/contracts"
 import { ANSWER_TIMEOUT_MS, createNonce, isProven, prove, receive, send } from "@workbench/helper/conversation"
 
+import { awaitSecret } from "./secret-file.ts"
 import { ATTACH } from "./session-gate.ts"
+
+const ENDED = "The Workbench session of this agent has ended"
 
 /**
  * The program an agent starts as its tool server. It proves to the window that it belongs to the running session, and then
  * only passes bytes on. It ends with the agent or with the session, whichever comes first.
  */
 export async function relaySession(address: string | undefined): Promise<void> {
-  const secret = process.env[SESSION_VARIABLE]
+  const secret = await ownSecret()
   if (address === undefined || !secret) throw new Error("This program belongs to an agent that Workbench started")
   const socket = connect(address)
   const limit = AbortSignal.timeout(ANSWER_TIMEOUT_MS)
@@ -22,7 +25,7 @@ export async function relaySession(address: string | undefined): Promise<void> {
     await once(socket, "connect")
     await introduce(socket, secret)
   } catch {
-    throw new Error("The Workbench session of this agent has ended")
+    throw new Error(ENDED)
   } finally {
     limit.removeEventListener("abort", giveUp)
   }
@@ -30,6 +33,16 @@ export async function relaySession(address: string | undefined): Promise<void> {
   createReadStream("", { fd: 0 }).pipe(socket)
   socket.pipe(process.stdout)
   await once(socket, "close")
+}
+
+async function ownSecret(): Promise<string | undefined> {
+  const file = process.env[SESSION_FILE_VARIABLE]
+  if (file === undefined) return process.env[SESSION_VARIABLE]
+  try {
+    return await awaitSecret(file)
+  } catch {
+    throw new Error(ENDED)
+  }
 }
 
 async function introduce(socket: Socket, secret: string): Promise<void> {

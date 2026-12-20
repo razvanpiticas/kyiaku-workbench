@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 
 import { fakeTools } from "./fake-tools.mjs"
-import { runReal } from "./real-agent.mjs"
+import { runInteractive, runReal } from "./real-agent.mjs"
 
 const [agent, stateFile, ...args] = process.argv.slice(2)
 /** The version after an update. */
@@ -16,7 +16,7 @@ const taking = new Set()
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
-const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real } = state()
+const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real, interactive = false } = state()
 
 if (holds) {
   appendFileSync(`${stateFile}.held`, `${process.pid}\n`)
@@ -46,6 +46,7 @@ function listed() {
 
 async function claude() {
   if (args[0] === "--mcp-config" && updates && JSON.parse(readFileSync(args[3], "utf8")).env?.DISABLE_AUTOUPDATER !== "1") setTimeout(replaceProgram, 500)
+  if (args[0] === "--mcp-config" && interactive) return realSession()
   if (args[0] === "--mcp-config") return session("Claude Code", process.env.CLAUDE_CONFIG_DIR, claudeServer())
   switch (command) {
     case "auth login --claudeai":
@@ -140,6 +141,13 @@ async function session(name, profile, server) {
       process.stdin.destroy()
       return { code: Number(argument ?? 0) }
     }
+    if (word === "restart") {
+      // Like /tui of the real Claude Code: it lets go of its tools, and then starts itself again with the same arguments.
+      clearInterval(asked)
+      await (await tools).close()
+      lines.close()
+      return { code: spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit" }).status }
+    }
     if (word === "columns") process.stdout.write(`columns ${argument} ${process.stdout.getWindowSize()[0]}\r\n`)
     else if (word === "env") process.stdout.write(`${argument}=${process.env[argument] ?? "unset"}\r\n`)
     else if (word === "flood") for (let index = 0; index < Number(argument); index += 1) process.stdout.write(`line ${index} ${"x".repeat(60)}\r\n`)
@@ -147,6 +155,15 @@ async function session(name, profile, server) {
     lines.prompt()
   }
   return {}
+}
+
+/** The real program itself in the member's terminal, with a scripted model. */
+async function realSession() {
+  const { tools, ended } = await runInteractive(real, args)
+  const asked = setInterval(() => void answerTest(tools), 50)
+  const code = await ended
+  clearInterval(asked)
+  return { code }
 }
 
 /** Claude Code hands its whole environment to a tool server, and adds what the file says. */
@@ -172,8 +189,14 @@ function codexServer() {
   }
 }
 
+/** What the link is going to read. After a restart the file comes back a moment later. */
+async function secretOf({ WORKBENCH_SESSION, WORKBENCH_SESSION_FILE }) {
+  while (WORKBENCH_SESSION_FILE && !existsSync(WORKBENCH_SESSION_FILE)) await new Promise(resolve => setTimeout(resolve, 20))
+  return WORKBENCH_SESSION ?? readFileSync(WORKBENCH_SESSION_FILE, "utf8")
+}
+
 async function connectTools(server) {
-  writeFileSync(`${stateFile}.server`, JSON.stringify({ args: server.args, secret: server.env.WORKBENCH_SESSION }))
+  writeFileSync(`${stateFile}.server`, JSON.stringify({ args: server.args, secret: await secretOf(server.env) }))
   if (real) return runReal(agent, real, args)
   // Only a session needs the client. Loading it takes several times as long as every other answer.
   const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/client"), import("@modelcontextprotocol/client/stdio")])
@@ -196,7 +219,7 @@ async function answerTest(tools) {
     const answer = await tools
       .then(client => tool === undefined ? client.listTools() : client.callTool({ name: tool, arguments: input }, { timeout: 60_000 }))
       .catch(error => ({ failed: error.message }))
-    process.stdout.write(`\r\n${tool ?? "tools"}${answer.isError ? " refused" : ""}\r\n> `)
+    if (!interactive) process.stdout.write(`\r\n${tool ?? "tools"}${answer.isError ? " refused" : ""}\r\n> `)
     writeFileSync(`${taken}.new`, JSON.stringify(answer))
     await rename(`${taken}.new`, ask.replace(".ask-", ".answer-"))
     await rm(taken)

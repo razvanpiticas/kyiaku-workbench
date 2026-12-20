@@ -40,7 +40,7 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
     open: vi.fn((_profile: Profile) => {
       links.open += 1
       return Promise.resolve({
-        link: { file: "workbench", args: [], variable: { name: "V", value: "v" }, folder: "/link", secretFolder: "/link/secret" },
+        link: { file: "workbench", args: [], variable: { name: "V", value: "v" }, folder: "/link", secretFile: () => Promise.resolve("/link/secret") },
         close: () => {
           links.closed += 1
           return Promise.resolve()

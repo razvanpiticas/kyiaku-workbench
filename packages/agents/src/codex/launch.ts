@@ -23,7 +23,8 @@ type Transport = z.infer<typeof serversSchema>[number]["transport"]
 
 /**
  * Settings on the command line count for this session only and leave Codex's own file alone. Codex gives a tool server
- * just the variables it is told to, by name, so the secret stands in no argument.
+ * just the variables it is told to, by name, so the secret stands in no argument. Its shell commands get every variable,
+ * so this one is emptied for them.
  */
 export async function launchCodex({ host, command, link, signal }: LaunchRequest): Promise<Command> {
   const servers = await productServers({ ...command, args: ["mcp", "list", "--json"] }, host.productServers, signal)
@@ -36,6 +37,7 @@ export async function launchCodex({ host, command, link, signal }: LaunchRequest
     [`mcp_servers.${SESSION_SERVER}.command`]: text(link.file),
     [`mcp_servers.${SESSION_SERVER}.args`]: `[${link.args.map(text).join()}]`,
     [`mcp_servers.${SESSION_SERVER}.env_vars`]: `[${text(link.variable.name)}]`,
+    [`shell_environment_policy.set.${link.variable.name}`]: text(""),
     [`mcp_servers.${SESSION_SERVER}.tool_timeout_sec`]: String(CALL_LIMIT_S),
   }
   return {

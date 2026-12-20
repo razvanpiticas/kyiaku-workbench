@@ -419,14 +419,31 @@ test("#24 nothing of a page comes out while the member looks at something else o
 })
 
 /** Starts the program an agent starts, outside the agent. Whatever it prints would be an answer. */
-function relay(computer: Computer, args: readonly string[], secret: string | undefined): Promise<{ code: number | null, output: string }> {
+function relay(computer: Computer, args: readonly string[], secret: string | undefined, file?: string): Promise<{ code: number | null, output: string }> {
   const program = createRequire(import.meta.url)("electron") as unknown as string
-  const child = spawn(program, [...args], { env: { ...computer.env, ...(secret !== undefined && { WORKBENCH_SESSION: secret }) }, stdio: ["pipe", "pipe", "ignore"] })
+  const child = spawn(program, [...args], { env: { ...computer.env, ...(secret !== undefined && { WORKBENCH_SESSION: secret }), ...(file !== undefined && { WORKBENCH_SESSION_FILE: file }) }, stdio: ["pipe", "pipe", "ignore"] })
   let output = ""
   child.stdout.on("data", data => { output += String(data) })
   child.stdin.on("error", () => undefined)
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_page", arguments: {} } })}\n`)
   return new Promise(resolve => child.once("exit", code => resolve({ code, output: output.trim() })))
+}
+
+for (const agent of AGENTS) {
+  test(`#10 #24 ${agent.name} keeps its tools when it starts itself again, and its secret stays out of reach meanwhile`, async ({ computer, products, start }) => {
+    const { window, read } = await openVideos(computer, products, start, agent)
+    const sessions = join(computer.data, "sessions")
+    const files = async () => readdir(join(sessions, (await readdir(sessions))[0] ?? ""))
+    for (let round = 0; round < 3; round += 1) {
+      expect((await read()).product).toBe("Benevox")
+      expect(await files()).not.toContain("secret")
+      const before = await computer.session(agent.command)
+      await window.getByRole("region", { name: `${agent.name} terminal` }).getByRole("textbox").focus()
+      await window.keyboard.type("restart\r")
+      await expect.poll(() => computer.session(agent.command)).not.toBe(before)
+      await expect(window.locator(".status")).toContainText(`${agent.name} ready`)
+    }
+  })
 }
 
 test("#24 a program outside the session, a guess and an ended session get nothing", async ({ computer, products, start }) => {
@@ -443,6 +460,8 @@ test("#24 a program outside the session, a guess and an ended session get nothin
   for (const secret of [undefined, "", "0".repeat(64)]) {
     expect(await relay(computer, link.args, secret)).toEqual({ code: 1, output: "" })
   }
+  // While the agent is connected, its file isn't there for anybody else.
+  expect(await relay(computer, link.args, undefined, join(sessions, folder, "secret"))).toEqual({ code: 1, output: "" })
   // Without the program: a caller that skips the proof learns one random number and a proof that only fits it.
   const stranger = connect(address)
   let heard = ""

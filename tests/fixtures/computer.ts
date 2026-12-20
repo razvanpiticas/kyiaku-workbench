@@ -39,6 +39,8 @@ export interface FakeAgent {
   readonly appServer?: boolean
   /** A copy of the real program, which then runs the session and lists its tool servers. Everything else, the sign-in included, stays made up. */
   readonly real?: string
+  /** The real program runs as the member sees it, so a test types into it. Only for Claude Code. */
+  readonly interactive?: boolean
   /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. */
   readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>> }[]
   /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does, or until `release`. */
@@ -69,6 +71,8 @@ export interface ToolReply {
   readonly tools?: readonly { readonly name: string, readonly description?: string }[]
   /** Every tool server a real agent knows in this session. */
   readonly servers?: readonly { readonly name: string, readonly status?: string, readonly runtimeStatus?: string | null, readonly tools?: number }[]
+  /** The variables that a shell command of the real Codex gets. */
+  readonly shell?: string
   /** The tools could no longer be reached. */
   readonly failed?: string
 }

@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { SESSION_SWITCH, SESSION_VARIABLE, type Profile } from "@workbench/contracts"
 
 import type { OpenSessionTools, SessionTools } from "../../application/session.ts"
+import { SecretFile } from "./secret-file.ts"
 import { SessionGate } from "./session-gate.ts"
 
 /** The longest socket path macOS accepts. Linux allows four more. */
@@ -44,16 +45,15 @@ export class SessionLinks implements SessionTools {
     const id = randomUUID()
     // Only this member can read it: by its mode here, by the profile's own access list on Windows.
     const folder = join(this.#deps.folder, id.slice(0, 8))
-    const secretFolder = join(folder, "secret")
-    await mkdir(secretFolder, { recursive: true, mode: 0o700 })
+    await mkdir(folder, { recursive: true, mode: 0o700 })
     const server = createServer(profile)
-    const gate = new SessionGate(caller => {
-      // The agent has read the secret by now. Its later programs get it from the agent's own memory.
-      rm(secretFolder, { recursive: true, force: true }).catch(failed)
+    const gate: SessionGate = new SessionGate(caller => {
+      secretFile.follow(caller)
       server.serve(caller)
     })
+    const secretFile = new SecretFile(join(folder, "secret"), gate.secret, failed)
     const close = async () => {
-      await Promise.all([gate.close(), server.close()])
+      await Promise.all([gate.close(), server.close(), secretFile.close()])
       await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(failed)
     }
     const address = addressOf(folder, id)
@@ -69,7 +69,7 @@ export class SessionLinks implements SessionTools {
         args: [...program.args, SESSION_SWITCH, address],
         variable: { name: SESSION_VARIABLE, value: gate.secret },
         folder,
-        secretFolder,
+        secretFile: () => secretFile.offer(),
       },
       close,
     }

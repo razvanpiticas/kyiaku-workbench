@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { execFile } from "node:child_process"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -6,13 +6,25 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "../e2e/agent-session.ts"
-import type { Computer } from "../fixtures/computer.ts"
-import { expect, siteOf, test } from "../e2e/workbench.ts"
+import type { Computer, ToolReply } from "../fixtures/computer.ts"
+import { expect, screen, siteOf, test } from "../e2e/workbench.ts"
 
 /** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
 const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const ENTRY = "22222222-2222-4222-8222-222222222222"
+
+/** The process that links the running session to the window. Every start of the agent brings a new one. */
+async function linkOf(computer: Computer): Promise<string> {
+  const sessions = join(computer.data, "sessions")
+  const [folder = ""] = await readdir(sessions)
+  const servers = JSON.parse(await readFile(join(sessions, folder, "servers.json"), "utf8")) as { mcpServers: { workbench: { args: string[] } } }
+  const address = servers.mcpServers.workbench.args.at(-1) ?? ""
+  const { stdout } = process.platform === "win32"
+    ? await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${address}*' }).ProcessId`])
+    : await promisify(execFile)("sh", ["-c", "grep -lzxF -- \"$1\" /proc/[0-9]*/cmdline 2>/dev/null | grep -v \"/$$/\"; true", "sh", address])
+  return stdout.trim()
+}
 
 /** Adds a plugin with a tool server of its own to the test's profile, and gives back what Claude Code then lists. */
 async function addPlugin(computer: Computer, real: string, server: object): Promise<string> {
@@ -36,6 +48,53 @@ test("#10 the real Claude Code doesn't update itself with the settings of its se
   await writeFile(settings, JSON.stringify((await computer.link("claude")).settings))
   const { stdout } = await promisify(execFile)(real ?? "", ["--settings", settings, "doctor"], { env: { ...computer.env }, cwd: computer.home })
   expect(stdout).toContain("Auto-updates: disabled (set by env: DISABLE_AUTOUPDATER)")
+})
+
+test("#11 the real Claude Code keeps its tools when it starts itself again for another renderer", async ({ computer, products, start }) => {
+  const real = REAL.claude
+  test.skip(real === undefined, "Name a copy in WORKBENCH_REAL_CLAUDE")
+  const [claude] = AGENTS
+  const profile = join(computer.home, ".claude")
+  await writeFile(join(profile, ".claude.json"), JSON.stringify({
+    hasCompletedOnboarding: true, projects: { [join(computer.data, "workspace").replaceAll("\\", "/")]: { hasTrustDialogAccepted: true } },
+  }))
+  await writeFile(join(profile, "settings.json"), JSON.stringify({ permissions: { allow: ["mcp__workbench"] } }))
+  await computer.install("claude", { version: claude.version, signedIn: true, interactive: true, ...(real !== undefined && { real }) })
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await openSite(products, app, window, "mentat")
+  const terminal = screen(window, "Claude Code terminal")
+  const type = async (text: string) => {
+    await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+    await window.keyboard.type(text, { delay: 30 })
+    await expect(terminal).toContainText(text)
+    await window.keyboard.press("Enter")
+  }
+  const use = async () => {
+    let answer: ToolReply | undefined
+    const asked = computer.ask("claude", "current_view").then(reply => { answer = reply })
+    // A message that was typed before Claude Code connected its tools is answered without them.
+    for (let message = 1; message < 10 && !answer; message += 1) {
+      await type(`Go on ${message}`)
+      await Promise.race([asked, window.waitForTimeout(5000)])
+    }
+    if (!answer) throw new Error("The tool was never used")
+    return dataOf(answer)
+  }
+  await expect(terminal).toContainText("❯")
+  expect(await use()).toMatchObject({ product: "Mentat" })
+  for (const renderer of ["classic", "fullscreen"]) {
+    const before = await linkOf(computer)
+    await type(`/tui ${renderer}`)
+    await expect.poll(async () => {
+      const now = await linkOf(computer)
+      return now !== "" && now !== before
+    }).toBe(true)
+    await expect(terminal).toContainText("❯")
+    expect(await use()).toMatchObject({ product: "Mentat" })
+    await expect(window.locator(".status")).toContainText("Claude Code ready")
+    await window.screenshot({ path: `artifacts/screens/real-claude-${renderer}.png` })
+  }
 })
 
 for (const agent of AGENTS) {
@@ -85,7 +144,11 @@ for (const agent of AGENTS) {
     const handleOf = async (control: string) =>
       new RegExp(`\\[(e\\d+-\\d+) ${control}`).exec(dataOf<{ text: string }>(await ask("read_page")).text)?.[1]
 
-    const { tools = [], servers = [] } = await computer.ask(agent.command)
+    const { tools = [], servers = [], shell = "" } = await computer.ask(agent.command)
+    if (agent.command === "codex") {
+      expect(shell).toContain("CODEX_HOME")
+      expect(shell).not.toContain((await computer.link("codex")).secret)
+    }
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_list_work_items"]))
     expect(tools.map(({ name }) => name)).toContain("mentat_delete_entry")
     expect(tools.map(({ name }) => name)).not.toContain("mentat_retire_entry")

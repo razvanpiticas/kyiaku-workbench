@@ -31,13 +31,30 @@ async function codex(file, args) {
     callTool: ({ name, arguments: input }) => request("mcpServer/tool/call", { threadId: thread.id, server: SERVER, tool: name, arguments: input }),
     listTools: async () => {
       const { data } = await request("mcpServerStatus/list", {})
-      return { tools: Object.values(data.find(({ name }) => name === SERVER)?.tools ?? {}), servers: data.map(({ name, runtimeStatus, tools }) => ({ name, runtimeStatus, tools: Object.keys(tools).length })) }
+      const { stdout: shell } = await request("command/exec", {
+        command: process.platform === "win32" ? [process.env.ComSpec, "/d", "/c", "set"] : ["env"], sandboxPolicy: { type: "dangerFullAccess" },
+      })
+      return { shell, tools: Object.values(data.find(({ name }) => name === SERVER)?.tools ?? {}), servers: data.map(({ name, runtimeStatus, tools }) => ({ name, runtimeStatus, tools: Object.keys(tools).length })) }
     },
     close: async () => void child.kill(),
   }
 }
 
-async function claude(file, args) {
+/** Claude Code as the member sees it. It uses a tool that a test asked for once somebody types a message. */
+export async function runInteractive(file, args) {
+  const model = await playModel()
+  const child = spawn(file, args, { stdio: "inherit", env: model.env })
+  return {
+    tools: Promise.resolve({ callTool: ({ name, arguments: input }) => model.use({ name, input }) }),
+    ended: new Promise(resolve => child.once("exit", code => {
+      model.close()
+      resolve(code ?? 1)
+    })),
+  }
+}
+
+/** A server that asks for exactly the tool that a test named, and the variables that send Claude Code to it. */
+async function playModel() {
   let asked
   let answered
   let offered = []
@@ -59,12 +76,29 @@ async function claude(file, args) {
     })
   })
   await new Promise(resolve => model.listen(0, "127.0.0.1", resolve))
-  const child = spawn(file, [...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--allowedTools", `mcp__${SERVER}__*`], {
-    stdio: ["pipe", "pipe", "ignore"],
+  return {
     env: {
       ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${model.address().port}`, ANTHROPIC_AUTH_TOKEN: "none",
       DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ENABLE_TOOL_SEARCH: "false",
     },
+    offered: () => offered,
+    /** Answers what the tool said. */
+    use: call => new Promise(resolve => {
+      asked = call
+      answered = resolve
+    }),
+    close: () => {
+      model.close()
+      model.closeAllConnections()
+    },
+  }
+}
+
+async function claude(file, args) {
+  const model = await playModel()
+  const child = spawn(file, [...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--allowedTools", `mcp__${SERVER}__*`], {
+    stdio: ["pipe", "pipe", "ignore"],
+    env: model.env,
   })
   let servers = []
   let finished
@@ -74,11 +108,10 @@ async function claude(file, args) {
     if (type === "result") finished?.()
   })
   const turn = async call => {
-    asked = call
+    const answer = call && model.use(call)
     const done = new Promise(resolve => { finished = resolve })
-    const answer = new Promise(resolve => { answered = resolve })
     child.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: "Go on." } })}\n`)
-    const value = call ? await answer : undefined
+    const value = await answer
     await done
     return value
   }
@@ -86,7 +119,7 @@ async function claude(file, args) {
     callTool: ({ name, arguments: input }) => turn({ name, input }),
     listTools: async () => {
       await turn(undefined)
-      return { tools: offered.filter(name => name.startsWith(`mcp__${SERVER}__`)).map(name => ({ name: name.slice(`mcp__${SERVER}__`.length) })), servers }
+      return { tools: model.offered().filter(name => name.startsWith(`mcp__${SERVER}__`)).map(name => ({ name: name.slice(`mcp__${SERVER}__`.length) })), servers }
     },
     close: async () => {
       child.kill()
