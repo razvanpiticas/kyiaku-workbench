@@ -95,8 +95,9 @@ nav [aria-current] svg{color:var(--accent)}
 .console{container:console/size;display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
 .console h1,.choice h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
-/* At least four rows, also after both are rounded to whole pixels, for which the list of changes gives way first. Only a question that needs the room itself takes it. */
-.terminal-pane{flex:1 1 6.3em;align-self:stretch;min-height:0;min-width:0;overflow:hidden}
+/* At least four rows, also after both are rounded to whole pixels. Without room for everything the list of changes gives
+   way first, down to one result, then the terminal down to one row, and the question last. */
+.terminal-pane{flex:1 1000000 6.3em;align-self:stretch;min-height:1.75em;min-width:0;overflow:hidden}
 .sign-in .terminal-pane{height:100%}
 /* The terminal sets every letter on a grid, so the console's own spacing would push the last column out of view. */
 .terminal{position:relative;height:100%;font-size:calc(var(--terminal)*var(--text-scale));letter-spacing:0;text-shadow:none}
@@ -106,11 +107,11 @@ nav [aria-current] svg{color:var(--accent)}
 .start{align-self:stretch}
 /* What the products confirmed stands apart from the terminal, which can print anything. */
 .receipts{
-  flex:0 1000 auto;min-height:0;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
+  flex:0 1000000000 auto;min-height:0;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
   max-height:min(17em,46%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent
 }
 /* Beside a question the last result is enough, and the question takes its room first. */
-.receipts:has(+.approval){max-height:min(9em,46%)}
+.receipts:has(+.approval){max-height:min(9em,46%);min-height:calc(1.48em + 7px)}
 .receipts li{padding-top:12px;overflow-wrap:anywhere}
 .receipts p{margin:0}
 .operation,.receipts small,.result,.receipts .note{position:relative;display:block;padding-left:2em}
@@ -135,9 +136,7 @@ nav [aria-current] svg{color:var(--accent)}
 .console button{font-weight:500;min-height:2.6em;padding:0 1em}
 /* The title and the project are cut short, so that everything an approval is bound to stays in view beside the choices.
    Only in the smallest windows does the rest of the question scroll, and Delete waits until it was read. */
-.approval{flex:none;display:flex;flex-direction:column;align-self:stretch;margin:1.2em calc(var(--edge) - 10px) 0 0;max-height:calc(100% - 1.2em);padding:1.38em;border:1px solid var(--strong);border-radius:8px;background:linear-gradient(115deg,var(--lift),transparent 66%),var(--panel)}
-/* Even an empty list of changes keeps its margin, padding and rule. */
-.receipts+.approval{max-height:calc(100% - 1.2em - 21px)}
+.approval{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;align-self:stretch;margin:1.2em calc(var(--edge) - 10px) 0 0;max-height:calc(100% - 1.2em);padding:1.38em;border:1px solid var(--strong);border-radius:8px;background:linear-gradient(115deg,var(--lift),transparent 66%),var(--panel)}
 .approval:focus{outline:none}
 .approval:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .question{display:flex;align-items:flex-start;gap:1.26em;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent}
@@ -230,7 +229,11 @@ nav [aria-current] svg{color:var(--accent)}
   .approval{margin-right:0;padding:1em}
   .question>svg{display:none}
   .question h1{font-size:1.22em;-webkit-line-clamp:2}
-  .approval .choices{grid-auto-flow:row;gap:.6em;margin-top:1em}
+  .approval .choices{gap:.6em;margin-top:1em}
+  /* Side by side in a lower window, where the terminal, a result and the facts of the question need the room. */
+  @container console (min-height:47em){
+    .approval .choices{grid-template-columns:minmax(0,1fr);grid-auto-flow:row}
+  }
 }
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}

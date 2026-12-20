@@ -208,7 +208,7 @@ The console width follows `clamp(436px, 36vw, 740px)`. The title bar ranges from
 | --- | --- | --- |
 | Up to 1120px | 40vw | Use 14px gutters and tighter navigation. |
 | Up to 940px | 43vw | Keep the K mark and hide the wordmark. |
-| Up to 745px | 46vw | Use 10px gutters, icon tabs and stacked choices. |
+| Up to 745px | 46vw | Use 10px gutters, icon tabs and stacked choices. A console lower than 47 of its letters keeps the choices side by side. |
 | Up to 560px | 47vw | Let the command wrap and reduce transcript indentation. |
 
 At heights up to 775px, reduce the gap before the approval and tighten its padding. Both panes stay side by side even in the narrowest preview.
@@ -243,7 +243,7 @@ In this local sample, the target can be a row, list item or article. Its inset o
 
 ### Publication approval
 
-Place one bordered message below the result and divider. It takes its room first. The list of results then shows about one result, and the terminal gets the rest. Pair a lock icon with the question, then identify the channel, audience and revision. Give **Keep draft** and **Publish now** equal width. Outline the first and fill the second. Brighten the fill on hover. Use a 2px focus ring with a 3px outer offset on these choices.
+Place one bordered message below the result and divider. It takes its room first. The list of results then shows about one result, and the terminal gets the rest. In a very low window the terminal shrinks to one row and then the question scrolls, so at least one line of the last result’s title stays in view. Pair a lock icon with the question, then identify the channel, audience and revision. Give **Keep draft** and **Publish now** equal width. Outline the first and fill the second. Brighten the fill on hover. Use a 2px focus ring with a 3px outer offset on these choices.
 
 When the draft is unavailable, dim the disabled publish button and explain how to reload. Keep the draft choice available. After a decision, replace the message in place with the outcome and replay control. The status strip switches from waiting to ready.
 

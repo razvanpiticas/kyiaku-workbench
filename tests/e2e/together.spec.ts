@@ -82,10 +82,16 @@ for (const scale of [1, 1.5]) {
             await site.screenshot({ path: `artifacts/screens/together-${size}-${width}-site.png` })
           })
         }
-        // Nothing else has room beside the question in the lowest windows, and everything comes back with the room.
-        for (const [width, height] of [[1000, 560], [390, 480]] as const) {
+        // In the lowest windows the terminal and then the question give way, so that the last result can still be read and
+        // pressed. Everything comes back with the room.
+        for (const [width, height] of [[1000, 560], [1000, 500], [700, 480], [390, 480]] as const) {
           await resize(app, window, width, height)
-          await expect.poll(async () => (await boxes()).scrolls).toBe(false)
+          await expect.poll(boxes).toMatchObject({ below: true, above: true, scrolls: false, end: true })
+          await expect.poll(rows).toBeGreaterThanOrEqual(1)
+          expect(await list.getByRole("button", { name: TITLE }).evaluate(button => {
+            const { left, top, width, height } = [...button.querySelector("span")?.getClientRects() ?? []].at(-1) ?? new DOMRect()
+            return button.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+          })).toBe(true)
           for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
           await window.screenshot({ path: `artifacts/screens/together-lowest-${size}-${width}.png` })
         }

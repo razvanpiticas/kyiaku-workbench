@@ -259,6 +259,11 @@ test("#31 everything an approval is bound to is in view at every size, however l
   for (const [width, height] of [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const) {
     await resize(app, window, width, height)
     await expectWholeQuestion(panel, FACTS)
+    const [cancel, confirm] = await Promise.all(["Cancel", "Delete"].map(name => panel.getByRole("button", { name, exact: true }).boundingBox()))
+    if (!cancel || !confirm) throw new Error("A choice is missing")
+    expect(confirm.width).toBeCloseTo(cancel.width, 0)
+    if (width <= 745) expect(confirm.y).toBeGreaterThanOrEqual(cancel.y + cancel.height)
+    else expect(confirm.y).toBeCloseTo(cancel.y, 0)
     await window.screenshot({ path: `artifacts/screens/approval-long-${width}.png` })
   }
   await panel.getByRole("button", { name: "Cancel" }).click()
