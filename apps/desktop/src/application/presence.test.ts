@@ -13,7 +13,9 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
     entry: false,
     running: false,
     silent: false,
+    /** The running helper's version, and the one the startup entry starts. */
     version: "0.1.0",
+    installed: "0.1.0",
     checkedIn: undefined as Date | undefined,
     settings: { schema: 1, deviceId: ID, setup: "deferred", large: false, enabled: false } as Settings,
     breaks: new Set<"register" | "start" | "remove" | "close" | "save" | "answer">(),
@@ -45,7 +47,10 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
     registration: {
       isRegistered: () => Promise.resolve(pc.entry),
       register: step("register", () => { pc.entry = true }),
-      start: step("start", () => { pc.running = !pc.breaks.has("answer") }),
+      start: step("start", () => {
+        pc.running = !pc.breaks.has("answer")
+        pc.version = pc.installed
+      }),
       remove: step("remove", () => { pc.entry = false }),
     },
     link: {
@@ -59,6 +64,11 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
         return Promise.resolve({ contact: "answered", status: { id: ID, protocol: 1, version: pc.version, lastSeenUtc: pc.checkedIn.toISOString() } })
       },
       lastCheckIn: () => Promise.resolve(pc.checkedIn),
+      end: () => {
+        pc.done.push("end")
+        pc.running = false
+        return Promise.resolve()
+      },
       close: step("close", () => { pc.checkedIn = undefined }),
     },
   })
@@ -105,6 +115,7 @@ test("a check that nobody asked for leaves a failed change explained, and the me
   // Settings looks at the helper once its slow check of the program is done.
   pc.events.length = 0
   expect(await presence.refresh()).toMatchObject({ ok: true, value: { enabled: false } })
+  expect(pc.events).toHaveLength(2)
   for (const event of pc.events) expect(event).toEqual(explained)
   expect(await presence.run("status")).toMatchObject({ ok: true })
   expect(last()).toMatchObject({ action: "status", working: false })
@@ -144,9 +155,34 @@ test("turning on what is already on starts nothing again", async () => {
 
 test("another version of the helper isn't accepted", async () => {
   const { pc, presence } = computer()
-  pc.version = "0.0.9"
+  pc.installed = "0.0.9"
   expect(await presence.enable()).toMatchObject({ ok: false, error: { code: "invalid" } })
   expect(pc).toMatchObject({ entry: false, running: false })
+})
+
+test("a new window replaces the helper of another version and keeps the consent", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.version = "0.0.9"
+  pc.done.length = 0
+  expect(await presence.restore()).toMatchObject({ ok: true, value: { enabled: true, available: true, version: "0.1.0" } })
+  expect(pc.done).toEqual(["register", "end", "start", "allow"])
+
+  pc.running = false
+  expect(await presence.restore()).toMatchObject({ value: { available: true } })
+  pc.done.length = 0
+  expect(await presence.restore()).toMatchObject({ value: { available: true } })
+  expect(pc.done).toEqual([])
+})
+
+test("a new window starts no helper the member didn't turn on or switched off", async () => {
+  const { pc, presence } = computer()
+  expect(await presence.restore()).toMatchObject({ ok: true, value: { enabled: false } })
+  await presence.enable()
+  Object.assign(pc, { entry: false, running: false })
+  pc.done.length = 0
+  expect(await presence.restore()).toMatchObject({ ok: true, value: { enabled: false, available: false } })
+  expect(pc.done).toEqual([])
 })
 
 test("repeated requests share one start, and any of them can cancel it", async () => {

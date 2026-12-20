@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, open, rename, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 
-const BUSY_WAIT_MS = 1000
+const BUSY_WAIT_MS = 2000
 const BUSY_POLL_MS = 20
 
 /**

@@ -47,7 +47,7 @@ svg{width:18px;height:18px;stroke-width:1.65}
 .grow{flex:1}
 .titlebar,.brand,nav,.tools,.tabs,.status,.dropdown{display:flex;align-items:center}
 .titlebar{
-  background:var(--title);border-bottom:1px solid var(--rule);gap:8px;-webkit-app-region:drag;
+  background:var(--title);border-bottom:1px solid var(--rule);gap:8px;min-width:0;-webkit-app-region:drag;
   padding:0 calc(var(--window-end) + 12px) 0 max(var(--edge),calc(var(--window-start) + 12px))
 }
 .titlebar button{-webkit-app-region:no-drag}
@@ -59,13 +59,17 @@ nav::before{content:"";width:1px;height:17px;background:var(--split);margin:0 9p
 nav button{height:2em;padding:0 12px;border-radius:6px;gap:10px}
 nav [aria-current]{color:var(--text);background:linear-gradient(130deg,var(--lift),transparent 82%),var(--selected);font-weight:600;box-shadow:inset 0 1px var(--lift)}
 nav [aria-current] svg{color:var(--accent)}
+.update{display:flex;align-items:center;gap:12px;min-width:0;color:var(--dim);white-space:nowrap}
+.update span{overflow:hidden;text-overflow:ellipsis}
+.update button,nav,nav button,.full{flex:none}
 .full{color:var(--dim);font-size:.89em;font-weight:500}
 .full svg{width:16px}
 
 .larger{--text-scale:1.2}
-/* The row between them belongs to a message for every screen, and is empty without one. */
+/* The row between them belongs to the messages for every screen, and is empty without one. */
 #workbench>main{grid-row:3;min-height:0}
-#workbench>.notice{justify-content:center;color:var(--text)}
+.messages>.notice{justify-content:center;color:var(--text)}
+.messages .ways{display:flex;flex-wrap:wrap;gap:10px}
 .workspace{display:grid;grid-template:minmax(0,1fr)/var(--left) minmax(0,1fr);min-height:0}
 .workspace>section{min-width:0;display:grid;grid-template-rows:var(--toolbar) minmax(0,1fr)}
 .workspace>.left{border-right:1px solid var(--split);grid-template-rows:var(--toolbar) auto minmax(0,1fr) auto;background:radial-gradient(ellipse at 68% 28%,#fff5ed04,transparent 70%),var(--base)}
@@ -201,6 +205,8 @@ nav [aria-current] svg{color:var(--accent)}
 @media(max-width:940px){
   :root{--left:43vw;--terminal:.84rem}
   .brand strong{display:none}
+  /* The words about an update need the room. Every button keeps its name for a pointer and a screen reader. */
+  .titlebar:has(.update:not(:empty)) nav span{display:none}
   .status{font-size:12px;gap:10px}
 }
 @media(max-width:745px){
@@ -217,6 +223,15 @@ nav [aria-current] svg{color:var(--accent)}
   .left .dropdown.start>button{gap:6px;padding-right:4px}
   .left .dropdown.end>button{padding:0 5px}
   nav::before{display:none}
+  nav{margin-left:0;gap:0}
+  nav button{padding:0 7px}
+  /* The words get a line of their own, because the system's window buttons leave no room beside the navigation. */
+  #workbench{grid-template-rows:auto auto minmax(0,1fr)}
+  .titlebar{flex-wrap:wrap;row-gap:0}
+  .brand{height:48px}
+  .update{order:1;flex:0 0 calc(100% + var(--window-end));margin:0 calc(var(--window-end)*-1) 0 0}
+  .update:not(:empty){height:40px}
+  .update span{flex:1}
   .approval{padding:.65em}
   .console .approval .choices button{white-space:normal;padding:0 .3em;line-height:1.2}
   .choice button{white-space:normal;text-align:left;gap:8px;padding:6px 10px}

@@ -5,14 +5,19 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
+import type { ReleaseTrust } from "@workbench/contracts"
+
 import type { Channel } from "./channel.ts"
 
 const run = promisify(execFile)
+const THUMBPRINT_FILE = "test-code-signing.thumbprint"
 
 export interface Signing {
   /** Signs release manifests. Its public half is the channel's trust root. */
   readonly releaseKey: KeyObject
   readonly windowsCertificate?: { readonly file: string, readonly password: string }
+  /** Whom an update's program must be signed by. Linux programs carry no signature of their own. */
+  readonly signer?: NonNullable<ReleaseTrust["signer"]>
 }
 
 /** Production keys come from the release environment only. The test channel makes its own throwaway pair. */
@@ -22,8 +27,18 @@ export async function loadSigning({ name }: Channel, folder: string): Promise<Si
 
 async function productionSigning(): Promise<Signing> {
   const releaseKey = createPrivateKey(await readFile(required("WORKBENCH_RELEASE_KEY_FILE")))
+  if (process.platform === "darwin") return { releaseKey, signer: appleTeam() }
   if (process.platform !== "win32") return { releaseKey }
-  return { releaseKey, windowsCertificate: { file: required("CSC_LINK"), password: required("CSC_KEY_PASSWORD") } }
+  return {
+    releaseKey,
+    windowsCertificate: { file: required("CSC_LINK"), password: required("CSC_KEY_PASSWORD") },
+    signer: { kind: "organization", name: required("WORKBENCH_PUBLISHER") },
+  }
+}
+
+/** Apple signs for a team, in test builds too. */
+function appleTeam(): NonNullable<Signing["signer"]> {
+  return { kind: "appleTeam", name: required("WORKBENCH_APPLE_TEAM") }
 }
 
 function required(name: string): string {
@@ -42,12 +57,17 @@ async function testSigning(folder: string): Promise<Signing> {
     await writeFile(join(folder, "test-release-key.pub.pem"), publicKey.export({ type: "spki", format: "pem" }))
   }
   const releaseKey = createPrivateKey(await readFile(releaseKeyFile))
+  if (process.platform === "darwin") return { releaseKey, signer: appleTeam() }
   if (process.platform !== "win32") return { releaseKey }
 
   const file = join(folder, "test-code-signing.pfx")
   const passwordFile = join(folder, "test-code-signing.password")
   if (!existsSync(file)) await createTestCertificate(folder, file, passwordFile)
-  return { releaseKey, windowsCertificate: { file, password: await readFile(passwordFile, "utf8") } }
+  return {
+    releaseKey,
+    windowsCertificate: { file, password: await readFile(passwordFile, "utf8") },
+    signer: { kind: "thumbprint", name: await readFile(join(folder, THUMBPRINT_FILE), "utf8") },
+  }
 }
 
 async function createTestCertificate(folder: string, file: string, passwordFile: string): Promise<void> {
@@ -62,10 +82,10 @@ async function createTestCertificate(folder: string, file: string, passwordFile:
   ], options)
   await run(openssl, ["pkcs12", "-export", "-inkey", key, "-in", certificate, "-out", file, "-passout", `file:${passwordFile}`], options)
   const { fingerprint } = new X509Certificate(await readFile(certificate))
-  await writeFile(join(folder, "test-code-signing.thumbprint"), fingerprint.replaceAll(":", ""))
+  await writeFile(join(folder, THUMBPRINT_FILE), fingerprint.replaceAll(":", ""))
 }
 
-function findOpenssl(): string {
+export function findOpenssl(): string {
   const bundled = join(process.env["ProgramFiles"] ?? "", "Git", "usr", "bin", "openssl.exe")
   return existsSync(bundled) ? bundled : "openssl"
 }

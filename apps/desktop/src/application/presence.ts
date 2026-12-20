@@ -23,6 +23,8 @@ export interface HelperLink {
   open(deviceId: string): Promise<void>
   ask(request: HelperRequest, signal: AbortSignal): Promise<HelperAnswer>
   lastCheckIn(): Promise<Date | undefined>
+  /** Ends any helper that is left and keeps the secret for the next one. */
+  end(): Promise<void>
   /** Ends any helper that is left, even one that was only starting, then forgets the secret. */
   close(): Promise<void>
 }
@@ -101,6 +103,14 @@ export class Presence {
   /** Looks at the helper alone. The member didn't ask, so why their last change failed stays where they read it. */
   refresh(): Promise<Result<Device>> {
     return this.#next(DEVICE_ACTION.status, this.#leaving.signal, signal => this.#read(signal), true)
+  }
+
+  /** Brings back the helper the member turned on, if it ended or comes from another version than this window. */
+  async restore(): Promise<Result<Device>> {
+    const found = await this.refresh()
+    if (!found.ok || !found.value.enabled) return found
+    const { available, version } = found.value
+    return available && version === this.#deps.version ? found : this.enable()
   }
 
   /** Repeating it joins the running one, and whoever asked can cancel it. */
@@ -186,8 +196,10 @@ export class Presence {
       await link.open(consent.current.deviceId)
       signal.throwIfAborted()
       await registration.register()
-      const { contact } = await link.ask(HELPER_REQUEST.status, signal)
-      if (contact !== "answered") await registration.start()
+      const running = await link.ask(HELPER_REQUEST.status, signal)
+      const other = running.contact === "answered" && running.status.version !== this.#deps.version
+      if (other) await link.end()
+      if (other || running.contact !== "answered") await registration.start()
       await this.#untilAnswered(signal)
       save(await consent.allowBackground(true))
     } catch (error) {

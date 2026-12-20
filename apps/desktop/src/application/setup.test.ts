@@ -80,6 +80,20 @@ test("what a session start found replaces the row, unless a step is still runnin
   await running
 })
 
+test("only a step that changes something counts as work that leaving would cancel", async () => {
+  const [install, probe] = [manual(), manual()]
+  const { setup } = setupWith({ install: install.run, probe: probe.run })
+  const checking = setup.run(request("probe"))
+  expect(setup.steps).toEqual([])
+  probe.finish({ ok: true, value: missing })
+  await checking
+  const running = setup.run(request("install"))
+  expect(setup.steps).toEqual([{ tool: "codex", action: "install" }])
+  install.finish({ ok: true, value: installed })
+  await running
+  expect(setup.steps).toEqual([])
+})
+
 test("another step for the same tool waits for the running one", async () => {
   const install = manual()
   const { setup } = setupWith({ install: install.run, signIn: vi.fn<Run>() })

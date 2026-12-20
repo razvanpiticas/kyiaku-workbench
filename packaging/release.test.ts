@@ -19,16 +19,19 @@ beforeEach(async () => {
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
 
-const sign = () => signRelease({ file, version: "0.1.0", os: "win32", arch: "x64", url: "https://release.test/installer.exe" }, test1.privateKey)
+const sign = () => signRelease({ file, version: "0.1.0", os: "win32", arch: "x64", url: "https://release.test/installer.exe", unpacked: 4096 }, test1.privateKey)
 
 test("accepts the signed installer", async () => {
   const release = await sign()
+  expect(release).toMatchObject({ size: "installer bytes".length, unpacked: 4096 })
   await expect(verifyRelease(JSON.parse(JSON.stringify(release)), file, test1.publicKey)).resolves.toEqual(release)
 })
 
 test("refuses changed bytes, changed fields and the other channel's key", async () => {
   const release = await sign()
-  await expect(verifyRelease({ ...release, version: "9.0.0" }, file, test1.publicKey)).rejects.toThrow("isn't signed")
+  for (const change of [{ version: "9.0.0" }, { size: 1 }, { unpacked: 1 }]) {
+    await expect(verifyRelease({ ...release, ...change }, file, test1.publicKey)).rejects.toThrow("isn't signed")
+  }
   await expect(verifyRelease(release, file, production.publicKey)).rejects.toThrow("isn't signed")
   await writeFile(file, "installer byte5")
   await expect(verifyRelease(release, file, test1.publicKey)).rejects.toThrow("doesn't match")

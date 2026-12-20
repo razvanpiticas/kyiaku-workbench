@@ -26,7 +26,7 @@ function program(entry: string, folder: string, format: "es" | "cjs"): InlineCon
       emptyOutDir: true,
       target: "node24",
       rolldownOptions: {
-        external: ["electron", "node-pty"],
+        external: ["electron", "node-pty", "original-fs"],
         output: format === "cjs"
           ? { format, entryFileNames: "[name].cjs", codeSplitting: false }
           : { format, entryFileNames: "[name].js", chunkFileNames: "[name]-[hash].js" },

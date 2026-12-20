@@ -14,7 +14,8 @@
     "start": "pnpm build && electron apps/desktop",
     "test:e2e": "pnpm build && playwright test --project=e2e",
     "test:native": "playwright test --project=native",
-    "package": "pnpm build && node packaging/package.ts"
+    "package": "pnpm build && node packaging/package.ts",
+    "package:updates": "node tests/fixtures/package-updates.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

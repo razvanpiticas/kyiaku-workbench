@@ -6,6 +6,7 @@ import { ANSWER_TIMEOUT_MS, createNonce, isProven, prove, receive, send } from "
 import type { HelperFolder } from "@workbench/helper/folder"
 
 import type { HelperAnswer, HelperLink } from "../application/presence.ts"
+import { PlainError } from "./safe-cause.ts"
 
 const END_TIMEOUT_MS = 10_000
 /** A helper that can't be asked any more ends by itself at its next check-in, every 30 seconds. */
@@ -53,10 +54,18 @@ export class LocalHelperLink implements HelperLink {
     return this.#folder.lastCheckIn()
   }
 
-  async close(): Promise<void> {
+  end(): Promise<void> {
+    return this.#endUntil(async () => !await this.#folder.isHeld())
+  }
+
+  close(): Promise<void> {
+    return this.#endUntil(() => this.#folder.forget())
+  }
+
+  async #endUntil(ended: () => Promise<boolean>): Promise<void> {
     const until = Date.now() + (await this.#folder.enrolment() ? END_TIMEOUT_MS : UNASKED_END_TIMEOUT_MS)
-    while (!await this.#folder.forget()) {
-      if (Date.now() > until) throw new Error("The helper didn't end")
+    while (!await ended()) {
+      if (Date.now() > until) throw new PlainError("The helper didn't end")
       // It may have started listening only after it was asked the first time.
       await this.ask(HELPER_REQUEST.stop, AbortSignal.timeout(ANSWER_TIMEOUT_MS))
       await new Promise(resolve => setTimeout(resolve, END_POLL_MS))

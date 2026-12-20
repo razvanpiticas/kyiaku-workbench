@@ -8,12 +8,13 @@ import { promisify } from "node:util"
 import { _electron, expect } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { endProgramsIn } from "../../apps/desktop/src/infrastructure/running-programs.ts"
 import type { Workbench } from "../e2e/workbench.ts"
 import type { Computer } from "../fixtures/computer.ts"
 
 const run = promisify(execFile)
 const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
-const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+export const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-0.1.0-win-x64.exe")
 
@@ -81,13 +82,23 @@ export function tasksNamed(...names: string[]): string {
   return `Get-ScheduledTask -TaskName '${currentChannel.startupEntry}*' -ErrorAction Ignore | Where-Object TaskName -in ${names.map(name => `'${name}'`).join(", ")}`
 }
 
-/** Names of the programs whose file is in the folder. */
-export async function running(folder: string): Promise<string> {
-  const { stdout } = await powershell(`(${PROGRAMS}).Name`, { FOLDER: folder })
-  return stdout.trim()
+/** Adds a task that does nothing at login. */
+export async function registerAtLogin(name: string): Promise<void> {
+  await powershell(`
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0'
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName '${name}' -Action $action -Trigger $trigger -Principal $principal -ErrorAction Stop | Out-Null`)
 }
 
-const PROGRAMS = "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(\"$env:FOLDER\\\", 'OrdinalIgnoreCase') }"
+/** Names of the programs whose file is in the folder. */
+export async function running(folder: string): Promise<string> {
+  const { stdout } = await powershell(
+    "(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(\"$env:FOLDER\\\", 'OrdinalIgnoreCase') }).Name",
+    { FOLDER: folder })
+  return stdout.trim()
+}
 
 /**
  * Removes an installed Workbench without a window and waits until it is gone. The uninstaller starts a copy of
@@ -105,12 +116,7 @@ export async function removeSilently(computer: Computer): Promise<void> {
  * the uninstaller, which runs from a copy in the member's temporary folder.
  */
 export async function endPrograms(computer: Computer): Promise<void> {
-  for (const folder of [dirname(INSTALLER), computer.temp, installedFolder(computer)]) {
-    await expect.poll(async () => {
-      await powershell(`${PROGRAMS} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }`, { FOLDER: folder })
-      return running(folder)
-    }).toBe("")
-  }
+  await endProgramsIn(...[dirname(INSTALLER), computer.temp, installedFolder(computer)].filter(folder => existsSync(folder)))
 }
 
 /** Leaves nothing of a test behind. */
@@ -132,10 +138,13 @@ export async function installedProgram(computer: Computer): Promise<string> {
 export class NativeWindow {
   readonly #title: string
   readonly #folder: string
+  readonly #seconds: number
 
-  constructor(title: string, folder: string) {
+  /** Gives up after the seconds. */
+  constructor(title: string, folder: string, seconds = 120) {
     this.#title = title
     this.#folder = folder
+    this.#seconds = seconds
   }
 
   static setup(): NativeWindow {
@@ -170,7 +179,7 @@ export class NativeWindow {
   #act(action: string, ...args: string[]) {
     return run(POWERSHELL, [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "window.ps1"),
-      "-Action", action, "-Title", this.#title, "-Folder", this.#folder, "-Seconds", "120", ...args,
-    ], { timeout: 150_000 })
+      "-Action", action, "-Title", this.#title, "-Folder", this.#folder, "-Seconds", String(this.#seconds), ...args,
+    ], { timeout: (this.#seconds + 30) * 1000 })
   }
 }

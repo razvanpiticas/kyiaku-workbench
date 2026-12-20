@@ -7,7 +7,7 @@ import { currentChannel } from "@workbench/packaging/channel"
 import { verifyRelease } from "@workbench/packaging/release"
 
 import { Computer } from "../fixtures/computer.ts"
-import { authenticode, cleanUp, forgetInstallation, INSTALLER, installedFolder, NativeWindow, powershell, signerThumbprint, startAs, tasksNamed, trustRoot } from "./windows.ts"
+import { authenticode, cleanUp, forgetInstallation, INSTALLER, installedFolder, NativeWindow, powershell, registerAtLogin, signerThumbprint, startAs, tasksNamed, trustRoot } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 
@@ -56,6 +56,17 @@ test("#1 the signed installer opens setup when it finishes", async () => {
   expect(await startupEntries()).toEqual(tasksBefore)
   expect((await authenticode(join(installedFolder(computer), "Workbench Test.exe"))).thumbprint).toBe(await signerThumbprint())
   await workbench.close()
+})
+
+test("startup entries of a copy run from source aren't the installed Workbench's", async () => {
+  const source = `${currentChannel.startupEntry}.source-native-test`
+  const before = await startupEntries()
+  await registerAtLogin(source)
+  try {
+    expect(await startupEntries()).toBe(before)
+  } finally {
+    await powershell(`Unregister-ScheduledTask -TaskName '${source}' -Confirm:$false`)
+  }
 })
 
 async function startupEntries(): Promise<string> {

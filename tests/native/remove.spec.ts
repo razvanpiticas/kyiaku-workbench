@@ -11,7 +11,7 @@ import { turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { cleanUp, endPrograms, install, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, removeSilently, running, startAs, tasksNamed } from "./windows.ts"
+import { cleanUp, endPrograms, install, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, registerAtLogin, removeSilently, running, startAs, tasksNamed } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 const ENTRY = currentChannel.startupEntry
@@ -23,7 +23,8 @@ test.skip(process.platform !== "win32", "Windows uninstaller")
 let computer: Computer
 test.beforeEach(async () => {
   await mkdir(SCREENS, { recursive: true })
-  computer = await Computer.create()
+  // PowerShell reads an apostrophe as the end of a text.
+  computer = await Computer.create("O'Brien")
   await install(computer)
 })
 test.afterEach(async () => {
@@ -124,15 +125,6 @@ test("#39 a silent removal closes an open Workbench first", async () => {
   expect(await registered()).toEqual([])
   expect(await shortcuts()).toEqual([])
 })
-
-async function registerAtLogin(name: string): Promise<void> {
-  await powershell(`
-    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/c exit 0'
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    Register-ScheduledTask -TaskName '${name}' -Action $action -Trigger $trigger -Principal $principal -ErrorAction Stop | Out-Null`)
-}
 
 async function registered(): Promise<string[]> {
   const { stdout } = await powershell(`(${TASKS}).TaskName`)

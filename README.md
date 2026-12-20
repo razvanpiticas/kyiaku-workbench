@@ -11,7 +11,7 @@ pnpm install
 pnpm start
 ```
 
-`pnpm package` builds the signed test installer for the current system in `artifacts/packages`. See [testing](.docs/wiki/system-wide/testing.md) for the checks.
+`pnpm package` builds the signed test installer and the update for the current system in `artifacts/packages`. See [testing](.docs/wiki/system-wide/testing.md) for the checks.
 
 ## Approved workspace design
 

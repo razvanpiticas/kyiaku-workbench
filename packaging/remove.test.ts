@@ -12,6 +12,8 @@ function mac(unloadCode: number) {
       bundle: "/Applications/Workbench Test.app",
       unload: (label: string) => { done.push(`unload ${label}`); return Promise.resolve(unloadCode) },
       removeFile: (file: string) => { done.push(`remove ${file}`); return Promise.resolve() },
+      stopHelper: () => { done.push("stop helper"); return Promise.resolve() },
+      removeFolder: (folder: string) => { done.push(`remove ${folder}`); return Promise.resolve() },
       trash: (file: string) => { done.push(`trash ${file}`); return Promise.resolve() },
     },
   }
@@ -23,6 +25,8 @@ test.each([0, 3])("macOS removes the startup entry before the app (launchctl %i)
   expect(done).toEqual([
     "unload com.kyiaku.workbench.test.helper",
     "remove /Users/member/Library/LaunchAgents/com.kyiaku.workbench.test.helper.plist",
+    "stop helper",
+    "remove /Users/member/Library/Application Support/com.kyiaku.workbench.test",
     "trash /Applications/Workbench Test.app",
   ])
 })
@@ -38,9 +42,15 @@ test("every system removes only this channel's entry, and never during an update
   const windows = windowsInstallerHooks(currentChannel)
   expect(windows).toContain("${ifNot} ${isUpdated}")
   expect(windows).toContain(`/Delete /TN "${startupEntry}" /F`)
-  expect(windows).toContain(`/End /TN "${startupEntry}"`)
+  // Every version in the installed folder brings the same helper.
+  expect(windows).toContain("StartsWith('$INSTDIR\\'")
+  expect(windows).toContain("-like '* --helper *'")
+  // The folder's own name may hold an apostrophe, and it is the installed folder again afterwards.
+  expect(windows).toContain("${WordReplace} \"$INSTDIR\" \"'\" \"''\" \"+\" $INSTDIR")
+  expect(windows).toContain("StrCpy $INSTDIR $installedFolder")
   const linux = linuxBeforeRemove(currentChannel)
   expect(linux).toContain("remove | 0) ;;")
   expect(linux).toContain(`.config/autostart/${startupEntry}.desktop`)
   expect(linux).toContain("/opt/Workbench Test/workbench-test")
+  expect(linux).toContain("/.local/share/workbench-test/versions/")
 })

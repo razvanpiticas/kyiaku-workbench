@@ -24,6 +24,7 @@ interface SetupDependencies {
 }
 
 interface Running {
+  readonly request: SetupRequest
   readonly controller: AbortController
   readonly outcome: Promise<Result<Row>>
 }
@@ -39,6 +40,8 @@ const DEADLINE_MS: Partial<Record<SetupAction, number>> = {
   [SETUP_ACTION.preview]: PREVIEW_TIMEOUT_MS,
   [SETUP_ACTION.disconnect]: DISCONNECT_TIMEOUT_MS,
 }
+
+const READS: ReadonlySet<SetupAction> = new Set([SETUP_ACTION.probe, SETUP_ACTION.test, SETUP_ACTION.preview])
 
 export class Setup {
   readonly #operations = new SetupOperations()
@@ -74,7 +77,7 @@ export class Setup {
       case "started": {
         const controller = new AbortController()
         const outcome = this.#execute(tool, request, controller)
-        this.#running.set(request.operationId, { controller, outcome })
+        this.#running.set(request.operationId, { request, controller, outcome })
         return outcome
       }
     }
@@ -89,6 +92,13 @@ export class Setup {
     if (this.#admit(request).kind !== "started") return
     this.#operations.release(request.operationId)
     this.#publish(tool, request, row)
+  }
+
+  /** What the member started and leaving would cancel. A check only reads, so nothing is lost with it. */
+  get steps(): Pick<SetupRequest, "tool" | "action">[] {
+    return [...this.#running.values()]
+      .filter(({ request: { action } }) => !READS.has(action))
+      .map(({ request: { tool, action } }) => ({ tool, action }))
   }
 
   replay(): RowEvent[] {

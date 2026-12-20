@@ -3,6 +3,10 @@ import { posix } from "node:path"
 import { HELPER_SWITCH } from "@workbench/contracts"
 
 import type { Channel } from "./channel.ts"
+import { linuxUpdates } from "./linux/install.ts"
+import { macUpdates } from "./macos/install.ts"
+
+const POWERSHELL_QUOTES = ["'", "${U+2018}", "${U+2019}", "${U+201A}", "${U+201B}"]
 
 /** launchctl's answer when the agent isn't loaded. */
 const NOT_LOADED = 3
@@ -16,12 +20,17 @@ interface MacStartup {
 
 interface MacSystem extends MacStartup {
   readonly bundle: string
+  /** Ends a helper that an update started outside of launchctl's reach. */
+  stopHelper(): Promise<void>
+  removeFolder(path: string): Promise<void>
   trash(path: string): Promise<void>
 }
 
 /** Removes the startup entry first, so a failure never leaves one that points at a missing app. */
-export async function removeFromMac({ startupEntry }: Channel, system: MacSystem): Promise<void> {
+export async function removeFromMac({ startupEntry, appId }: Channel, system: MacSystem): Promise<void> {
   await removeMacStartup(startupEntry, system)
+  await system.stopHelper()
+  await system.removeFolder(macUpdates(appId, system.home))
   await system.trash(system.bundle)
 }
 
@@ -35,28 +44,32 @@ export async function removeMacStartup(entry: string, system: MacStartup): Promi
  * Hooks for the Windows installer. It always installs for one member and never asks for administrator rights,
  * so its last page can start the app directly. The uninstaller also runs during updates, and only a real
  * removal may touch the login task. The helper has no window the member could close, so it is ended before
- * the installer asks to close Workbench.
+ * the installer asks to close Workbench, whichever version in the installed folder it comes from.
  *
- * electron-builder's own check misses a program that is the only one left, because Windows PowerShell counts a single
- * process as none. Its files would stay behind, so the hook gives the last one time to end and then ends it.
+ * electron-builder's own check puts the installed folder into PowerShell texts between single quotes, like this hook
+ * does. PowerShell takes five characters for such a quote, and a doubled one for the character itself.
+ *
+ * The check also misses a program that is the only one left, because Windows PowerShell counts a single process as
+ * none. Its files would stay behind, so the hook gives the last one time to end and then ends it.
  */
 export function windowsInstallerHooks({ productName, startupEntry }: Channel): string {
   const leftBehind = `${productName} was removed, but its startup entry ${startupEntry} could not be deleted. Delete it in Task Scheduler.`
   const lastProgram = "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase') -and $$_.Name -ne '${UNINSTALL_FILENAME}'} | % { Wait-Process -Id $$_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue; Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"
   return `!include "getProcessInfo.nsh"
+!include "WordFunc.nsh"
 Var pid
+Var installedFolder
 
 !macro customCheckAppRunning
-  nsExec::ExecToStack '"$SYSDIR\\schtasks.exe" /End /TN "${startupEntry}"'
+  StrCpy $installedFolder $INSTDIR
+${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quote}${quote}" "+" $INSTDIR`).join("\n")}
+  nsExec::Exec \`"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase') -and $$_.CommandLine -like '* ${HELPER_SWITCH} *'} | % { Stop-Process -Id $$_.ProcessId -Force }"\`
   Pop $0
-  Pop $1
-  \${if} $0 == 0
-    Sleep 500
-  \${endIf}
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING
   nsExec::Exec \`"$PowerShellPath" -NoProfile -NonInteractive -C "${lastProgram}"\`
   Pop $0
+  StrCpy $INSTDIR $installedFolder
 !macroend
 
 !macro customInstallMode
@@ -102,8 +115,8 @@ Var pid
 }
 
 /**
- * Runs as root before dpkg or rpm deletes the files. Each member's own entry is removed as that member, and
- * then every running helper ends. An open window is the member's to close.
+ * Runs as root before dpkg or rpm deletes the files. Each member's own entry is removed as that member, then
+ * every running helper ends, and then each member's newer versions go. An open window is the member's to close.
  * dpkg passes "remove" or "upgrade". rpm passes how many versions stay.
  */
 export function linuxBeforeRemove({ productName, executable, startupEntry }: Channel): string {
@@ -124,7 +137,7 @@ helpers() {
   for process in /proc/[0-9]*; do
     # Chromium rewrites its own command line into one text.
     case "$(tr '\\0' ' ' < "$process/cmdline")" in
-      "/opt/${productName}/${executable} "*"${HELPER_SWITCH} "*) echo "\${process#/proc/}" ;;
+      "/opt/${productName}/${executable} "*"${HELPER_SWITCH} "* | *"/${linuxUpdates(executable)}/versions/"*"/${executable} "*"${HELPER_SWITCH} "*) echo "\${process#/proc/}" ;;
     esac
   done
 }
@@ -135,6 +148,13 @@ for attempt in 1 2 3 4 5 6; do
   [ "$attempt" -lt 6 ] || signal=KILL
   kill -s "$signal" $running 2>/dev/null || true
   sleep 1
+done
+
+getent passwd | while IFS=: read -r user _ _ _ _ home _; do
+  updates="$home/${linuxUpdates(executable)}"
+  if [ -d "$updates" ]; then
+    runuser -u "$user" -- rm -rf -- "$updates" || true
+  fi
 done
 `
 }

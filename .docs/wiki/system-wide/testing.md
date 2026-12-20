@@ -9,7 +9,7 @@
 | `pnpm test:e2e` | Builds, then drives the app with Playwright |
 | `pnpm test:native agents` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
-| `pnpm package` then `pnpm test:native` | Installs, opens and removes the signed Windows test package, and runs its helper |
+| `pnpm package`, `pnpm package:updates`, then `pnpm test:native` | Installs, updates and removes the signed Windows test package, and runs its helper |
 
 The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md) has its own checks.
 
@@ -27,12 +27,12 @@ Real publisher downloads and installations run only in the container. It also ru
 
 ```sh
 docker build -t workbench-linux -f tests/native/linux/Dockerfile .
-docker run --rm --security-opt seccomp=unconfined --shm-size=1g workbench-linux sh tests/native/linux/run.sh
+docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux sh tests/native/linux/run.sh
 ```
 
 The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. Before that, the same two tests run once without a keyring and once with a locked one. They prove that nothing is connected or left readable, and that the keyring is named as the cause when an earlier access can't be read. A failed end-to-end test doesn't stop the later stages.
 
-The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
+The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `/small` is the disk that `full-disk.linux.spec.ts` fills to its last byte. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
 The live tests read `MENTAT_UI_USERNAME`, `MENTAT_UI_PASSWORD` and the same pair for `FUSEKI` and `BENEVOX`. Load them from a file, so no value reaches a command line:
 
@@ -53,6 +53,8 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 
 - Fakes live under `tests/`. The app has no test switch.
 - `servePublishers` in `tests/e2e/workbench.ts` answers requests inside one Electron session. An address without an answer fails like a lost connection. End-to-end tests start the app with a dead proxy, so none of them reaches a live site.
+- `ReleaseHost` in `tests/fixtures/release-host.ts` is a local HTTPS server. Two Chromium switches send every address of the app to it and accept its one certificate, so nothing leaves the computer and no certificate store changes. It also answers as every product's site, session and membership. It can cut, slow down or change a download, sign it with another key, or offer a release that fits on no disk.
+- `pnpm package:updates` makes signed releases. 0.2.0 works. The others fail once they really start, through `tests/fixtures/broken-main.js`: the app of 0.3.0 ends at once, the helper of 0.4.0 ends at once, the page of 0.5.0 shows nothing and the helper of 0.6.0 answers nobody. On Linux there is also a 0.7.0 package to install by hand.
 - `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `records` have their own pages, which draw `data-entity` a moment after they loaded. A record with a `project` is missing in every other one, and an approved delete removes it. They also hold the runs and change sets of both products. Its `member`, `agent`, `broken`, `routines` and `brokenTool` fields choose what the product answers. Its agent server speaks an older version of the protocol than the live ones, so `packages/products/src/routines.test.ts` covers the newer answers. `lost` drops the answer of a tool that ran, and `dropped` the request. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. `slow` of `RealmServer` delays an answer whose request already took effect. The `products` fixture connects it to the app and can cut the connection.
 - `Collector` in `tests/fixtures/collector.ts` takes usage events on this computer and refuses any with an unknown field. `tests/fixtures/cohort.ts` is a week of events with known results. Never name a live address in `WORKBENCH_TRACKING_URL`.
 - `openVault` in `tests/fixtures/vault.ts` stands in for the system's protected storage in unit tests about something else. `lockedVault` beside it is the same storage behind a locked keyring.
@@ -65,7 +67,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 
 ## Fixtures and Factories
 
-`Computer` in `tests/fixtures/computer.ts` is a throwaway member account with its own home, profiles, app data and PATH. Never run a test against the real `~/.claude` or `~/.codex`.
+`Computer` in `tests/fixtures/computer.ts` is a throwaway member account with its own home, profiles, app data and PATH. The member's name is part of every path. The update tests use Ștefan and the Windows removal tests O'Brien, because such names broke system commands. Never run a test against the real `~/.claude` or `~/.codex`.
 
 ## Coverage
 
@@ -80,7 +82,10 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - Closing Workbench during an update of Claude Code is proven end to end with the fake agent. The native test proves that a real copy reads its updates as off with a session's settings. The real update was watched once by hand in a container, with the npm installation.
 - A completed provider sign-in and a conversation with a real model have never run, because no test account exists. The container opens real sessions with a token and a key that were never tried.
 - No test connects to the real Treg account. The app reads its real public metadata only when someone runs it by hand.
-- macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent is checked.
+- macOS is untested. Its removal code has unit tests with fakes, and only the text of its LaunchAgent and its update paths are checked.
+- A restart that meets a session and an agent's own update is proven with the packaged app. One that meets a delete is proven by unit tests of `Restart`, and its window by answers the test gives in the host's place.
+- Updates are proven with the test key on Windows 11 and in the container. The end-to-end test shows their states from messages the test sends, because a copy run from source can't update itself.
+- No test covers Ubuntu's user namespace restriction or a trial that hangs until its time is up. The power cut during a trial is the record and settings it leaves, written by the test.
 - No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.
 - An approved delete is proven live only in Fuseki. The Mentat login may not change anything, so Mentat is proven only with `ProductRealm`.
 - Real routines of both products are read by the live test. A row that is on comes only from a message the test sends, because nothing can choose a computer yet.
@@ -92,6 +97,8 @@ Windows native tests read and press real windows through `tests/native/window.ps
 
 ## Common Patterns
 
+- A start of the installed program may hand over to an updated version, which ends Playwright's own connection. `openProgram` in `tests/native/opened.ts` starts it like a shortcut does and connects through a debugging port that the new version keeps.
+- A failed test in `update.spec.ts` prints the update record and its age, the versions, the running helpers, what the windows say and the app's log. The log also stays in the test's folder in `test-results/`.
 - Wait for the state a test needs, never for a time. The limits in `playwright.config.ts` and `vitest.config.ts` only say when a test gives up, so they are long. Name a longer one where the product itself takes its time, and a shorter one never. No test is repeated after it failed.
 - To test something that has to happen while something else still runs, hold that with `holds`, `hold` of `RealmServer`, `stopClock` in `page.spec.ts` or a fake that doesn't answer, and then let it go. A delay is too short on a busy computer.
 - A fixed wait is right only to show that nothing happens. Better wait for the end of what could still cause it, such as the program that was cancelled, or for Workbench to be gone.
@@ -113,6 +120,7 @@ Windows native tests read and press real windows through `tests/native/window.ps
 - Read a terminal with `screen` in `tests/e2e/workbench.ts`. Find a point in it with `pointAt`, because a layer above the text takes the mouse.
 - Chromium keeps its own files in the home folder on Linux. To prove that nothing was installed, use `installedByPublishers()` of `Computer`.
 - A silent Windows uninstall returns code 0 before anything is removed, because the uninstaller continues as a copy of itself. Use `removeSilently` in `tests/native/windows.ts`, which waits for the result.
+- Other checkouts may run their tests on the same computer. Compare startup tasks by exact name with `tasksNamed` in `tests/native/windows.ts`.
 - Playwright keeps its pages focused, so `blur` never fires in a test. After Workbench refuses a navigation, Playwright waits for it forever. Press the control with `evaluate`.
 - `lockSettings` of `Computer` makes every save fail until the test unlocks them.
 - A download ends a navigation with `did-stop-loading` alone.

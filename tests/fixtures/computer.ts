@@ -85,10 +85,14 @@ export class Computer {
   readonly data: string
   readonly temp: string
   readonly env: Readonly<Record<string, string>>
+  /** Everything the test made for this member. */
+  readonly #made: string
   readonly #root: string
   readonly #bin: string
 
-  private constructor(root: string) {
+  private constructor(made: string, member: string) {
+    this.#made = made
+    const root = join(made, member)
     this.#root = root
     this.#bin = join(root, "bin")
     this.home = join(root, "home")
@@ -112,8 +116,9 @@ export class Computer {
     }
   }
 
-  static async create(): Promise<Computer> {
-    const computer = new Computer(await mkdtemp(join(tmpdir(), "workbench-")))
+  /** The member's name becomes part of every path, as it does on a real computer. Everything lies in one folder. */
+  static async create(member = "member", within = tmpdir()): Promise<Computer> {
+    const computer = new Computer(await mkdtemp(join(within, "workbench-")), member)
     for (const folder of [computer.#bin, computer.data, computer.temp, computer.home, join(computer.home, ".codex"), join(computer.home, ".claude")]) {
       await mkdir(folder, { recursive: true })
     }
@@ -250,7 +255,7 @@ export class Computer {
   async dispose(): Promise<void> {
     // A test that failed may have left one waiting.
     for (const command of ["claude", "codex"] as const) await this.release(command)
-    await rm(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    await rm(this.#made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 
   get #calls(): string {
@@ -260,7 +265,8 @@ export class Computer {
   async #put(name: string, script: string): Promise<void> {
     const call = `"${process.execPath}" ${script}`
     const file = this.#file(name)
-    await writeFile(file, windows ? `@ECHO off\r\n${call} %*\r\n` : `#!/bin/sh\nexec ${call} "$@"\n`)
+    // cmd.exe reads its files in an old code page, which may not have the letters of the member's name.
+    await writeFile(file, windows ? `@ECHO off\r\n${call.replaceAll(`${this.#root}\\`, "%~dp0..\\")} %*\r\n` : `#!/bin/sh\nexec ${call} "$@"\n`)
     await chmod(file, 0o755)
   }
 

@@ -42,6 +42,14 @@ export class HelperFolder {
     return (await unlessMissing(stat(this.checkInFile)))?.mtime
   }
 
+  /** True while a helper process runs, even one that doesn't answer yet. */
+  async isHeld(): Promise<boolean> {
+    if (await unlessMissing(stat(this.#folder)) === undefined) return false
+    const lock = takeLock(this.lockFile)
+    lock?.release()
+    return lock === undefined
+  }
+
   /**
    * Removes the folder, or returns false while a helper process holds the lock. Holding the lock itself keeps a
    * helper that is only starting from taking over an enrolment that is about to go.

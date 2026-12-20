@@ -11,8 +11,10 @@ import { tregActions } from "./treg.ts"
 
 export { SetupFailure } from "./failure.ts"
 export type { AgentHost, Environment } from "./host.ts"
-export { run, windowsShell, type Command } from "./process.ts"
-export { removeLeftDownloads } from "./publisher.ts"
+export { verifyAppleTeam, verifyAuthenticode } from "./platform-signature.ts"
+export { powershell } from "./powershell.ts"
+export { run, stopTree, windowsShell, type Command } from "./process.ts"
+export { downloadVerified, fetchMetadata, removeLeftDownloads } from "./publisher.ts"
 export { unlessAborted } from "./unless-aborted.ts"
 
 export interface AgentTools {

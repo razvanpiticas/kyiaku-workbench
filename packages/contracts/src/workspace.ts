@@ -4,6 +4,8 @@ import { approvalSchema, type Decision } from "./approval.ts"
 import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { productIdSchema, productSchema } from "./product.ts"
+import { updateEventSchema } from "./release.ts"
+import type { RestartEffect } from "./restart.ts"
 import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 export const settingsSchema = z.strictObject({
@@ -112,6 +114,7 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   /** The delete that waits for the member, or how the last one ended. Nothing once the member put it away. */
   z.strictObject({ type: z.literal("approval"), approval: approvalSchema.optional() }),
+  updateEventSchema,
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
@@ -141,7 +144,10 @@ export const CHANNEL = {
   show: "workbench:show",
   join: "workbench:join",
   decide: "workbench:decide",
+  retryUpdate: "workbench:retry-update",
+  restart: "workbench:restart",
   ready: "workbench:ready",
+  drawn: "workbench:drawn",
   event: "workbench:event",
 } as const
 
@@ -181,6 +187,15 @@ export interface WorkbenchBridge {
   join(visible: boolean): Promise<void>
   /** Answers the request with this id, and no other. The same answer again changes nothing. */
   decide(decision: Decision): Promise<void>
+  /** Looks for a new release again, and downloads one that failed before. */
+  retryUpdate(): Promise<void>
+  /**
+   * Closes Workbench and opens it again, in the new version if one is ready. Answers what that would end or leave
+   * unfinished instead, unless the member accepted all of it.
+   */
+  restart(accepted: readonly RestartEffect[]): Promise<RestartEffect[]>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
+  /** Says that the window shows the state it was sent. A version on trial is kept only after that. */
+  drawn(): Promise<void>
 }

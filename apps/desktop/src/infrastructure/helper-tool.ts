@@ -1,7 +1,7 @@
 import { run } from "@workbench/agents"
 import {
   HELPER_COMMAND, HELPER_SWITCH, helperIdentitySchema, ROW_STATUS, SETUP_ACTION, TOOL,
-  type Device, type Result, type Row, type SetupAction, type SetupRequest,
+  type Device, type HelperIdentity, type Result, type Row, type SetupAction, type SetupRequest,
 } from "@workbench/contracts"
 
 import type { Presence } from "../application/presence.ts"
@@ -57,8 +57,7 @@ export class HelperTool implements SetupTool {
   async #mismatch(signal: AbortSignal): Promise<Result<Row> | undefined> {
     const { file, args, version, cwd } = this.#location
     const { stdout } = await run({ file, args: [...args, HELPER_SWITCH, HELPER_COMMAND.identity], env: process.env, cwd }, signal)
-    const identity = helperIdentitySchema.safeParse(parse(stdout))
-    if (!identity.success || identity.data.version !== version) {
+    if (readIdentity(stdout)?.version !== version) {
       return { ok: false, error: { code: "invalid", reason: "The bundled helper doesn't match this version.", recovery: "retry" } }
     }
     return undefined
@@ -66,7 +65,7 @@ export class HelperTool implements SetupTool {
 }
 
 /** The helper prints one line of JSON. Chromium may add its own lines. */
-function parse(output: string): unknown {
+export function readIdentity(output: string): HelperIdentity | undefined {
   const line = output.split(/\r?\n/).find(candidate => candidate.startsWith("{"))
-  return line === undefined ? undefined : JSON.parse(line)
+  return line === undefined ? undefined : helperIdentitySchema.safeParse(JSON.parse(line)).data
 }

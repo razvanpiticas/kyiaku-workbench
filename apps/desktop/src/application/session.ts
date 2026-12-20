@@ -8,8 +8,8 @@ export interface SessionAgent {
   readonly tool: Agent
   /** Refuses an agent that isn't installed or signed in at this moment, and reports what it found either way. */
   launch(link: SessionLink, signal: AbortSignal, report: (row: Row) => void): Promise<Result<TerminalCommand>>
-  /** Brings the agent up to date apart from its sessions. The signal never ends an update that began. */
-  update(signal: AbortSignal): Promise<void>
+  /** Brings the agent up to date apart from its sessions. The signal never ends an update that `began`. */
+  update(signal: AbortSignal, began: () => void): Promise<void>
 }
 
 /** The tools that only one session's agent can use. */
@@ -55,6 +55,7 @@ export class Session {
   #starting: Starting | undefined
   #running: Running | undefined
   #latest: SessionState | undefined
+  readonly #updating = new Set<Agent>()
 
   constructor(deps: SessionDependencies) {
     this.#deps = deps
@@ -63,6 +64,11 @@ export class Session {
   /** The running session, or the one that ended last. */
   get latest(): SessionState | undefined {
     return this.#latest
+  }
+
+  /** Agents that replace their own program at this moment. */
+  get updating(): Agent[] {
+    return [...this.#updating]
   }
 
   async start(profile: Profile): Promise<Result<SessionState>> {
@@ -162,10 +168,14 @@ export class Session {
 
   /** Runs beside the session and outlives it. An agent that can't be updated works as before. */
   async #update(profile: Profile): Promise<void> {
+    const { agent } = profile
+    const limit = AbortSignal.any([this.#leaving.signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)])
     try {
-      await this.#agent(profile).update(AbortSignal.any([this.#leaving.signal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]))
+      await this.#agent(profile).update(limit, () => this.#updating.add(agent))
     } catch (error) {
-      if (!this.#leaving.signal.aborted) this.#deps.log.failure({ agent: profile.agent, step: "update", error })
+      if (!this.#leaving.signal.aborted) this.#deps.log.failure({ agent, step: "update", error })
+    } finally {
+      this.#updating.delete(agent)
     }
   }
 

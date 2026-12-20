@@ -1,18 +1,19 @@
 import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
-import { existsSync } from "node:fs"
-import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
 
 import { currentChannel } from "@workbench/packaging/channel"
 
-import { takeLock } from "../../apps/helper/src/infrastructure/lock.ts"
+import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import type { Computer } from "./computer.ts"
 
 const run = promisify(execFile)
 const windows = process.platform === "win32"
 const END_TIMEOUT_MS = 30_000
+const END_POLL_MS = 20
 const system32 = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
 
 export interface StartupEntry {
@@ -59,6 +60,13 @@ export class Startup {
     return found.flat()
   }
 
+  /** The program file of every running helper. */
+  async helperPrograms(): Promise<string[]> {
+    const pids = await this.helpers()
+    if (!windows) return Promise.all(pids.map(pid => readlink(`/proc/${pid}/exe`)))
+    return this.#powershell(`@(Get-CimInstance Win32_Process | Where-Object { @(${pids.join(",")}) -contains $_.ProcessId } | ForEach-Object { $_.ExecutablePath })`)
+  }
+
   /** Runs exactly what the system would run at sign-in. */
   async signIn(): Promise<void> {
     for (const { name, command } of await this.entries()) {
@@ -84,11 +92,21 @@ export class Startup {
   async signOut(): Promise<void> {
     for (const pid of await this.helpers()) process.kill(pid, "SIGKILL")
     // The system takes back a program's files only some time after the signal.
+    const folder = new HelperFolder(this.#computer.data)
     const until = Date.now() + END_TIMEOUT_MS
-    while (this.#isLocked() || (await this.helpers()).length > 0) {
+    while (await folder.isHeld() || (await this.helpers()).length > 0) {
       if (Date.now() > until) throw new Error("The helper still runs after the sign-out")
-      await new Promise(resolve => setTimeout(resolve, 20))
+      await delay(END_POLL_MS)
     }
+  }
+
+  /** Holds the helper where it is. It still runs, but answers nobody and can't be asked to end. */
+  async freeze(): Promise<void> {
+    const pids = await this.helpers()
+    if (!windows) return pids.forEach(pid => process.kill(pid, "SIGSTOP"))
+    await this.#powershell(`@(
+      Add-Type -Namespace Native -Name Process -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr process);'
+      ${pids.map(pid => `[Native.Process]::NtSuspendProcess((Get-Process -Id ${pid}).Handle)`).join("; ")})`)
   }
 
   /** Switches the entry off with the system's own setting instead of Workbench. */
@@ -123,14 +141,6 @@ export class Startup {
     return spawn("/bin/sh", ["-c", `exec ${command}`], { env: { ...this.#computer.env }, detached: true, stdio: "ignore" })
   }
 
-  #isLocked(): boolean {
-    const file = join(this.#computer.data, "helper", "lock")
-    if (!existsSync(file)) return false
-    const lock = takeLock(file)
-    lock?.release()
-    return !lock
-  }
-
   get #ownTasks(): string {
     return `Get-ScheduledTask -TaskName '${currentChannel.startupEntry}*' -ErrorAction Ignore |
       Where-Object { $_.Actions.Arguments -and $_.Actions.Arguments.Contains($env:DATA) }`
@@ -144,7 +154,7 @@ export class Startup {
     // A PowerShell 7 parent leaves a module path that Windows PowerShell can't use.
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== "PSMODULEPATH"))
     const { stdout } = await run(join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
-      ["-NoProfile", "-NonInteractive", "-Command", `ConvertTo-Json -Compress -InputObject ${expression}`], { env: { ...env, DATA: this.#computer.data } })
+      ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ConvertTo-Json -Compress -InputObject ${expression}`], { env: { ...env, DATA: this.#computer.data } })
     return JSON.parse(stdout) as T
   }
 }

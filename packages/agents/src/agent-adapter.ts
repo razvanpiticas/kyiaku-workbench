@@ -49,7 +49,7 @@ export interface AgentProvider {
   /** The interactive session: the link to its own tools, and no other connection to the products. The profile stays as it is. */
   launch(request: LaunchRequest): Promise<Command>
   /** Brings the agent up to date apart from its sessions, for one that would otherwise do it inside them. Resolves at the end. */
-  update?(host: AgentHost, signal: AbortSignal): Promise<void>
+  update?(host: AgentHost, signal: AbortSignal, began: () => void): Promise<void>
 }
 
 export class AgentAdapter {
@@ -109,10 +109,10 @@ export class AgentAdapter {
     })
   }
 
-  /** The signal gives up only the question whether there is an update to make. */
-  async update(signal: AbortSignal): Promise<void> {
+  /** The signal gives up only the question whether there is an update to make, and `began` hears that there is one. */
+  async update(signal: AbortSignal, began: () => void): Promise<void> {
     const { update } = this.#provider
-    if (update) await this.#agents.update(this.tool, () => update(this.#host, signal))
+    if (update) await this.#agents.update(this.tool, () => update(this.#host, signal, began))
   }
 
   async #probe(signal: AbortSignal): Promise<Row> {

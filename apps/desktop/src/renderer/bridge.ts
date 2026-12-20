@@ -1,4 +1,4 @@
-import { TOOL, type Approval, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type Approval, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -18,6 +18,7 @@ interface WorkbenchState {
   readonly session: Session | undefined
   /** The background helper on this computer. */
   readonly device: DeviceEvent | undefined
+  readonly update: UpdateEvent | undefined
   readonly sites: readonly Site[]
   readonly activeSite: string | undefined
   /** Why the open sites aren't saved for the next start. */
@@ -38,6 +39,7 @@ const INITIAL: WorkbenchState = {
   rows: new Map(),
   session: undefined,
   device: undefined,
+  update: undefined,
   sites: [],
   activeSite: undefined,
   unsavedSites: undefined,
@@ -78,6 +80,8 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return state
     case "device":
       return { ...state, device: event }
+    case "update":
+      return { ...state, update: event }
     case "sites":
       return { ...state, sites: event.open, activeSite: event.active, unsavedSites: event.unsaved }
     case "receipts":

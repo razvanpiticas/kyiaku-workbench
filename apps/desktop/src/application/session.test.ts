@@ -135,6 +135,27 @@ test("the agent is brought up to date once it runs, and neither its end nor a fa
   expect(update.mock.calls[0]?.[0].aborted).toBe(true)
 })
 
+test("an agent counts as updating from the moment its program is replaced, also after its session ended", async () => {
+  const { session, update, exit } = sessionWith({ "claude-code": ready("claude"), codex: ready("codex") })
+  const replaced = Promise.withResolvers<undefined>()
+  let begin: () => void = () => undefined
+  update.mockImplementationOnce((_signal, began) => {
+    begin = began
+    return replaced.promise
+  })
+  await session.start(claude)
+  expect(session.updating).toEqual([])
+  begin()
+  expect(session.updating).toEqual(["claude-code"])
+  exit(0)
+  await session.start(codex)
+  // Codex has no update of its own, and that says nothing about the other agent.
+  await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+  expect(session.updating).toEqual(["claude-code"])
+  replaced.resolve(undefined)
+  await vi.waitFor(() => expect(session.updating).toEqual([]))
+})
+
 test("another agent can start right after a start was given up", async () => {
   const { session, order } = sessionWith({ "claude-code": ready("claude"), codex: endless() })
   const given = session.start(codex)

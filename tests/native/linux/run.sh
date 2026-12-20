@@ -27,15 +27,23 @@ KEYRING="sh tests/native/linux/keyring.sh"
 as_member --project=e2e || failed=1
 KEYRING=""
 as_member --project=native install.linux --grep @publishers
-apt-get install -y -qq git python3 openssl > /dev/null
+as_member --project=native update.spec
+as_member --project=native full-disk.linux
+apt-get install -y -qq git python3 > /dev/null
 # Both agents reach a stand-in for Treg at its real address. Only this container trusts it.
 sh tests/native/linux/treg.sh
 as_member --project=native tools.linux
 as_member --project=native install.linux --grep @sessions
-# dex runs a desktop's autostart entries the way a sign-in does. The helper it leaves is there for the removal.
+# dex runs a desktop's autostart entries the way a sign-in does. Its helper is updated next, and then there for the removal.
 apt-get install -y -qq --no-install-recommends dex > /dev/null
 as_member --project=native presence.linux
+as_member --project=native update.linux
 $TESTS --project=native remove.linux
 apt-get install -y -qq zsh fish tcsh > /dev/null
 as_member --project=native shells.linux
+# A newer package installed by hand wins over an older update that still waits in the member's home.
+apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb > /dev/null
+as_member --project=native overtaken.linux --grep @waiting
+apt-get install -y -qq ./artifacts/updates/0.7.0/workbench-test-0.7.0-linux-amd64.deb > /dev/null
+as_member --project=native overtaken.linux --grep @overtaken
 exit $failed

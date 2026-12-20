@@ -24,6 +24,8 @@ const bridge: WorkbenchBridge = {
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
   show: operationId => ipcRenderer.invoke(CHANNEL.show, operationId),
   join: visible => ipcRenderer.invoke(CHANNEL.join, visible),
+  retryUpdate: () => ipcRenderer.invoke(CHANNEL.retryUpdate),
+  restart: accepted => ipcRenderer.invoke(CHANNEL.restart, accepted),
   decide: decision => ipcRenderer.invoke(CHANNEL.decide, decision),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))
@@ -31,6 +33,7 @@ const bridge: WorkbenchBridge = {
     void ipcRenderer.invoke(CHANNEL.ready)
     return () => ipcRenderer.off(CHANNEL.event, receive)
   },
+  drawn: () => ipcRenderer.invoke(CHANNEL.drawn),
 }
 
 contextBridge.exposeInMainWorld("workbench", bridge)

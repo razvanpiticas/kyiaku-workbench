@@ -7,6 +7,7 @@ useradd -m member
 runuser -u member -- mkdir -p /home/member/.config/autostart /home/member/.local/bin
 runuser -u member -- touch "/home/member/.config/autostart/$entry" /home/member/.config/autostart/independent.desktop /home/member/.local/bin/claude
 runuser -u member -- env HOME=/home/member xvfb-run -a "/opt/Workbench Test/workbench-test" --helper identity | grep '"protocol":1'
+runuser -u member -- mkdir -p /home/member/.local/share/workbench-test/versions/0.2.0
 
 # A helper that is turned on runs while the package is removed.
 data="/home/member/.config/Workbench Test"
@@ -26,6 +27,7 @@ test ! -e "/opt/Workbench Test"
 if kill -0 "$helper" 2> /dev/null; then echo "The helper still runs"; exit 1; fi
 test ! -e /usr/bin/workbench-test
 test ! -e "/home/member/.config/autostart/$entry"
+test ! -e /home/member/.local/share/workbench-test
 test -e /home/member/.config/autostart/independent.desktop
 test -e /home/member/.local/bin/claude
 echo "rpm removal keeps only what isn't Workbench's"

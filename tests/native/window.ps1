@@ -22,7 +22,6 @@ public struct Rectangle { public int Left, Top, Right, Bottom; }
 $scope = [System.Windows.Automation.TreeScope]
 $element = [System.Windows.Automation.AutomationElement]
 $until = (Get-Date).AddSeconds($Seconds)
-
 . (Join-Path $PSScriptRoot "wait-for.ps1")
 
 # Another copy of Workbench can have a window with the same title, so the program's own folder decides. The installer's
@@ -43,9 +42,10 @@ switch ($Action) {
       $found = $window.FindFirst($scope::Descendants, $button)
       if ($found -and $found.Current.IsEnabled) { $found }
     }
-    # A button tells its dialog that it was pressed. The message for a click is lost while another window is the active one.
+    # A button tells its dialog that it was pressed. The message that clicks the button itself is lost while another
+    # window is the active one.
     $handle = [IntPtr]$control.Current.NativeWindowHandle
-    [void][Native.Window]::PostMessage([Native.Window]::GetParent($handle), 0x0111, [IntPtr][Native.Window]::GetDlgCtrlID($handle), $handle)
+    if (-not [Native.Window]::PostMessage([Native.Window]::GetParent($handle), 0x0111, [IntPtr][Native.Window]::GetDlgCtrlID($handle), $handle)) { throw "The press of $Name wasn't sent" }
   }
   "read" {
     $byName = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $Name)

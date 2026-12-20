@@ -2,6 +2,7 @@ import { HELPER_COMMAND, HELPER_SWITCH, SESSION_SWITCH } from "@workbench/contra
 import { app } from "electron"
 
 import { registerLocalScheme } from "./infrastructure/local-page.ts"
+import { passOn } from "./infrastructure/updater.ts"
 
 const helperAt = process.argv.indexOf(HELPER_SWITCH)
 const helperCommand = helperAt === -1 ? undefined : process.argv[helperAt + 1]
@@ -14,6 +15,8 @@ if (sessionAt !== -1) {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   }))
+} else if (helperAt === -1 && await passOn("desktop") || helperCommand === HELPER_COMMAND.run && await passOn("helper")) {
+  app.exit(0)
 } else if (helperAt === -1) {
   registerLocalScheme()
   const { startDesktop } = await import("./bootstrap.ts")

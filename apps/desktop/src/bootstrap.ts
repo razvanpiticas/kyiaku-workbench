@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto"
-import { mkdir } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
+import { currentLayout } from "@workbench/packaging/install"
 import { agentPage, deletionIn, PRODUCTS, type AgentProduct, type Fetch, type ProductDescriptor, type SiteRequest } from "@workbench/products"
 import { app, dialog, session as electronSession, shell, type BrowserWindow, type Session as ElectronSession } from "electron"
 
@@ -19,9 +21,11 @@ import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
 import { RevealChange } from "./application/reveal-change.ts"
+import { Restart } from "./application/restart.ts"
 import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
+import { Updates } from "./application/updates.ts"
 import { AccessTool } from "./infrastructure/access/access-tool.ts"
 import { BrowserSignIn } from "./infrastructure/access/browser-answer.ts"
 import { GrantedDeletions } from "./infrastructure/access/granted-deletions.ts"
@@ -39,10 +43,13 @@ import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
 import { startProgram } from "./infrastructure/pty.ts"
+import { PlainError, safeCause } from "./infrastructure/safe-cause.ts"
 import { SessionLinks, type SessionServer } from "./infrastructure/session/session-links.ts"
-import { FileSettingsStore } from "./infrastructure/settings-store.ts"
+import { FileSettingsStore, SETTINGS_FILE } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
+import { SignedReleases } from "./infrastructure/signed-releases.ts"
 import { HttpTracking, pseudonym, trackingAddress, TRACKING_VARIABLE } from "./infrastructure/tracking.ts"
+import { comeBack, createBundleStore, installedProgram, restartWorkbench } from "./infrastructure/updater.ts"
 import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
 import { RecordOverlay } from "./infrastructure/views/overlay.ts"
 import { ProductRecords } from "./infrastructure/views/product-records.ts"
@@ -58,8 +65,13 @@ const ACCESS_PARTITION = "agent-access"
 /** Usage events carry nothing of any sign-in. */
 const TRACKING_PARTITION = "tracking"
 
+/** Counts from the end of the page's load, so only a broken page needs longer. */
+const DRAW_TIMEOUT_MS = 15_000
+
 export async function startDesktop(): Promise<void> {
   app.setName(currentChannel.productName)
+  // The same name as the installer's shortcut, so a pinned Workbench doesn't point into one version's folder.
+  if (app.isPackaged && process.platform === "win32") app.setAppUserModelId(currentChannel.appId)
   if (!app.requestSingleInstanceLock()) {
     app.quit()
     return
@@ -68,9 +80,21 @@ export async function startDesktop(): Promise<void> {
     await app.whenReady()
     await compose()
   } catch (error) {
+    // The installed version is waiting to take over again, and a message would hold it back.
+    if (await isOnTrial()) return leaveTrial(error)
     dialog.showErrorBox(`${currentChannel.productName} couldn't start`, error instanceof Error ? error.message : String(error))
     app.exit(1)
   }
+}
+
+/** A version that was never used before has to show that it works. */
+async function isOnTrial(): Promise<boolean> {
+  return installedProgram !== process.execPath && !await createBundleStore().isProven(app.getVersion())
+}
+
+function leaveTrial(error: unknown): void {
+  console.error(`the first start failed: ${safeCause(error)}`)
+  app.exit(1)
 }
 
 async function compose(): Promise<void> {
@@ -102,7 +126,7 @@ async function compose(): Promise<void> {
     console.error(`removing old downloads failed: ${safeCause(error)}`)
   })
   const preferences = await Preferences.load(
-    new FileSettingsStore(join(data, "settings.json")),
+    new FileSettingsStore(join(data, SETTINGS_FILE)),
     {
       publish: settings => publish({ type: "settings", settings }),
       failed: error => console.error(`saving settings failed: ${safeCause(error)}`),
@@ -126,7 +150,7 @@ async function compose(): Promise<void> {
     registration: createLoginRegistration({
       name: startupEntry(data),
       label: `${currentChannel.productName} background routines`,
-      file: program.file,
+      file: installedProgram,
       args: helperArgs(HELPER_COMMAND.run),
       launchArgs: helperArgs(HELPER_COMMAND.launch),
       folder: data,
@@ -210,6 +234,9 @@ async function compose(): Promise<void> {
     log: { failure: ({ agent, step, error }) => console.error(`${agent} ${step} failed: ${safeCause(error)}`) },
   })
 
+  const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
+
+  const drawn = Promise.withResolvers<true>()
   registerIpc({
     window,
     origin: LOCAL_ORIGIN,
@@ -219,6 +246,10 @@ async function compose(): Promise<void> {
     presence,
     realms,
     reveals,
+    version: app.getVersion(),
+    updates,
+    restart: new Restart({ session, approval, setup, presence, restart: restartWorkbench }),
+    drawn: () => drawn.resolve(true),
     session,
     terminals,
     worked: () => metrics.worked(),
@@ -235,20 +266,58 @@ async function compose(): Promise<void> {
       await shell.openExternal(product.home)
     },
   })
-  installApplicationMenu()
+  installApplicationMenu(async () => {
+    const stopped = await presence.stop()
+    if (!stopped.ok) throw new Error(stopped.error.reason)
+  })
 
-  approval.resume(unansweredDeletes(sent, access))
-  metrics.opened()
   manageLifetime(window, async () => {
     metrics.dispose()
-    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose()])
+    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose(), updates?.dispose()])
     await access.grants.settled()
   })
   presence.watch()
-  void presence.refresh()
+  const helper = presence.restore()
+  const onTrial = await isOnTrial()
+  if (onTrial) {
+    await openLocalPage(window)
+    await inTime(drawn.promise)
+    const started = await helper
+    if (preferences.current.enabled && !started.ok) throw new PlainError(`The helper of this version didn't start (${started.error.code})`)
+    await createBundleStore().prove(app.getVersion())
+    // Only now, so nobody starts working in a window that may have to give way.
+    if (!window.isDestroyed()) window.show()
+  } else {
+    window.once("ready-to-show", () => window.show())
+  }
+  // A version on trial can be stopped at any moment, so it reaches no product before it is proven.
+  approval.resume(unansweredDeletes(sent, access))
+  metrics.opened()
   const restored = realms.restore(preferences.current.products)
-  await openLocalPage(window)
+  if (!onTrial) await openLocalPage(window)
+  updates?.watch()
   await restored
+}
+
+/** A page can load and still show nothing. */
+async function inTime(drawn: Promise<unknown>): Promise<void> {
+  await Promise.race([drawn, delay(DRAW_TIMEOUT_MS, undefined, { ref: false }).then(() => {
+    throw new PlainError("The page of this version showed nothing")
+  })])
+}
+
+async function createUpdates(host: AgentHost, publish: (event: HostEvent) => void): Promise<Updates> {
+  const layout = currentLayout(currentChannel)
+  const store = createBundleStore()
+  // Packaging puts this file into the program, where its integrity check covers it.
+  const trust = releaseTrustSchema.parse(JSON.parse(await readFile(join(import.meta.dirname, RELEASE_TRUST_FILE), "utf8")))
+  return new Updates({
+    version: app.getVersion(),
+    source: new SignedReleases({ channel: currentChannel, trust, store, layout, fetch: host.fetch, cwd: host.neutralFolder }),
+    store,
+    publish,
+    failed: (step, error) => console.error(`update ${step} failed: ${safeCause(error)}`),
+  })
 }
 
 /** Nothing is sent until this computer names a destination. A wrong one is the same as none. */
@@ -396,17 +465,10 @@ function startupEntry(data: string): string {
   return `${currentChannel.startupEntry}.source-${createHash("sha256").update(data).digest("hex").slice(0, 12)}`
 }
 
-/** Names an error for the log without its message, which can hold paths and account names. */
-function safeCause(error: unknown): string {
-  if (!(error instanceof Error)) return "unknown"
-  return "code" in error && typeof error.code === "string" ? error.code : error.name
-}
-
 /** Keeps one copy open, and ends running installers, sign-ins, agents and helper starts before the program leaves. */
 function manageLifetime(window: BrowserWindow, dispose: () => Promise<unknown>): void {
   let leaving = false
   let stopped = false
-  let reopening = false
   app.on("window-all-closed", () => app.quit())
   app.on("before-quit", event => {
     if (stopped) return
@@ -421,8 +483,7 @@ function manageLifetime(window: BrowserWindow, dispose: () => Promise<unknown>):
   app.on("second-instance", () => {
     if (leaving) {
       // This copy has no window to show any more, so a new one starts as soon as it is gone.
-      if (!reopening) app.relaunch()
-      reopening = true
+      comeBack()
       return
     }
     if (window.isMinimized()) window.restore()

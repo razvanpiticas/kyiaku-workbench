@@ -1,10 +1,14 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { createPublicKey } from "node:crypto"
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 
-import { build, type Configuration } from "electron-builder"
+import { RELEASE_TRUST_FILE, type ReleaseTrust } from "@workbench/contracts"
+import { build, type Configuration, type FileSet } from "electron-builder"
 
 import { currentChannel } from "./channel.ts"
-import { signRelease } from "./release.ts"
+import { currentLayout } from "./install.ts"
+import { linuxAppArmorProfile } from "./linux/install.ts"
+import { latestManifest, signRelease } from "./release.ts"
 import { linuxBeforeRemove, windowsInstallerHooks } from "./remove.ts"
 import { loadSigning, type Signing } from "./signing.ts"
 
@@ -16,15 +20,27 @@ const generated = join(artifacts, "generated")
 
 /** Reserved by RFC 2606, so a test manifest can never point at a real download. */
 const TEST_DOWNLOADS = "https://release.test"
-const INSTALLER = /\.(exe|deb|rpm|dmg|zip)$/
+const RELEASED = /\.(exe|deb|rpm|dmg|zip|tar\.gz)$/
 
-function configuration({ windowsCertificate }: Signing): Configuration {
+/** What one run of the packager makes. */
+interface Package {
+  readonly version: string
+  /** Folder for the results. */
+  readonly output: string
+  /** An update alone has no installers. */
+  readonly installers: boolean
+  /** Files that join the program, and the one it starts with. */
+  readonly program?: { readonly files: readonly FileSet[], readonly main: string }
+}
+
+function configuration({ windowsCertificate }: Signing, { version, output, installers, program }: Package): Configuration {
   const { name, appId, productName, executable } = currentChannel
+  const update = currentLayout(currentChannel).archive
   return {
     appId,
     productName,
-    extraMetadata: { name: executable, productName, desktopName: `${executable}.desktop` },
-    directories: { output: packages, buildResources: join(import.meta.dirname, "resources") },
+    extraMetadata: { name: executable, version, productName, desktopName: `${executable}.desktop`, ...(program && { main: program.main }) },
+    directories: { output, buildResources: join(import.meta.dirname, "resources") },
     // node-pty is the only package outside the bundle. Only this system's native files are shipped.
     files: [
       "dist/**", "package.json",
@@ -32,6 +48,7 @@ function configuration({ windowsCertificate }: Signing): Configuration {
       "!node_modules/node-pty/{build,scripts,src,third_party,typings}/**",
       `!node_modules/node-pty/prebuilds/!(${process.platform}-${process.arch})/**`,
       "!**/*.pdb",
+      ...program?.files ?? [],
     ],
     asarUnpack: ["**/node-pty/**"],
     extraResources: [{ from: join(import.meta.dirname, "resources", "licenses"), to: "licenses" }],
@@ -48,7 +65,7 @@ function configuration({ windowsCertificate }: Signing): Configuration {
       grantFileProtocolExtraPrivileges: false,
     },
     win: {
-      target: ["nsis"],
+      target: [...installers ? ["nsis"] : [], update],
       ...(windowsCertificate && {
         signtoolOptions: {
           certificateFile: windowsCertificate.file,
@@ -66,7 +83,7 @@ function configuration({ windowsCertificate }: Signing): Configuration {
       include: join(generated, "installer.nsh"),
     },
     linux: {
-      target: ["deb", "rpm"],
+      target: [...installers ? ["deb", "rpm"] : [], update],
       executableName: executable,
       syncDesktopName: true,
       category: "Development",
@@ -74,10 +91,10 @@ function configuration({ windowsCertificate }: Signing): Configuration {
       synopsis: "Work with an agent beside your product sites",
     },
     // dpkg deletes emptied folders by itself. rpm deletes only folders the package owns.
-    deb: { compression: "gz", fpm: linuxPackage("libasound2", "libgbm1") },
-    rpm: { compression: "gzip", fpm: [...linuxPackage("alsa-lib", "mesa-libgbm"), "--directories", `/opt/${productName}`] },
+    deb: { compression: "gz", appArmorProfile: join(generated, "apparmor-profile"), fpm: linuxPackage("libasound2", "libgbm1") },
+    rpm: { compression: "gzip", appArmorProfile: join(generated, "apparmor-profile"), fpm: [...linuxPackage("alsa-lib", "mesa-libgbm"), "--directories", `/opt/${productName}`] },
     // macOS packages build only on a Mac. This configuration has never run.
-    mac: { target: ["dmg"], category: "public.app-category.developer-tools", hardenedRuntime: true },
+    mac: { target: [...installers ? ["dmg" as const] : [], update], category: "public.app-category.developer-tools", hardenedRuntime: true },
   }
 }
 
@@ -86,7 +103,8 @@ function linuxPackage(...libraries: string[]): string[] {
   return ["--before-remove", join(generated, "before-remove.sh"), ...libraries.flatMap(library => ["--depends", library])]
 }
 
-async function packageWorkbench(): Promise<void> {
+/** Packages the built app. Every result gets a signed manifest, and the update also the one members look for. */
+export async function packageWorkbench(options: Package): Promise<void> {
   const signing = await loadSigning(currentChannel, join(artifacts, "signing"))
   const downloads = currentChannel.name === "test" ? TEST_DOWNLOADS : process.env["WORKBENCH_DOWNLOADS_URL"]
   if (!downloads) throw new Error("A production package needs WORKBENCH_DOWNLOADS_URL")
@@ -94,21 +112,46 @@ async function packageWorkbench(): Promise<void> {
   await mkdir(generated, { recursive: true })
   await writeFile(join(generated, "installer.nsh"), windowsInstallerHooks(currentChannel))
   await writeFile(join(generated, "before-remove.sh"), linuxBeforeRemove(currentChannel), { mode: 0o755 })
-  const { version } = JSON.parse(await readFile(join(desktop, "package.json"), "utf8")) as { version: string }
+  await writeFile(join(generated, "apparmor-profile"), linuxAppArmorProfile(currentChannel))
+  const trust: ReleaseTrust = {
+    downloads,
+    key: createPublicKey(signing.releaseKey).export({ type: "spki", format: "pem" }).toString(),
+    ...(signing.signer && { signer: signing.signer }),
+  }
+  await writeFile(join(desktop, "dist", "main", RELEASE_TRUST_FILE), JSON.stringify(trust))
 
   // electron-builder reuses the last Windows program, which holds the integrity hash of the last app.asar.
-  await rm(join(packages, ".cache"), { recursive: true, force: true })
+  await rm(join(options.output, ".cache"), { recursive: true, force: true })
 
   const { platform: os, arch } = process
   if ((os !== "win32" && os !== "darwin" && os !== "linux") || (arch !== "x64" && arch !== "arm64")) {
     throw new Error(`Workbench has no package for ${os}-${arch}`)
   }
-  const files = await build({ projectDir: desktop, publish: "never", config: configuration(signing) })
-  for (const file of files.filter(candidate => INSTALLER.test(candidate))) {
-    const release = await signRelease({ file, version, os, arch, url: `${downloads}/${basename(file)}` }, signing.releaseKey)
-    await writeFile(`${file}.release.json`, `${JSON.stringify(release, undefined, 2)}\n`)
+  const { version, output } = options
+  const programs: string[] = []
+  const files = await build({
+    projectDir: desktop, publish: "never",
+    config: { ...configuration(signing, options), afterPack: ({ appOutDir }) => { programs.push(appOutDir) } },
+  })
+  const [program, ...others] = programs
+  if (program === undefined || others.length > 0) throw new Error("The packager didn't make exactly one program")
+  const unpacked = await sizeOf(program)
+  for (const file of files.filter(candidate => RELEASED.test(candidate))) {
+    const release = await signRelease({ file, version, os, arch, url: `${downloads}/${basename(file)}`, unpacked }, signing.releaseKey)
+    const manifest = `${JSON.stringify(release, undefined, 2)}\n`
+    await writeFile(`${file}.release.json`, manifest)
+    if (file.endsWith(`.${currentLayout(currentChannel).archive}`)) await writeFile(join(output, latestManifest(currentChannel, os, arch)), manifest)
     console.log(`Packaged ${file}`)
   }
 }
 
-await packageWorkbench()
+async function sizeOf(folder: string): Promise<number> {
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true })
+  const sizes = await Promise.all(entries.filter(entry => entry.isFile()).map(async entry => (await stat(join(entry.parentPath, entry.name))).size))
+  return sizes.reduce((total, size) => total + size, 0)
+}
+
+if (import.meta.main) {
+  const { version } = JSON.parse(await readFile(join(desktop, "package.json"), "utf8")) as { version: string }
+  await packageWorkbench({ version, output: packages, installers: true })
+}

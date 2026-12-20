@@ -4,15 +4,16 @@
 
 | Path | Holds |
 | --- | --- |
-| `apps/desktop/src/main.ts` | Entry of the packaged program. Starts the desktop, the helper when called with `--helper`, or an agent's link to its session with `--session` |
+| `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, or an agent's link to its session with `--session`, which is never passed on |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
-| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, and `conversation` for its sessions too. Both write files with its `whole-file` export |
+| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation, sign-in and launch for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, how agents get access to Mentat and Fuseki, the only tools and site requests they get, the routines they can read there, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
+| `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 
 ## Subsystem Index
@@ -22,7 +23,7 @@ No subsystem has its own guide yet.
 ## Shared Directories
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
-- `artifacts/` is ignored. It holds packages, generated installer hooks, test signing keys and test screenshots.
+- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys and test screenshots.
 
 ## Root Configuration
 

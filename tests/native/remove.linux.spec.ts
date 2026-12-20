@@ -18,11 +18,14 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   await autostart("/home/member", "independent.desktop")
   const agents = ["/home/member/.local/bin/claude", "/home/member/.local/bin/codex", "/home/member/.codex/config.toml"]
   for (const file of agents) expect(existsSync(file), file).toBe(true)
-  expect(await helpers()).toHaveLength(1)
+  // The member's helper comes from the update.
+  expect(await helpers()).toEqual([expect.stringContaining("/home/member/.local/share/workbench-test/versions/0.2.0/workbench-test")])
 
   await run("apt-get", ["remove", "-y", "workbench-test"])
   expect(await helpers()).toEqual([])
   expect(existsSync("/opt/Workbench Test")).toBe(false)
+  expect(existsSync("/home/member/.local/share/workbench-test")).toBe(false)
+  expect(existsSync("/home/member/.config/Workbench Test/settings.json")).toBe(true)
   expect(existsSync("/usr/bin/workbench-test")).toBe(false)
   expect(existsSync("/usr/share/applications/workbench-test.desktop")).toBe(false)
   for (const home of MEMBERS) expect(existsSync(join(home, ".config", "autostart", ENTRY))).toBe(false)
@@ -36,7 +39,7 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
 async function helpers(): Promise<string[]> {
   const pids = (await readdir("/proc")).filter(name => /^\d+$/.test(name))
   const commands = await Promise.all(pids.map(pid => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")))
-  return commands.filter(command => command.startsWith("/opt/Workbench Test/") && command.replaceAll("\0", " ").includes(" --helper "))
+  return commands.filter(command => /^\S*\/(Workbench Test|workbench-test)\//.test(command) && command.replaceAll("\0", " ").includes(" --helper "))
 }
 
 /** Writes an entry as the member who owns the home folder. */

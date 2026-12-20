@@ -430,7 +430,7 @@ test("an update that takes Claude Code away for a moment doesn't make its tools 
   await computer.install("claude", { version: "1.0.0", signedIn: true, updates: "held", treg: "connected", tregAccess: "limited" })
   await computer.provide({ python: PYTHON, git: true })
   await computer.addSkill(".claude", { options: [...SCANNER_OPTIONS, "--preflight"], preflight: 0 })
-  const updating = adapters.tools.agents.find(({ tool }) => tool === "claude-code")?.update(new AbortController().signal)
+  const updating = adapters.tools.agents.find(({ tool }) => tool === "claude-code")?.update(new AbortController().signal, () => undefined)
   await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
   const answered = vi.fn()
   const rows = Promise.all((["last30days", "treg"] as const).flatMap(tool => (["probe", "test"] as const).map(async action => {

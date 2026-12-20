@@ -1,0 +1,161 @@
+import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
+import { readFile, rm, statfs, writeFile } from "node:fs/promises"
+import { join, resolve } from "node:path"
+import { promisify } from "node:util"
+
+import { expect, test } from "@playwright/test"
+import { currentChannel } from "@workbench/packaging/channel"
+import { currentLayout } from "@workbench/packaging/install"
+
+import { helper, openRoutines, turnOn } from "../e2e/routines.ts"
+import { row } from "../e2e/workbench.ts"
+import { Computer } from "../fixtures/computer.ts"
+import { ReleaseHost } from "../fixtures/release-host.ts"
+import { Startup } from "../fixtures/startup.ts"
+import { inUse, notice, openProgram, type Opened } from "./opened.ts"
+
+const PROGRAM = "/opt/Workbench Test/workbench-test"
+/** A disk of its own that a test may fill. `docker run --tmpfs` makes it. */
+const DISK = "/small"
+const LARGEST_DISK = 2 * 1024 * 1024 * 1024
+const NO_ROOM = "There isn’t enough free disk space for the update."
+const shot = (name: string) => join(resolve("artifacts/screens"), `linux-full-disk-${name}.png`)
+
+test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
+
+let computer: Computer
+let startup: Startup
+let host: ReleaseHost
+const open: Opened[] = []
+
+test.beforeEach(async () => {
+  const { blocks, bsize } = await statfs(DISK)
+  if (blocks * bsize > LARGEST_DISK) throw new Error(`${DISK} is too large to fill. Start the container with the command in testing.md`)
+  computer = await Computer.create("member", DISK)
+  startup = new Startup(computer)
+  host = await ReleaseHost.start()
+})
+test.afterEach(async () => {
+  await empty()
+  for (const one of open.splice(0)) await one.leave()
+  await startup.clear()
+  await host.stop()
+  await computer.dispose()
+})
+
+test("#37 a start on a full disk keeps the version and the helper that work", async () => {
+  host.publish("0.2.0")
+  const first = await openWorkbench()
+  await turnOn(first.window)
+  await expect(notice(first.window)).toContainText("0.2.0 is ready", { timeout: 120_000 })
+  await first.leave()
+
+  // The settings can't be copied, so nothing is tried and the old helper isn't even ended.
+  const helpers = await startup.helpers()
+  await fill()
+  const waiting = await openWorkbench()
+  await expect(notice(waiting.window)).toContainText("0.2.0 is ready", { timeout: 30_000 })
+  expect(await startup.helpers()).toEqual(helpers)
+  await waiting.leave()
+  await empty()
+  const updated = await openWorkbench()
+  await inUse(versionsFolder(), "0.2.0")
+  await updated.leave()
+
+  // The second record also has a version that can't be tried now, and the third never heard that its trial went well.
+  // None may bring back the installed one.
+  for (const record of [{ schema: 1, active: "0.2.0" }, { schema: 1, active: "0.2.0", next: "0.3.0" }, { schema: 1, trial: "0.2.0" }]) {
+    await writeFile(recordFile(), JSON.stringify(record))
+    await fill()
+    const full = await openWorkbench()
+    await full.window.getByRole("button", { name: "Settings" }).click()
+    await expect(row(full.window, "workbench")).toContainText("0.2.0Up to date", { timeout: 30_000 })
+    await expect(row(full.window, "background-routines")).toContainText(/0\.2\.0.*Ready/)
+    await full.window.screenshot({ path: shot("start") })
+    expect(await startup.helperPrograms()).toEqual([currentLayout(currentChannel).program(join(versionsFolder(), "0.2.0"))])
+    expect(JSON.parse(await readFile(recordFile(), "utf8"))).toEqual(record)
+    await full.leave()
+    await empty()
+  }
+})
+
+test("#35 a full disk leaves the startup entry whole when the helper has to be started again", async () => {
+  const first = await openWorkbench()
+  await turnOn(first.window)
+  await first.leave()
+  const entries = await startup.entries()
+  expect(entries).toEqual([expect.objectContaining({ command: expect.stringContaining(PROGRAM) })])
+  await startup.signOut()
+  // Workbench's own start frees a few blocks, which would be enough for an entry.
+  const release = await keepFull()
+  try {
+    const full = await openWorkbench()
+    await openRoutines(full.window)
+    await expect(helper(full.window).getByRole("alert")).toContainText("Couldn’t start background routines.")
+    expect(await startup.entries()).toEqual(entries)
+    await full.leave()
+  } finally {
+    await release()
+  }
+  // The next sign-in still finds it.
+  await startup.signIn()
+  await expect.poll(() => startup.helpers()).toHaveLength(1)
+})
+
+test("#38 a disk without any room is named as the cause, on Retry and at the next start", async () => {
+  const first = await openWorkbench()
+  await first.window.getByRole("button", { name: "Set up later" }).click()
+  await first.window.getByRole("button", { name: "Settings" }).click()
+  await expect(row(first.window, "workbench")).toContainText("Not checked", { timeout: 30_000 })
+  await fill()
+  host.publish("0.2.0")
+  await row(first.window, "workbench").getByRole("button", { name: "Retry" }).click()
+  await expect(row(first.window, "workbench")).toContainText(NO_ROOM, { timeout: 30_000 })
+  await first.window.screenshot({ path: shot("retry") })
+  await first.leave()
+
+  const second = await openWorkbench()
+  await second.window.getByRole("button", { name: "Settings" }).click()
+  await expect(row(second.window, "workbench")).toContainText(NO_ROOM, { timeout: 30_000 })
+  expect(host.downloads).toBe(0)
+  await empty()
+  await notice(second.window).getByRole("button", { name: "Retry" }).click()
+  await expect(notice(second.window)).toContainText("0.2.0 is ready", { timeout: 120_000 })
+})
+
+/** Takes the last free byte. dd ends with an error once nothing more fits. */
+async function fill(): Promise<void> {
+  await promisify(execFile)("dd", ["if=/dev/zero", `of=${join(DISK, "filler")}`, "bs=64k"]).catch(() => undefined)
+  expect((await statfs(DISK)).bavail).toBe(0)
+}
+
+/** Another program takes every byte that gets free, until the returned function ends it and makes room. */
+async function keepFull(): Promise<() => Promise<void>> {
+  await fill()
+  const filler = spawn("sh", ["-c", `while :; do dd if=/dev/zero bs=4k >> ${join(DISK, "filler")} 2>/dev/null; done`], { detached: true, stdio: "ignore" })
+  const ended = once(filler, "exit")
+  return async () => {
+    if (filler.pid !== undefined) process.kill(-filler.pid, "SIGKILL")
+    await ended
+    await empty()
+  }
+}
+
+async function empty(): Promise<void> {
+  await rm(join(DISK, "filler"), { force: true })
+}
+
+function versionsFolder(): string {
+  return join(computer.home, ".local", "share", "workbench-test", "versions")
+}
+
+function recordFile(): string {
+  return join(versionsFolder(), "bundles.json")
+}
+
+async function openWorkbench(): Promise<Opened> {
+  const opened = await openProgram(PROGRAM, [`--user-data-dir=${computer.data}`, ...host.switches], computer.env)
+  open.push(opened)
+  return opened
+}

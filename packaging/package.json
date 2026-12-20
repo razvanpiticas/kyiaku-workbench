@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./channel": "./channel.ts",
+    "./install": "./install.ts",
+    "./layout": "./layout.ts",
     "./release": "./release.ts",
     "./remove": "./remove.ts"
   },

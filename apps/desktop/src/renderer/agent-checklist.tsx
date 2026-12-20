@@ -1,12 +1,14 @@
 import {
   AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
-  type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool,
+  type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
 import { useEffect, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
+import type { Restarting } from "./restart.tsx"
 import type { Starting } from "./start.ts"
 import { statusText, ToolRow, type Step } from "./tool-row.tsx"
+import { UpdateRow } from "./updates.tsx"
 
 interface AgentChecklistProps {
   /** First launch, before the member finished or postponed setup. */
@@ -14,6 +16,8 @@ interface AgentChecklistProps {
   readonly computer: string
   readonly profile: Profile
   readonly rows: ReadonlyMap<string, RowEvent>
+  readonly update: UpdateEvent | undefined
+  readonly restarting: Restarting
   readonly sites: readonly Site[]
   readonly session: Session | undefined
   readonly starting: Starting
@@ -32,7 +36,7 @@ const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 const PRODUCTS: readonly Tool[] = [TOOL.mentat, TOOL.fuseki]
 
-export function AgentChecklist({ first, computer, profile, rows, sites, session, starting, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
@@ -77,7 +81,7 @@ export function AgentChecklist({ first, computer, profile, rows, sites, session,
     leave()
   }
 
-  const list = (tools: readonly Tool[]) => <ul>
+  const list = (tools: readonly Tool[], last?: React.ReactNode) => <ul>
     {tools.map(tool => <ToolRow
       key={rowKey(tool, profile.agent)}
       tool={tool}
@@ -88,6 +92,7 @@ export function AgentChecklist({ first, computer, profile, rows, sites, session,
       dismiss={() => setReviewing(undefined)}
       signIn={needsSignIn(tool) ? () => signIn(tool) : undefined}
     />)}
+    {last}
   </ul>
   const ready = rows.get(rowKey(agent, agent))?.row.status === ROW_STATUS.ready
   const other = session && session.exitCode === undefined && session.profile.agent !== agent ? session.profile.agent : undefined
@@ -120,7 +125,7 @@ export function AgentChecklist({ first, computer, profile, rows, sites, session,
         {list(PRODUCTS)}
         <p className="needs">The agent’s access is separate from your sign-in on the site.</p>
       </section>}
-      <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER)}</section>
+      <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER, !first && update && <UpdateRow event={update} restarting={restarting} />)}</section>
       <footer>
         {starting.refusal
           ? <p id="continue" className="failure" role="alert">{starting.refusal.reason}</p>

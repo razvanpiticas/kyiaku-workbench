@@ -312,7 +312,9 @@ test("Claude Code updates itself outside its sessions, and only when the member'
 
   const claude = agent("claude-code")
   const before = (await computer.calls("claude")).length
-  const updating = claude.update(signal())
+  let began = 0
+  const count = () => { began += 1 }
+  const updating = claude.update(signal(), count)
   await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
   // The program is away for a moment, and that isn't a missing agent.
   expect(await claude.run({ profile: { agent: "claude-code", profileId: "default" }, tool: "claude-code", action: "probe", operationId: crypto.randomUUID() }, signal(), () => undefined)).toMatchObject({ ok: true, value: { status: "ready", version: "2.2.0" } })
@@ -321,20 +323,21 @@ test("Claude Code updates itself outside its sessions, and only when the member'
 
   // Nothing is left to do, or the member turned updates off.
   const after = (await computer.calls("claude")).length
-  await claude.update(signal())
+  await claude.update(signal(), count)
+  expect(began).toBe(1)
   expect((await computer.calls("claude")).slice(after)).toEqual(["claude doctor"])
 })
 
 test("an update that began isn't ended with the question about it, and Codex has none", async () => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
   const leaving = new AbortController()
-  const updating = agent("claude-code").update(leaving.signal)
+  const updating = agent("claude-code").update(leaving.signal, () => undefined)
   await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
   leaving.abort()
   await updating
   expect(computer.has("claude")).toBe(true)
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
-  await agent("codex").update(signal())
+  await agent("codex").update(signal(), () => undefined)
   await expect(computer.calls("codex")).rejects.toThrow("ENOENT")
 })
 

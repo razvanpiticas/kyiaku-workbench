@@ -6,7 +6,9 @@ import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
+import { RestartNotice, useRestart } from "./restart.tsx"
 import { useStarting } from "./start.ts"
+import { UpdateNotice } from "./updates.tsx"
 import { Workspace } from "./workspace.tsx"
 
 type Screen = "workspace" | "routines" | "tools"
@@ -14,12 +16,18 @@ type Screen = "workspace" | "routines" | "tools"
 export function App() {
   const state = useWorkbench()
   const [screen, setScreen] = useState<Screen>("workspace")
+  const restarting = useRestart()
   const starting = useStarting(() => setScreen("workspace"))
   const show = (next: Screen) => {
     starting.dismiss()
     setScreen(next)
   }
   const { settings, session, fullscreen } = state
+  const drawn = settings !== undefined
+  // An effect runs only after the whole page was drawn without an error.
+  useEffect(() => {
+    if (drawn) void window.workbench.drawn()
+  }, [drawn])
   useEffect(() => {
     if (!fullscreen) return
     // An open menu or review takes the key first. The host listens for it while a website has the keyboard.
@@ -39,6 +47,8 @@ export function App() {
     computer={state.computer}
     profile={profile}
     rows={state.rows}
+    update={state.update}
+    restarting={restarting}
     sites={state.sites}
     session={session}
     starting={starting}
@@ -53,12 +63,16 @@ export function App() {
         <NavButton label="Settings" icon={<SettingsIcon />} current={screen === "tools"} choose={() => show("tools")} />
       </nav>}
       <div className="grow" />
+      <UpdateNotice event={state.update} restarting={restarting} />
       <FullscreenButton on={fullscreen} />
     </header>
-    {state.approval?.state === "waiting" && !onWorkspace && <div className="notice" role="alert">
-      <p>An agent asks to delete a record and waits for your answer.</p>
-      <button type="button" className="outlined" onClick={() => show("workspace")}>Go to Workspace</button>
-    </div>}
+    <div className="messages">
+      {state.approval?.state === "waiting" && !onWorkspace && <div className="notice" role="alert">
+        <p>An agent asks to delete a record and waits for your answer.</p>
+        <button type="button" className="outlined" onClick={() => show("workspace")}>Go to Workspace</button>
+      </div>}
+      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
+    </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
       sites={state.sites}

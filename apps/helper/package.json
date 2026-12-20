@@ -7,6 +7,7 @@
     ".": "./src/bootstrap.ts",
     "./conversation": "./src/presentation/conversation.ts",
     "./folder": "./src/infrastructure/helper-folder.ts",
+    "./lock": "./src/infrastructure/lock.ts",
     "./whole-file": "./src/infrastructure/whole-file.ts"
   },
   "dependencies": { "@workbench/contracts": "workspace:*" }

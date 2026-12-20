@@ -4,6 +4,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 import { run } from "@workbench/agents"
+import { writeWhole } from "@workbench/helper/whole-file"
 import { removeMacStartup } from "@workbench/packaging/remove"
 
 import type { LoginRegistration } from "../application/presence.ts"
@@ -146,8 +147,7 @@ class LinuxAutostart implements LoginRegistration {
   }
 
   async register(): Promise<void> {
-    await mkdir(this.#folder, { recursive: true })
-    await writeFile(this.#file, linuxAutostart(this.#entry))
+    await writeWhole(this.#file, linuxAutostart(this.#entry))
   }
 
   async start(): Promise<void> {
@@ -164,16 +164,17 @@ class LinuxAutostart implements LoginRegistration {
     return rm(this.#file, { force: true })
   }
 
-  get #folder(): string {
-    return join(process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config"), "autostart")
-  }
-
   get #file(): string {
-    return join(this.#folder, `${this.#entry.name}.desktop`)
+    return join(process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config"), "autostart", `${this.#entry.name}.desktop`)
   }
 }
 
-/** A task for one account at its own sign-in. It may run as long as the member is signed in, on battery too. */
+/**
+ * A task for one account at its own sign-in. It may run as long as the member is signed in, on battery too. Only the
+ * helper's lock keeps a second one away: Windows would silently skip a start while the last helper is still ending.
+ * Without a priority Windows runs a task below every other program, and on a busy computer a new helper then misses
+ * the time it has to answer.
+ */
 export function windowsTask({ label, file, args }: LoginEntry, member: string): string {
   return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -187,10 +188,11 @@ export function windowsTask({ label, file, args }: LoginEntry, member: string): 
     </Principal>
   </Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>5</Priority>
   </Settings>
   <Actions Context="Member">
     <Exec>

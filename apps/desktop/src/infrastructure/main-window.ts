@@ -2,7 +2,7 @@ import { BrowserWindow } from "electron"
 
 import { LOCAL_ORIGIN } from "./local-page.ts"
 
-/** The trusted window. It shows only Workbench's own page. */
+/** The trusted window. It shows only Workbench's own page, and stays hidden until the caller shows it. */
 export function createMainWindow(preload: string): BrowserWindow {
   const window = new BrowserWindow({
     width: 1440,
@@ -19,7 +19,6 @@ export function createMainWindow(preload: string): BrowserWindow {
   window.webContents.on("will-navigate", event => event.preventDefault())
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, decide) => decide(false))
   window.webContents.session.setPermissionCheckHandler(() => false)
-  window.once("ready-to-show", () => window.show())
   return window
 }
 
