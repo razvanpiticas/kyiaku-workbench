@@ -7,3 +7,11 @@ export const openVault: Vault = {
   isProtected: () => true,
   reveal: bytes => Promise.resolve(Buffer.from(bytes).toString()),
 }
+
+/** The same storage on a computer whose keyring nobody unlocked. What was kept before is still there. */
+export const lockedVault: Vault = {
+  ...openVault,
+  state: () => Promise.resolve("locked"),
+  protect: () => Promise.reject(new Error("locked")),
+  reveal: () => Promise.reject(new Error("locked")),
+}

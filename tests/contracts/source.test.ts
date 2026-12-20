@@ -6,11 +6,12 @@ import type { Profile, Result } from "@workbench/contracts"
 import { requestGrant, type DeletionTarget, type ToolAnswer } from "@workbench/products"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import { Compare } from "../../apps/desktop/src/application/compare.ts"
 import { GrantStore } from "../../apps/desktop/src/infrastructure/access/grant-store.ts"
 import { GrantedSource } from "../../apps/desktop/src/infrastructure/access/granted-source.ts"
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
-import { openVault } from "../fixtures/vault.ts"
+import { lockedVault, openVault } from "../fixtures/vault.ts"
 
 const profile: Profile = { agent: "codex", profileId: "default" }
 const pair = { profile, product: "fuseki" }
@@ -58,6 +59,23 @@ test("without this agent's own grant the product isn't even asked", async () => 
   expect(await source.projects(signal)).toMatchObject({ ok: false, error: { code: "denied" } })
   expect(realm.calls).toEqual([])
   expect(used).not.toHaveBeenCalled()
+})
+
+test("access behind a locked keyring isn't called denied, and works again once the keyring is open", async () => {
+  await connect()
+  const started = (vault: typeof openVault) => {
+    grants = new LiveGrants(new GrantStore(folder, vault, failed))
+    source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
+  }
+  started(lockedVault)
+  const before = realm.calls.length
+  const reason = "The keyring of this computer is locked or doesn't answer, so the agent's access can't be read. Unlock it, then start Workbench again."
+  const compare = new Compare([source], vi.fn())
+  expect(await compare.list({}, signal)).toEqual([{ product: "Fuseki", outcome: "failed", reason }])
+  expect(await compare.call("fuseki_create_work_item", { request: { projectKey: "KWB", title: "x" } }, signal)).toEqual({ product: "Fuseki", project: "KWB", outcome: "failed", reason })
+  expect(realm.calls).toHaveLength(before)
+  started(openVault)
+  expect(await read()).toMatchObject({ ok: true })
 })
 
 test("one token serves many calls, and a new connection never uses the old one", async () => {

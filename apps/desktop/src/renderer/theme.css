@@ -218,5 +218,6 @@ nav [aria-current] svg{color:var(--accent)}
   .left .dropdown.end>button{padding:0 5px}
   nav::before{display:none}
   .approval{padding:.65em}
+  .console .approval .choices button{white-space:normal;padding:0 .3em;line-height:1.2}
   .choice button{white-space:normal;text-align:left;gap:8px;padding:6px 10px}
 }

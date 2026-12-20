@@ -12,7 +12,7 @@ import { GrantedSource } from "../../apps/desktop/src/infrastructure/access/gran
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { SentDeletes } from "../../apps/desktop/src/infrastructure/access/sent-deletes.ts"
 import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
-import { openVault } from "../fixtures/vault.ts"
+import { lockedVault, openVault } from "../fixtures/vault.ts"
 
 const profile: Profile = { agent: "codex", profileId: "default" }
 const TARGET = { project: "KWB", record: "KWB-7" }
@@ -129,6 +129,25 @@ test("another account answers nothing about a delete, the cause is named and the
   grants = new LiveGrants(store)
   expect(await deletions(sent).conclude(review, key)).toEqual({ outcome: "hidden", reason: "Codex has no access to Fuseki any more. Connect it in Settings, then check again." })
   expect((await load()).all).toHaveLength(1)
+})
+
+test("a locked keyring is named as the cause, not the product or the access, and the note stays", async () => {
+  const sent = await load()
+  const source = deletions(sent)
+  const review = await reviewed(source)
+  realm.lost = "delete_work_item"
+  await source.commit(review, "approval-1")
+  const key = sent.all[0]?.key ?? ""
+  grants = new LiveGrants(new GrantStore(join(folder, "access"), lockedVault, failed))
+  const reason = "The keyring of this computer is locked or doesn't answer, so the agent's access can't be read. Unlock it, then start Workbench again."
+  expect(await deletions(sent).conclude(review, key)).toEqual({ outcome: "hidden", reason })
+  expect((await load()).all).toHaveLength(1)
+  // Nothing new is asked either.
+  expect(await deletions(sent).review(TARGET, new AbortController().signal)).toMatchObject({ ok: false, error: { reason } })
+
+  grants = new LiveGrants(store)
+  expect(await deletions(sent).conclude(review, key)).toEqual({ outcome: "deleted" })
+  expect((await load()).all).toEqual([])
 })
 
 test("a note that is a week old, or a damaged file, is let go", async () => {

@@ -1,12 +1,32 @@
 import { readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { Profile } from "@workbench/contracts"
+import type { Failure, Profile } from "@workbench/contracts"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { grantSchema, type Grant } from "@workbench/products"
 
 /** Nothing could protect a secret while the keyring is missing or locked. One that doesn't answer counts as locked. */
 export type VaultState = "ready" | "missing" | "locked"
+
+type ClosedVault = Exclude<VaultState, "ready">
+
+const UNREADABLE: Readonly<Record<ClosedVault, string>> = {
+  missing: "This computer has no keyring any more, so the agent's access can't be read. Set one up, then start Workbench again.",
+  locked: "The keyring of this computer is locked or doesn't answer, so the agent's access can't be read. Unlock it, then start Workbench again.",
+}
+
+/** A grant is there, and nobody can read it while the keyring stays closed. The message is for the member. */
+export class VaultClosed extends Error {
+  override readonly name = "VaultClosed"
+
+  constructor(state: ClosedVault) {
+    super(UNREADABLE[state])
+  }
+
+  get failure(): Failure {
+    return { code: "unsupported", reason: this.message, recovery: "retry" }
+  }
+}
 
 /** The system's own protection for secrets of this member. */
 export interface Vault {
@@ -46,7 +66,10 @@ export class GrantStore {
     }
   }
 
-  /** A grant that can't be read, such as one from another computer, counts as none. Connecting replaces it. */
+  /**
+   * A grant that can't be read, such as one from another computer, counts as none. Connecting replaces it. Rejects with
+   * `VaultClosed` when only the keyring is in the way, because the access is still there then.
+   */
   async read(profile: Profile, product: string): Promise<Grant | undefined> {
     const bytes = await this.#bytes(this.#file(profile, product))
     if (bytes === undefined) return undefined
@@ -54,6 +77,8 @@ export class GrantStore {
       return grantSchema.parse(JSON.parse(await this.#vault.reveal(bytes)))
     } catch (error) {
       this.#unreadable(error)
+      const state = await this.#vault.state()
+      if (state !== "ready") throw new VaultClosed(state)
       return undefined
     }
   }

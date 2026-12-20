@@ -70,6 +70,17 @@ test("a grant that anyone could read is never used, not even when the start coul
   await expect(readFile(file)).rejects.toThrow("ENOENT")
 })
 
+test.each(["missing", "locked"] as const)("a grant behind a %s keyring is named as such and stays, and one that was never given is none", async state => {
+  await new GrantStore(folder, vault, vi.fn()).write(claude, "mentat", grant)
+  const unreadable = vi.fn()
+  const closed = new GrantStore(folder, { ...vault, state: () => Promise.resolve(state), reveal: () => Promise.reject(new Error("no key")) }, unreadable)
+  await expect(closed.read(claude, "mentat")).rejects.toMatchObject({ name: "VaultClosed", failure: { code: "unsupported", reason: expect.stringContaining("keyring") } })
+  expect(unreadable).toHaveBeenCalledOnce()
+  expect(await closed.read(claude, "fuseki")).toBeUndefined()
+  // The next start, with the keyring open, has it again.
+  expect(await new GrantStore(folder, vault, vi.fn()).read(claude, "mentat")).toEqual(grant)
+})
+
 test("a damaged grant counts as none and can be replaced", async () => {
   const unreadable = vi.fn()
   const store = new GrantStore(folder, vault, unreadable)

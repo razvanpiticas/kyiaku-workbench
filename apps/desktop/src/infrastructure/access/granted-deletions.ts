@@ -83,8 +83,14 @@ export class GrantedDeletions implements DeletionSource {
       accountOf(options.accessToken).id === account.id ? concludeDeletion(product, target, key, options) : "elsewhere")
     const agent = TOOL_LABEL[profile.agent]
     if (!result.ok) {
-      if (result.error.code !== "denied") throw new Error(`${this.label} didn't say what became of the delete: ${result.error.code}`)
-      return { outcome: "hidden", reason: `${agent} has no access to ${this.label} any more. Connect it in Settings, then check again.` }
+      switch (result.error.code) {
+        case "denied":
+          return { outcome: "hidden", reason: `${agent} has no access to ${this.label} any more. Connect it in Settings, then check again.` }
+        case "unsupported":
+          return { outcome: "hidden", reason: result.error.reason }
+        default:
+          throw new Error(`${this.label} didn't say what became of the delete: ${result.error.code}`)
+      }
     }
     if (result.value === "elsewhere") return { outcome: "hidden", reason: `${agent}’s access to ${this.label} now belongs to another account, which can’t see what happened.` }
     await sent.remove(key)

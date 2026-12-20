@@ -7,7 +7,7 @@ import { checkAgentAccess, requestGrant, type AgentAccess, type Fetch, type Live
 import { PROBE_TIMEOUT_MS, type SetupTool } from "../../application/setup.ts"
 import { PortInUse, SignInOpen, type BrowserSignIn } from "./browser-answer.ts"
 import { accessDenied, Link } from "./link.ts"
-import type { VaultState } from "./grant-store.ts"
+import { VaultClosed, type VaultState } from "./grant-store.ts"
 import type { LiveGrants } from "./live-grants.ts"
 
 const UNPROTECTED: Readonly<Record<Exclude<VaultState, "ready">, string>> = {
@@ -94,6 +94,7 @@ export class AccessTool implements SetupTool {
     if (error instanceof PortInUse) {
       return { code: "invalid", reason: `Another program uses port ${error.port}, which this sign-in needs. Close it, then try again.`, recovery: "retry" }
     }
+    if (error instanceof VaultClosed) return error.failure
     return link.failure(this.#label)
   }
 

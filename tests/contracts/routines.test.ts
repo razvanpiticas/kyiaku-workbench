@@ -10,7 +10,7 @@ import { Link } from "../../apps/desktop/src/infrastructure/access/link.ts"
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { ProductRoutines } from "../../apps/desktop/src/infrastructure/access/product-routines.ts"
 import { ProductRealm } from "../fixtures/product-realm.ts"
-import { openVault } from "../fixtures/vault.ts"
+import { lockedVault, openVault } from "../fixtures/vault.ts"
 
 const codex: Profile = { agent: "codex", profileId: "default" }
 const NIGHTLY = { project: "Shop", name: "Nightly", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
@@ -64,6 +64,19 @@ test("no access, a refusal, a lost connection and a broken answer each say what 
   realm.brokenTool = "list_portfolios"
   expect(await read()).toMatchObject({ ok: false, error: { code: "uncertain", reason: "The routines of Mentat couldn't be read.", recovery: "retry" } })
   expect(failed).toHaveBeenCalledOnce()
+})
+
+test("a locked keyring is named as the cause, and Connect isn't offered for an access that is there", async () => {
+  const { agentAccess, state, failed, fetch, realm } = await product()
+  const { id, label } = realm.product
+  const source = new ProductRoutines({ id, label, agentAccess }, {
+    grants: new LiveGrants(new GrantStore(folder, lockedVault, vi.fn())), fetch, version: "1", profile: () => state.profile, now: () => new Date(), failed,
+  })
+  expect(await source.read(new AbortController().signal)).toEqual({ ok: false, error: {
+    code: "unsupported", recovery: "retry",
+    reason: "The keyring of this computer is locked or doesn't answer, so the agent's access can't be read. Unlock it, then start Workbench again.",
+  } })
+  expect(failed).not.toHaveBeenCalled()
 })
 
 test("two uses at once never renew the same grant twice, so neither loses the access", async () => {

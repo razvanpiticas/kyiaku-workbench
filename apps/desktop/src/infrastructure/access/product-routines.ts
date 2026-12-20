@@ -2,6 +2,7 @@ import { TOOL_LABEL, type Failure, type Profile, type Result, type Routine } fro
 import { nextTime, readRoutines, type AgentAccess, type Fetch, type ProductRoutine } from "@workbench/products"
 
 import type { RoutineSource } from "../../application/presence.ts"
+import { VaultClosed } from "./grant-store.ts"
 import { accessDenied, Link } from "./link.ts"
 import type { LiveGrants } from "./live-grants.ts"
 
@@ -45,6 +46,7 @@ export class ProductRoutines implements RoutineSource {
       const routines = await readRoutines(agentAccess, { accessToken: live.accessToken, version, fetch: link.fetch, signal: link.signal })
       return routines === "denied" ? refusal(accessDenied(label, live.grant.account)) : { ok: true, value: routines.map(routine => this.#row(routine)) }
     } catch (error) {
+      if (error instanceof VaultClosed) return refusal(error.failure)
       const expected = link.failure(label)
       // Two products share one list here, so a timeout names its own.
       if (expected) return refusal(expected.code === "timeout" ? { ...expected, reason: `${label} didn't answer in time.` } : expected)

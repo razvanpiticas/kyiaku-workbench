@@ -6,6 +6,7 @@ import {
 import { z } from "zod"
 
 import type { ProductSource, SourceAnswer } from "../../application/compare.ts"
+import { VaultClosed } from "./grant-store.ts"
 import { Link } from "./link.ts"
 import type { LiveGrants } from "./live-grants.ts"
 
@@ -134,7 +135,10 @@ export class GrantedSource implements ProductSource {
     return request.success ? remove(request.data.request, signal) : refusal("invalid", z.prettifyError(request.error), "review")
   }
 
-  /** Works with the access of this agent alone. Denied means that it has none, or that the product itself said so. */
+  /**
+   * Works with the access of this agent alone. Denied means that it has none, or that the product itself said so, and
+   * unsupported that the keyring keeps it from being read.
+   */
   async use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
     const { grants, profile, version } = this.#deps
     const link = new Link(this.#deps.fetch, signal)
@@ -148,6 +152,7 @@ export class GrantedSource implements ProductSource {
       if (account) this.#deps.used(account.id)
       return { ok: true, value: answer }
     } catch (error) {
+      if (error instanceof VaultClosed) return { ok: false, error: error.failure }
       const expected = link.failure(this.label)
       if (expected) return { ok: false, error: expected }
       if (!signal.aborted) this.#deps.failed(this.product, error)

@@ -437,6 +437,15 @@ test("#32 access that went to another account is named as the cause while the ou
   await expect(outcome).toContainText(cause)
   await expect(outcome).not.toContainText("can’t be reached")
   await again.window.screenshot({ path: "artifacts/screens/approval-other-account.png" })
+  // Without an agent the way to start one stands apart from the outcome.
+  const starting = again.window.locator(".console > .start")
+  for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
+    await resize(again.app, again.window, width, height)
+    const [above, below] = [await starting.boundingBox(), await outcome.boundingBox()]
+    expect((below?.y ?? 0) - (above?.y ?? 0) - (above?.height ?? 0)).toBeGreaterThanOrEqual(8)
+    for (const button of await outcome.getByRole("button").all()) expect(await button.evaluate(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)).toBe(true)
+    await again.window.screenshot({ path: `artifacts/screens/approval-other-account-${width}.png` })
+  }
   await leave(again.app)
   expect(JSON.parse(await readFile(join(computer.data, "sent-deletes.json"), "utf8"))).toHaveLength(1)
 })

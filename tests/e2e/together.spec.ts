@@ -1,7 +1,10 @@
+import { readdir, readFile } from "node:fs/promises"
+import { join } from "node:path"
+
 import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
 import { changes, expectLine, path } from "./line.ts"
 import { expectWholeQuestion } from "./question.ts"
-import { expect, hasKeyring, resize, siteOf, test } from "./workbench.ts"
+import { expect, hasKeyring, leave, resize, siteOf, test } from "./workbench.ts"
 
 test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
@@ -123,4 +126,35 @@ test("#27 #31 the line follows a result that a question moves without changing i
   await panel.getByRole("button", { name: "Close" }).click()
   await expect.poll(async () => (await place()).y).toBeCloseTo(before.y, 0)
   await expectLine(app, window, site, "Solo", "main")
+})
+
+test("#13 #27 #31 showing changes, asking the site about a record and deleting one leave no token readable on the computer", async ({ computer, products, start }) => {
+  const { mentat } = products
+  mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
+  mentat.records.set(OLD, { title: "Old", revision: 12 })
+  mentat.records.set(SEGMENT, { title: "Solo developers" })
+  const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["mentat"])
+  const site = siteOf(app, mentat)
+  if (!site) throw new Error("Mentat has no view")
+  await computer.ask(CLAUDE.command, "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
+  await expectLine(app, window, site, "Solo", "main")
+  await window.getByRole("button", { name: "Solo", exact: true }).click()
+  await expectLine(app, window, site, "Solo", "main")
+  const panel = window.locator(".approval")
+  // Without an answer the note of the delete stays as well.
+  mentat.lost = "delete_entry"
+  mentat.brokenTool = "get_history"
+  void computer.ask(CLAUDE.command, "mentat_delete_entry", { request: { projectId: PROJECT, entryId: OLD, canvasVersion: 12 } }).catch(() => undefined)
+  await panel.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown")
+  await leave(app)
+
+  const entries = await readdir(computer.data, { recursive: true, withFileTypes: true })
+  const files = entries.filter(entry => entry.isFile()).map(({ parentPath, name }) => join(parentPath, name))
+  expect(files.some(file => file.includes("claude-code.default.mentat"))).toBe(true)
+  expect(files.some(file => file.endsWith("sent-deletes.json"))).toBe(true)
+  const readable: string[] = []
+  // The tokens of the agent's access, of its renewal and of the member's site, as the fake product writes them.
+  for (const file of files) if (/refresh-\d|\.signature|\.site-token/.test(await readFile(file, "latin1"))) readable.push(file)
+  expect(readable).toEqual([])
 })

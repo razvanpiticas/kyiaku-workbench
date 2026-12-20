@@ -53,7 +53,7 @@ export class LiveGrants {
     return () => this.#watchers.delete(watcher)
   }
 
-  /** A token for the next request. Nothing comes back when there is no grant, or it ended. */
+  /** A token for the next request. Nothing comes back when there is no grant, or it ended. Rejects with `VaultClosed` like `renew`. */
   async token(pair: Pair, access: AgentAccess, link: Link): Promise<string | undefined> {
     const kept = this.#tokens.get(keyOf(pair))
     if (kept && kept.until > Date.now()) return kept.accessToken
@@ -62,7 +62,8 @@ export class LiveGrants {
 
   /**
    * Nothing comes back when there is no grant, or it ended and is gone now. Whoever asked may stop waiting, but a renewal
-   * that began goes on and is kept, because its answer may hold the only grant that still works.
+   * that began goes on and is kept, because its answer may hold the only grant that still works. Rejects with `VaultClosed`
+   * while the keyring keeps a grant from being read.
    */
   async renew(pair: Pair, access: AgentAccess, link: Link): Promise<LiveGrant | undefined> {
     link.signal.throwIfAborted()

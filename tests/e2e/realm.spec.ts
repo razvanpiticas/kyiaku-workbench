@@ -5,9 +5,11 @@ import { join } from "node:path"
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import { answerFromBrowser, openSettings } from "./access.ts"
+import { AGENTS, connectAgent, dataOf, openSite } from "./agent-session.ts"
 import { expect, hasKeyring, hasLockedKeyring, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const CONNECTED = ".status .connected"
+const [PROJECT, ENTRY] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
 
 /** Presses a control of a site. Playwright itself would wait for a navigation that Workbench refused. */
 async function press(site: Page | undefined, selector: string): Promise<void> {
@@ -199,6 +201,36 @@ for (const { keyring, here, reason } of [
   await window.screenshot({ path: `artifacts/screens/realm-${keyring.replaceAll(" ", "-")}.png` })
   expect(await opened()).toEqual([])
   expect(await readdir(access)).toEqual([])
+})
+
+for (const { keyring, here, reason } of [
+  { keyring: "without a keyring", here: !hasKeyring && !hasLockedKeyring, reason: "This computer has no keyring any more, so the agent's access can't be read. Set one up, then start Workbench again." },
+  { keyring: "with a locked keyring", here: hasLockedKeyring, reason: "The keyring of this computer is locked or doesn't answer, so the agent's access can't be read. Unlock it, then start Workbench again." },
+]) test(`#13 #22 ${keyring} an access from before is kept and named, and records still open`, async ({ computer, products, start }) => {
+  test.skip(!here, "The container has each kind of keyring in a run of its own")
+  const access = join(computer.data, "access")
+  await mkdir(access, { recursive: true })
+  // The mark of a key from the keyring, which nobody can ask for that key now.
+  await writeFile(join(access, "claude-code.default.mentat"), "v11 from an open keyring")
+  const { mentat } = products
+  mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
+  mentat.records.set(ENTRY, { title: "Solo developers" })
+  const { app, window } = await connectAgent({ computer, products, start }, AGENTS[0], [])
+  await openSettings(window)
+  await expect(row(window, "mentat")).toContainText(reason)
+  await expect(row(window, "mentat")).not.toContainText("Access denied")
+  await window.screenshot({ path: `artifacts/screens/realm-kept-${keyring.replaceAll(" ", "-")}.png` })
+
+  const { sources } = dataOf<{ sources: object[] }>(await computer.ask("claude", "list_sources", {}))
+  // Nobody ever connected Fuseki.
+  expect(sources).toEqual([{ product: "Mentat", outcome: "failed", reason }, { product: "Fuseki", outcome: "denied", reason: "Access denied" }])
+  // The site has the member's own sign-in, so showing a record needs no access of the agent.
+  await window.getByRole("button", { name: "Workspace", exact: true }).click()
+  await openSite(products, app, window, "mentat")
+  expect(dataOf(await computer.ask("claude", "show", { webUrl: mentat.addressOf(ENTRY) }))).toMatchObject({ webUrl: mentat.addressOf(ENTRY) })
+  await expect(window.getByRole("list", { name: "Changes" })).toContainText("Solo developers")
+  await window.screenshot({ path: `artifacts/screens/realm-shown-${keyring.replaceAll(" ", "-")}.png` })
+  expect(await readdir(access)).toEqual(["claude-code.default.mentat"])
 })
 
 test("#14 a restart keeps valid sign-ins, offers Sign in for an expired one and drops a revoked one", async ({ computer, products, start }) => {
