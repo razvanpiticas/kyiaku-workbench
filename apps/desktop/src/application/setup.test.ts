@@ -103,6 +103,32 @@ test("another step for the same tool waits for the running one", async () => {
   await running
 })
 
+test("a step that arrives during a check runs after it, and only once", async () => {
+  const [probe, check] = [manual(), manual()]
+  const { setup, events } = setupWith({ probe: probe.run, test: check.run })
+  const checking = setup.run(request("probe"))
+  const pressed = [setup.run(request("test", "1")), setup.run(request("test", "2"))]
+  expect(check.run).not.toHaveBeenCalled()
+  probe.finish({ ok: true, value: installed })
+  await checking
+  await vi.advanceTimersByTimeAsync(0)
+  check.finish({ ok: true, value: { ...installed, status: "ready" } })
+  for (const result of await Promise.all(pressed)) expect(result).toMatchObject({ ok: true, value: { status: "ready" } })
+  expect(check.run).toHaveBeenCalledOnce()
+  expect(events.map(({ action, row }) => [action, row.status])).toEqual([["probe", "checking"], ["probe", "installed"], ["test", "working"], ["test", "ready"]])
+})
+
+test("a step that waits for a check doesn't start while Workbench leaves", async () => {
+  const signIn = vi.fn<Run>()
+  const { setup } = setupWith({ probe: manual().run, signIn })
+  const checking = setup.run(request("probe"))
+  const pressed = setup.run(request("signIn"))
+  await setup.dispose()
+  await checking
+  expect(await pressed).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(signIn).not.toHaveBeenCalled()
+})
+
 test("cancelling reads the computer again and keeps what was finished", async () => {
   const signIn = manual()
   const { setup, last } = setupWith({ signIn: signIn.run, probe: () => Promise.resolve({ ok: true, value: installed }) })

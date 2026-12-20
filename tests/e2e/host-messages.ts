@@ -24,3 +24,19 @@ export async function answerRestart(app: ElectronApplication, effects: readonly 
   }, effects)
   return () => app.evaluate(() => (globalThis as unknown as { accepted: RestartEffect[][] }).accepted)
 }
+
+/** Keeps the host's messages on their way to the window until the returned function runs. Then they arrive in their order. */
+export async function holdMessages(app: ElectronApplication): Promise<() => Promise<void>> {
+  await app.evaluate(({ BrowserWindow }) => {
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents
+    if (!contents) throw new Error("There is no window")
+    const send = contents.send.bind(contents)
+    const waiting: Parameters<typeof send>[] = []
+    contents.send = (...message) => { waiting.push(message) }
+    Object.assign(globalThis, { deliver: () => {
+      contents.send = send
+      for (const message of waiting) send(...message)
+    } })
+  })
+  return () => app.evaluate(() => (globalThis as unknown as { deliver: () => void }).deliver())
+}

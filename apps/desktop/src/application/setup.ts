@@ -74,6 +74,7 @@ export class Setup {
       case "joined":
         return this.#outcomeOf(admission.operationId)
       case "busy": {
+        if (admission.running.action === SETUP_ACTION.probe) return this.#runAfter(admission.running.operationId, input)
         const current = this.#latest.get(rowKey(request.profile, request.tool))
         if (request.action === SETUP_ACTION.probe && current) return { ok: true, value: current.row }
         return refusal("invalid", `Another ${TOOL_LABEL[request.tool]} step is still running.`, "retry")
@@ -139,6 +140,12 @@ export class Setup {
       // A program belongs to the computer. The optional tools are installed into one agent's profile.
       installation: isAgent(tool) ? tool : rowKey(profile, tool),
     })
+  }
+
+  /** Every visit to Settings checks the rows, and a button pressed before the window heard of that must not do nothing. */
+  async #runAfter(check: string, input: SetupRequest): Promise<Result<Row>> {
+    await this.#outcomeOf(check)
+    return this.#leaving.signal.aborted ? refusal("cancelled", "Cancelled", "retry") : this.run(input)
   }
 
   #outcomeOf(operationId: string): Promise<Result<Row>> {
