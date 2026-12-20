@@ -261,7 +261,7 @@ test("#10 a shell tab is the member's own terminal, and an agent typed there is 
       expect(textOf(await computer.ask("codex", "mentat_list_work_items", { request: { projectId: PROJECT.id } }))).toContain("Solo developers")
 
       // Neither the agent nor what it starts knows the way to the tab.
-      for (const gone of ["WORKBENCH_TAB", "WORKBENCH_COMMANDS", "WORKBENCH_PROGRAM"]) {
+      for (const gone of ["WORKBENCH_TAB", "WORKBENCH_TAB_KEY", "WORKBENCH_COMMANDS", "WORKBENCH_PROGRAM"]) {
         await window.keyboard.type(`env ${gone}\r`)
         await expect(codex).toContainText(`${gone}=unset`)
       }

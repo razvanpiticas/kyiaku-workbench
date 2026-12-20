@@ -14,6 +14,12 @@ export const AGENT_COMMAND: Readonly<Record<Agent, string>> = { [AGENT.claudeCod
 /** Names the address where a tab of the console hears of an agent that was typed in it. It opens nothing by itself. */
 export const TAB_VARIABLE = "WORKBENCH_TAB"
 
+/**
+ * Holds the key of that address. Any program of the member can list the pipes of Windows and find the address, but only
+ * the tab's own shell and what it starts have the key. The agent and everything it starts don't.
+ */
+export const TAB_KEY_VARIABLE = "WORKBENCH_TAB_KEY"
+
 /** Names the file that holds it instead, for an agent that hands its variables to every program. */
 export const SESSION_FILE_VARIABLE = "WORKBENCH_SESSION_FILE"
 

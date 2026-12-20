@@ -1,15 +1,17 @@
+import { randomBytes, timingSafeEqual } from "node:crypto"
 import { mkdir, rm } from "node:fs/promises"
 import { createServer, type Server, type Socket } from "node:net"
 import { delimiter, join } from "node:path"
 
 import { readVariable, windowsLine } from "@workbench/agents"
-import { TAB_VARIABLE, typedAgentSchema, type AgentStart, type TypedAgent } from "@workbench/contracts"
+import { TAB_KEY_VARIABLE, TAB_VARIABLE, typedAgentSchema, type AgentStart, type TypedAgent } from "@workbench/contracts"
 import { ANSWER_TIMEOUT_MS, receive, send } from "@workbench/helper/conversation"
 
 import type { JoinedAgent, TabDoor, TabDoors } from "../../application/sessions.ts"
 
 /** Holds every variable of a shell. */
 const MAX_REQUEST = 1024 * 1024
+const KEY_BYTES = 32
 
 /** The folder with Workbench's own claude and codex, which ask the window before they start the real ones. */
 const COMMANDS_VARIABLE = "WORKBENCH_COMMANDS"
@@ -26,9 +28,10 @@ interface DoorsDependencies {
 }
 
 /**
- * Hears of an agent that is typed in a tab, on a pipe or socket of that tab. Its address is no secret and opens no tool:
- * whoever asks gets an agent's command, and only as long as no agent works in the tab. The agent and everything it starts
- * no longer know the address.
+ * Hears of an agent that is typed in a tab, on a pipe or socket of that tab. Its address is no secret, because any program
+ * of the member can list the pipes of Windows. So it answers only a caller that brings the tab's key, which only the tab's
+ * shell and its programs have, and only as long as no agent works in the tab. The agent and everything it starts no
+ * longer know the address or the key.
  */
 export class LocalTabDoors implements TabDoors {
   readonly #deps: DoorsDependencies
@@ -40,10 +43,11 @@ export class LocalTabDoors implements TabDoors {
   async open(session: string, join: (typed: TypedAgent, left: AbortSignal) => Promise<JoinedAgent | undefined>): Promise<TabDoor> {
     const { folder, commands, program } = this.#deps
     const callers = new Set<Socket>()
+    const key = randomBytes(KEY_BYTES).toString("hex")
     const server = createServer(caller => {
       callers.add(caller)
       caller.once("close", () => callers.delete(caller))
-      void this.#answer(caller, join)
+      void this.#answer(caller, key, join)
     })
     await mkdir(folder, { recursive: true, mode: 0o700 })
     const address = addressOf(folder, session)
@@ -51,7 +55,7 @@ export class LocalTabDoors implements TabDoors {
     const [source] = program.args
     return {
       variables: {
-        [TAB_VARIABLE]: address, [COMMANDS_VARIABLE]: commands, [PROGRAM_VARIABLE]: program.file,
+        [TAB_VARIABLE]: address, [TAB_KEY_VARIABLE]: key, [COMMANDS_VARIABLE]: commands, [PROGRAM_VARIABLE]: program.file,
         ...(source !== undefined && { [SOURCE_VARIABLE]: source }),
       },
       close: async () => {
@@ -63,13 +67,16 @@ export class LocalTabDoors implements TabDoors {
   }
 
   /** A caller that gets no answer starts its agent without Workbench. The reason is in the log already. */
-  async #answer(caller: Socket, join: (typed: TypedAgent, left: AbortSignal) => Promise<JoinedAgent | undefined>): Promise<void> {
+  async #answer(caller: Socket, key: string, join: (typed: TypedAgent, left: AbortSignal) => Promise<JoinedAgent | undefined>): Promise<void> {
     const left = new AbortController()
     caller.once("close", () => left.abort())
     caller.setTimeout(ANSWER_TIMEOUT_MS, () => caller.destroy())
     try {
-      const typed = typedAgentSchema.parse(await receive(caller, MAX_REQUEST)())
+      const asked = typedAgentSchema.parse(await receive(caller, MAX_REQUEST)())
+      const { [TAB_KEY_VARIABLE]: brought, ...variables } = asked.env
+      if (!isKey(brought, key)) throw new Error("The caller doesn't know the tab's key")
       caller.setTimeout(0)
+      const typed = { ...asked, env: variables }
       const env = this.#withoutWorkbench(typed.env)
       const joined = await join({ ...typed, env: { ...typed.env, ...env.path } }, left.signal)
       await send(caller, startOf(joined, typed, { ...env.gone, ...env.path }))
@@ -86,7 +93,7 @@ export class LocalTabDoors implements TabDoors {
     const path = folders.filter(folder => !isSame(folder, this.#deps.commands)).join(delimiter)
     return {
       path: { [name]: path },
-      gone: Object.fromEntries([TAB_VARIABLE, COMMANDS_VARIABLE, PROGRAM_VARIABLE, SOURCE_VARIABLE].map(variable => [variable, null])),
+      gone: Object.fromEntries([TAB_VARIABLE, TAB_KEY_VARIABLE, COMMANDS_VARIABLE, PROGRAM_VARIABLE, SOURCE_VARIABLE].map(variable => [variable, null])),
     }
   }
 }
@@ -98,6 +105,13 @@ function startOf(joined: JoinedAgent | undefined, typed: TypedAgent, env: AgentS
   const args = connection?.args ?? []
   if (process.platform !== "win32") return { ...start, file, args: [...args, ...connection?.typed ?? typed.args] }
   return { ...start, ...windowsLine({ file, args, env: typed.env }, connection?.typed ? { args: connection.typed } : typed) }
+}
+
+/** Compares in a time that doesn't tell how much of the key was right. */
+function isKey(brought: string | undefined, key: string): boolean {
+  const given = Buffer.from(brought ?? "")
+  const own = Buffer.from(key)
+  return given.length === own.length && timingSafeEqual(given, own)
 }
 
 /** Windows ignores the case of a path. */
