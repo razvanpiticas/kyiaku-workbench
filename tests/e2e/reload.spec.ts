@@ -108,7 +108,7 @@ test("a download leaves the page that offered it", async ({ products, start }) =
   }))
   await expect.poll(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().some(contents => contents.isLoading()))).toBe(false)
   expect(await loads()).toEqual(["ready", "loading", "ready"])
-  expect((await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
+  expect((await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
 })
 
 test("#12 #29 a site that answers with a server error signs nobody in, and comes back with Reload", async ({ computer, products, start }) => {
@@ -139,7 +139,7 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
   products.mentat.broken = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect(failed).toBeHidden()
-  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(true)
   await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
 })
 
@@ -156,7 +156,7 @@ test("#29 Reload website starts a sign-in over after a refused password", async 
   await expect.poll(heading).toBe("Invalid password")
   await window.getByRole("button", { name: "Reload website" }).click()
   await expect.poll(heading).toBe("Sign in")
-  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(true)
   expect(products.mentat.calls.filter(({ url }) => url.endsWith("/authenticate"))).toHaveLength(1)
 })
 
@@ -181,7 +181,7 @@ test("#29 a page that stays broken leads back to the product's home page", async
   await window.screenshot({ path: "artifacts/screens/reload-home.png" })
 
   await window.getByRole("button", { name: "Go to home page" }).click()
-  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
   await expect(failed).toBeHidden()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   expect(asked()).toBe(2)
@@ -230,6 +230,6 @@ test("#28 an error page that the site shows a signed-in member stays on screen",
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Error 404")
-  await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
+  await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(true)
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
 })

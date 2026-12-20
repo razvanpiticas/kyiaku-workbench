@@ -1,3 +1,5 @@
+import type { ElectronApplication } from "@playwright/test"
+
 import { OTHER_MEMBER, type FakeAccount, type ProductRealm } from "../fixtures/product-realm.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "./agent-session.ts"
 import { expect, openSettings, productRow, siteOf, test, views } from "./workbench.ts"
@@ -157,10 +159,13 @@ test("#22 a delete goes through at once, without a question of Workbench, and th
 })
 
 /** The member chooses another account on the site, or signs out there. Like the real sites, its page then loads anew. */
-async function become(realm: ProductRealm, site: () => ReturnType<typeof siteOf>, account: FakeAccount | undefined): Promise<void> {
+async function become(app: ElectronApplication, realm: ProductRealm, account: FakeAccount | undefined): Promise<void> {
   realm.member = account ? "member" : "signedOut"
   if (account) realm.account = account
-  await site()?.evaluate(address => { location.href = address }, account ? realm.product.home : realm.product.landing)
+  await siteOf(app, realm)?.evaluate(address => { location.href = address }, account ? realm.product.home : realm.product.landing)
+  // The page brings the cookie of the new sign-in along.
+  await expect.poll(() => app.evaluate(async ({ session }, [partition, url]) =>
+    (await session.fromPartition(partition).cookies.get({ url, name: "session" }))[0]?.value ?? "", [`persist:${realm.product.id}`, realm.product.session] as const)).toBe(realm.cookie)
 }
 
 test("#22 the running session follows the member to another account, through a sign-out and back, and tells its agent", async ({ computer, products, start }) => {
@@ -174,13 +179,13 @@ test("#22 the running session follows the member to another account, through a s
   const [first, second] = [fuseki.account, OTHER_MEMBER]
   expect(dataOf(await list())).toEqual({ records: NOTES })
 
-  await become(fuseki, () => siteOf(app, fuseki), second)
+  await become(app, fuseki, second)
   const changed = await list()
   expect(textOf(changed)).toContain("The member switched the Fuseki account in Workbench from member@example.test to other@example.test.")
   expect(actedAs()).toEqual([first.id, second.id])
   expect(dataOf(await list())).toEqual({ records: NOTES })
 
-  await become(fuseki, () => siteOf(app, fuseki), undefined)
+  await become(app, fuseki, undefined)
   await expect(window.getByRole("button", { name: "Fuseki", exact: true })).toHaveClass("out")
   const refused = await list()
   expect([refused.isError, textOf(refused)]).toEqual([true, SIGNED_OUT])
@@ -188,7 +193,7 @@ test("#22 the running session follows the member to another account, through a s
   await expect(productRow(window, "fuseki")).toContainText("Signed out")
   await window.getByRole("button", { name: "Back to Workspace" }).click()
 
-  await become(fuseki, () => siteOf(app, fuseki), first)
+  await become(app, fuseki, first)
   await expect(window.getByRole("button", { name: "Fuseki", exact: true })).not.toHaveClass("out")
   expect(textOf(await list())).toContain("from other@example.test to member@example.test")
   expect(actedAs()).toEqual([first.id, second.id, second.id, first.id])

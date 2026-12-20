@@ -86,9 +86,8 @@ test("#25 a new change that can't be shown at once comes into view with its expl
     products.benevox.records.set(id, { title })
     await computer.ask("claude", "show", { webUrl: products.benevox.addressOf(id) })
   }
-  products.fuseki.member = "signedOut"
-  await siteOf(app, products.fuseki)?.evaluate(() => location.assign("/dashboard/x"))
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  // The member may change this item and not look at it.
+  products.fuseki.records.set("KWB-1", { title: "Hidden", gone: "forbidden" })
   const list = window.getByRole("list", { name: "Changes" })
   const isInView = (text: string) => list.evaluate((element, wanted) => {
     const edge = element.getBoundingClientRect()
@@ -101,11 +100,11 @@ test("#25 a new change that can't be shown at once comes into view with its expl
     await window.getByRole("button", { name: "Three", exact: true }).click()
     await expect.poll(() => path(window)).toMatch(/^M/)
     const title = `KWB-5 test at ${width}`
-    await computer.ask("claude", "fuseki_create_work_item", { request: { projectKey: "KWB", title } })
-    await expect(changes(window).last()).toContainText(`Saved in Fuseki.${title}Sign in to Fuseki to see this record.`)
-    await expect.poll(() => isInView("Sign in to Fuseki to see this record.")).toBe(true)
+    await computer.ask("claude", "fuseki_update_work_item", { request: { referenceCode: "KWB-1", title } })
+    await expect(changes(window).last()).toContainText(`Saved in Fuseki.${title}Access denied`)
+    await expect.poll(() => isInView("Access denied")).toBe(true)
     expect(await isInView(title)).toBe(true)
-    await window.screenshot({ path: `artifacts/screens/focus-signed-out-${width}.png` })
+    await window.screenshot({ path: `artifacts/screens/focus-denied-${width}.png` })
   }
 })
 

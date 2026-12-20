@@ -34,7 +34,6 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   const { app, window } = await start()
   await products.serveTools(app)
   const list = window.getByRole("region", { name: "Routines on this computer" })
-  await window.getByRole("button", { name: "Set up later" }).click()
   await openRoutines(window)
   await expect(list).toContainText("No routines available")
   await expect(list).toContainText("Sign in to Mentat to see its routines.")

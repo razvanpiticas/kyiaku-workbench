@@ -211,7 +211,7 @@ test("#23 a page that an agent opens changes nothing by itself, and the page bef
     var edited = false
     if (location.pathname.endsWith("/invitation")) fetch("https://${accept}", { method: "POST" })
     addEventListener("pagehide", () => { if (edited) fetch("https://${draft}", { method: "PUT", keepalive: true }) })</script>` })
-  const changes = () => products.benevox.calls.filter(({ method }) => method === "POST" || method === "PUT").map(({ method, url }) => `${method} ${url.replace("https://", "")}`).filter(change => !change.includes("/api/auth/"))
+  const changes = () => products.benevox.calls.filter(({ method, account }) => account === undefined && (method === "POST" || method === "PUT")).map(({ method, url }) => `${method} ${url.replace("https://", "")}`).filter(change => !change.includes("/api/auth/"))
   const later = await stopClock(app)
   await read()
   await memberClicks(app, site, "edit")
@@ -303,7 +303,7 @@ test("#23 an agent saves and deletes nothing in Benevox, and the member still do
   await memberClicks(app, site, "delete")
   await expect(site.locator("#out")).toHaveText("not deleted")
   await expect(notice).toBeVisible()
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/page-stopped.png" })
   expect(changes()).toEqual([])
   await later(2100)
@@ -348,7 +348,7 @@ test("#23 the message about a stopped change goes when the member moves on, save
   await window.screenshot({ path: "artifacts/screens/page-stopped-close.png" })
   await window.locator(".notice").getByRole("button", { name: "Close" }).click()
   await expect(notice).toHaveCount(0)
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   expect(changes()).toEqual(["PATCH"])
 })
 

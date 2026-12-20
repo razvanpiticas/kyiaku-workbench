@@ -34,7 +34,7 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await expect(tab("Mentat")).toHaveAttribute("aria-pressed", "true")
   await expect(tab("Mentat")).toHaveAccessibleDescription("Not signed in to Mentat")
   await expect.poll(onScreen).toBe("https://mentat.business/")
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/realm-signed-out.png" })
   // A tab that nobody looked at loads nothing.
   expect(products.benevox.calls).toEqual([])
@@ -269,7 +269,7 @@ test("#14 a sign-in that can't be remembered says so until it can", async ({ com
   await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
   const alert = window.getByRole("region", { name: "Website" }).getByRole("alert")
   await expect(alert).toContainText("Workbench couldn't save where you are signed in, so a tab may stay gray after a restart until you choose it.")
-  await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/realm-not-saved.png" })
 
   await unlockSettings()

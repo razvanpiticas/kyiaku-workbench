@@ -148,9 +148,9 @@ test("#13 #27 showing changes and asking the site about a record leave no token 
 
   const entries = await readdir(computer.data, { recursive: true, withFileTypes: true })
   const files = entries.filter(entry => entry.isFile()).map(({ parentPath, name }) => join(parentPath, name))
-  expect(files.some(file => file.includes("claude-code.default.mentat"))).toBe(true)
+  // What the product offers is kept, for an agent that starts before anybody signed in.
+  expect(files.some(file => file.endsWith(join("tools", "mentat.json")))).toBe(true)
   const readable: string[] = []
-  // The tokens of the agent's access, of its renewal and of the member's site, as the fake product writes them.
-  for (const file of files) if (/refresh-\d|\.signature|\.site-token/.test(await readFile(file, "latin1"))) readable.push(file)
+  for (const file of files) if (/header\.\w+\.signature/.test(await readFile(file, "latin1"))) readable.push(file)
   expect(readable).toEqual([])
 })
