@@ -227,7 +227,7 @@ for (const { keyring, here, reason } of [
   // The site has the member's own sign-in, so showing a record needs no access of the agent.
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openSite(products, app, window, "mentat")
-  expect(dataOf(await computer.ask("claude", "show", { webUrl: mentat.addressOf(ENTRY) }))).toMatchObject({ webUrl: mentat.addressOf(ENTRY) })
+  expect(dataOf(await computer.ask("claude", "show", { webUrl: mentat.addressOf(ENTRY) }))).toMatchObject({ address: mentat.addressOf(ENTRY) })
   await expect(window.getByRole("list", { name: "Changes" })).toContainText("Solo developers")
   await window.screenshot({ path: `artifacts/screens/realm-shown-${keyring.replaceAll(" ", "-")}.png` })
   expect(await readdir(access)).toEqual(["claude-code.default.mentat"])
