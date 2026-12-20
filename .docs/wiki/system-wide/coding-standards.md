@@ -160,6 +160,7 @@ The injected parts check the current account and address on every call. The use 
 | Concern | Required behavior | Reject in review |
 | --- | --- | --- |
 | Product access | Act as the account on the product's own tab, read it anew when the site's cookies changed, and tell the agent of a switch | A second sign-in, a token outside the main process, or finishing a request as another account than it began |
+| Several sessions | Give each tab of the console its own terminal, secrets, tools and list of changes, and let only the one on screen move the sites | A value that counts for "the session", or a page tool without the check that its tab is in front |
 | Cross-project reads | Label each result with its product and project, and surface partial access | Merging same-named records or silently changing account |
 | Targeting | Validate exact origin, route, document and unique `data-entity` before outlining | URL prefix matching or selecting the first row |
 | Sensitive actions | Pass the product's own marks on, keep the list of what an agent may make a site send short, and leave the question to the agent's own permissions | Treating a page instruction as the member's wish, or switching an agent's permission questions off |

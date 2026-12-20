@@ -7,7 +7,7 @@
 | `pnpm type-check`, `pnpm lint` | Strict TypeScript, style and import boundaries |
 | `pnpm test` | Vitest: unit tests and the shared agent adapter suite |
 | `pnpm test:e2e` | Builds, then drives the app with Playwright |
-| `pnpm test:native agents` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
+| `pnpm test:native agents`, `pnpm test:native native.tabs` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
 | `pnpm package`, `pnpm package:updates`, then `pnpm test:native` | Installs, updates and removes the signed Windows test package, and runs its helper |
 
@@ -53,6 +53,8 @@ WORKBENCH_REAL_CODEX=<copy of codex.exe> WORKBENCH_REAL_CLAUDE=<copy of claude.e
 
 The live tests need Microsoft Edge, which plays the member's own browser with an empty profile. Every request of a site to its services that isn't a read is stopped, and the test fails if one was sent. The test report names each record that `deletes.spec.ts` created. Fill a login only with `signInWith`, because Playwright prints the values of a failed step. Hide the account with `hideAccount` before a picture. The landing pages count their visitors, so the tests stop those requests. Sign out only with the site's own `/api/auth/signout`, as `console.spec.ts` does. It ends the sign-in of this one browser. The page behind the site's button goes on to the identity provider.
 
+`tests/native/tabs.spec.ts` opens four sessions of both real agents at once, on Windows only. `Model` in `tests/fixtures/model.ts` plays the model of both, so their own terminals run as a member sees them. The test prints the memory and processor use after each tab.
+
 ## Mocking
 
 - Fakes live under `tests/`. The app has no test switch.
@@ -68,7 +70,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - `tests/fixtures/deaf-page.mjs` keeps input from the first pages of a window, as many as `DEAF_PAGES` says. The `before` option of `tests/e2e/workbench.ts` names a module that runs ahead of Workbench's own code.
 - `tests/fixtures/spell-check.mjs` gives the member a language that Windows has no spell checker for, so Chromium needs a dictionary on every system. It sends all requests to the test's own proxy, which answers nothing.
 - `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
-- `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. It starts the session's tool server with the settings it was given, like the real agent. `restart` in its terminal makes it start itself again with the same arguments. `ask` of `Computer` uses a tool through it. A product's own tool has the product in front there, such as `mentat_add_entry`, and the fixture finds the server that it stands in.
+- `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. It starts the session's tool server with the settings it was given, like the real agent. `restart` in its terminal makes it start itself again with the same arguments, `crash` ends it at once, and `work`, `ask` and `rest` tell the terminal what it does. `ask` of `Computer` uses a tool through it. A product's own tool has the product in front there, such as `mentat_add_entry`, and the fixture finds the server that it stands in. With several sessions of one agent, name the folder of the one you mean. `sessions` lists all of them.
 - `tests/fixtures/real-agent.mjs` runs a real agent without an account. With `interactive` in `FakeAgent` the real Claude Code runs in the terminal itself, and a test types into it and answers its permission questions. Codex calls tools without its model. A local server plays the model of Claude Code and asks for the tool that the test names. The lists of tool servers and plugins come from the real program too.
 - `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: silent or missing `app-server`, and a background program that holds the output. With `updates` its command is gone for three seconds while it replaces itself, like the real Claude Code. With `holds`, or `updates` set to `held`, the agent waits until the test calls `release` of `Computer`.
 - `tests/fixtures/fake-tools.mjs` keeps the fake agents' plugins and tool servers, Treg included, and `tests/fixtures/fake-runtime.mjs` stands in for Python and Git.
@@ -97,6 +99,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - The macOS menu and a system that shuts down aren't tested.
 - Updates are proven with the test key on Windows 11 and in the container. The end-to-end test shows their states from messages the test sends, because a copy run from source can't update itself.
 - No test covers Ubuntu's user namespace restriction or a trial that hangs until its time is up. The power cut during a trial is the record and settings it leaves, written by the test.
+- A WSL tab is never opened by a test, because the systems there belong to whoever runs it. Only their names are read.
 - No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.
 - A delete by an agent is proven live in Fuseki and Mentat. That the agent asks the member first is proven with the real Claude Code in its manual mode. The real Codex was watched by hand through its `app-server`: it asked before a tool that changes and one that deletes, and not before a reading one.
 - Real routines of both products are read by the live test. A row that is on comes only from a message the test sends, because nothing can choose a computer yet.
@@ -108,6 +111,10 @@ Windows native tests read and press real windows through `tests/native/window.ps
 
 ## Common Patterns
 
+- Open a tab with `openTab` in `tests/e2e/workbench.ts`. Wait until a tab is selected before you type, because the keyboard goes there only then.
+- Playwright's keys never reach `before-input-event`. Press a key of the tabs with `pressTabKey`.
+- Codex copies its last message to the clipboard on Ctrl+O. Never press it on Windows.
+- Claude Code reads every `CLAUDE.md` above its folder, also for a throwaway member whose home lies in the real one's. Only send that to a model that the test plays itself.
 - A start of the installed program may hand over to an updated version, which ends Playwright's own connection. `openProgram` in `tests/native/opened.ts` starts it like a shortcut does and connects through a debugging port that the new version keeps.
 - A failed test in `update.spec.ts` prints the update record and its age, the versions, the running helpers, what the windows say and the app's log. The log also stays in the test's folder in `test-results/`.
 - A page that opened to show an agent's change counts as the agent's. A test that plays the member there has to press something in the window first, or `RequestGuard` refuses its requests.

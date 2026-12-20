@@ -178,13 +178,13 @@ Focus marks a saved result with a spring green check and moss background. A gree
 
 ### Neutral
 
-Warm carbon and bone give the console its contrast. Use dim text for supporting details and quiet text for source names beneath each operation. The title and status bars share a background. Focus blends the agent toolbar into the console, with a separate charcoal command. A fine static grain softens the dark frame and stops at the website. Fine rules separate rows, a stronger divider separates the panes and the strongest border outlines secondary buttons.
+Warm carbon and bone give the console its contrast. Use dim text for supporting details and quiet text for source names beneath each operation. The title and status bars share a background. The console’s tabs share the bar of the product tabs, and the selected one blends into the console. A fine static grain softens the dark frame and stops at the website. Fine rules separate rows, a stronger divider separates the panes and the strongest border outlines secondary buttons.
 
 ## Typography
 
 Barlow Semi Condensed, bundled as `BarlowSemi`, with Segoe UI and sans-serif fallbacks labels the window. JetBrains Mono, bundled as `JetBrains` with a monospace fallback, carries the transcript. The shell uses tabular numbers.
 
-- **Window labels** use medium weight. The wordmark, selected Workspace item, agent and selected product use semibold.
+- **Window labels** use medium weight. The wordmark, selected Workspace item, selected session and selected product use semibold.
 - **Terminal output** uses regular weight with medium commands and linked titles. At desktop widths of 1280px and up, the terminal size follows `clamp(.925rem, 1.135vw, 1.15rem)`. Operations use a 23px line height and source details use 21px.
 - **Larger terminal text** increases the terminal and everything in the console by 20%.
 
@@ -224,6 +224,16 @@ Place Workspace, Routines and Settings beside the red K and wordmark. Give Works
 Place each product mark and label in the right toolbar. All products are always there, with no button to add one. A product without a sign-in has a gray mark and label (`faint`) and opens its own public page. It takes its colors as soon as the member is signed in there. The selected tab takes the shell’s active surface and a vermilion top edge. Keep accessible names when space hides labels. Website actions such as Review video sit at the far right of this same toolbar.
 
 In Settings each product has one row, the same for both agents: the account on its tab, **Signed in** with the green dot or **Signed out**, and an outlined **Open** or **Sign in**.
+
+### Console tabs
+
+Each session has a tab in the left toolbar, built like the product tabs: a mark, the name of its folder and a button to close it. The selected one takes the console’s surface and the vermilion top edge. Claude Code has an asterisk in soft coral, Codex a hexagon and a shell the terminal mark. Tabs scroll sideways once they don’t fit, and the selected one stays in view.
+
+A small round mark after the name says what happens in a tab: a turning ring while the agent works, vermilion when it needs an answer, green when it changed something and hollow when it ended. The last two go as soon as the member looks at the tab. The name of the tab for a pointer or a screen reader says the same in words.
+
+The plus after the last tab opens a list with the last folders and **Other folder…** above, and the agents and shells below. Choosing an agent or a shell opens the tab at once. Without any tab the same list stands in the console under **Open a tab**.
+
+Closing a tab whose agent is at work asks in a line above the console, with **Close tab** filled and **Keep it open** outlined.
 
 ### Console result and line
 

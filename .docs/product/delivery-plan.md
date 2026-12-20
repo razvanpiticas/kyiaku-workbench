@@ -47,7 +47,7 @@ A future product needs its own integration decision. The initial scope stays wit
 
 ### A first useful session
 
-The signed Electron application hosts the member’s shell through xterm.js and node-pty on the left. The right side retains a separate session for each of the `mentat`, `fuseki` and `benevox` realms. Open the system browser when an identity provider requires it. Recheck product access after restart. A member can use just one product.
+The signed Electron application hosts the member’s shell through xterm.js and node-pty on the left, in one tab for each session. The right side retains a separate session for each of the `mentat`, `fuseki` and `benevox` realms. Open the system browser when an identity provider requires it. Recheck product access after restart. A member can use just one product.
 
 **Set up your workspace** and **Settings → Agents and tools** show the same live checks for the selected computer and agent. Detect executables in the actual shell environment. The example below is a test case for a partially configured computer.
 
