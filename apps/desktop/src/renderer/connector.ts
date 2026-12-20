@@ -74,6 +74,15 @@ export function drawConnector({ line, title, list, pane, middle, onVisible }: Co
   }
   const sizes = new ResizeObserver(update)
   for (const element of [title, list, pane]) sizes.observe(element)
+  // What comes, goes or grows beside the list moves it without changing its own size.
+  const console = list.parentElement
+  const watch = () => { for (const part of console?.children ?? []) sizes.observe(part) }
+  const parts = new MutationObserver(() => {
+    watch()
+    update()
+  })
+  if (console) parts.observe(console, { childList: true })
+  watch()
   const menus = new MutationObserver(update)
   for (const bar of document.querySelectorAll(".tools")) menus.observe(bar, { childList: true, subtree: true })
   window.addEventListener("resize", update)
@@ -84,6 +93,7 @@ export function drawConnector({ line, title, list, pane, middle, onVisible }: Co
     stop: () => {
       cancelAnimationFrame(frame)
       sizes.disconnect()
+      parts.disconnect()
       menus.disconnect()
       window.removeEventListener("resize", update)
       document.removeEventListener("scroll", update, true)

@@ -5,6 +5,7 @@ import type { ElectronApplication, Page } from "@playwright/test"
 
 import type { Computer, ToolReply } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, textOf, type TestAgent } from "./agent-session.ts"
+import { expectWholeQuestion } from "./question.ts"
 import { expect, leave, pressTwice, screen, siteOf, test, views, type Products, type Workbench } from "./workbench.ts"
 
 test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to delete with.")
@@ -20,6 +21,9 @@ const DELETES = {
   mentat: { id: ENTRY, project: PROJECT, code: "CS-02", tool: "delete_entry", request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 12 }, sent: `DELETE gateway.mentat.business/business-intelligence/projects/${PROJECT}/entries/${ENTRY}` },
   fuseki: { id: "KWB-7", project: "KWB", code: "KWB-7", tool: "delete_work_item", request: { referenceCode: "KWB-7" }, sent: "DELETE gateway.fuseki.dev/projectmanagement/work-items/KWB-7" },
 } as const
+
+/** What the question about Mentat's record names beside its title. */
+const FACTS = ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."]
 
 interface Decided { readonly product: string, readonly project: string, readonly outcome: string, readonly answer: { readonly state: string, readonly message: string } }
 
@@ -311,41 +315,10 @@ test("#31 everything an approval is bound to is in view at every size, however l
   realm.projects = [{ id: PROJECT, name: "A project whose own name is far longer than the console is wide", records: [] }]
   const waiting = remove()
   await expect(panel).toBeVisible()
-  /** The facts that aren't completely in view, and whether the last words are. */
-  const hidden = () => panel.evaluate(element => {
-    const question = element.querySelector(".question")
-    if (!question) throw new Error("There is no question")
-    const area = question.getBoundingClientRect()
-    const texts = document.createTreeWalker(question, NodeFilter.SHOW_TEXT)
-    const facts = ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."]
-    const missing = new Set(facts)
-    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-      for (const fact of facts) {
-        const at = node.textContent?.indexOf(fact) ?? -1
-        if (at < 0) continue
-        const range = document.createRange()
-        range.setStart(node, at)
-        range.setEnd(node, at + fact.length)
-        const inside = [...range.getClientRects()].every(({ top, bottom, left, right }) =>
-          top >= area.top - 1 && bottom <= area.bottom + 1 && left >= area.left - 1 && right <= area.right + 1 && bottom <= innerHeight)
-        if (inside) missing.delete(fact)
-      }
-    }
-    return [...missing]
-  })
   for (const [width, height] of [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const) {
     await resize(app, width, height)
     await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
-    // The choices stay in view, however long the title is.
-    for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
-    const fits = await panel.evaluate(element => {
-      const console = element.closest(".console")?.getBoundingClientRect()
-      const { left, right, bottom } = element.getBoundingClientRect()
-      return console !== undefined && left >= console.left && right <= console.right && bottom <= console.bottom && element.scrollWidth <= element.clientWidth
-        && [...element.querySelectorAll("button")].every(button => button.getBoundingClientRect().bottom <= bottom)
-    })
-    expect([width, fits]).toEqual([width, true])
-    expect([width, await hidden()]).toEqual([width, []])
+    await expectWholeQuestion(panel, FACTS)
     await window.screenshot({ path: `artifacts/screens/approval-long-${width}.png` })
   }
   await panel.getByRole("button", { name: "Cancel" }).click()

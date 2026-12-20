@@ -89,6 +89,8 @@ Windows native tests read and press real windows through `tests/native/window.ps
 
 ## Common Patterns
 
+- `expectWholeQuestion` in `tests/e2e/question.ts` proves that nothing of an open approval is cut off.
+- A word after `playwright test` filters by the whole path, the folder of the checkout too. Name the file with its ending, for example `focus.spec`.
 - `expectLine` in `tests/e2e/line.ts` compares both halves of the line with the record and reads their colour from the page itself.
 - Mentat draws an entry only after `PUT /me/selection` went through. A test that stops this request sees an empty page.
 - Fuseki takes two new items with the same title for one repeated request. Give the second its title with an update.

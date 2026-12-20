@@ -58,10 +58,10 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
       <div className="console">
         {!agent && <ChooseAgent openTools={openTools} />}
         {shown && <Terminal key={shown.id} id={shown.id} label={`${TOOL_LABEL[shown.profile.agent]} terminal`} />}
-        {approval && <Decision key={approval.id} approval={approval} />}
         {agent && !running && <StartPanel agent={agent} ended={shown} starting={starting} openTools={openTools} />}
         {running && starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} />}
         {receipts.length > 0 && <Receipts receipts={receipts} latest={latest} traced={trace?.operationId} source={title} />}
+        {approval && <Decision key={approval.id} approval={approval} />}
       </div>
       <div className="status">
         <div role="status"><Status agent={agent} running={running} ended={shown} pending={starting.pending} approval={approval} /></div>

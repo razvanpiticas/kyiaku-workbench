@@ -241,7 +241,7 @@ In this local sample, the target can be a row, list item or article. Its inset o
 
 ### Publication approval
 
-Place one bordered message below the result and divider. Pair a lock icon with the question, then identify the channel, audience and revision. Give **Keep draft** and **Publish now** equal width. Outline the first and fill the second. Brighten the fill on hover. Use a 2px focus ring with a 3px outer offset on these choices.
+Place one bordered message below the result and divider. It takes its room first. The list of results then shows about one result, and the terminal gets the rest. Pair a lock icon with the question, then identify the channel, audience and revision. Give **Keep draft** and **Publish now** equal width. Outline the first and fill the second. Brighten the fill on hover. Use a 2px focus ring with a 3px outer offset on these choices.
 
 When the draft is unavailable, dim the disabled publish button and explain how to reload. Keep the draft choice available. After a decision, replace the message in place with the outcome and replay control. The status strip switches from waiting to ready.
 

@@ -97,9 +97,11 @@ nav [aria-current] svg{color:var(--accent)}
 .start{align-self:stretch}
 /* What the products confirmed stands apart from the terminal, which can print anything. */
 .receipts{
-  flex:none;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
+  flex:0 1 auto;min-height:0;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
   max-height:min(17em,46%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent
 }
+/* Beside a question the last result is enough, and the question takes its room first. */
+.receipts:has(+.approval){max-height:min(9em,46%)}
 .receipts li{padding-top:12px;overflow-wrap:anywhere}
 .receipts p{margin:0}
 .operation,.receipts small,.result,.receipts .note{position:relative;display:block;padding-left:2em}
