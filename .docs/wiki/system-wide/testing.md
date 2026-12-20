@@ -32,6 +32,8 @@ docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:s
 
 The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. Before that, the same two tests run once without a keyring and once with a locked one. They prove that nothing is connected or left readable, and that the keyring is named as the cause when an earlier access can't be read. A failed end-to-end test doesn't stop the later stages.
 
+The image also holds a package of the released channel, signed with a throwaway key. `released.linux.spec.ts` installs it last and proves that it can't be started with remote debugging.
+
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `/small` is the disk that `full-disk.linux.spec.ts` fills to its last byte. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
 The live tests read `MENTAT_UI_USERNAME`, `MENTAT_UI_PASSWORD` and the same pair for `FUSEKI` and `BENEVOX`. Load them from a file, so no value reaches a command line:

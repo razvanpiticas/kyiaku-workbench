@@ -6,6 +6,9 @@ WORKDIR /workbench
 COPY . .
 # Electron downloads itself at its first use, which would count as a test's own time.
 RUN pnpm install --frozen-lockfile && pnpm exec install-electron
+# The released channel with a throwaway key. It comes first, because the test build that the other tests use takes its place.
+RUN openssl genpkey -algorithm ed25519 -out /tmp/release.pem \
+  && WORKBENCH_CHANNEL=production WORKBENCH_RELEASE_KEY_FILE=/tmp/release.pem WORKBENCH_DOWNLOADS_URL=https://release.test pnpm package
 RUN pnpm package && pnpm package:updates
 
 FROM node:24-bookworm-slim

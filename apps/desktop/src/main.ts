@@ -1,6 +1,8 @@
 import { HELPER_COMMAND, HELPER_SWITCH, SESSION_SWITCH } from "@workbench/contracts"
-import { app } from "electron"
+import { currentChannel } from "@workbench/packaging/channel"
+import { app, dialog } from "electron"
 
+import { remoteControl } from "./domain/remote-control.ts"
 import { registerLocalScheme } from "./infrastructure/local-page.ts"
 import { passOn } from "./infrastructure/updater.ts"
 
@@ -8,7 +10,16 @@ const helperAt = process.argv.indexOf(HELPER_SWITCH)
 const helperCommand = helperAt === -1 ? undefined : process.argv[helperAt + 1]
 const sessionAt = process.argv.indexOf(SESSION_SWITCH)
 
-if (sessionAt !== -1) {
+// Chromium's own reading of the command line, which takes more spellings than process.argv shows.
+const refused = remoteControl(currentChannel.name, name => app.commandLine.hasSwitch(name))
+
+if (refused !== undefined) {
+  // Chromium opens the connection only after this module, and no other start gets these arguments passed on.
+  const reason = `Workbench doesn’t start with --${refused}, because it would let another program act in your place. Start it without that option.`
+  if (helperAt === -1 && sessionAt === -1) dialog.showErrorBox("Workbench can’t start this way", reason)
+  else console.error(reason)
+  app.exit(1)
+} else if (sessionAt !== -1) {
   const { relaySession } = await import("./infrastructure/session/session-relay.ts")
   // Like the helper, it waits here and never opens a window or starts Chromium.
   app.exit(await relaySession(process.argv[sessionAt + 1]).then(() => 0, (error: unknown) => {

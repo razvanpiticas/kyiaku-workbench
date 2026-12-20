@@ -48,4 +48,6 @@ apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb
 as_member --project=native overtaken.linux --grep @waiting
 apt-get install -y -qq ./artifacts/updates/0.7.0/workbench-test-0.7.0-linux-amd64.deb > /dev/null
 as_member --project=native overtaken.linux --grep @overtaken
+apt-get install -y -qq ./artifacts/packages/workbench-0.1.0-linux-amd64.deb > /dev/null
+as_member --project=native released.linux
 exit $failed
