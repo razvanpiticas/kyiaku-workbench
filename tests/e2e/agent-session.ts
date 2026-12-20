@@ -1,9 +1,10 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import type { Computer, FakeAgent, ToolReply } from "../fixtures/computer.ts"
+import type { ProductRealm } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { answerFromBrowser } from "./access.ts"
-import { expect, recordBrowser, row, screen, views, type Products, type Workbench } from "./workbench.ts"
+import { expect, recordBrowser, row, screen, siteOf, views, type Products, type Workbench } from "./workbench.ts"
 
 export const AGENTS = [
   { command: "claude", name: "Claude Code", version: CLAUDE_VERSION },
@@ -56,11 +57,18 @@ export async function openSite(products: Products, app: ElectronApplication, win
   products[product].member = "member"
   await products.serve(app, product)
   const { label } = products[product].product
-  const signIn = window.getByRole("button", { name: `Sign in to ${label}` })
-  const another = window.getByRole("button", { name: "Sign in to another product" })
-  await expect(signIn.or(another).first()).toBeVisible()
-  if (!await signIn.isVisible()) await another.click()
-  await signIn.click()
-  await expect(window.getByRole("button", { name: label, exact: true })).toHaveAttribute("aria-pressed", "true")
+  const tab = window.getByRole("button", { name: label, exact: true })
+  await tab.click()
+  await expect(tab).toHaveAttribute("aria-pressed", "true")
+  // It has its colours once the product confirmed the member.
+  await expect(tab).not.toHaveClass("out")
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toContain(products[product].product.origin)
+}
+
+/** Signs the member in the long way, from the landing page that a tab without a sign-in shows. */
+export async function signInFromLanding(app: ElectronApplication, realm: ProductRealm): Promise<void> {
+  for (const [page, control] of [["Public page", "signIn"], ["Sign in", "continue"]] as const) {
+    await expect.poll(() => siteOf(app, realm)?.getByRole("heading").textContent()).toBe(page)
+    await siteOf(app, realm)?.evaluate(id => document.getElementById(id)?.click(), control)
+  }
 }

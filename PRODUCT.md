@@ -24,7 +24,7 @@ The agent in the member’s actual terminal can read across projects via authori
 
 ## Operating Context
 
-Claude Code or Codex runs on the left. Mentat, Fuseki and Benevox appear on the right according to membership. A member can use just one. Keep room for future integrations. Each returned result identifies its product and project. A focus address and stable entity identity let the interactive session reveal the saved record.
+Claude Code or Codex runs on the left. Mentat, Fuseki and Benevox always have their tabs on the right, gray until the member signs in on the site. A member can use just one. Keep room for future integrations. Each returned result identifies its product and project. A focus address and stable entity identity let the interactive session reveal the saved record.
 
 ## Capabilities and Constraints
 

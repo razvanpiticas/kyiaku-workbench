@@ -15,13 +15,23 @@ export async function siteOf(app: ElectronApplication, { origin, identity }: Liv
   return page
 }
 
+/** Goes from the tab of a product to its sign-in, the way its public landing page leads there. */
+export async function openSignIn(app: ElectronApplication, window: Page, product: LiveProduct): Promise<Page> {
+  const tab = window.getByRole("button", { name: product.label, exact: true })
+  await tab.click()
+  await expect(tab).toHaveClass("out")
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url, { timeout: 45_000 }).toBe(product.landing)
+  const site = await siteOf(app, product)
+  const name = /^(sign|log) ?in$/i
+  await site.getByRole("button", { name }).or(site.getByRole("link", { name })).first().click({ noWaitAfter: true })
+  await site.locator("#username").waitFor()
+  return site
+}
+
 /** Signs in to each product in its own tab, with the email and password that its site asks for. */
 export async function signInTo(app: ElectronApplication, window: Page, products: readonly LiveProduct[]): Promise<void> {
   for (const [index, product] of products.entries()) {
-    if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
-    await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
-    const site = await siteOf(app, product)
-    await site.locator("#username").waitFor()
+    const site = await openSignIn(app, window, product)
     await signInWith(product, site)
     await expect(window.locator(".status .connected")).toHaveText(index === 0 ? "1 product connected" : `${index + 1} products connected`, { timeout: 45_000 })
   }
@@ -35,6 +45,11 @@ export async function refuseServiceWrites(app: ElectronApplication, products: re
     for (const partition of partitions) {
       session.fromPartition(partition).webRequest.onBeforeSendHeaders(({ method, url }, decide) => {
         const { host, pathname } = new URL(url)
+        // A test isn't a visitor of the landing pages, so their counters hear nothing of it.
+        if (/(^|\.)(google-analytics|googletagmanager)\.com$/.test(host)) {
+          decide({ cancel: true })
+          return
+        }
         const write = host.startsWith("gateway.") && !["GET", "HEAD", "OPTIONS"].includes(method)
         if (write) writes.push(`${method} ${host}${pathname}`)
         decide({ cancel: write && !new RegExp(allowed).test(`${method} ${host}${pathname}`) })

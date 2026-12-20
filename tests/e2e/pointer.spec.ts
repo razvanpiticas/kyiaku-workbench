@@ -110,9 +110,9 @@ for (const scale of [1, 1.5]) {
         await expectScreen("First start", ["Set up later", "Continue"])
         await press("Continue")
         await expect(screen(window, "Claude Code terminal")).toContainText("> ")
-        await expectScreens("without a site", ["Sign in to Mentat", "Sign in to Fuseki", "Sign in to Benevox"])
+        await expectScreens("without a site", ["Mentat", "Fuseki", "Benevox", "Reload website"])
 
-        await press("Sign in to Mentat")
+        await press("Mentat")
         await expect(window.locator(".status .connected")).toHaveText("1 product connected")
         const site = siteOf(app, mentat)
         if (!site) throw new Error("Mentat has no view")
@@ -130,15 +130,14 @@ for (const scale of [1, 1.5]) {
         await answerFromBrowser((await opened())[0] ?? "")
         await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
         await press("Workspace")
-        await press("Sign in to another product")
-        await press("Sign in to Fuseki")
+        await press("Fuseki")
         await expect(window.locator(".status .connected")).toHaveText("2 products connected")
         await expectScreen("Workspace with an offer to connect", ["Connect", "Not now"])
         await press("Not now")
         await expect(button(window, "Not now")).toHaveCount(0)
 
         await computer.ask("claude", "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
-        await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Reload website", "Sign in to another product", "Solo"])
+        await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Benevox", "Reload website", "Solo"])
 
         // The notice of an update lies in the title bar, and what a restart ends below it, on every screen.
         await tell(app, { status: "ready", version: "0.2.0" })

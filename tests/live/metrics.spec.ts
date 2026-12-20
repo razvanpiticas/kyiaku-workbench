@@ -4,7 +4,7 @@ import { expect, test } from "../e2e/workbench.ts"
 import { Collector } from "../fixtures/collector.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { accountOf, LIVE_PRODUCTS, refuseWrites, signInWith, type LiveProduct } from "./accounts.ts"
-import { siteOf } from "./steps.ts"
+import { openSignIn } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -27,10 +27,7 @@ test("#40 a member of each real product counts as active under a pseudonym of th
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(window.locator(".status [role=status]")).toHaveText("Claude Code ready")
   for (const [index, product] of LIVE_PRODUCTS.entries()) {
-    if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
-    await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
-    const site = await siteOf(app, product)
-    await site.locator("#username").waitFor()
+    const site = await openSignIn(app, window, product)
     await signInWith(product, site)
     await expect.poll(() => collector.kinds().filter(kind => kind === "active").length, { timeout: 45_000 }).toBe(index + 1)
     const event = collector.events.at(-1)

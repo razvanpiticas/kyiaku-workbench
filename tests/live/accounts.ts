@@ -31,6 +31,11 @@ export async function refuseWrites(app: ElectronApplication): Promise<() => Prom
     for (const id of ids) {
       session.fromPartition(`persist:${id}`).webRequest.onBeforeRequest((details, decide) => {
         const { origin, pathname, host } = new URL(details.url)
+        // A test isn't a visitor of the landing pages, so their counters hear nothing of it.
+        if (/(^|\.)(google-analytics|googletagmanager)\.com$/.test(host)) {
+          decide({ cancel: true })
+          return
+        }
         const reads = ["GET", "HEAD", "OPTIONS"].includes(details.method)
         if (!reads) writes.push(`${details.method} ${origin}${pathname}`)
         const { removed } = globalThis as unknown as { removed?: { membership: string, answer: string } }

@@ -402,11 +402,10 @@ test("#24 nothing of a page comes out while the member looks at something else o
   await refusedEverywhere()
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
 
-  // Another product's sign-in page is on screen now. The tab behind it keeps its handles to itself.
+  // The public page of a product without a sign-in is on screen now. The tab behind it keeps its handles to itself.
   await products.serve(app, "fuseki")
-  await window.getByRole("button", { name: "Sign in to another product" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
-  await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Sign in")
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
+  await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Public page")
   await refusedEverywhere()
 
   // A product that no longer admits the member takes its page away from the agent too.

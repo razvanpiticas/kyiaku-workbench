@@ -538,11 +538,6 @@
         "section": "colors"
       },
       {
-        "name": "The Console Rule",
-        "body": "Keep the question, context and choices in the same monospace family as the transcript. Enlarge them with the terminal text setting.",
-        "section": "typography"
-      },
-      {
         "name": "The Menu Rule",
         "body": "Reserve the outer shadow for open menus.",
         "section": "elevation"

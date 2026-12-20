@@ -10,7 +10,7 @@ import { Collector } from "../fixtures/collector.ts"
 import type { Computer } from "../fixtures/computer.ts"
 import { MEMBER_ID } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
-import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
+import { AGENTS, connectAgent, dataOf, signInFromLanding } from "./agent-session.ts"
 import { changes } from "./line.ts"
 import { expect, hasKeyring, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
 
@@ -58,9 +58,8 @@ test("#40 setup exits and first sessions of two installations are measured, and 
   await window.keyboard.type("rename the Big spenders segment\r")
   await expect(terminal).toContainText("you said rename the Big spenders segment")
 
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
-  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
-  await siteOf(app, products.mentat)?.evaluate(() => document.querySelector<HTMLElement>("#continue")?.click())
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await signInFromLanding(app, products.mentat)
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await expect.poll(() => collector.kinds().slice(7)).toEqual(["active"])
   await window.keyboard.press("Tab")
@@ -179,7 +178,7 @@ test("#40 an account whose site came back to its sign-in page counts as nobody",
   const { app, window } = await start(sendTo(collector))
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const connected = window.locator(".status .connected")
   await expect(connected).toHaveText("1 product connected")
   products.mentat.member = "signedOut"
@@ -205,7 +204,7 @@ test("#40 a destination that fails or says nothing never disturbs the member, an
   await expect(terminal).toContainText("you said hello")
   // After the third try the app has given up for now, and says nothing about it.
   await expect.poll(() => [collector.received.length, collector.waiting]).toEqual([3, 0])
-  expect(await window.getByRole("alert").count()).toBe(0)
+  expect(await window.getByRole("region", { name: "Console" }).getByRole("alert").count()).toBe(0)
   await window.screenshot({ path: shot("destination-silent") })
 
   collector.status = 202

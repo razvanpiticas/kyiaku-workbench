@@ -19,9 +19,10 @@ interface WorkbenchState {
   /** The background helper on this computer. */
   readonly device: DeviceEvent | undefined
   readonly update: UpdateEvent | undefined
+  /** One for every product, signed in or not. */
   readonly sites: readonly Site[]
   readonly activeSite: string | undefined
-  /** Why the open sites aren't saved for the next start. */
+  /** Why the sign-ins aren't saved for the next start. */
   readonly unsavedSites: string | undefined
   /** The records of the latest session, oldest first. */
   readonly receipts: readonly Receipt[]
@@ -87,7 +88,7 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
     case "update":
       return { ...state, update: event }
     case "sites":
-      return { ...state, sites: event.open, activeSite: event.active, unsavedSites: event.unsaved }
+      return { ...state, sites: event.tabs, activeSite: event.active, unsavedSites: event.unsaved }
     case "receipts":
       return { ...state, receipts: event.receipts, latest: event.latest }
     case "trace":

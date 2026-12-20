@@ -64,6 +64,6 @@ test("kept products that couldn't be saved say what is lost", async () => {
   const store = slowStore()
   const preferences = await Preferences.load(store, { publish: vi.fn(), failed: vi.fn() })
   store.failNext = true
-  expect(await preferences.keep(["mentat"])).toMatchObject({ ok: false, error: { reason: expect.stringContaining("may be missing after a restart") } })
+  expect(await preferences.keep(["mentat"])).toMatchObject({ ok: false, error: { reason: expect.stringContaining("may stay gray after a restart") } })
   expect(await preferences.keep(["mentat"])).toMatchObject({ ok: true })
 })

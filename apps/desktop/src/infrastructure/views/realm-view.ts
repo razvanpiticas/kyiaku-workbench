@@ -2,7 +2,7 @@ import type { Bounds } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
-import type { Actor, SiteViews, ViewChange } from "../../application/realm-access.ts"
+import type { Actor, SiteViews, Start, ViewChange } from "../../application/realm-access.ts"
 import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 import { RequestGuard } from "./request-guard.ts"
 import { SiteConnection } from "./site-connection.ts"
@@ -52,7 +52,7 @@ export class RealmViews implements SiteViews {
     this.#products = products
   }
 
-  open(id: string, onChange: Listener, onHeld: (held: boolean) => void): void {
+  open(id: string, start: Start, onChange: Listener, onHeld: (held: boolean) => void): void {
     const product = this.#products.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
     this.close(id)
@@ -71,7 +71,7 @@ export class RealmViews implements SiteViews {
       if (this.#views.get(id)?.guard === guard) onHeld(held)
     }
     const guard = new RequestGuard(product, view.webContents, hold)
-    const entry: OpenView = { product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product.home), hasPage: false, wait: undefined }
+    const entry: OpenView = { product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product[start]), hasPage: false, wait: undefined }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
     onMove(view.webContents, () => hold(false))
@@ -107,11 +107,11 @@ export class RealmViews implements SiteViews {
     else load(entry)
   }
 
-  home(id: string): void {
+  begin(id: string, start: Start): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
     entry.guard.memberOpens()
-    entry.page = new URL(entry.product.home)
+    entry.page = new URL(entry.product[start])
     load(entry)
   }
 
@@ -269,10 +269,10 @@ function onMove(contents: WebContents, moved: () => void): void {
   })
 }
 
-/** True when the first page is another one than the page that was asked for. A sign-in starts there anyway. */
+/** True when the site begins with another page than the one that was asked for. A sign-in starts over anyway. */
 function isAway({ product, page }: OpenView): boolean {
   const landing = landingOf(product, page)
-  return landing !== "signIn" && landing !== "passing" && page.href !== new URL(product.home).href
+  return landing !== "signIn" && landing !== "passing" && ![product.home, product.landing].some(start => new URL(start).href === page.href)
 }
 
 function load({ product, page, view }: OpenView): void {

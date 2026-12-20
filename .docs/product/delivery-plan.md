@@ -17,7 +17,7 @@ The KWB descriptions incorporate the product owner’s revised MVP boundary and 
 
 | Area | Member demonstration | Source criteria |
 | --- | --- | --- |
-| 1. Desktop workspace and agents | Launch a real shell, choose Claude Code or Codex and reopen only the product tabs the member can access. Repeat after restart and loss of membership. | KYI-14 §1–2, KYI-15 §6 |
+| 1. Desktop workspace and agents | Launch a real shell, choose Claude Code or Codex and find all three product tabs, gray where nobody is signed in. Repeat after restart and loss of membership. | KYI-14 §1–2, KYI-15 §6 |
 | 2. Guided installation and tool management | Start on a clean computer, verify one agent, defer optional tools, repair a blocked install and enable the helper without transferring a schedule. Repeat on a configured computer and preserve working profiles. | KYI-14 §6–7, KYI-15 §1–5, §7–8 |
 | 3. Interactive page navigation | After changing the beachhead Customer Segment, show the exact saved row. Check both agents, deletes and denial of tab control to unrelated sessions and the helper. | KYI-14 §3–4, KYI-15 §6, §8 |
 | 4. Routine execution and device management | Move a routine between plugin and desktop, compete for the same occurrence, reconnect after sleep and follow the report. Separately verify scanner authority, stop and recovery. | KYI-14 §7–10, KYI-17 §1–10 |
@@ -112,7 +112,7 @@ These are the original criteria, preserved in source order. Use the live KWB ite
 3. A member can continue with one connected agent and skip every optional tool, or choose **Set up later** and return without losing progress. Enabling background support opens the routine picker with no newly selected routines and starts no work.
 4. With one or both agents present, setup detects them, respects the chosen profile and leaves working configuration and unrelated tools intact. Skipping setup and returning later works. A cancelled, blocked or failed installation reports the cause and supports recovery.
 5. A member can install and verify last30days for the selected agent, connect and verify Treg through MCP without installing its CLI, and skip or disconnect either tool. Repeating setup creates no duplicates, incurs no paid calls and grants no automatic spending authority.
-6. After a restart, each signed-in product shows only the tabs and actions available to that member. Both interactive agents can inspect and navigate a page, click, type and call `show(webUrl)` to highlight a changed Mentat row. Deletes follow the agent’s own permission questions. Nothing can be published.
+6. After a restart, all three tabs are there, and each signed-in product shows only what is available to that member. Both interactive agents can inspect and navigate a page, click, type and call `show(webUrl)` to highlight a changed Mentat row. Deletes follow the agent’s own permission questions. Nothing can be published.
 7. The same installer supplies the helper on all three platforms. Opt-in, login startup, closing the window, stopping the helper, restarting, upgrading and uninstalling give the expected visible status. Installation alone never takes over a schedule or starts an agent job.
 8. The helper cannot drive interactive product tabs. Removing the app cleans up its own startup registration and leaves independent agent installations, credentials and plugin schedules intact.
 

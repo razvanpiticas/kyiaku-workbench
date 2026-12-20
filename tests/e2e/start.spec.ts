@@ -37,13 +37,13 @@ test.describe("the spell checker", () => {
     try {
       await once(proxy, "listening")
       const { window } = await start({ SPELL_CHECK_PROXY: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}` })
-      await window.getByRole("button", { name: "Set up later" }).click()
-      await expect(window.getByRole("button", { name: "Sign in to Fuseki" })).toBeVisible()
+      await expect(window.getByRole("button", { name: "Set up later" })).toBeVisible()
       expect(asked).toEqual([])
-      await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
-      await expect.poll(() => asked).toEqual(expect.arrayContaining(["fuseki.dev:443", "redirector.gvt1.com:443"]))
+      // Workspace shows the first product.
+      await window.getByRole("button", { name: "Set up later" }).click()
+      await expect.poll(() => asked).toEqual(expect.arrayContaining(["mentat.business:443", "redirector.gvt1.com:443"]))
       // Anything that the start asked for late would be here too.
-      expect(asked.filter(address => address !== "fuseki.dev:443")).toEqual(["redirector.gvt1.com:443"])
+      expect(asked.filter(address => address !== "mentat.business:443")).toEqual(["redirector.gvt1.com:443"])
     } finally {
       proxy.close()
     }

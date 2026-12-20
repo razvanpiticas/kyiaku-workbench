@@ -8,6 +8,7 @@ export const fuseki: ProductDescriptor = {
   label: "Fuseki",
   origin: "https://fuseki.dev",
   home: "https://fuseki.dev/dashboard",
+  landing: "https://fuseki.dev/",
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/fuseki/" },
   session: "https://fuseki.dev/api/auth/session",
   membership: "https://gateway.fuseki.dev/tenancy/me",

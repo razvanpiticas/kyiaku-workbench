@@ -78,7 +78,6 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
   handle(CHANNEL.helper, deviceActionSchema, action => presence.run(action))
-  handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
   handle(CHANNEL.home, productIdSchema, product => realms.home(product))

@@ -86,7 +86,7 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, rea
   const needsSignIn = (tool: Tool) =>
     PRODUCTS.includes(tool) && !sites.some(({ product, access }) => product === tool && access === "member")
   const signIn = (product: string) => {
-    void window.workbench.signIn(product)
+    void window.workbench.open(product)
     leave()
   }
 

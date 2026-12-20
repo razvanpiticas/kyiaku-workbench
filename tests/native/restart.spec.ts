@@ -144,7 +144,7 @@ async function connectMentat(): Promise<void> {
   const connect = async (window: Page, opened: () => Promise<string[]>) => {
     await window.getByRole("radio", { name: "Claude Code" }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
-    await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+    await window.getByRole("button", { name: "Mentat", exact: true }).click()
     await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
     await window.getByRole("button", { name: "Settings" }).click()
     await row(window, "mentat").getByRole("button", { name: "Connect" }).click()

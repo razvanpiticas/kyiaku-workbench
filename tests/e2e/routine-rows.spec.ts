@@ -14,7 +14,7 @@ async function connectMentat(products: Products, start: () => Promise<Workbench>
   await products.serveAgents(app)
   const opened = await recordBrowser(app)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   await openSettings(window)
   await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
   await expect.poll(opened).toHaveLength(1)
@@ -87,9 +87,8 @@ test("#34 #36 Routines lists what the products scheduled, read with the selected
   await window.screenshot({ path: "artifacts/screens/routines-unconnected.png" })
 
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
-  await window.getByRole("button", { name: "Sign in to another product" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("2 products connected")
   // A website sign-in gives no agent anything.
   await openRoutines(window)

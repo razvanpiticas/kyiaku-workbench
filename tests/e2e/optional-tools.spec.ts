@@ -255,7 +255,7 @@ test("#18 Disconnect takes a tool from one profile and leaves the other one, tab
   const { app, window } = await start()
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const tab = window.getByRole("button", { name: "Mentat", exact: true })
   await expect(tab).toHaveAttribute("aria-pressed", "true")
   await window.getByRole("button", { name: "Settings" }).click()

@@ -104,10 +104,9 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
   })
 
   await test.step("product tabs and the site", async () => {
-    await press("Sign in to Mentat")
+    await press("Mentat")
     await expect(window.locator(".status .connected")).toHaveText("1 product connected")
-    await press("Sign in to another product")
-    await press("Sign in to Fuseki")
+    await press("Fuseki")
     await expect(window.locator(".status .connected")).toHaveText("2 products connected")
     await expect(button(window, "Fuseki")).toHaveAttribute("aria-pressed", "true")
     await press("Mentat")

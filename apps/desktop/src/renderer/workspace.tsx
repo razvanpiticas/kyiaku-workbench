@@ -1,4 +1,4 @@
-import { AGENT, REVEAL, TOOL_LABEL, type Agent, type ConnectionsEvent, type Failure, type LatestOpening, type Product, type Profile, type Receipt, type Session, type Settings, type Site, type Tool, type Trace } from "@workbench/contracts"
+import { AGENT, TOOL_LABEL, type Agent, type ConnectionsEvent, type Failure, type LatestOpening, type Product, type Profile, type Receipt, type Session, type Settings, type Site, type Tool, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
 import { useRef, useState } from "react"
 
@@ -72,7 +72,7 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
       </div>
     </section>
-    <Website products={products} sites={sites} active={active} unsaved={unsaved} opening={receipts.find(({ reveal }) => reveal === REVEAL.opening)?.operationId} pane={pane} offer={unconnected && {
+    <Website products={products} sites={sites} active={active} unsaved={unsaved} pane={pane} offer={unconnected && {
       agent: TOOL_LABEL[unconnected.profile.agent],
       connect: () => connect(unconnected.profile, unconnected.product),
       decline: () => decline(unconnected.profile, unconnected.product),

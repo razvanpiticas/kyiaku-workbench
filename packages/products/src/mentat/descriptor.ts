@@ -8,6 +8,7 @@ export const mentat: ProductDescriptor = {
   label: "Mentat",
   origin: "https://mentat.business",
   home: "https://mentat.business/dashboard",
+  landing: "https://mentat.business/",
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/mentat/" },
   session: "https://mentat.business/api/auth/session",
   membership: "https://gateway.mentat.business/tenancy/me",

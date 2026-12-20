@@ -27,10 +27,7 @@ test("#11 setup can wait: Workspace offers the products, no agent starts and pro
   await expect(row(first.window, "claude-code")).toContainText(/member@example\.test.*Ready/)
   await first.window.getByRole("button", { name: "Set up later" }).click()
 
-  await expect(first.window.getByRole("heading", { name: "Sign in to a product to get started." })).toBeVisible()
-  for (const product of ["Mentat", "Fuseki", "Benevox"]) {
-    await expect(first.window.getByRole("button", { name: `Sign in to ${product}` })).toBeVisible()
-  }
+  await expect(first.window.getByRole("group", { name: "Products" }).getByRole("button")).toHaveText(["Mentat", "Fuseki", "Benevox"])
   await expect(first.window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
   await expect(first.window.getByText("No agent running")).toBeVisible()
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
@@ -73,7 +70,7 @@ for (const { tool, command, name, version, profile } of [
     await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.home, profile))
     await expect.poll(async () => (await terminal.innerText()).replaceAll("\n", "")).toContain(join(computer.data, "workspace"))
     await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
-    await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+    await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
     expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool } })
 
     // The terminal has the keyboard from the start.
@@ -123,7 +120,7 @@ test("#10 an agent that signed out in the meantime doesn't start, and the runnin
   await window.screenshot({ path: shot("continue-refused") })
 
   await window.getByRole("radio", { name: "Codex" }).click()
-  await expect(window.getByRole("alert")).toBeHidden()
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
   await window.getByRole("button", { name: "Continue" }).click()
   const codex = screen(window, "Codex terminal")
   await expect(codex).toContainText("Codex 0.179.0")
@@ -137,7 +134,7 @@ test("#10 an agent that signed out in the meantime doesn't start, and the runnin
 
   await window.getByRole("button", { name: "Choose agent" }).click()
   await window.getByRole("button", { name: "Claude Code", exact: true }).click()
-  await expect(window.getByRole("alert")).toContainText("Claude Code is signed out.")
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toContainText("Claude Code is signed out.")
   await window.screenshot({ path: shot("switch-refused") })
   await expect(codex).toContainText("Codex 0.179.0")
   expect(alive(pid)).toBe(true)
@@ -232,7 +229,7 @@ test("#10 switching agents can be cancelled while the other one is checked", asy
   await window.screenshot({ path: shot("switch-pending") })
   await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
   await expect(status).toHaveText("Claude Code ready")
-  await expect(window.getByRole("alert")).toBeHidden()
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
   await held(computer, "codex", false)
   await computer.release("codex")
   await expect(status).toHaveText("Claude Code ready")
@@ -276,7 +273,7 @@ test("#10 choosing another agent doesn't hide the start that is running", async 
   await held(computer, "claude", true)
   await window.getByRole("button", { name: "Choose agent" }).click()
   await window.getByRole("button", { name: "Codex", exact: true }).click()
-  await expect(window.getByRole("alert")).toHaveText("Another agent is still starting.")
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toHaveText("Another agent is still starting.")
   const status = window.locator(".status")
   await expect(status).toContainText("Starting Claude Code…")
   await expect(status.getByRole("button", { name: "Cancel" })).toBeVisible()
@@ -284,7 +281,7 @@ test("#10 choosing another agent doesn't hide the start that is running", async 
   await window.screenshot({ path: shot("start-other-refused") })
   await computer.release("claude")
   await expect(status).toContainText("Claude Code ready")
-  await expect(window.getByRole("alert")).toBeHidden()
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
 })
 
 test("#10 cancelling a start takes the refusal of another agent along", async ({ computer, start }) => {
@@ -303,10 +300,10 @@ test("#10 cancelling a start takes the refusal of another agent along", async ({
   await held(computer, "claude", true)
   await window.getByRole("button", { name: "Choose agent" }).click()
   await window.getByRole("button", { name: "Codex", exact: true }).click()
-  await expect(window.getByRole("alert")).toHaveText("Another agent is still starting.")
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toHaveText("Another agent is still starting.")
   await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
   await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
-  await expect(window.getByRole("alert")).toBeHidden()
+  await expect(window.getByRole("region", { name: "Console" }).getByRole("alert")).toBeHidden()
   await window.screenshot({ path: shot("start-cancelled-after-refusal") })
 })
 
@@ -338,7 +335,7 @@ test("#10 the agent menu stays beside an open website at every width", async ({ 
   await window.getByRole("button", { name: "Continue" }).click()
   products.mentat.member = "member"
   await products.serve(app, "mentat")
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const site = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds().x ?? 0)
   for (const [width, height] of [[1440, 900], [940, 700], [745, 700], [390, 844]] as const) {
     await resize(app, window, width, height)
@@ -477,7 +474,7 @@ test("#11 choosing a product opens its own site beside the console", async ({ pr
   products.mentat.page = "<h1>Product page</h1><a href='https://elsewhere.test/'>Elsewhere</a>"
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
 
   const view = async () => (await views(app))[0]
@@ -486,10 +483,9 @@ test("#11 choosing a product opens its own site beside the console", async ({ pr
   expect(await site?.evaluate("[typeof window.workbench, typeof require, typeof process]")).toEqual(["undefined", "undefined", "undefined"])
   expect((await view())?.bounds).toEqual(await slotOf(window))
 
-  // Another tab can be added while this one stays open.
-  await window.getByRole("button", { name: "Sign in to another product" }).click()
+  // Another tab takes its place, and it stays open behind that.
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect.poll(async () => (await view())?.visible).toBe(false)
-  await expect(window.getByRole("button", { name: "Sign in to Fuseki" })).toBeVisible()
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
   await expect.poll(async () => (await view())?.visible).toBe(true)
 
@@ -515,7 +511,7 @@ test("a refused link says what can't open, and mentions sign-in only while signi
     <a id="realm" href="https://keycloak.quantarcane.io/realms/mentat/auth">Sign in</a>`
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const notice = window.locator(".notice")
   await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
   const site = siteOf(app, products.mentat)

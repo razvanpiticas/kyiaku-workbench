@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, recordedPublishers, replace } from "../fixtures/publishers.ts"
 import { holdMessages } from "./host-messages.ts"
+import { signInFromLanding } from "./agent-session.ts"
 import { expect, expectToFit, leave, pointAt, pressTwice, recordBrowser, resize, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
@@ -256,10 +257,9 @@ test("#8 Codex ends ready through its own page, and a product sign-in changes ne
   const opened = await recordBrowser(app)
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const heading = () => siteOf(app, products.mentat)?.getByRole("heading").textContent()
-  await expect.poll(heading).toBe("Sign in")
-  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+  await signInFromLanding(app, products.mentat)
   await expect.poll(heading).toBe("Product page")
   await window.getByRole("button", { name: "Settings" }).click()
   const codex = row(window, "codex")
@@ -305,6 +305,7 @@ test("#17 a step that is pressed before the window heard of the check runs after
   const claude = row(window, "claude-code")
   await expect(claude).toContainText(/Ready.*Test/)
   await window.getByRole("button", { name: "Set up later" }).click()
+  await expect(window.getByRole("button", { name: "Settings" })).toBeVisible()
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
   const deliver = await holdMessages(app)
   await window.getByRole("button", { name: "Settings" }).click()
@@ -390,7 +391,7 @@ test("#7 a changed release list is refused and Retry works once it is right agai
   await expect(claude.getByRole("button", { name: "Retry" })).toBeVisible()
   expect(computer.installedByPublishers()).toEqual([])
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
 })
 
 for (const { tool, name, download } of [
@@ -510,6 +511,6 @@ test("#11 a choice that can't be saved says so, and works once it can be", async
 
   await unlockSettings()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
 })

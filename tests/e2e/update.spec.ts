@@ -77,7 +77,7 @@ test("#37 a restart names what it would end, beside a stopped change, at every w
   await window.getByRole("button", { name: "Set up later" }).click()
   await openSite(products, app, window, "fuseki")
   await tell(app, { status: "ready", version: "0.2.0" })
-  await send(app, { type: "sites", open: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" })
+  await send(app, { type: "sites", tabs: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" })
   const effects: RestartEffect[] = [
     { kind: "session", id: crypto.randomUUID(), agent: "claude-code" },
     { kind: "starting", agent: "codex" },

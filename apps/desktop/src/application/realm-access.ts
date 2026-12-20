@@ -15,22 +15,25 @@ export interface ViewChange {
   readonly stayed?: true
 }
 
+/** The page a site begins with: the member's own first one, or the public one for everybody. */
+export type Start = "home" | "landing"
+
 /** Who asked for a page. What the page then sends by itself counts as theirs. */
 export type Actor = "agent" | "member"
 
 export interface SiteViews {
   /**
-   * Opens the product's own page in its isolated view and reports every change of state. `onHeld` hears true when a
+   * Opens the product's site in its isolated view and reports every change of state. `onHeld` hears true when a
    * change that may be the member's was stopped, and false once one of the member's went through or the site went on to
    * another page by itself.
    */
-  open(product: string, onChange: (change: ViewChange) => void, onHeld: (held: boolean) => void): void
+  open(product: string, start: Start, onChange: (change: ViewChange) => void, onHeld: (held: boolean) => void): void
   close(product: string): void
   /** Closes the view and removes everything its site keeps on this computer, the sign-in included. */
   forget(product: string): Promise<void>
   reload(product: string): void
-  /** Opens the product's first page in the same view. */
-  home(product: string): void
+  /** Goes back to the start in the same view. */
+  begin(product: string, start: Start): void
   /** Opens another page of the product in the same view. */
   visit(product: string, address: string, by: Actor): void
   /** Shows this product's view alone, or none. */
@@ -54,9 +57,9 @@ export const UNSAVED_CHANGES: Failure = {
 }
 
 interface RealmState {
-  readonly open: Site[]
-  readonly active?: string
-  /** Why the kept products aren't saved. */
+  readonly tabs: Site[]
+  readonly active: string
+  /** Why the kept sign-ins aren't saved. */
   readonly unsaved?: string
 }
 
@@ -76,7 +79,7 @@ interface RealmDependencies {
   readonly listener: RealmListener
 }
 
-/** Keeps the website tabs, and shows a product only while it admits the member. */
+/** Keeps one tab for every product, and shows what is the member's only while the product admits the member. */
 export class RealmAccess {
   readonly products: readonly Product[]
   readonly #deps: RealmDependencies
@@ -84,27 +87,34 @@ export class RealmAccess {
   readonly #kept = new Set<string>()
   /** Number of the latest membership check per product. An answer to an older one no longer counts. */
   readonly #checks = new Map<string, number>()
-  /** Ends once the session of a refused account is gone. */
-  readonly #forgetting = new Map<string, Promise<void>>()
+  /** Products whose site has a view. The others load nothing before somebody looks at them. */
+  readonly #viewed = new Set<string>()
+  /** Products that still lose the session of a refused account, which would open the site again. */
+  readonly #forgetting = new Set<string>()
   /** Each waits for a state that a later change may bring. */
   readonly #waiting = new Set<() => void>()
   /** Products whose page refused to make room for another one, until somebody asks. */
   readonly #stayed = new Set<string>()
-  #active: string | undefined
+  #active: string
+  /** False before the kept sign-ins are known. No product hears of this computer until then. */
+  #started = false
   /** False while the window covers the site with another screen. */
   #placed = false
   #unsaved: string | undefined
 
   constructor(deps: RealmDependencies) {
+    const [first] = deps.products
+    if (!first) throw new Error("No product is registered")
     this.products = deps.products
     this.#deps = deps
+    this.#active = first.id
+    for (const { id } of deps.products) this.#sites.set(id, { product: id, access: "signedOut", load: "loading" })
   }
 
   get state(): RealmState {
-    const open = this.products.flatMap(({ id }) => this.#sites.get(id) ?? [])
     return {
-      open,
-      ...(this.#active !== undefined && { active: this.#active }),
+      tabs: this.products.flatMap(({ id }) => this.#sites.get(id) ?? []),
+      active: this.#active,
       ...(this.#unsaved !== undefined && { unsaved: this.#unsaved }),
     }
   }
@@ -125,74 +135,51 @@ export class RealmAccess {
   }
 
   #inSight(load: Site["load"]): Product | undefined {
-    const site = this.#active === undefined ? undefined : this.#sites.get(this.#active)
+    const site = this.#sites.get(this.#active)
     if (!this.#placed || site?.access !== "member" || site.load !== load) return undefined
     return this.products.find(({ id }) => id === site.product)
   }
 
-  /** Brings back the products the member signed in to, each only after the product confirmed the member. */
+  /** Asks every product the member signed in to whether that still counts. */
   async restore(kept: readonly string[]): Promise<void> {
+    this.#started = true
     const products = this.products.filter(({ id }) => kept.includes(id)).map(({ id }) => id)
-    for (const product of products) {
-      this.#kept.add(product)
-      this.#sites.set(product, { product, access: "checking", load: "loading" })
-    }
-    this.#active = products[0]
-    this.#announce()
-    await Promise.all(products.map(product => this.#admit(product, () => this.#openView(product), () => this.#end(product))))
+    for (const product of products) this.#kept.add(product)
+    this.#active = products[0] ?? this.#active
+    this.#beginActive()
+    await Promise.all(products.map(product => this.#begin(product)))
   }
 
-  /** Shows the product's own sign-in, or its first page when the member is already signed in. */
-  async signIn(product: string): Promise<Result<Site>> {
-    if (!this.products.some(({ id }) => id === product)) return refuse("unsupported", "That product isn't registered.", "instructions")
-    // The session of a refused account would open the site again in place of its sign-in form.
-    await this.#forgetting.get(product)
-    const site = this.#sites.get(product)
-    if (!site || site.access === "ended" || site.access === "denied") {
-      this.#sites.set(product, { product, access: "signIn", load: "loading" })
-      this.#openView(product)
-    }
-    return this.#select(product)
-  }
-
+  /** Selects a product's tab. One that nobody looked at yet opens now. */
   open(product: string): Result<Site> {
     const site = this.#sites.get(product)
-    if (!site || site.access === "denied") return notOpen()
+    if (!site) return unknownProduct()
     // The account may have lost its access since the page was loaded.
     if (site.access === "member") void this.#recheck(product, "content")
+    else if (!this.#viewed.has(product)) void this.#begin(product)
     if (this.#unsaved !== undefined) void this.#save()
     return this.#select(product)
   }
 
   reload(product: string): Result<Site> {
     const site = this.#sites.get(product)
-    if (!site || site.access === "ended" || site.access === "denied") return notOpen()
-    if (site.access !== "checking") {
-      this.#deps.views.reload(product)
-    } else if (this.#kept.has(product)) {
-      this.#change(product, { load: "loading" })
-      void this.#admit(product, () => this.#openView(product), () => this.#end(product))
-    } else {
-      // Nobody is confirmed yet, so the product decides again whether it opens its sign-in.
-      this.#startCheck(product)
-      this.#change(product, { load: "loading" })
-      this.#openView(product)
-    }
+    if (!site) return unknownProduct()
+    if (this.#viewed.has(product)) this.#deps.views.reload(product)
+    else void this.#begin(product)
     return { ok: true, value: site }
   }
 
   /** The way out of a page that keeps failing. */
   home(product: string): Result<Site> {
     const site = this.#sites.get(product)
-    // An unconfirmed product starts with its first page anyway.
-    if (!site || site.access === "ended" || site.access === "denied" || site.access === "checking") return this.reload(product)
-    this.#deps.views.home(product)
+    if (!site || !this.#viewed.has(product)) return this.reload(product)
+    this.#deps.views.begin(product, site.access === "member" ? "home" : "landing")
     return { ok: true, value: site }
   }
 
   /** Opens a page in the product's own tab, selects it and waits for the page. Only a product that the member uses has one. */
   async visit(product: string, address: string, by: Actor, signal: AbortSignal): Promise<Result<Site>> {
-    if (!this.admits(product)) return notOpen()
+    if (!this.admits(product)) return refuse("invalid", "Sign in to that product first.", "signIn")
     this.#stayed.delete(product)
     // Whoever waits for the new page must not take the old one for it.
     this.#change(product, { load: "loading" })
@@ -222,12 +209,13 @@ export class RealmAccess {
 
   /** The member read that a change was stopped. */
   dismissHeld(product: string): void {
-    if (this.#sites.has(product)) this.#hold(product, false)
+    this.#hold(product, false)
   }
 
   place(bounds: Bounds | undefined): void {
     this.#placed = bounds !== undefined
     this.#deps.views.place(bounds)
+    this.#beginActive()
     this.#wake()
   }
 
@@ -259,18 +247,39 @@ export class RealmAccess {
 
   #select(product: string): Result<Site> {
     const site = this.#sites.get(product)
-    if (!site) return notOpen()
+    if (!site) return unknownProduct()
     this.#active = product
     this.#announce()
     return { ok: true, value: site }
   }
 
-  #openView(product: string): void {
-    this.#deps.views.open(product, change => this.#follow(product, change), held => this.#hold(product, held))
+  /** The member sees the tab that is active from the start without choosing it. */
+  #beginActive(): void {
+    if (!this.#placed || !this.#started || this.#viewed.has(this.#active)) return
+    if (this.#sites.get(this.#active)?.access === "signedOut") void this.#begin(this.#active)
+  }
+
+  /** Opens the site with the member's own first page, or with its landing page while nobody is signed in there. */
+  async #begin(product: string): Promise<void> {
+    if (this.#forgetting.has(product)) return
+    this.#change(product, { access: "checking", load: "loading" })
+    await this.#admit(product, {
+      admitted: () => this.#openView(product, "home"),
+      signedOut: () => this.#end(product),
+      // An account that never counted here reads the product's own explanation.
+      refused: () => this.#kept.has(product) ? this.#deny(product) : this.#openView(product, "home"),
+    })
+  }
+
+  #openView(product: string, start: Start): void {
+    this.#viewed.add(product)
+    this.#deps.views.open(product, start, change => this.#follow(product, change), held => this.#hold(product, held))
   }
 
   /** Goes on only after the product itself answered that it admits the member. */
-  async #admit(product: string, proceed: () => void, signedOut: () => void, status?: number): Promise<void> {
+  async #admit(
+    product: string, { admitted, signedOut, refused }: Readonly<Record<"admitted" | "signedOut" | "refused", () => void>>, status?: number,
+  ): Promise<void> {
     const standing = await this.#ask(product)
     switch (standing) {
       case undefined:
@@ -279,25 +288,36 @@ export class RealmAccess {
         this.#fail(product, status)
         return
       case "signedIn":
-        proceed()
+        admitted()
         return
       case "signedOut":
         signedOut()
         return
       case "refused":
-        this.#deny(product)
+        refused()
     }
   }
 
   /** Asks again about a page that the member may see. A lost connection takes nothing away. */
   async #recheck(product: string, shown: "content" | "public"): Promise<void> {
     const standing = await this.#ask(product)
-    // Anyone may read a public page, also with an account that has no organisation yet.
-    if (standing === "refused" && this.#sites.get(product)?.access !== "signIn") this.#deny(product)
-    if (standing !== "signedOut") return
-    // After signing out on the site the member may stay on a page that anyone can read.
-    if (shown === "public") this.#change(product, { access: "signIn" })
-    else this.#end(product)
+    const isMember = this.admits(product)
+    switch (standing) {
+      case "refused":
+        // Anyone may read a public page, also with an account that has no organisation yet.
+        if (isMember) this.#deny(product)
+        return
+      case "signedIn":
+        if (!isMember) this.#welcome(product)
+        return
+      case "signedOut":
+        // After signing out on the site the member may stay on a page that anyone can read.
+        if (shown === "content") this.#end(product)
+        else if (isMember) this.#leave(product)
+        return
+      case undefined:
+      case "unknown":
+    }
   }
 
   /** Nothing comes back when a later check, or the end of the view, made the answer worthless. */
@@ -343,7 +363,7 @@ export class RealmAccess {
     this.#startCheck(product)
     const restoring = access === "checking" && this.#kept.has(product)
     // Pages other than the content may be seen while nobody is confirmed.
-    const open = access === "checking" ? "signIn" : access
+    const open = access === "checking" ? "signedOut" : access
     switch (landing) {
       case "content":
         if (access === "member") {
@@ -353,11 +373,15 @@ export class RealmAccess {
         }
         // The site may still open for an account that was removed, so its page waits for the product's answer.
         this.#change(product, { access: "checking" })
-        void this.#admit(product, () => this.#welcome(product), () => {
-          if (restoring) this.#end(product)
-          // The product answered a stranger with an error in place of its sign-in. No session ended.
-          else if (status !== undefined) this.#fail(product, status)
-          else this.#change(product, { access: "signIn" })
+        void this.#admit(product, {
+          admitted: () => this.#welcome(product),
+          signedOut: () => {
+            if (restoring) this.#end(product)
+            // The product answered a stranger with an error in place of its sign-in. No session ended.
+            else if (status !== undefined) this.#fail(product, status)
+            else this.#change(product, { access: "signedOut" })
+          },
+          refused: () => this.#deny(product),
         }, status)
         return
       case "public":
@@ -369,8 +393,7 @@ export class RealmAccess {
           this.#end(product)
           return
         }
-        this.#deps.listener.left(product)
-        this.#change(product, { access: "signIn" })
+        this.#leave(product)
         return
       case "noAccess":
         // A kept sign-in that can't even open the first page lost its access.
@@ -399,28 +422,46 @@ export class RealmAccess {
     this.#change(product, { load: "failed", ...(status !== undefined && { status }) })
   }
 
-  /** The kept sign-in no longer works. The tab stays and offers a new one. */
+  /** Nobody is signed in there any more. The page on screen stays. */
+  #leave(product: string): void {
+    this.#deps.listener.left(product)
+    this.#release(product)
+    this.#change(product, { access: "signedOut" })
+  }
+
+  /** Nobody is signed in, and what the site showed may be the member's. Its landing page takes the place of that. */
   #end(product: string): void {
     this.#closeView(product)
-    this.#deps.listener.left(product)
-    this.#change(product, { access: "ended", load: "ready" })
+    this.#change(product, { load: "loading" })
+    this.#leave(product)
+    this.#openView(product, "landing")
   }
 
   /** Takes the product's content away at once, with everything the site kept for the account. */
   #deny(product: string): void {
     this.#startCheck(product)
+    this.#viewed.delete(product)
     this.#deps.listener.left(product)
-    this.#forgetting.set(product, this.#deps.views.forget(product).catch((error: unknown) => {
+    this.#release(product)
+    this.#forgetting.add(product)
+    this.#change(product, { access: "denied", load: "loading" })
+    void this.#deps.views.forget(product).catch((error: unknown) => {
       this.#deps.listener.failed(product, "forgetting", error)
-    }))
-    if (this.#kept.delete(product)) void this.#save()
-    if (this.#active === product) this.#active = undefined
-    this.#change(product, { access: "denied", load: "ready" })
+    }).then(() => {
+      this.#forgetting.delete(product)
+      this.#openView(product, "landing")
+    })
   }
 
   #closeView(product: string): void {
     this.#startCheck(product)
+    this.#viewed.delete(product)
     this.#deps.views.close(product)
+  }
+
+  /** The next start asks this product nothing. */
+  #release(product: string): void {
+    if (this.#kept.delete(product)) void this.#save()
   }
 
   async #save(): Promise<void> {
@@ -441,16 +482,15 @@ export class RealmAccess {
   }
 
   #announce(): void {
-    const active = this.#active === undefined ? undefined : this.#sites.get(this.#active)
-    const visible = active?.access === "member" || active?.access === "signIn"
-    this.#deps.views.show(visible ? active.product : undefined)
+    const isKnown = this.#sites.get(this.#active)?.access !== "checking"
+    this.#deps.views.show(isKnown ? this.#active : undefined)
     this.#deps.listener.publish(this.state)
     this.#wake()
   }
 }
 
-function notOpen(): Result<Site> {
-  return refuse("invalid", "Sign in to that product first.", "signIn")
+function unknownProduct(): Result<Site> {
+  return refuse("unsupported", "That product isn't registered.", "instructions")
 }
 
 function refuse(code: Failure["code"], reason: string, recovery: Failure["recovery"]): Result<Site> {

@@ -157,7 +157,7 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
     await expect(row(window, tool)).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
   }
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
   await window.screenshot({ path: shot("deferred") })
   await app.close()
   await rm(join(home, ".cache"), { recursive: true, force: true })

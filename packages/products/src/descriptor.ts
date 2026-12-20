@@ -10,6 +10,8 @@ export interface ProductDescriptor {
   readonly origin: string
   /** Page that sends a signed-out member to the product's own sign-in and returns afterwards. */
   readonly home: string
+  /** Public page for everybody, where a member signs in. */
+  readonly landing: string
   readonly identity: { readonly origin: string, readonly path: string }
   /** Tells who is signed in. The answer holds an access token, so it never leaves the host. */
   readonly session: string

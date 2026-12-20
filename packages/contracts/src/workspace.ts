@@ -48,10 +48,10 @@ export const linkSchema = z.url({ protocol: /^https?$/ })
 export const siteSchema = z.strictObject({
   product: productIdSchema,
   /**
-   * What the member may see: nothing while a sign-in is checked, the product's own sign-in, the product
-   * itself, or nothing again because the kept sign-in ended or the product refused the account.
+   * Who the product sees: nobody knows while it is asked, nobody, or the member. Denied is nobody too, because the
+   * product refused the account that was there. Until somebody is known, the site shows only what anyone may read.
    */
-  access: z.enum(["checking", "signIn", "member", "ended", "denied"]),
+  access: z.enum(["checking", "signedOut", "member", "denied"]),
   load: z.enum(["loading", "ready", "failed"]),
   /** The HTTP error the product answered with in place of its page. A failed load without one lost its connection. */
   status: z.int().min(400).max(599).optional(),
@@ -90,9 +90,10 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("window"), fullscreen: z.boolean() }),
   z.strictObject({
     type: z.literal("sites"),
-    open: z.array(siteSchema),
-    active: productIdSchema.optional(),
-    /** Why the open products aren't saved for the next start. */
+    /** One for every product, signed in or not. */
+    tabs: z.array(siteSchema),
+    active: productIdSchema,
+    /** Why the sign-ins aren't saved for the next start. */
     unsaved: z.string().min(1).optional(),
   }),
   z.strictObject({
@@ -134,7 +135,6 @@ export const CHANNEL = {
   fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
   helper: "workbench:helper",
-  signIn: "workbench:sign-in",
   open: "workbench:open",
   reload: "workbench:reload",
   home: "workbench:home",
@@ -170,7 +170,7 @@ export interface WorkbenchBridge {
   fullscreen(on: boolean): Promise<void>
   instructions(tool: Tool): Promise<void>
   helper(action: DeviceAction): Promise<Result<Device>>
-  signIn(product: string): Promise<Result<Site>>
+  /** Selects the tab of a product. Without a sign-in it shows the site's public landing page. */
   open(product: string): Promise<Result<Site>>
   reload(product: string): Promise<Result<Site>>
   /** Leaves the page for the product's first one. */

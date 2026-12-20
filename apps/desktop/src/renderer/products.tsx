@@ -1,6 +1,6 @@
 import type { Product, Site } from "@workbench/contracts"
-import { Plus, RotateCw } from "lucide-react"
-import { useEffect, useState, type RefObject } from "react"
+import { RotateCw } from "lucide-react"
+import { useEffect, type RefObject } from "react"
 
 import mentat from "./marks/mentat.svg"
 
@@ -16,78 +16,36 @@ interface WebsiteProps {
   readonly sites: readonly Site[]
   readonly active: string | undefined
   readonly unsaved: string | undefined
-  /** The receipt whose record is being opened. */
-  readonly opening: string | undefined
   readonly pane: RefObject<HTMLDivElement | null>
   readonly offer: ConnectOffer | undefined
 }
 
-export function Website({ products, sites, active, unsaved, opening, pane, offer }: WebsiteProps) {
-  const [choosing, setChoosing] = useState(false)
-  const [opened, setOpened] = useState(opening)
-  if (opening !== opened) {
-    setOpened(opening)
-    // The record would open behind the offer to sign in.
-    if (opening !== undefined) setChoosing(false)
-  }
+export function Website({ products, sites, active, unsaved, pane, offer }: WebsiteProps) {
   const site = sites.find(({ product }) => product === active)
-  // A product that refused the account leaves nothing behind but the offer to sign in again.
-  const open = products.filter(({ id }) => sites.some(({ product, access }) => product === id && access !== "denied"))
-  const closed = products.filter(product => !open.includes(product))
-  const denied = sites.filter(({ access }) => access === "denied").map(({ product }) => product)
-  const showChoice = choosing || !site
-  const select = (product: string) => {
-    setChoosing(false)
-    void window.workbench.open(product)
-  }
-  const signIn = (product: string) => {
-    setChoosing(false)
-    void window.workbench.signIn(product)
-  }
-
+  const isMember = (id: string) => sites.some(({ product, access }) => product === id && access === "member")
   return <section className="right" aria-label="Website">
     <div className="tools">
       <div className="tabs" role="group" aria-label="Products">
-        {open.map(({ id, label }) =>
-          <button key={id} type="button" title={label} aria-label={label} aria-pressed={!showChoice && id === active} onClick={() => select(id)}>
+        {products.map(({ id, label }) =>
+          <button
+            key={id}
+            type="button"
+            className={isMember(id) ? undefined : "out"}
+            title={isMember(id) ? label : `Not signed in to ${label}`}
+            aria-label={label}
+            aria-pressed={id === active}
+            onClick={() => void window.workbench.open(id)}
+          >
             <Mark product={id} /><span>{label}</span>
           </button>)}
-        {open.length > 0 && closed.length > 0 &&
-          <button type="button" className="add" title="Sign in to another product" aria-label="Sign in to another product" aria-pressed={showChoice} onClick={() => setChoosing(true)}>
-            <Plus />
-          </button>}
       </div>
       <div className="grow" />
-      {!showChoice && site.access !== "ended" &&
-        <button type="button" title="Reload website" aria-label="Reload website" onClick={() => void window.workbench.reload(site.product)}>
-          <RotateCw />
-        </button>}
+      {site && <button type="button" title="Reload website" aria-label="Reload website" onClick={() => void window.workbench.reload(site.product)}>
+        <RotateCw />
+      </button>}
     </div>
-    {showChoice
-      ? <SignInChoice first={open.length === 0} products={closed} denied={denied} signIn={signIn} />
-      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} pane={pane} offer={offer} />}
+    {site && <SitePane site={site} label={products.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} pane={pane} offer={offer} />}
   </section>
-}
-
-interface SignInChoiceProps {
-  /** No product has a tab yet. */
-  readonly first: boolean
-  readonly products: readonly Product[]
-  readonly denied: readonly string[]
-  readonly signIn: (product: string) => void
-}
-
-function SignInChoice({ first, products, denied, signIn }: SignInChoiceProps) {
-  return <div className="choice">
-    <h1>{first ? "Sign in to a product to get started." : "Sign in to another product"}</h1>
-    <p>Each product keeps its own account. Agents don’t get access from this sign-in.</p>
-    <div className="choices">
-      {products.map(({ id, label }) => <div key={id}>
-        {denied.includes(id) && <p role="status">Access denied. Your account no longer has access to {label}.</p>}
-        <button type="button" className="outlined" onClick={() => signIn(id)}><Mark product={id} />Sign in to {label}</button>
-      </div>)}
-    </div>
-  </div>
 }
 
 interface SitePaneProps {
@@ -99,20 +57,12 @@ interface SitePaneProps {
 }
 
 function SitePane({ site, label, unsaved, pane, offer }: SitePaneProps) {
-  if (site.access === "ended") {
-    return <div className="choice">
-      <h1>Your {label} session ended.</h1>
-      <p>Sign in again to continue. Other products keep their own sessions.</p>
-      <div className="choices">
-        <button type="button" className="outlined" onClick={() => void window.workbench.signIn(site.product)}><Mark product={site.product} />Sign in to {label}</button>
-      </div>
-    </div>
-  }
   // A page that is there already still waits for the product's word about the member.
   const loading = site.load === "loading" || (site.load === "ready" && site.access === "checking")
   return <div className="site">
     <div className="notices">
       {unsaved !== undefined && <div className="notice"><p role="alert">{unsaved}</p></div>}
+      {site.access === "denied" && <div className="notice"><p role="status">Access denied. Your account no longer has access to {label}.</p></div>}
       {site.refused && <div className="notice">
         <p role="status">{refusalText(site.refused, label)}</p>
         {site.refused.signingIn && site.refused.name !== undefined &&

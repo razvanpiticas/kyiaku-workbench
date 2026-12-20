@@ -17,7 +17,7 @@ async function openVideos(products: Products, app: ElectronApplication, window: 
   products.benevox.page = CONTROLS
   await products.serve(app, "benevox")
   await window.getByRole("button", { name: session ? "Continue" : "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Benevox" }).click()
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   const site = siteOf(app, products.benevox)
   if (!site) throw new Error("Benevox has no view")
@@ -132,8 +132,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   await expect(site.locator("#out")).toHaveText("matches launch")
   products.fuseki.member = "member"
   await products.serve(app, "fuseki")
-  await window.getByRole("button", { name: "Sign in to another product" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("2 products connected")
   await window.getByRole("button", { name: "Benevox", exact: true }).click()
   await window.getByRole("button", { name: "Reload website" }).click()

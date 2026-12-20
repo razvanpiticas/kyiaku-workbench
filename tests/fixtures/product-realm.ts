@@ -209,7 +209,7 @@ export class ProductRealm {
         return html(`<script>fetch("/api/auth/signin/keycloak", { method: "POST" }).then(() => location.replace("${identity.origin}${identity.path}auth"))</script>`)
       case "/api/auth/signin/keycloak": return json({ url: `${identity.origin}${identity.path}auth` })
       case "/onboarding": return html("<h1>Create your organisation</h1>")
-      case "/": return html("<h1>Public page</h1>")
+      case "/": return html("<h1>Public page</h1><a id=\"signIn\" href=\"/dashboard\">Sign in</a>")
       case "/dashboard/export": return { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=export.csv" }, body: "a,b" }
       default:
         if (this.member === "signedOut") return redirect(`${origin}/login`)

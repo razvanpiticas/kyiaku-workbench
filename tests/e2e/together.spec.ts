@@ -79,7 +79,7 @@ test("#19 #25 #37 an update, a stopped change, the list of changes and the agent
   await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title: TITLE })
   await expectLine(app, window, site, TITLE, "main")
   await tell(app, { status: "ready", version: "0.2.0" })
-  await send(app, { type: "sites", open: [{ product: "mentat", access: "member", load: "ready", held: true }], active: "mentat" })
+  await send(app, { type: "sites", tabs: [{ product: "mentat", access: "member", load: "ready", held: true }], active: "mentat" })
   const stopped = window.locator(".right .notice")
   await expect(stopped).toContainText("Workbench stopped a change on this page")
   await answerRestart(app, [

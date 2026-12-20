@@ -13,7 +13,7 @@ interface PreferencesListener {
 
 const NOT_SAVED = "Your choice couldn't be saved. Check the free disk space and that Workbench may change its settings, then try again."
 
-const NOT_KEPT = "Your open products couldn't be saved, so they may be missing after a restart. Check the free disk space and that Workbench may change its settings, then choose the product's tab again."
+const NOT_KEPT = "Workbench couldn't save where you are signed in, so a tab may stay gray after a restart until you choose it. Check the free disk space and that Workbench may change its settings, then choose the tab again."
 
 /** The member's choices on this computer. */
 export class Preferences {

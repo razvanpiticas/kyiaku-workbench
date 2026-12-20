@@ -5,7 +5,7 @@
 *{box-sizing:border-box}
 :root{
   --base:#141415;--title:#171716;--bar:#1f1f1e;--selected:#353331;--site:#151515;
-  --text:#fff3dd;--dim:#e5d7c3;--quiet:#c8bdad;--rule:#393836;--split:#484642;
+  --text:#fff3dd;--dim:#e5d7c3;--quiet:#c8bdad;--faint:#968f86;--rule:#393836;--split:#484642;
   --panel:#1b1b1a;--strong:#807567;--line:#fa5d41;--action:#ca3923;--action-hover:#d33c25;--action-border:#ed563c;--hover:#fff1ce0e;
   --popup:#232322;--text-scale:1;
   --success:#a3dc69;--accent:#ff795c;--focus:#ff957d;--ink:#fffcf6;--grain:.057;--lift:#fff4db0b;
@@ -93,7 +93,7 @@ nav [aria-current] svg{color:var(--accent)}
 .popup button svg{width:16px}
 .popup p{margin:7px 10px;font-weight:400;color:var(--dim);max-width:23ch}
 .console{container:console/size;display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
-.console h1,.choice h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
+.console h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
 /* At least four rows, also after both are rounded to whole pixels. Without room for everything the list of changes gives
    way first, and then the terminal down to one row. */
@@ -143,16 +143,14 @@ nav [aria-current] svg{color:var(--accent)}
 .tabs button{position:relative;height:100%;border-radius:0;padding:0 clamp(19px,1.8vw,32px);gap:11px;font-size:1.045em}
 .tabs button[aria-pressed=true]{color:var(--text);background:var(--site);font-weight:600;box-shadow:inset 0 2px var(--line);border-inline:1px solid var(--rule);height:calc(100% + 1px)}
 .tabs button[aria-pressed=true]:first-child{border-left:0}
-.tabs img,.tabs svg,.choice img,.choice svg{width:1.18em;height:1.18em}
-.tabs .add{padding:0 16px}
+.tabs img,.tabs svg{width:1.18em;height:1.18em}
 .fuseki{color:var(--fuseki)}
 .benevox{color:var(--benevox)}
-.choice{padding:clamp(28px,6vh,72px) var(--edge);overflow:auto}
-.choice h1,.slot h1{letter-spacing:-.01em}
-.choice p{margin:.5em 0 1.6em;color:var(--dim);max-width:56ch}
-.choice .choices{display:flex;flex-direction:column;gap:10px;width:min(100%,280px)}
-.choice button{width:100%;min-height:2.7em;justify-content:flex-start;padding:0 16px;gap:12px}
-.choice .choices p{margin:.6em 0;color:var(--text)}
+/* Nobody is signed in there. */
+.tabs button.out{color:var(--faint)}
+.tabs button.out:hover{color:var(--dim)}
+.out .fuseki,.out .benevox{color:inherit}
+.out img{filter:grayscale(1)}
 .site{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
 .notice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding:9px var(--edge);background:var(--panel);border-bottom:1px solid var(--rule);color:var(--dim)}
 .slot{padding:clamp(28px,6vh,72px) var(--edge);color:var(--dim);min-height:0}
@@ -199,5 +197,4 @@ nav [aria-current] svg{color:var(--accent)}
   .update{order:1;flex:0 0 calc(100% + var(--window-end));margin:0 calc(var(--window-end)*-1) 0 0}
   .update:not(:empty){height:40px}
   .update span{flex:1}
-  .choice button{white-space:normal;text-align:left;gap:8px;padding:6px 10px}
 }

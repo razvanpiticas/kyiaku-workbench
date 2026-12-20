@@ -5,7 +5,7 @@ import { chromium, type ElectronApplication } from "@playwright/test"
 
 import { expect, recordBrowser, row, slotOf, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, refuseWrites, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, SCREENS, siteOf } from "./steps.ts"
+import { connectAgentTo, openSignIn, picture, SCREENS, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -59,10 +59,12 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
   await test.step("#12 each product takes its own email and password inside the app", async () => {
     await window.getByRole("button", { name: "Set up later" }).click()
     for (const [index, product] of LIVE_PRODUCTS.entries()) {
-      if (index > 0) await window.getByRole("button", { name: "Sign in to another product" }).click()
-      await window.getByRole("button", { name: `Sign in to ${product.label}` }).click()
-      const site = await siteOf(app, product)
-      await site.locator("#username").waitFor()
+      await tab(product.label).click()
+      await expect(tab(product.label)).toHaveClass("out")
+      const landing = await siteOf(app, product)
+      await landing.waitForTimeout(3000)
+      await picture(browser, app, window, landing, `12-landing-${product.id}`)
+      const site = await openSignIn(app, window, product)
       await picture(browser, app, window, site, `12-sign-in-${product.id}`)
       if (product === MENTAT) {
         await site.evaluate(() => document.querySelector<HTMLElement>("a[href*='/broker/google/']")?.click())
@@ -78,9 +80,12 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
       }
       await signInWith(product, site)
       await connected(index + 1)
-      await expect.poll(() => new URL(site.url()).pathname).toMatch(/^\/dashboard/)
+      await expect(tab(product.label)).not.toHaveClass("out")
+      // Fuseki and Benevox come back to the landing page, where the member goes on.
       await site.waitForTimeout(3000)
       await look(product, `12-signed-in-${product.id}`)
+      if (site.url() === product.landing) await site.evaluate(home => { location.href = home }, product.home)
+      await expect.poll(() => new URL(site.url()).pathname).toMatch(/^\/dashboard/)
     }
   })
 
@@ -254,18 +259,12 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     for (const product of WITH_AGENTS) await expect(row(window, product.id)).toContainText(/Ready.*Test/, { timeout: 30_000 })
   })
 
-  await test.step("#14 an ended session offers Sign in while the others stay", async () => {
+  await test.step("#14 an ended session leads to the landing page while the others stay", async () => {
     // Signing out of the live site would end the account's other sessions too, so only this copy of the session goes.
     await app.evaluate(({ session }, id) => session.fromPartition(`persist:${id}`).clearStorageData({ storages: ["cookies"] }), FUSEKI.id)
     await restart()
     await connected(2)
-    await tab("Fuseki").click()
-    await expect(window.getByRole("heading", { name: "Your Fuseki session ended." })).toBeVisible()
-    await picture(browser, app, window, undefined, "14-session-ended")
-    await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
-    const site = await siteOf(app, FUSEKI)
-    await site.locator("#username").waitFor()
-    await signInWith(FUSEKI, site)
+    await signInWith(FUSEKI, await openSignIn(app, window, FUSEKI))
     await connected(3)
   })
 
@@ -274,15 +273,15 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await tab("Mentat").click()
     await expect(window.getByText("Access denied. Your account no longer has access to Mentat.")).toBeVisible({ timeout: 30_000 })
     await connected(2)
-    expect((await views(app)).filter(({ url }) => url.startsWith(MENTAT.origin))).toEqual([])
-    await picture(browser, app, window, undefined, "14-access-denied")
-    await window.getByRole("button", { name: "Sign in to Mentat" }).click()
-    const site = await siteOf(app, MENTAT)
-    await site.locator("#username").waitFor()
+    await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url, { timeout: 30_000 }).toBe(MENTAT.landing)
+    await picture(browser, app, window, await siteOf(app, MENTAT), "14-access-denied")
+    const site = await openSignIn(app, window, MENTAT)
     await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toContain(MENTAT.identity.path)
     await picture(browser, app, window, site, "14-sign-in-after-denied")
     // The site admits this account, and Workbench still waits for the membership's answer.
     await signInWith(MENTAT, site)
+    await expect.poll(() => site.url(), { timeout: 45_000 }).toContain(MENTAT.origin)
+    if (site.url() === MENTAT.landing) await site.evaluate(home => { location.href = home }, MENTAT.home)
     await expect(window.getByText("Access denied. Your account no longer has access to Mentat.")).toBeVisible({ timeout: 45_000 })
     await connected(2)
     membership.close()

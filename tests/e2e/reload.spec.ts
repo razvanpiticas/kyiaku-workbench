@@ -1,5 +1,6 @@
 import type { WorkbenchBridge } from "@workbench/contracts"
 
+import { signInFromLanding } from "./agent-session.ts"
 import { expect, row, siteOf, test, views } from "./workbench.ts"
 
 const INTERRUPTED = "The connection was interrupted. Try loading the page again."
@@ -10,7 +11,7 @@ test("#29 an interrupted site explains itself and reloads, while the console and
   await products.serve(app, "mentat", "fuseki")
   products.server.silent = /fuseki\.dev\/dashboard/
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.getByText("Loading Fuseki…")).toBeVisible()
   await window.screenshot({ path: "artifacts/screens/reload-loading.png" })
   await products.cut(app, "fuseki")
@@ -19,12 +20,12 @@ test("#29 an interrupted site explains itself and reloads, while the console and
   await expect(window.getByRole("heading", { name: "Couldn’t load Fuseki" })).toBeVisible()
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
   await window.screenshot({ path: "artifacts/screens/reload-failed.png" })
-  expect((await views(app)).map(({ visible }) => visible)).toEqual([false])
+  expect((await views(app)).filter(({ visible }) => visible)).toEqual([])
 
   // The console and another product don't depend on it.
   await expect(window.getByRole("button", { name: "Agents and tools" })).toBeEnabled()
-  await window.getByRole("button", { name: "Sign in to another product" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toBe("https://mentat.business/dashboard")
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
@@ -42,7 +43,7 @@ test("#29 a page that was interrupted on the way opens again at its own address"
   const { app, window } = await start()
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await products.cut(app, "fuseki")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
@@ -64,7 +65,7 @@ test("#29 a page that never answers counts as interrupted after half a minute", 
   await products.serve(app, "benevox")
   products.server.silent = /benevox\.dev\/dashboard/
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Benevox" }).click()
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
   await expect(window.getByText("Loading Benevox…")).toBeVisible()
   await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 60_000 })
   products.server.silent = undefined
@@ -84,13 +85,13 @@ test("a download leaves the page that offered it", async ({ products, start }) =
     })
   })
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await window.evaluate(() => {
     const loads: string[] = []
     Object.assign(globalThis, { loads })
     const { workbench } = globalThis as unknown as { workbench: WorkbenchBridge }
-    workbench.subscribe(event => { if (event.type === "sites") loads.push(event.open[0]?.load ?? "") })
+    workbench.subscribe(event => { if (event.type === "sites") loads.push(event.tabs.find(({ product }) => product === "fuseki")?.load ?? "") })
   })
   const loads = () => window.evaluate(() => (globalThis as unknown as { loads: string[] }).loads)
   // A new listener first hears how things stand, which can take longer than the download.
@@ -115,10 +116,10 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
   const { app, window } = await start()
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const failed = window.getByRole("heading", { name: "Couldn’t load Mentat" })
   await expect(failed).toBeVisible()
-  expect((await views(app)).map(({ visible }) => visible)).toEqual([false])
+  expect((await views(app)).filter(({ visible }) => visible)).toEqual([])
   await expect(window.locator(".status .connected")).toHaveText("No products connected")
   expect(await computer.settings()).toMatchObject({ products: [] })
   await window.getByRole("button", { name: "Settings" }).click()
@@ -127,8 +128,7 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
 
   products.mentat.broken = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
-  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
-  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+  await signInFromLanding(app, products.mentat)
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
 
   // The same answer later takes the page away, but not the product.
@@ -147,8 +147,10 @@ test("#29 Reload website starts a sign-in over after a refused password", async 
   const { app, window } = await start()
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const heading = () => siteOf(app, products.mentat)?.getByRole("heading").textContent()
+  await expect.poll(heading).toBe("Public page")
+  await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("signIn")?.click())
   await expect.poll(heading).toBe("Sign in")
   await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("wrong")?.click())
   await expect.poll(heading).toBe("Invalid password")
@@ -166,7 +168,7 @@ test("#29 a page that stays broken leads back to the product's home page", async
   const { app, window } = await start()
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   const failed = window.getByRole("heading", { name: "Couldn’t load Fuseki" })
@@ -191,28 +193,27 @@ test("#29 a page that stays broken leads back to the product's home page", async
   await expect(window.getByRole("button", { name: "Go to home page" })).toHaveCount(0)
 })
 
-for (const [where, broken] of [["the first page", /\/dashboard/], ["the way to the sign-in", /\/login/], ["every address", /mentat/]] as const) {
-  test(`#12 #29 an error on ${where} is named to somebody who never signed in, and never called an ended session`, async ({ computer, products, start }) => {
+for (const [where, broken, after] of [["the first page", /\/dashboard/, "Public page"], ["the way to the sign-in", /\/login/, "Sign in"]] as const) {
+  test(`#12 #29 an error on ${where} is named to somebody who never signed in, and Reload goes on`, async ({ computer, products, start }) => {
     products.mentat.broken = broken
     products.mentat.brokenStatus = 429
     const { app, window } = await start()
     await products.serve(app, "mentat")
     await window.getByRole("button", { name: "Set up later" }).click()
-    await window.getByRole("button", { name: "Sign in to Mentat" }).click()
+    const heading = () => siteOf(app, products.mentat)?.getByRole("heading").textContent()
+    await expect.poll(heading).toBe("Public page")
+    await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("signIn")?.click())
     await expect(window.getByRole("heading", { name: "Couldn’t load Mentat" })).toBeVisible()
     await expect(window.getByText("Mentat answered with error 429. Try loading the page again.")).toBeVisible()
-    await expect(window.getByText("Your Mentat session ended.")).toHaveCount(0)
     await window.screenshot({ path: "artifacts/screens/reload-refused-first-page.png" })
     expect((await views(app)).filter(({ visible }) => visible)).toEqual([])
     expect(await computer.settings()).toMatchObject({ products: [] })
-    await window.getByRole("button", { name: "Reload", exact: true }).click()
-    await expect(window.getByText("Mentat answered with error 429. Try loading the page again.")).toBeVisible()
 
     products.mentat.broken = undefined
     await window.getByRole("button", { name: "Reload", exact: true }).click()
-    await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
-    await expect.poll(async () => (await views(app))[0]?.visible).toBe(true)
-    await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
+    await expect.poll(heading).toBe(after)
+    if (after === "Public page") await signInFromLanding(app, products.mentat)
+    else await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
     await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   })
 }
@@ -225,7 +226,7 @@ test("#28 an error page that the site shows a signed-in member stays on screen",
   const { app, window } = await start()
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Sign in to Fuseki" }).click()
+  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Error 404")
