@@ -14,6 +14,8 @@ export interface RecordPage {
   readonly webUrl: string
   /** What the member reads when the product doesn't have it. */
   readonly missing: string
+  /** False when the address leaves out something that the product needs to find the record, such as its project. */
+  readonly isFull: boolean
 }
 
 /** What the product itself says about a record. `webUrl` is the full address it was found under. */
@@ -128,6 +130,8 @@ export class RevealChange {
   #doubled: NodeJS.Timeout | undefined
   /** Ends the wait for the record on its page. */
   #noticed: (() => void) | undefined
+  /** What the page showed of the current record last. */
+  #sight: Sight = { matches: 0 }
 
   constructor(deps: RevealDependencies) {
     this.#deps = deps
@@ -234,6 +238,8 @@ export class RevealChange {
   }
 
   async #reveal(entry: Entry, by: Actor, signal: AbortSignal): Promise<Outcome> {
+    // The member sees it outlined already, and the page needs nothing new.
+    const isOutlined = this.#current !== undefined && keyOf(this.#current.record) === keyOf(entry.record) && this.#sight.matches === 1 && this.#sight.middle !== undefined
     this.#running.abort()
     const running = this.#running = new AbortController()
     this.#letGo()
@@ -241,7 +247,7 @@ export class RevealChange {
     this.#openings += 1
     entry.shelf.latest = { operationId: entry.receipt.operationId, opening: this.#openings }
     this.#set(entry, { reveal: REVEAL.opening })
-    const outcome = await this.#open(entry, by, AbortSignal.any([signal, running.signal])).catch((error: unknown): Outcome => {
+    const outcome = await this.#open(entry, by, isOutlined, AbortSignal.any([signal, running.signal])).catch((error: unknown): Outcome => {
       if (running.signal.aborted) return { note: REPLACED }
       if (isTimeout(signal)) return { reveal: REVEAL.failed, note: LATE }
       // The session ended, or the agent took its call back. The record stays one press away.
@@ -259,15 +265,18 @@ export class RevealChange {
     return shelf.found.get(keyOf(record)) ?? record.webUrl
   }
 
-  async #open(entry: Entry, by: Actor, limit: AbortSignal): Promise<Outcome> {
-    const { record } = entry
+  async #open(entry: Entry, by: Actor, isOutlined: boolean, limit: AbortSignal): Promise<Outcome> {
+    const { record, shelf } = entry
     const { realms, marks } = this.#deps
     const { product, label } = record
     if (!realms.admits(product)) return { reveal: REVEAL.failed, note: `Sign in to ${label} to see this record.` }
-    const standing = await this.#ask(entry, limit)
-    if (standing?.found === false && standing.denied) return goneOf(record, standing)
-    // The sites don't hear of a change from outside, so the page is loaded again even when it is on screen.
-    const visit = await realms.visit(product, this.#addressOf(entry), by, limit)
+    const asking = this.#ask(entry, limit)
+    // Only the product knows where a record is whose address leaves something out. Any other one opens while it is asked.
+    const first = record.isFull || shelf.found.has(keyOf(record)) ? undefined : await asking
+    if (first?.found === false && first.denied) return goneOf(record, first)
+    void asking.then(standing => { if (standing?.found === false) this.#gone(entry, standing) }, () => undefined)
+    // The sites don't hear of a change from outside, so a page that may be older than one loads again.
+    const visit = await realms.visit(product, this.#addressOf(entry), by, limit, isOutlined)
     if (!visit.ok) return { reveal: REVEAL.failed, note: visit.error.reason }
     const seen = await realms.seen(product, AbortSignal.any([limit, AbortSignal.timeout(APPEAR_MS)])).then(() => true, () => {
       limit.throwIfAborted()
@@ -275,20 +284,28 @@ export class RevealChange {
     })
     if (!seen && realms.interrupted?.id === product) return { reveal: REVEAL.failed, note: `${label} couldn’t load this page.` }
     if (!seen && !realms.admits(product)) return { reveal: REVEAL.failed, note: `Sign in to ${label} to see this record.` }
-    if (standing?.found === false) return goneOf(record, standing)
+    if (first?.found === false) return goneOf(record, first)
     marks.follow(record, sight => this.#sighted(entry, sight), () => this.#left(entry))
-    // Somebody may have opened another page while this one was on its way.
+    // Somebody may have opened another page while this one was on its way, or the product said that it has no such record.
     const gone = this.#settled(entry)
     if (gone) return gone
     // Another screen of Workbench covers the site. The record counts as shown as soon as the member looks at it.
     if (!seen) return { note: UNSEEN }
     await this.#notice(limit)
     // Nothing on the page stands for the record, so it matters again what the product couldn't say before.
-    const known = standing ?? (entry.receipt.reveal === REVEAL.opening ? await this.#ask(entry, limit) : undefined)
+    const said = this.#settled(entry) ? undefined : await asking
+    const known = said ?? (entry.receipt.reveal === REVEAL.opening ? await this.#ask(entry, limit) : undefined)
     const outcome = this.#settled(entry)
     if (outcome) return outcome
     if (!known) return { reveal: REVEAL.unmarked, note: `The page is open, but ${label} didn’t say whether it has this record.` }
     return known.found ? { reveal: REVEAL.unmarked, note: UNMARKED } : goneOf(record, known)
+  }
+
+  /** The product says that it has no such record, while its page is still awaited. A record that the member sees stays. */
+  #gone(entry: Entry, standing: Extract<RecordStanding, { found: false }>): void {
+    if (this.#current !== entry || entry.receipt.reveal !== REVEAL.opening) return
+    this.#set(entry, goneOf(entry.record, standing))
+    this.#noticed?.()
   }
 
   /** What the record's page brought. Nothing comes back while it is still awaited. */
@@ -309,7 +326,10 @@ export class RevealChange {
     if (standing?.found) found.set(keyOf(record), standing.webUrl)
     // A refusal says nothing about where the record is.
     else if (standing?.denied === false) found.delete(keyOf(record))
-    if (standing?.found && standing.title !== undefined && !entry.receipt.saved) entry.receipt = { ...entry.receipt, title: standing.title }
+    if (standing?.found && standing.title !== undefined && !entry.receipt.saved && standing.title !== entry.receipt.title) {
+      entry.receipt = { ...entry.receipt, title: standing.title }
+      this.#announce(entry.shelf)
+    }
     return standing
   }
 
@@ -337,8 +357,10 @@ export class RevealChange {
     })
   }
 
-  #sighted(entry: Entry, { matches, middle }: Sight): void {
+  #sighted(entry: Entry, sight: Sight): void {
     if (this.#current !== entry) return
+    this.#sight = sight
+    const { matches, middle } = sight
     clearTimeout(this.#doubled)
     const { product } = entry.record
     if (matches === 1 && middle !== undefined && this.#deps.realms.onScreen?.id === product) {
@@ -371,6 +393,7 @@ export class RevealChange {
   #letGo(): void {
     clearTimeout(this.#doubled)
     this.#current = undefined
+    this.#sight = { matches: 0 }
     this.#deps.marks.clear()
     this.#trace(undefined)
   }

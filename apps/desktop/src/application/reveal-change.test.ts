@@ -7,9 +7,9 @@ import { RevealChange, type RecordPage, type RecordStanding, type SavedChange, t
 
 const FUSEKI: Product = { id: "fuseki", label: "Fuseki" }
 const page = (entity: string): RecordPage =>
-  ({ product: "fuseki", label: "Fuseki", entity, webUrl: `https://fuseki.dev/${entity}`, missing: "This item is missing." })
-/** The same record under an address that names a project. */
-const within = (entity: string, project: string): RecordPage => ({ ...page(entity), webUrl: `https://fuseki.dev/${entity}?project=${project}` })
+  ({ product: "fuseki", label: "Fuseki", entity, webUrl: `https://fuseki.dev/${entity}`, missing: "This item is missing.", isFull: false })
+/** The same record under an address that names a project. Without one only the product knows where it is. */
+const within = (entity: string, project: string): RecordPage => ({ ...page(entity), webUrl: `https://fuseki.dev/${entity}?project=${project}`, isFull: true })
 const change = (entity: string): SavedChange =>
   ({ webUrl: page(entity).webUrl, title: "Same title", verb: "Updated", fields: ["title"], project: "Workbench" })
 const signal = new AbortController().signal
@@ -30,17 +30,17 @@ const realms = {
   get onScreen() { return onScreen },
   get interrupted() { return interrupted },
   admits: () => admitted,
-  visit: vi.fn((_product: string, _address: string, _by: string, _signal: AbortSignal): Promise<Result<Site>> => Promise.resolve({ ok: true, value: visited })),
+  visit: vi.fn((_product: string, _address: string, _by: string, _signal: AbortSignal, _keep?: boolean): Promise<Result<Site>> => Promise.resolve({ ok: true, value: visited })),
   seen: vi.fn((_product: string, limit: AbortSignal): Promise<void> => onScreen ? Promise.resolve() : new Promise((_resolve, reject) => {
     limit.addEventListener("abort", () => reject(limit.reason))
   })),
 }
 const records = {
-  find: (webUrl: string) => {
+  find: vi.fn((webUrl: string) => {
     const [, entity, project] = /^https:\/\/fuseki\.dev\/([\w-]+)(?:\?project=(\w+))?$/.exec(webUrl) ?? []
     if (entity === undefined) return undefined
     return project === undefined ? page(entity) : within(entity, project)
-  },
+  }),
   read: vi.fn(({ webUrl }: RecordPage): Promise<RecordStanding> => Promise.resolve({ found: true, title: "Title from Fuseki", webUrl })),
 }
 const marks = {
@@ -112,7 +112,7 @@ test("a saved change is listed, opened as the agent's page, outlined and traced"
   const id = agent.save(change("A-1"))
   expect(receipts).toEqual([{ runId: RUN, operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
   await agent.showSaved(id, signal)
-  expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "agent", expect.any(AbortSignal))
+  expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "agent", expect.any(AbortSignal), false)
   expect(receipts).toMatchObject([{ reveal: "shown", title: "Same title" }])
   expect(traces).toEqual([{ operationId: id, product: "fuseki", middle: 40.5 }])
 })
@@ -159,15 +159,32 @@ test("two matches are named only when they stay, and one that is left is shown a
 })
 
 test.each([
-  [{ found: false, denied: false }, "missing", "This item is missing.", 1],
-  [{ found: false, denied: true }, "denied", "Access denied", 0],
-] as const)("what the product says about a record decides what the member reads: %j", async (standing, reveal, note, visits) => {
-  records.read.mockResolvedValueOnce(standing)
+  [{ found: false, denied: false }, "missing", "This item is missing.", 1, true],
+  [{ found: false, denied: true }, "denied", "Access denied", 1, true],
+  [{ found: false, denied: false }, "missing", "This item is missing.", 1, false],
+  [{ found: false, denied: true }, "denied", "Access denied", 0, false],
+] as const)("what the product says about a record decides what the member reads: %j, an address that names everything: %s", async (standing, reveal, note, visits, isFull) => {
+  // A record that isn't there has no mark on its page.
+  sights.clear()
+  records.find.mockImplementationOnce(webUrl => ({ ...page(webUrl.slice(webUrl.lastIndexOf("/") + 1)), isFull }))
+  // The page of a record whose address names everything opens while the product is asked, and its answer comes later.
+  records.read.mockImplementationOnce(async () => {
+    await visiting(isFull ? 1 : 0)
+    return standing
+  })
   expect(await agent.showAddress("https://fuseki.dev/A-1", signal)).toMatchObject({ ok: false, error: { reason: note } })
   expect(receipts).toMatchObject([{ reveal, note }])
   expect(realms.visit).toHaveBeenCalledTimes(visits)
-  expect(marks.follow).not.toHaveBeenCalled()
+  if (!isFull) expect(marks.follow).not.toHaveBeenCalled()
   expect(traces).toEqual([])
+})
+
+test("a record that the member sees outlined keeps its page, unless something changed it meanwhile", async () => {
+  await agent.showAddress("https://fuseki.dev/A-1", signal)
+  await agent.showAddress("https://fuseki.dev/A-1", signal)
+  await agent.showAddress("https://fuseki.dev/A-2", signal)
+  expect(realms.visit.mock.calls.map(([, address, , , keep]) => [address, keep])).toEqual([["https://fuseki.dev/A-1", false], ["https://fuseki.dev/A-1", true], ["https://fuseki.dev/A-2", false]])
+  expect(receipts).toMatchObject([{ reveal: "shown" }, { reveal: "shown" }])
 })
 
 test("a page without the mark stays open and says that nothing is outlined", async () => {

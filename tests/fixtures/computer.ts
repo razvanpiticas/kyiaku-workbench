@@ -84,6 +84,9 @@ export interface ToolReply {
   readonly shell?: string
   /** The tools could no longer be reached. */
   readonly failed?: string
+  /** When the agent sent its call and when it had the answer, by the clock of this computer. */
+  readonly asked: number
+  readonly answered: number
 }
 
 const windows = process.platform === "win32"

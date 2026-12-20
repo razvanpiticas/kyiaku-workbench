@@ -18,7 +18,7 @@ export class ProductRecords implements Records {
     const record = this.#record(webUrl)
     if (!record) return undefined
     const { product: { id, label, focus }, entity } = record
-    return { product: id, label, entity, webUrl: record.webUrl, missing: focus.missing }
+    return { product: id, label, entity, webUrl: record.webUrl, missing: focus.missing, isFull: typeof record.service === "string" }
   }
 
   async read({ webUrl }: RecordPage, signal: AbortSignal): Promise<RecordStanding> {

@@ -153,8 +153,9 @@ for (const agent of AGENTS) {
       await expect(row).toBeVisible({ timeout: 30_000 })
       const id = await row.getAttribute("data-entity")
       expect(dataOf(await show(`https://benevox.dev/dashboard/studio/videos/${id}`))).toMatchObject({ product: "Benevox" })
+      // The page opens while the product is asked, so its title may come a moment after the outline.
+      await expect(last.locator("button")).not.toHaveText(id ?? "")
       const title = await last.locator("button").textContent() ?? ""
-      expect(title).not.toBe(id)
       await expectLine(app, window, benevox, title, `[data-entity="${id}"]`)
       await look(BENEVOX, benevox, "26-benevox-video")
       await benevox.evaluate(() => location.assign("/dashboard/studio/videos?view=table&channel=all"))

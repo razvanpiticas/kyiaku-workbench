@@ -1,3 +1,6 @@
+import type { ControlProblem, Named, Target } from "../../application/page-driver.ts"
+import type { Hit, PageFinder } from "./page-finder.ts"
+
 /** What one look at the page found. */
 export interface ScreenText {
   readonly text: string
@@ -19,15 +22,21 @@ export interface PagePosition {
   readonly scrollHeight: number
 }
 
-/** Where a control is, or why it can't be used. */
-export type Aim = { readonly x: number, readonly y: number } | "stale" | "hidden" | "disabled"
-export type Typed = "done" | "stale" | "hidden" | "disabled" | "unsupported"
+type Problem = ControlProblem
 
 export interface PageScript {
   read(reading: number, limits: ScreenLimits): ScreenText
   position(): PagePosition
-  aim(reading: number, index: number): Aim
-  type(reading: number, index: number, text: string): Typed
+  /** Where it is, once it lies in the window. */
+  aim(target: Target): { readonly x: number, readonly y: number } | Problem
+  type(target: Target, text: string): "done" | Problem
+  /** Brings it into view, and calls it in a way that finds it again later. */
+  locate(target: Target): Named | Problem
+  scroll(deltaY: number): void
+  /** True while the keyboard is in a field for a password, code or card. */
+  guarded(): boolean
+  /** Resolves once the page drew what it has. */
+  drawn(): Promise<void>
   /** Why no picture may be taken: a field for a password, code or card, or an embedded page that can't be looked into. */
   unfit(): "secret" | "unknown" | undefined
 }
@@ -36,39 +45,14 @@ export interface PageScript {
  * Runs in a world of its own inside the page: it sees the page's elements, but no script of the page sees it. It is sent
  * there as text, so it can use nothing from outside. Agents never choose what runs.
  */
-export function installPageScript(): void {
-  const ROLES = ["button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemradio", "menuitemcheckbox",
-    "option", "combobox", "textbox", "searchbox", "slider", "treeitem"]
-  const CONTROL = ["a[href]", "button", "input", "textarea", "select", "summary", "[contenteditable='']", "[contenteditable=true]",
-    ...ROLES.map(role => `[role=${role}]`)].join()
+export function installPageScript({ control: CONTROL, clean, isDrawn, isSecret, spot, nameOf, pick, callOf }: PageFinder): void {
   const TEXT_INPUTS = ["text", "search", "email", "url", "tel", "number"]
-  const SECRET = /\b(current-password|new-password|one-time-code|cc-[a-z-]+)\b/
+  /** Chromium takes their value only as a whole, in one exact form. */
+  const WHOLE_INPUTS = ["date", "time", "datetime-local", "month", "week", "range", "color"]
   const EMBEDDED = "iframe,frame,object,embed"
   const SILENT = ["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]
-  const MAX_NAME = 200
   let found: { reading: number, elements: Element[] } = { reading: 0, elements: [] }
 
-  const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim()
-
-  const isSecret = (element: Element) => element.matches("input,textarea") && (
-    element.getAttribute("type") === "password"
-    || SECRET.test(element.getAttribute("autocomplete") ?? "")
-    || getComputedStyle(element).getPropertyValue("-webkit-text-security") !== "none")
-
-  /** The middle of the part that lies in the window, if nothing covers it there. */
-  const spot = (element: Element, rects: DOMRectList): { x: number, y: number } | undefined => {
-    for (const rect of rects) {
-      const [left, top] = [Math.max(rect.left, 0), Math.max(rect.top, 0)]
-      const [right, bottom] = [Math.min(rect.right, innerWidth), Math.min(rect.bottom, innerHeight)]
-      if (right <= left || bottom <= top) continue
-      const point = { x: (left + right) / 2, y: (top + bottom) / 2 }
-      const hit = document.elementFromPoint(point.x, point.y)
-      if (hit && (element.contains(hit) || hit.contains(element))) return point
-    }
-    return undefined
-  }
-  const isDrawn = (element: Element) =>
-    element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })
   const seen = (element: Element) => isDrawn(element) ? spot(element, element.getClientRects()) : undefined
 
   /** True if any part may be in a picture. What covers it isn't asked, because it may leave a part free. */
@@ -93,18 +77,6 @@ export function installPageScript(): void {
     return undefined
   }
 
-  const nameOf = (element: Element) => {
-    const labelledBy = (element.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean)
-      .map(id => document.getElementById(id)?.textContent).join(" ")
-    const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement
-    const labels = field ? [...element.labels ?? []].map(label => label.textContent).join(" ") : ""
-    const own = !field && element instanceof HTMLElement ? element.innerText : ""
-    const names = [
-      element.getAttribute("aria-label"), labelledBy, labels, own, element.getAttribute("title"),
-      element.getAttribute("placeholder"), element.querySelector("img[alt]")?.getAttribute("alt"),
-    ]
-    return (names.map(clean).find(Boolean) ?? "").slice(0, MAX_NAME)
-  }
   const roleOf = (element: Element) => {
     const role = element.getAttribute("role")
     if (role) return role
@@ -119,7 +91,7 @@ export function installPageScript(): void {
   const stateOf = (element: Element) => {
     const has = (name: string) => element.getAttribute(name) === "true"
     const state: string[] = []
-    if (element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && TEXT_INPUTS.includes(element.type))) {
+    if (element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && [...TEXT_INPUTS, ...WHOLE_INPUTS].includes(element.type))) {
       state.push(`value=${JSON.stringify(element.value)}`)
     }
     if (element instanceof HTMLSelectElement) state.push(`value=${JSON.stringify(clean(element.selectedOptions[0]?.textContent))}`)
@@ -197,13 +169,10 @@ export function installPageScript(): void {
           complete = false
           return
         }
-        // A card that is a link may hold buttons of its own.
-        const holdsControls = node.querySelector(CONTROL) !== null
-        const name = holdsControls ? clean(node.getAttribute("aria-label")) : nameOf(node)
-        const parts = [`e${reading}-${elements.length}`, roleOf(node), JSON.stringify(name), ...stateOf(node)]
+        const parts = [`e${reading}-${elements.length}`, roleOf(node), JSON.stringify(nameOf(node)), ...stateOf(node)]
         elements.push(node)
         put(`[${parts.join(" ")}]`, node)
-        if (!holdsControls) return
+        if (node.querySelector(CONTROL) === null) return
       }
       for (const child of node.childNodes) visit(child)
     }
@@ -212,44 +181,69 @@ export function installPageScript(): void {
     return { text, complete }
   }
 
-  const take = (reading: number, index: number): Element | "stale" | "disabled" => {
-    const element = found.reading === reading ? found.elements[index] : undefined
-    if (!element?.isConnected || isSecret(element)) return "stale"
-    return isDisabled(element) ? "disabled" : element
+  const take = (target: Target): Hit | Problem => {
+    if ("by" in target) {
+      const hit = pick(target)
+      return typeof hit !== "string" && isSecret(hit.element) ? "secret" : hit
+    }
+    const element = found.reading === target.reading ? found.elements[target.index] : undefined
+    return !element?.isConnected || isSecret(element) ? "stale" : { element }
   }
-  const bringIntoView = (element: Element) => {
-    if (!seen(element)) element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
-    return seen(element)
+  const bringIntoView = ({ element, range }: Hit) => {
+    const where = () => isDrawn(element) ? spot(element, (range ?? element).getClientRects()) : undefined
+    const at = where()
+    if (at) return at
+    element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" })
+    return where()
+  }
+
+  /** What scrolls at the middle of the window, and can go on in this direction. */
+  const scrollerAt = (deltaY = 0) => {
+    const canScroll = (area: Element) => area.scrollHeight > area.clientHeight
+      && (deltaY === 0 || (deltaY < 0 ? area.scrollTop > 0 : area.scrollTop + area.clientHeight < area.scrollHeight - 1))
+    let scroller = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
+    while (scroller && !(canScroll(scroller) && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) scroller = scroller.parentElement
+    return scroller ?? document.scrollingElement ?? document.documentElement
   }
 
   const page: PageScript = {
     read,
     position: () => {
-      let scroller = document.elementFromPoint(innerWidth / 2, innerHeight / 2)
-      while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
-        scroller = scroller.parentElement
-      }
-      const { scrollTop, scrollHeight } = scroller ?? document.scrollingElement ?? document.documentElement
+      const { scrollTop, scrollHeight } = scrollerAt()
       return {
         address: `${location.origin}${location.pathname}${location.search}`,
         title: document.title, width: innerWidth, height: innerHeight, scrollTop: Math.round(scrollTop), scrollHeight,
       }
     },
-    aim: (reading, index) => {
-      const element = take(reading, index)
-      return typeof element === "string" ? element : bringIntoView(element) ?? "hidden"
+    aim: target => {
+      const hit = take(target)
+      if (typeof hit === "string") return hit
+      return isDisabled(hit.element) ? "disabled" : bringIntoView(hit) ?? "hidden"
     },
-    type: (reading, index, text) => {
-      const element = take(reading, index)
-      if (typeof element === "string") return element
+    type: (target, text) => {
+      const hit = take(target)
+      if (typeof hit === "string") return hit
+      const { element } = hit
+      if (isDisabled(element)) return "disabled"
       if (!(element instanceof HTMLElement)) return "unsupported"
-      const field = element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && TEXT_INPUTS.includes(element.type))
+      const isWhole = element instanceof HTMLInputElement && WHOLE_INPUTS.includes(element.type)
+      const field = isWhole || element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && TEXT_INPUTS.includes(element.type))
       if (!field && !element.isContentEditable) return "unsupported"
       if (field && element.readOnly) return "disabled"
-      if (!bringIntoView(element)) return "hidden"
+      if (!bringIntoView(hit)) return "hidden"
       element.focus()
       // The page may have moved the keyboard somewhere else, such as into a password field.
       if (document.activeElement !== element) return "unsupported"
+      if (isWhole) {
+        const before = element.value
+        element.value = text
+        if (text && !element.value) {
+          element.value = before
+          return "format"
+        }
+        for (const type of ["input", "change"]) element.dispatchEvent(new Event(type, { bubbles: true }))
+        return "done"
+      }
       if (field) element.select()
       else getSelection()?.selectAllChildren(element)
       // To the page this is typing, so its own checks and its undo work.
@@ -257,6 +251,21 @@ export function installPageScript(): void {
       document.execCommand("delete")
       return "done"
     },
+    locate: target => {
+      const hit = take(target)
+      if (typeof hit === "string") return hit
+      return bringIntoView(hit) ? callOf(hit, "by" in target ? target : undefined) : "hidden"
+    },
+    scroll: deltaY => scrollerAt(deltaY).scrollBy({ top: deltaY, behavior: "instant" }),
+    guarded: () => document.activeElement !== null && isSecret(document.activeElement),
+    drawn: () => new Promise(resolve => {
+      // A page that nobody sees draws no frames.
+      const late = setTimeout(resolve, 100)
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        clearTimeout(late)
+        resolve()
+      }))
+    }),
     unfit: () => unfit(document),
   }
   Object.assign(globalThis, { workbenchPage: page })

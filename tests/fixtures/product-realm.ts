@@ -129,6 +129,10 @@ export class ProductRealm {
   account = MEMBER
   /** Body of every page under /dashboard that isn't a record's own. */
   page = "<h1>Product page</h1>"
+  /** Milliseconds until a record's own page draws the record. */
+  drawDelay = 200
+  /** The site goes to its own pages without loading a document, like the real ones built with Next.js. */
+  ownNavigation = false
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
@@ -203,11 +207,24 @@ export class ProductRealm {
   }
 
   /** Like the real sites, the page arrives empty and draws its record a moment later. */
-  #ownPage(entity: string): Answer {
+  #ownPage(entity: string, part: boolean): Answer {
     const record = this.records.get(entity)
     const elsewhere = record?.project !== undefined && record.project !== this.#project
     const content = !record || record.gone || elsewhere ? "<h1>There is no such record</h1>" : record.draws ?? `<main data-entity="${entity}"><h1>${record.title}</h1><p>Own page</p></main>`
-    return html(`<div id="app">Loading</div><script>setTimeout(() => { document.getElementById("app").innerHTML = ${JSON.stringify(content).replaceAll("<", "\\u003c")} }, 200)</script>`)
+    if (part) return json({ content, delay: this.drawDelay })
+    return this.#html(`<div id="app">Loading</div><script>setTimeout(() => { document.getElementById("app").innerHTML = ${JSON.stringify(content).replaceAll("<", "\\u003c")} }, ${this.drawDelay})</script>`)
+  }
+
+  /** A page of the site, which knows its own way to the next one when the site has one. */
+  #html(body: string): Answer {
+    const router = `<script>window.next = { router: { push: async path => {
+      const { content, delay } = await (await fetch(path + (path.includes("?") ? "&" : "?") + "part=1")).json()
+      history.pushState({}, "", path)
+      const app = document.getElementById("app") ?? document.body
+      app.innerHTML = "Loading"
+      setTimeout(() => { app.innerHTML = content }, delay)
+    } } }</script>`
+    return html(`${body}${this.ownNavigation ? router : ""}`)
   }
 
   get #project(): string | undefined {
@@ -226,6 +243,9 @@ export class ProductRealm {
 
   #site(url: URL): Answer {
     const { origin, identity, focus } = this.product
+    // The site's own navigation asks for the content of a page alone.
+    const part = url.searchParams.has("part")
+    url.searchParams.delete("part")
     const record = focus.recordAt(url)
     // Like the real sites, which send a doubled slash on to the plain address.
     if (url.pathname.startsWith("//")) return { status: 308, headers: { location: url.pathname.replace(/^\/+/, "/") } }
@@ -242,7 +262,8 @@ export class ProductRealm {
         if (this.member === "noOrganisation") return redirect(`${origin}/onboarding`)
         // An address with a project makes it the one that the site remembers.
         this.#chosen = url.searchParams.get("project") ?? this.#chosen
-        return record ? this.#ownPage(record.entity) : html(this.page)
+        if (record) return this.#ownPage(record.entity, part)
+        return part ? json({ content: this.page, delay: 0 }) : this.#html(this.page)
     }
   }
 

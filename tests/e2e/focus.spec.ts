@@ -268,14 +268,13 @@ test("#27 a page that takes the place of a record is never called the record's",
   await show(FIRST)
   const first = changes(window).filter({ hasText: "Record 1" })
   const own = `${FIRST}$`
-  // The member chooses a result, and the agent leaves while the product is still asked for it.
+  // The member chooses a result, and its page opens while the product is still asked for it.
   await show(SECOND)
   let held = products.server.hold(new RegExp(`gateway.*${own}`))
   await window.getByRole("button", { name: "Record 1" }).click()
   await expect.poll(() => products.server.pending).toHaveLength(1)
-  await computer.ask("claude", "navigate", { webUrl: list })
-  held()
   await expectLine(app, window, site, "Record 1", "main")
+  held()
   await expect(first).toHaveText("Opened BenevoxRecord 1")
 
   // The agent leaves while the record's page is still on its way.
@@ -401,10 +400,10 @@ test("#28 a missing, ambiguous, denied, unmarked or untrusted target marks nothi
   await expect(last).toHaveText("Opened BenevoxTwice")
   await expectLine(app, window, site, "Twice", "[data-entity]")
 
-  const before = site.url()
+  // The record's page opens while the product is asked, and the site explains it there.
   expect(textOf(await show(id(3)))).toBe("Access denied")
   await expect(last).toHaveText(`Opened Benevox${id(3)}Access denied`)
-  expect(site.url()).toBe(before)
+  await expect(site.getByRole("heading")).toHaveText("There is no such record")
   await expectNoLine(app, window)
 
   const bare = textOf(await show(id(4)))

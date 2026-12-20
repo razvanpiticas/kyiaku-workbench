@@ -1,13 +1,14 @@
 import type { Product, Result, Site } from "@workbench/contracts"
 import { beforeEach, expect, test, vi } from "vitest"
 
-import { PageTools, type PageDriver } from "./page-tools.ts"
+import type { PageDriver } from "./page-driver.ts"
+import { PageTools, type PageStep } from "./page-tools.ts"
 import type { RecordPage, SavedChange } from "./reveal-change.ts"
 
 const FUSEKI: Product = { id: "fuseki", label: "Fuseki" }
 const VIEW = { address: "https://fuseki.dev/dashboard", title: "Work", width: 800, height: 600, scrollTop: 0, scrollHeight: 600 }
 const signal = new AbortController().signal
-const ITEM: RecordPage = { product: "fuseki", label: "Fuseki", entity: "KWB-7", webUrl: "https://fuseki.dev/dashboard/items/KWB-7", missing: "This item is missing." }
+const ITEM: RecordPage = { product: "fuseki", label: "Fuseki", entity: "KWB-7", webUrl: "https://fuseki.dev/dashboard/items/KWB-7", missing: "This item is missing.", isFull: true }
 const CHANGE: SavedChange = { webUrl: ITEM.webUrl, title: "First launch", verb: "Created", fields: ["title"] }
 
 let shown: Product | undefined
@@ -21,8 +22,16 @@ const driver = {
   capture: vi.fn<PageDriver["capture"]>(() => Promise.resolve({ mimeType: "image/png", data: "AA==" })),
   click: vi.fn<PageDriver["click"]>(() => Promise.resolve("done")),
   type: vi.fn<PageDriver["type"]>(() => Promise.resolve("done")),
+  press: vi.fn<PageDriver["press"]>(() => Promise.resolve("done")),
   scroll: vi.fn<PageDriver["scroll"]>(() => Promise.resolve()),
+  locate: vi.fn<PageDriver["locate"]>(target => Promise.resolve("by" in target ? target : { by: "name", words: "Save", nth: 1 })),
+  rest: vi.fn<PageDriver["rest"]>(() => Promise.resolve(false)),
+  isBusy: false,
   takeStopped: vi.fn<PageDriver["takeStopped"]>(),
+}
+const marks = {
+  add: vi.fn((_product: string, _session: string, _mark: object, _signal: AbortSignal) => Promise.resolve({ id: "m1", shown: true })),
+  remove: vi.fn((_session: string, _id?: string) => Promise.resolve(0)),
 }
 const release = vi.fn()
 /** Every session counts on from the last reading of any other. */
@@ -52,12 +61,17 @@ beforeEach(() => {
   interrupted = undefined
   document = "doc-1 /dashboard"
   tools = new PageTools({
-    realms, reveals, drivers: { open: () => driver, nextReading: () => ++readings, release }, inFront: () => inFront, log: { failure },
+    realms, reveals, marks, session: "tab", drivers: { open: () => driver, nextReading: () => ++readings, release }, inFront: () => inFront, log: { failure },
     findPage: webUrl => webUrl.startsWith("https://fuseki.dev/") ? { product: "fuseki", address: webUrl } : undefined,
   })
 })
 
 const text = (result: Result<unknown>) => JSON.stringify(result)
+const one = (step: PageStep) => tools.run([step], false, signal)
+const click = (handle: string) => one({ action: "click", target: { handle } })
+const type = (handle: string, typed: string) => one({ action: "type", target: { handle }, text: typed })
+const scroll = (deltaY: number) => one({ action: "scroll", deltaY })
+const navigate = (webUrl: string) => one({ action: "navigate", webUrl })
 
 test("a page is read under its product's name, within the limits", async () => {
   expect(await tools.read(signal)).toEqual({ ok: true, value: { product: "Fuseki", ...VIEW, text: "secret plan", complete: true } })
@@ -66,7 +80,7 @@ test("a page is read under its product's name, within the limits", async () => {
 
 test("without a page on screen nothing is asked and nothing is said about any page", async () => {
   shown = undefined
-  for (const result of [await tools.read(signal), await tools.screenshot(signal), await tools.currentView(signal), await tools.click("e1-0", signal), await tools.scroll(5, signal)]) {
+  for (const result of [await tools.read(signal), await tools.screenshot(signal), await tools.currentView(signal), await click("e1-0"), await scroll(5)]) {
     expect(result).toMatchObject({ ok: false, error: { code: "denied" } })
   }
   expect(driver.document).not.toHaveBeenCalled()
@@ -81,7 +95,7 @@ test("a page that didn't load says so, and not that the member is missing", asyn
   interrupted = FUSEKI
   const failed = { ok: false, error: { code: "offline", reason: "Fuseki couldn't load this page. Open another one, or ask the member to reload it.", recovery: "retry" } }
   realms.seen.mockRejectedValueOnce(new Error("never seen"))
-  expect(await tools.navigate("https://fuseki.dev/dashboard/broken", signal)).toEqual(failed)
+  expect(await navigate("https://fuseki.dev/dashboard/broken")).toEqual(failed)
   expect(await tools.currentView(signal)).toEqual(failed)
 })
 
@@ -101,26 +115,72 @@ test.each([
 })
 
 test("a handle counts for the latest reading of the same page only", async () => {
-  expect(await tools.click("e1-0", signal)).toMatchObject({ error: { code: "stale" } })
+  expect(await click("e1-0")).toMatchObject({ error: { code: "stale" } })
   await tools.read(signal)
-  expect(await tools.click("e1-3", signal)).toMatchObject({ ok: true })
-  expect(driver.click).toHaveBeenCalledExactlyOnceWith(1, 3, expect.any(AbortSignal))
+  expect(await click("e1-3")).toMatchObject({ ok: true })
+  expect(driver.click).toHaveBeenCalledExactlyOnceWith({ reading: 1, index: 3 }, expect.any(AbortSignal))
   await tools.read(signal)
-  expect(await tools.type("e1-3", "x", signal)).toMatchObject({ error: { code: "stale" } })
+  expect(await type("e1-3", "x")).toMatchObject({ error: { code: "stale" } })
   document = "doc-2 /dashboard"
-  expect(await tools.type("e2-3", "x", signal)).toMatchObject({ error: { code: "stale" } })
+  expect(await type("e2-3", "x")).toMatchObject({ error: { code: "stale" } })
   expect(driver.type).not.toHaveBeenCalled()
 })
 
-test("a stopped request is named at once, or with the next answer when it came later", async () => {
+test("a stopped request is named at once in one sentence, or with the next answer when it came later", async () => {
   await tools.read(signal)
-  const request = "POST gateway.fuseki.dev/projectmanagement/sprints/1/close"
-  const reason = `Workbench stopped this request of the site: ${request}. The member has to do that. An agent can't.`
-  driver.takeStopped.mockReturnValueOnce(request)
-  expect(await tools.click("e1-0", signal)).toMatchObject({ ok: false, error: { code: "denied", reason } })
-  driver.takeStopped.mockReturnValueOnce(request)
+  const reason = "Only the member can change payments and billing, so Workbench stopped this request of the site."
+  driver.takeStopped.mockReturnValueOnce("change payments and billing")
+  expect(await click("e1-0")).toMatchObject({ ok: false, error: { code: "denied", reason } })
+  driver.takeStopped.mockReturnValueOnce("change payments and billing")
   expect(await tools.currentView(signal)).toMatchObject({ ok: true, value: { stopped: reason } })
   expect(await tools.currentView(signal)).not.toHaveProperty("value.stopped")
+})
+
+test("something named without a reading is used at once, and the answer is short", async () => {
+  expect(await one({ action: "click", target: { name: "Save" } })).toEqual({ ok: true, value: { product: "Fuseki", address: VIEW.address, title: VIEW.title } })
+  expect(driver.click).toHaveBeenCalledWith({ by: "name", words: "Save" }, expect.any(AbortSignal))
+  expect(await one({ action: "type", target: { record: "KWB-7", nth: 2 }, text: "x", enter: true })).toMatchObject({ ok: true })
+  expect(driver.type).toHaveBeenCalledWith({ by: "record", words: "KWB-7", nth: 2 }, "x", expect.any(AbortSignal))
+  expect(driver.press).toHaveBeenCalledExactlyOnceWith("Enter", expect.any(AbortSignal))
+})
+
+test("something that isn't there yet is looked for again while the page still waits for the site", async () => {
+  driver.click.mockResolvedValueOnce("missing").mockResolvedValueOnce("missing")
+  driver.rest.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  expect(await one({ action: "click", target: { text: "Saved" } })).toMatchObject({ ok: true })
+  expect(driver.click).toHaveBeenCalledTimes(3)
+  driver.click.mockResolvedValueOnce("missing").mockResolvedValueOnce("missing")
+  expect(await one({ action: "click", target: { text: "Saved" } })).toMatchObject({ ok: false, error: { reason: "Nothing on the page fits. Read the page to see what is there." } })
+  driver.click.mockResolvedValueOnce("several")
+  expect(await one({ action: "click", target: { text: "Saved" } })).toMatchObject({ ok: false, error: { reason: expect.stringContaining("Add nth") } })
+})
+
+test("several steps stop at the first that fails, and say what was done before it", async () => {
+  driver.type.mockResolvedValueOnce("format")
+  const steps: PageStep[] = [{ action: "click", target: { name: "Edit" } }, { action: "scroll", deltaY: 10 }, { action: "type", target: { name: "Day" }, text: "soon" }, { action: "click", target: { name: "Save" } }]
+  expect(await tools.run(steps, false, signal)).toMatchObject({ ok: false, error: { reason: "Step 3 (type): This field doesn't take that. Write a date as 2026-12-31 and a time as 14:30. Steps 1 to 2 were done." } })
+  expect(driver.click).toHaveBeenCalledOnce()
+  expect(await tools.run([{ action: "mark", target: { text: "Launch" }, style: "underline" }, { action: "press", key: "Tab" }], true, signal))
+    .toMatchObject({ ok: true, value: { marks: ["m1"], text: "secret plan", scrollTop: 0 } })
+  expect(marks.add).toHaveBeenCalledWith("fuseki", "tab", { named: { by: "text", words: "Launch" }, style: "underline" }, expect.any(AbortSignal))
+})
+
+test("marks go away without a page, only the session's own, and all of them when the session ends", async () => {
+  shown = undefined
+  marks.remove.mockResolvedValueOnce(0).mockResolvedValueOnce(2)
+  expect(await one({ action: "unmark", mark: "m4" })).toMatchObject({ ok: false, error: { reason: "This session has no mark m4 on the page." } })
+  expect(await one({ action: "unmark" })).toEqual({ ok: true, value: { removed: 2 } })
+  expect(marks.remove.mock.calls).toEqual([["tab", "m4"], ["tab", undefined]])
+  marks.add.mockResolvedValueOnce({ id: "m2", shown: false })
+  shown = FUSEKI
+  expect(await one({ action: "mark", target: { name: "Save" }, style: "outline" })).toMatchObject({ ok: true, value: { covered: ["m2"] } })
+  await tools.close()
+  expect(marks.remove).toHaveBeenLastCalledWith("tab")
+})
+
+test("no key is pressed while the keyboard is in a secret field", async () => {
+  driver.press.mockResolvedValueOnce("secret")
+  expect(await one({ action: "press", key: "Enter" })).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("password") } })
 })
 
 test("a control that can't leave a page with unsaved changes says so, and only for its own try", async () => {
@@ -132,12 +192,12 @@ test("a control that can't leave a page with unsaved changes says so, and only f
     stayed = false
     return before
   })
-  expect(await tools.click("e1-0", signal)).toMatchObject({ ok: true })
+  expect(await click("e1-0")).toMatchObject({ ok: true })
   driver.click.mockImplementationOnce(() => {
     stayed = true
     return Promise.resolve("done")
   })
-  expect(await tools.click("e1-0", signal)).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("unsaved changes") } })
+  expect(await click("e1-0")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("unsaved changes") } })
   expect(realms.takeStayed).toHaveBeenCalledWith("fuseki")
   expect(await tools.currentView(signal)).toMatchObject({ ok: true })
 })
@@ -151,16 +211,16 @@ test("no picture leaves while a secret field is on screen or when it is too larg
 })
 
 test("only addresses of the products open, and only for a signed-in member", async () => {
-  expect(await tools.navigate("https://elsewhere.test/", signal)).toMatchObject({ error: { reason: expect.stringContaining("Untrusted address") } })
+  expect(await navigate("https://elsewhere.test/")).toMatchObject({ error: { reason: expect.stringContaining("Untrusted address") } })
   expect(realms.visit).not.toHaveBeenCalled()
   realms.visit.mockResolvedValueOnce({ ok: false, error: { code: "invalid", reason: "Sign in first", recovery: "signIn" } })
-  expect(await tools.navigate("https://fuseki.dev/dashboard", signal)).toMatchObject({ error: { recovery: "signIn" } })
-  expect(await tools.navigate("https://fuseki.dev/dashboard", signal)).toMatchObject({ ok: true, value: { product: "Fuseki" } })
+  expect(await navigate("https://fuseki.dev/dashboard")).toMatchObject({ error: { recovery: "signIn" } })
+  expect(await navigate("https://fuseki.dev/dashboard")).toMatchObject({ ok: true, value: { product: "Fuseki" } })
   realms.visit.mockResolvedValueOnce({ ok: false, error: { code: "invalid", reason: "Unsaved changes", recovery: "review" } })
-  expect(await tools.navigate("https://fuseki.dev/dashboard", signal)).toMatchObject({ error: { reason: "Unsaved changes" } })
+  expect(await navigate("https://fuseki.dev/dashboard")).toMatchObject({ error: { reason: "Unsaved changes" } })
   realms.seen.mockRejectedValueOnce(new Error("covered"))
   shown = undefined
-  expect(await tools.navigate("https://fuseki.dev/dashboard", signal)).toMatchObject({ error: { code: "denied" } })
+  expect(await navigate("https://fuseki.dev/dashboard")).toMatchObject({ error: { code: "denied" } })
 })
 
 test("actions run one after the other", async () => {
@@ -175,7 +235,7 @@ test("actions run one after the other", async () => {
     order.push("scroll")
     return Promise.resolve()
   })
-  await Promise.all([tools.read(signal), tools.scroll(1, signal)])
+  await Promise.all([tools.read(signal), scroll(1)])
   expect(order).toEqual(["read starts", "read ends", "scroll"])
 })
 
@@ -221,7 +281,7 @@ test("a saved change is in the console at once, and its record opens after what 
   tools.saved(CHANGE)
   tools.saved(CHANGE)
   expect(reveals.save).toHaveBeenCalledTimes(2)
-  await Promise.all([read, tools.scroll(1, signal)])
+  await Promise.all([read, scroll(1)])
   expect(order).toEqual(["read", "first", "second", "scroll"])
 })
 
@@ -240,8 +300,8 @@ test("a change that is confirmed after the session ended stays out of the next o
 test("a session whose tab isn't on screen can't use or read the page, and its changes are still kept", async () => {
   inFront = false
   for (const result of [
-    await tools.read(signal), await tools.currentView(signal), await tools.screenshot(signal), await tools.navigate("https://fuseki.dev/dashboard", signal),
-    await tools.click("e1-0", signal), await tools.type("e1-0", "text", signal), await tools.scroll(5, signal),
+    await tools.read(signal), await tools.currentView(signal), await tools.screenshot(signal), await navigate("https://fuseki.dev/dashboard"),
+    await click("e1-0"), await type("e1-0", "text"), await scroll(5),
   ]) expect(result).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("another tab of the console") } })
   expect(realms.visit).not.toHaveBeenCalled()
   expect(driver.document).not.toHaveBeenCalled()
@@ -254,6 +314,6 @@ test("a session whose tab isn't on screen can't use or read the page, and its ch
 test("a handle of one session never fits the reading of another", async () => {
   await tools.read(signal)
   readings += 1
-  expect(await tools.click("e2-0", signal)).toMatchObject({ ok: false, error: { code: "stale" } })
+  expect(await click("e2-0")).toMatchObject({ ok: false, error: { code: "stale" } })
   expect(driver.click).not.toHaveBeenCalled()
 })

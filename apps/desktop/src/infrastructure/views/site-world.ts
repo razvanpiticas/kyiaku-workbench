@@ -13,8 +13,11 @@ interface WorldOptions {
   readonly connection: SiteConnection
   /** Names the world. Two scripts with different names never see each other. */
   readonly name: string
-  /** Runs once in every document, and puts the script's functions under the same name. */
-  readonly install: () => void
+  /** Runs once in every document, and puts the script's functions under the same name. It gets what `parts` make, and then `values`. */
+  readonly install: (...parts: never[]) => void
+  /** Functions that make what the script needs. Each is sent as text, like the script itself. */
+  readonly parts?: readonly (() => unknown)[]
+  readonly values?: readonly unknown[]
   /** Hears what the script says by calling `workbenchReport`. */
   readonly report?: (message: string) => void
 }
@@ -66,18 +69,19 @@ export class SiteWorld<Api extends Functions<Api>> {
   }
 
   async #enter(signal: AbortSignal): Promise<number> {
-    const { connection, name, install, report } = this.#options
+    const { connection, name, install, parts = [], values = [], report } = this.#options
     const { id, loader } = await this.frame(signal)
     if (this.#installed?.loader === loader) return this.#installed.context
     const { executionContextId } = worldSchema.parse(await connection.send(this, "Page.createIsolatedWorld", { frameId: id, worldName: name }, signal))
     if (report) await connection.send(this, "Runtime.addBinding", { name: REPORT, executionContextName: name }, signal)
-    await this.#evaluate(`(${String(install)})()`, executionContextId, signal)
+    const args = [...parts.map(part => `(${String(part)})()`), ...values.map(value => JSON.stringify(value))]
+    await this.#evaluate(`(${String(install)})(${args.join()})`, executionContextId, signal)
     this.#installed = { loader, context: executionContextId }
     return executionContextId
   }
 
   async #evaluate(expression: string, contextId: number, signal: AbortSignal): Promise<unknown> {
-    const answer = evaluatedSchema.parse(await this.#options.connection.send(this, "Runtime.evaluate", { expression, contextId, returnByValue: true }, signal))
+    const answer = evaluatedSchema.parse(await this.#options.connection.send(this, "Runtime.evaluate", { expression, contextId, returnByValue: true, awaitPromise: true }, signal))
     if (answer.exceptionDetails !== undefined) throw new Error("The page script failed")
     return answer.result.value
   }

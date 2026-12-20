@@ -1,8 +1,12 @@
 import { unlessAborted } from "@workbench/agents"
+import type { PageKey } from "@workbench/contracts"
 import { isOpenToAgents } from "@workbench/products"
 import type { WebContents } from "electron"
 
-import type { ControlProblem, PageDriver, PageDrivers, PageImage, PageText, PageView, PictureProblem } from "../../application/page-tools.ts"
+import type {
+  ControlProblem, Named, PageDriver, PageDrivers, PageImage, PageText, PageView, PictureProblem, Target,
+} from "../../application/page-driver.ts"
+import { createPageFinder } from "./page-finder.ts"
 import { installPageScript, type PageScript, type ScreenLimits } from "./page-script.ts"
 import type { RealmViews, SitePage } from "./realm-view.ts"
 import { SiteWorld } from "./site-world.ts"
@@ -11,6 +15,15 @@ import { SiteWorld } from "./site-world.ts"
 const PAGE_TYPE = "text/html"
 /** Still shows small text in a picture that would be too large without loss. */
 const JPEG_QUALITY = 85
+/** An agent hears about a page that still waits for the site after this long. */
+const REST_MS = 3000
+
+/** What Chromium needs to know about each key that an agent can press. */
+const KEYS: Readonly<Record<PageKey, { readonly code: number, readonly text?: string }>> = {
+  Enter: { code: 13, text: "\r" }, Escape: { code: 27 }, Tab: { code: 9 }, Backspace: { code: 8 }, Delete: { code: 46 },
+  ArrowUp: { code: 38 }, ArrowDown: { code: 40 }, ArrowLeft: { code: 37 }, ArrowRight: { code: 39 },
+  Home: { code: 36 }, End: { code: 35 }, PageUp: { code: 33 }, PageDown: { code: 34 },
+}
 
 /** Uses the pages of the product tabs through Chromium's own debugger. It opens no port, and agents see none of its commands. */
 export class SiteDebuggers {
@@ -62,7 +75,7 @@ class SiteDebugger implements PageDriver {
   constructor(page: SitePage) {
     this.#page = page
     this.#contents = page.contents
-    this.#world = new SiteWorld({ connection: page.connection, name: "workbenchPage", install: installPageScript })
+    this.#world = new SiteWorld({ connection: page.connection, name: "workbenchPage", install: installPageScript, parts: [createPageFinder] })
     // A window behind another one stops drawing, and a page that isn't drawn ignores the mouse.
     this.#contents.setBackgroundThrottling(false)
   }
@@ -70,6 +83,10 @@ class SiteDebugger implements PageDriver {
   release(): void {
     this.#contents.setBackgroundThrottling(true)
     this.#world.release()
+  }
+
+  get isBusy(): boolean {
+    return this.#page.guard.isBusy
   }
 
   async document(signal: AbortSignal): Promise<string | undefined> {
@@ -102,8 +119,8 @@ class SiteDebugger implements PageDriver {
     return jpeg.length <= maxBytes ? { mimeType: "image/jpeg", data: jpeg.toString("base64") } : "tooLarge"
   }
 
-  async click(reading: number, index: number, signal: AbortSignal): Promise<ControlProblem | "done"> {
-    const spot = await this.#world.run("aim", [reading, index], signal)
+  async click(target: Target, signal: AbortSignal): Promise<ControlProblem | "done"> {
+    const spot = await this.#world.run("aim", [target], signal)
     if (typeof spot === "string") return spot
     await this.#page.guard.act(async () => {
       await this.#send("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot }, signal)
@@ -114,14 +131,39 @@ class SiteDebugger implements PageDriver {
     return "done"
   }
 
-  type(reading: number, index: number, text: string, signal: AbortSignal): Promise<ControlProblem | "done"> {
-    return this.#page.guard.act(() => this.#world.run("type", [reading, index, text], signal))
+  type(target: Target, text: string, signal: AbortSignal): Promise<ControlProblem | "done"> {
+    return this.#page.guard.act(() => this.#world.run("type", [target, text], signal))
   }
 
-  async scroll(deltaY: number, signal: AbortSignal): Promise<void> {
-    const { width, height } = await this.view(signal)
-    const wheel = { type: "mouseWheel", x: width / 2, y: height / 2, deltaX: 0, deltaY }
-    await this.#page.guard.act(() => this.#send("Input.dispatchMouseEvent", wheel, signal))
+  async press(key: PageKey, signal: AbortSignal): Promise<"secret" | "done"> {
+    if (await this.#world.run("guarded", [], signal)) return "secret"
+    const { code, text } = KEYS[key]
+    const common = { key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }
+    await this.#page.guard.act(async () => {
+      await this.#send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...common, ...(text && { text }) }, signal)
+      await this.#send("Input.dispatchKeyEvent", { type: "keyUp", ...common }, signal)
+    })
+    return "done"
+  }
+
+  scroll(deltaY: number, signal: AbortSignal): Promise<void> {
+    return this.#page.guard.act(() => this.#world.run("scroll", [deltaY], signal))
+  }
+
+  locate(target: Target, signal: AbortSignal): Promise<Named | ControlProblem> {
+    return this.#world.run("locate", [target], signal)
+  }
+
+  async rest(signal: AbortSignal): Promise<boolean> {
+    const { guard } = this.#page
+    const until = Date.now() + REST_MS
+    for (let wasBusy = false; ; wasBusy = true) {
+      // A page that goes away meanwhile has nothing left to draw.
+      await this.#world.run("drawn", [], signal).catch(() => signal.throwIfAborted())
+      const left = until - Date.now()
+      if (!guard.isBusy || left <= 0) return wasBusy || guard.isBusy
+      await guard.idle(AbortSignal.any([signal, AbortSignal.timeout(left)])).catch(() => signal.throwIfAborted())
+    }
   }
 
   takeStopped(): string | undefined {

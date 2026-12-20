@@ -91,7 +91,11 @@ test("a download leaves the page that offered it", async ({ products, start }) =
     const loads: string[] = []
     Object.assign(globalThis, { loads })
     const { workbench } = globalThis as unknown as { workbench: WorkbenchBridge }
-    workbench.subscribe(event => { if (event.type === "sites") loads.push(event.tabs.find(({ product }) => product === "fuseki")?.load ?? "") })
+    // Other news of the site, such as its account, comes with the same state again.
+    workbench.subscribe(event => {
+      const load = event.type === "sites" ? event.tabs.find(({ product }) => product === "fuseki")?.load ?? "" : undefined
+      if (load !== undefined && load !== loads.at(-1)) loads.push(load)
+    })
   })
   const loads = () => window.evaluate(() => (globalThis as unknown as { loads: string[] }).loads)
   // A new listener first hears how things stand, which can take longer than the download.

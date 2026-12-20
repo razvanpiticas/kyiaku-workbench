@@ -7,6 +7,7 @@ import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 import { onTabKey } from "../tab-keys.ts"
 import { RequestGuard } from "./request-guard.ts"
 import { SiteConnection } from "./site-connection.ts"
+import { moveWithin } from "./site-navigation.ts"
 import { partitionOf } from "./site-session.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
@@ -17,6 +18,8 @@ const ERROR = 400
 const SERVER_ERROR = 500
 /** A page that shows nothing by then counts as interrupted. */
 const PAGE_WAIT_MS = 30_000
+/** The site's own navigation has this long before the page is loaded anew. */
+const MOVE_WAIT_MS = 10_000
 
 type Listener = (change: ViewChange) => void
 
@@ -31,6 +34,14 @@ interface OpenView {
   hasPage: boolean
   /** Runs while a page is awaited. */
   wait: NodeJS.Timeout | undefined
+  /** Hears every change of the page, for the realm. */
+  report: Listener
+  /** Something changed the product since its page was loaded, and only a new one shows that. */
+  isOutdated: boolean
+  /** Counts the pages asked for, so that only the latest one counts. */
+  turn: number
+  /** Set while the site moves to another of its pages by itself. Loads it anew when that takes too long. */
+  moving: NodeJS.Timeout | undefined
 }
 
 export interface SitePage {
@@ -76,7 +87,10 @@ export class RealmViews implements SiteViews {
       if (this.#views.get(id)?.guard === guard) onHeld(held)
     }
     const guard = new RequestGuard(product, view.webContents, hold)
-    const entry: OpenView = { product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product[start]), hasPage: false, wait: undefined }
+    const entry: OpenView = {
+      product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product[start]), hasPage: false, wait: undefined,
+      report: onChange, isOutdated: false, turn: 0, moving: undefined,
+    }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
     onMove(view.webContents, () => hold(false))
@@ -120,12 +134,42 @@ export class RealmViews implements SiteViews {
     load(entry)
   }
 
-  visit(id: string, address: string, by: Actor): void {
+  visit(id: string, address: string, by: Actor, keep: boolean): void {
     const entry = this.#views.get(id)
     if (!entry) throw new Error(`${id} has no open view`)
     if (by === "agent") entry.guard.agentOpens()
     else entry.guard.memberOpens()
-    entry.page = new URL(address)
+    const [from, to] = [new URL(entry.view.webContents.getURL()), new URL(address)]
+    entry.page = to
+    entry.turn += 1
+    const isReady = entry.hasPage && !entry.isOutdated && !entry.view.webContents.isLoadingMainFrame()
+    if (keep && isReady) {
+      entry.report({ load: "ready" })
+      return
+    }
+    const isContent = (url: URL) => landingOf(entry.product, url) === "content"
+    // Loading the address on screen asks the site for it anew.
+    if (isReady && isContent(from) && isContent(to) && from.href !== to.href) void this.#move(entry, to)
+    else load(entry)
+  }
+
+  outdated(id: string): void {
+    const entry = this.#views.get(id)
+    if (entry) entry.isOutdated = true
+  }
+
+  /** Lets the site go to one of its pages without loading a document, and loads it when the site can't. */
+  async #move(entry: OpenView, to: URL): Promise<void> {
+    const { turn } = entry
+    clearTimeout(entry.moving)
+    entry.moving = setTimeout(() => {
+      entry.moving = undefined
+      if (entry.turn === turn) load(entry)
+    }, MOVE_WAIT_MS)
+    const moves = await moveWithin(entry.connection, entry, to, AbortSignal.timeout(MOVE_WAIT_MS))
+    if (moves || entry.turn !== turn || this.#views.get(entry.product.id) !== entry) return
+    clearTimeout(entry.moving)
+    entry.moving = undefined
     load(entry)
   }
 
@@ -163,6 +207,7 @@ export class RealmViews implements SiteViews {
       this.#arrange()
       onChange(next)
     }
+    entry.report = change
     // The page being opened counts too, because a sign-in button leaves the realm through a redirect.
     const follow = (address: string) => {
       if (mayOpen(product, address)) entry.page = new URL(address)
@@ -197,6 +242,8 @@ export class RealmViews implements SiteViews {
 
     webContents.on("did-start-navigation", details => {
       if (!details.isMainFrame || details.isSameDocument) return
+      clearTimeout(entry.moving)
+      entry.moving = undefined
       failed = false
       status = undefined
       awaiting = true
@@ -214,6 +261,7 @@ export class RealmViews implements SiteViews {
       change({ load: "ready", stayed: true })
     })
     webContents.on("did-navigate", (_event, _address, code) => {
+      entry.isOutdated = false
       if (code < ERROR) return
       status = code
       if (code < SERVER_ERROR) return
@@ -229,7 +277,11 @@ export class RealmViews implements SiteViews {
       const from = landingOf(product, entry.page)
       follow(address)
       status = undefined
-      if (landingOf(product, entry.page) !== from) land(address)
+      // The site went to the page that was asked for, without loading a document.
+      const moved = entry.moving !== undefined
+      clearTimeout(entry.moving)
+      entry.moving = undefined
+      if (moved || landingOf(product, entry.page) !== from) land(address)
     })
     webContents.on("did-fail-load", (_event, code, _description, _address, isMainFrame) => {
       if (isMainFrame && code !== ERR_ABORTED) fail()

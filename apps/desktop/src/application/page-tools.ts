@@ -1,58 +1,11 @@
-import type { Failure, Product, Result } from "@workbench/contracts"
+import type { MarkStyleName, PageKey, PageTargetInput, Product, Result } from "@workbench/contracts"
 
+import type { ControlProblem, Named, PageDriver, PageDrivers, PageImage, PageMarks, PageText, PageView, Target } from "./page-driver.ts"
+import {
+  BEHIND, CLOSED, failedAt, KEYBOARD_IN_SECRET, LED_AWAY, noMark, PROBLEM, refusal, SESSION_ENDED, stopped, UNPICTURED, UNTRUSTED, type Refusal,
+} from "./page-refusals.ts"
 import { UNSAVED_CHANGES, type RealmAccess } from "./realm-access.ts"
 import type { RecordPage, SavedChange } from "./reveal-change.ts"
-
-/** Where the page on screen is. */
-export interface PageView {
-  readonly address: string
-  readonly title: string
-  readonly width: number
-  readonly height: number
-  readonly scrollTop: number
-  readonly scrollHeight: number
-}
-
-export interface PageText {
-  readonly text: string
-  /** False when the limits left something out. */
-  readonly complete: boolean
-}
-
-export interface PageImage {
-  readonly mimeType: string
-  /** Base64. */
-  readonly data: string
-}
-
-/** Why no picture was taken. Unknown means that the page embeds something nobody can look into. */
-export type PictureProblem = "secret" | "unknown" | "tooLarge"
-
-/** Why a control couldn't be used. */
-export type ControlProblem = "stale" | "hidden" | "disabled" | "unsupported"
-
-/** The page of one product, as the host can use it. */
-export interface PageDriver {
-  /** Names the document and its place in the site. Nothing comes back for a page that isn't the product's own content. */
-  document(signal: AbortSignal): Promise<string | undefined>
-  view(signal: AbortSignal): Promise<PageView>
-  /** Numbers the controls it finds. Only the latest reading's controls can be used. */
-  read(reading: number, limits: { readonly bytes: number, readonly handles: number }, signal: AbortSignal): Promise<PageText>
-  capture(maxBytes: number, signal: AbortSignal): Promise<PageImage | PictureProblem>
-  click(reading: number, index: number, signal: AbortSignal): Promise<ControlProblem | "done">
-  type(reading: number, index: number, text: string, signal: AbortSignal): Promise<ControlProblem | "done">
-  scroll(deltaY: number, signal: AbortSignal): Promise<void>
-  /** The request of the site that was stopped since somebody asked, because only the member may cause it. Names nothing it carried. */
-  takeStopped(): string | undefined
-}
-
-export interface PageDrivers {
-  open(product: string): PageDriver
-  /** Numbers the next reading. The sessions share the pages, so no two readings of them have the same number. */
-  nextReading(): number
-  /** Lets go of every page. */
-  release(): void
-}
 
 /** The records of one session. */
 export interface SessionReveals {
@@ -61,10 +14,23 @@ export interface SessionReveals {
   showAddress(webUrl: string, signal: AbortSignal): Promise<Result<RecordPage>>
 }
 
+/** One thing to do on the page. A target is named the way the agent named it. */
+export type PageStep =
+  | { readonly action: "navigate", readonly webUrl: string }
+  | { readonly action: "click", readonly target: PageTargetInput }
+  | { readonly action: "type", readonly target: PageTargetInput, readonly text: string, readonly enter?: boolean | undefined }
+  | { readonly action: "press", readonly key: PageKey }
+  | { readonly action: "scroll", readonly deltaY: number }
+  | { readonly action: "mark", readonly target: PageTargetInput, readonly style: MarkStyleName }
+  | { readonly action: "unmark", readonly mark?: string | undefined }
+
 interface PageToolsDependencies {
   readonly realms: Pick<RealmAccess, "onScreen" | "interrupted" | "visit" | "settled" | "seen" | "takeStayed">
   readonly drivers: PageDrivers
+  readonly marks: PageMarks
   readonly reveals: SessionReveals
+  /** The tab of the console that the agent works in. */
+  readonly session: string
   /** Whether the member sees the tab of this session. The page belongs to that one. */
   readonly inFront: () => boolean
   /** The product and exact page an agent may open, or nothing for any other address. */
@@ -72,42 +38,37 @@ interface PageToolsDependencies {
   readonly log: { failure(error: unknown): void }
 }
 
-/** What an agent learns about the page. The product's name is on every answer. */
-export interface PageReport extends PageView {
+/** Where the agent is. The product's name is on every answer. */
+export interface PagePlace {
   readonly product: string
+  readonly address: string
+  readonly title: string
   /** Set when the site was kept from finishing something the agent started earlier. */
   readonly stopped?: string
+  /** The page still waited for the site when it was read. */
+  readonly loading?: true
 }
-
+export type PageReport = PagePlace & PageView
 export type PageReading = PageReport & PageText
 export type PagePicture = PageReport & { readonly image: PageImage }
+/** What a row of steps did. Marks that something covers are drawn too, and come back when it goes. */
+export type PageOutcome = PagePlace & Partial<PageText> & { readonly marks?: string[], readonly covered?: string[] } | { readonly removed: number }
 
 const MAX_TEXT_BYTES = 64 * 1024
 const MAX_HANDLES = 256
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 /** A page has 30 seconds to appear, and the action itself takes a moment. */
 const ACTION_TIMEOUT_MS = 40_000
-/** Gives the page time to react before anybody looks at it again. */
-const REACTION_MS = 300
 /** The window needs a moment to make room for a tab that was just selected. */
 const APPEAR_MS = 2000
+/** Something that isn't there yet may still come while the page waits for the site. */
+const FIND_MS = 5000
 
 const HANDLE = /^e(\d+)-(\d+)$/
+const RETRIED = new Set<string>(["missing", "hidden", "disabled"])
 
-const PROBLEM: Readonly<Record<ControlProblem, Failure>> = {
-  stale: { code: "stale", reason: "The page changed since it was read. Read it again.", recovery: "review" },
-  hidden: { code: "invalid", reason: "Something on the page covers this control. Read the page again.", recovery: "review" },
-  disabled: { code: "invalid", reason: "This control is switched off on the page.", recovery: "review" },
-  unsupported: { code: "unsupported", reason: "Nothing can be typed into this control.", recovery: "review" },
-}
-const UNPICTURED: Readonly<Record<PictureProblem, Failure>> = {
-  secret: { code: "denied", reason: "A field for a password, code or card is on screen. No picture was taken.", recovery: "review" },
-  unknown: { code: "denied", reason: "The page embeds something that Workbench can't check for secrets. No picture was taken. Read the page instead.", recovery: "review" },
-  tooLarge: { code: "invalid", reason: "The picture is larger than 4 MB. Read the page instead.", recovery: "review" },
-}
-/** Another session may use the page now, and whatever this one did there would move what the member sees. */
-const BEHIND = refusal("denied", "The member is looking at another tab of the console, so this session can't use the page. The products' own tools work as before. Ask the member to come back to this tab when you need the page.", "review")
-const SESSION_ENDED = refusal("denied", "This session ended.", "review")
+type Site = { readonly product: Product, readonly driver: PageDriver, readonly document: string }
+type Done = Result<{ readonly mark?: string, readonly shown?: boolean, readonly removed?: number }>
 
 /**
  * Lets one session's agent use the page the member sees, and nothing else. Every answer is checked against that page a
@@ -129,57 +90,41 @@ export class PageTools {
   }
 
   read(signal: AbortSignal): Promise<Result<PageReading>> {
-    return this.#inTurn(signal, limit => this.#look(limit, async (driver, document) => {
-      this.#reading = { number: this.#deps.drivers.nextReading(), document }
-      const value = await driver.read(this.#reading.number, { bytes: MAX_TEXT_BYTES, handles: MAX_HANDLES }, limit)
-      return { ok: true, value }
-    }))
+    return this.#inTurn(signal, limit => this.#reread(limit))
   }
 
   screenshot(signal: AbortSignal): Promise<Result<PagePicture>> {
     return this.#inTurn(signal, limit => this.#look(limit, async driver => {
       const image = await driver.capture(MAX_IMAGE_BYTES, limit)
-      return typeof image === "string" ? { ok: false, error: UNPICTURED[image] } : { ok: true, value: { image } }
+      return typeof image === "string" ? UNPICTURED[image] : { ok: true, value: { image } }
     }))
   }
 
-  navigate(webUrl: string, signal: AbortSignal): Promise<Result<PageReport>> {
-    return this.#inTurn(signal, async limit => {
-      const { realms, findPage, inFront } = this.#deps
-      if (!inFront()) return BEHIND
-      const page = findPage(webUrl)
-      if (!page) return refusal("denied", "Untrusted address. Only pages of the product sites open here.", "review")
-      const visit = await realms.visit(page.product, page.address, "agent", limit)
-      if (!visit.ok) return visit
-      // Another screen of Workbench may cover the site. The page stays open behind it, but nobody sees it.
-      await realms.seen(page.product, AbortSignal.any([limit, AbortSignal.timeout(APPEAR_MS)])).catch(() => limit.throwIfAborted())
-      return this.#look(limit)
-    })
-  }
-
-  click(handle: string, signal: AbortSignal): Promise<Result<PageReport>> {
-    return this.#act(handle, signal, (driver, control, limit) => driver.click(...control, limit))
-  }
-
-  type(handle: string, text: string, signal: AbortSignal): Promise<Result<PageReport>> {
-    return this.#act(handle, signal, (driver, control, limit) => driver.type(...control, text, limit))
-  }
-
-  scroll(deltaY: number, signal: AbortSignal): Promise<Result<PageReport>> {
-    return this.#inTurn(signal, async limit => {
-      const site = await this.#open(limit)
-      if (!site.ok) return site
-      await site.value.driver.scroll(deltaY, limit)
-      await pause(REACTION_MS, limit)
-      return this.#look(limit)
+  /** Does the steps one after the other, and stops at the first one that fails. */
+  run(steps: readonly PageStep[], read: boolean, signal: AbortSignal): Promise<Result<PageOutcome>> {
+    return this.#inTurn<PageOutcome>(signal, async limit => {
+      const [marks, covered] = [[] as string[], [] as string[]]
+      let removed = 0
+      for (const [index, step] of steps.entries()) {
+        const done = await this.#step(step, limit)
+        if (!done.ok) return steps.length === 1 ? done : failedAt(index + 1, step.action, done)
+        const { mark, shown, removed: gone = 0 } = done.value
+        if (mark !== undefined) (shown ? marks : covered).push(mark)
+        removed += gone
+      }
+      // Taking marks away needs no page.
+      if (steps.every(({ action }) => action === "unmark")) return { ok: true, value: { removed } }
+      const after = read ? await this.#reread(limit) : steps.some(({ action }) => action === "scroll") ? await this.#look(limit) : await this.#place(limit)
+      if (!after.ok) return after.error.code === "denied" && steps.some(({ action }) => action !== "mark") ? LED_AWAY : after
+      return { ok: true, value: { ...after.value, ...(marks.length > 0 && { marks }), ...(covered.length > 0 && { covered }) } }
     })
   }
 
   /** Outlines the record of an address for the member, and answers what the page shows then. */
-  show(webUrl: string, signal: AbortSignal): Promise<Result<PageReport>> {
+  show(webUrl: string, signal: AbortSignal): Promise<Result<PagePlace>> {
     return this.#inTurn(signal, async limit => {
       const shown = await this.#deps.reveals.showAddress(webUrl, limit)
-      return shown.ok ? this.#look(limit) : shown
+      return shown.ok ? this.#place(limit) : shown
     })
   }
 
@@ -193,36 +138,123 @@ export class PageTools {
     })
   }
 
-  /** The session is over. Whatever still runs answers nothing any more. */
+  /** The session is over. Whatever still runs answers nothing any more, and its marks go. */
   async close(): Promise<void> {
     this.#ended.abort()
     await this.#last
+    await this.#deps.marks.remove(this.#deps.session).catch((error: unknown) => this.#deps.log.failure(error))
     this.#deps.drivers.release()
   }
 
-  #act(
-    handle: string, signal: AbortSignal,
-    use: (driver: PageDriver, control: readonly [number, number], limit: AbortSignal) => Promise<ControlProblem | "done">,
-  ): Promise<Result<PageReport>> {
-    return this.#inTurn(signal, async limit => {
-      const site = await this.#open(limit)
-      if (!site.ok) return site
-      const { product, driver, document } = site.value
+  async #step(step: PageStep, limit: AbortSignal): Promise<Done> {
+    switch (step.action) {
+      case "navigate": return this.#navigate(step.webUrl, limit)
+      case "click": return this.#act(step.target, limit, (driver, target) => driver.click(target, limit))
+      case "type": return this.#act(step.target, limit, async (driver, target) => {
+        const typed = await driver.type(target, step.text, limit)
+        return typed === "done" && step.enter ? this.#press(driver, "Enter", limit) : typed
+      })
+      case "press": return this.#act(undefined, limit, driver => this.#press(driver, step.key, limit))
+      case "scroll": return this.#act(undefined, limit, async driver => {
+        await driver.scroll(step.deltaY, limit)
+        return "done"
+      })
+      case "mark": return this.#mark(step.target, step.style, limit)
+      case "unmark": {
+        if (!this.#deps.inFront()) return BEHIND
+        const removed = await this.#deps.marks.remove(this.#deps.session, step.mark)
+        return step.mark !== undefined && removed === 0 ? noMark(step.mark) : { ok: true, value: { removed } }
+      }
+    }
+  }
+
+  async #navigate(webUrl: string, limit: AbortSignal): Promise<Done> {
+    const { realms, findPage, inFront } = this.#deps
+    if (!inFront()) return BEHIND
+    const page = findPage(webUrl)
+    if (!page) return UNTRUSTED
+    const visit = await realms.visit(page.product, page.address, "agent", limit)
+    if (!visit.ok) return visit
+    // Another screen of Workbench may cover the site. The page stays open behind it, but nobody sees it.
+    await realms.seen(page.product, AbortSignal.any([limit, AbortSignal.timeout(APPEAR_MS)])).catch(() => limit.throwIfAborted())
+    const site = await this.#open(limit)
+    return site.ok ? { ok: true, value: {} } : site
+  }
+
+  async #press(driver: PageDriver, key: PageKey, limit: AbortSignal): Promise<ControlProblem | "done" | Refusal> {
+    return await driver.press(key, limit) === "secret" ? KEYBOARD_IN_SECRET : "done"
+  }
+
+  /** Uses the page, and waits until it went as far as it goes by itself. */
+  async #act(
+    input: PageTargetInput | undefined, limit: AbortSignal,
+    use: (driver: PageDriver, target: Target) => Promise<ControlProblem | "done" | Refusal>,
+  ): Promise<Done> {
+    const site = await this.#open(limit)
+    if (!site.ok) return site
+    const { product, driver } = site.value
+    const target = input === undefined ? { by: "place" as const, words: "body" } : this.#targetOf(input, site.value)
+    if (typeof target === "string") return PROBLEM[target]
+    // An earlier try to leave the page, such as the member's own, says nothing about this one.
+    this.#deps.realms.takeStayed(product.id)
+    const outcome = await this.#retrying(driver, limit, () => use(driver, target))
+    if (typeof outcome !== "string") return outcome
+    if (outcome !== "done") return PROBLEM[outcome]
+    await driver.rest(limit)
+    await this.#deps.realms.settled(product.id, limit)
+    const what = driver.takeStopped()
+    if (what !== undefined) return stopped(what)
+    if (this.#deps.realms.takeStayed(product.id)) return { ok: false, error: UNSAVED_CHANGES }
+    return { ok: true, value: {} }
+  }
+
+  async #mark(input: PageTargetInput, style: MarkStyleName, limit: AbortSignal): Promise<Done> {
+    const site = await this.#open(limit)
+    if (!site.ok) return site
+    const { product, driver } = site.value
+    const target = this.#targetOf(input, site.value)
+    if (typeof target === "string") return PROBLEM[target]
+    const named = await this.#retrying(driver, limit, () => driver.locate(target, limit))
+    if (typeof named === "string") return PROBLEM[named]
+    const { id, shown } = await this.#deps.marks.add(product.id, this.#deps.session, { named, style }, limit)
+    return { ok: true, value: { mark: id, shown } }
+  }
+
+  /** Something that isn't there yet may come while the page still waits for the site. */
+  async #retrying<T>(driver: PageDriver, limit: AbortSignal, attempt: () => Promise<T>): Promise<T> {
+    const until = Date.now() + FIND_MS
+    for (let calm = false; ; calm = !(await driver.rest(limit))) {
+      const outcome = await attempt()
+      if (typeof outcome !== "string" || !RETRIED.has(outcome) || calm || Date.now() > until) return outcome
+    }
+  }
+
+  #targetOf({ handle, name, text, record, nth }: PageTargetInput, { document }: Site): Target | "stale" {
+    if (handle !== undefined) {
       const [, reading, index] = HANDLE.exec(handle) ?? []
-      if (Number(reading) !== this.#reading.number || document !== this.#reading.document) return { ok: false, error: PROBLEM.stale }
-      // An earlier try to leave the page, such as the member's own, says nothing about this one.
-      this.#deps.realms.takeStayed(product.id)
-      const outcome = await use(driver, [Number(reading), Number(index)], limit)
-      if (outcome !== "done") return { ok: false, error: PROBLEM[outcome] }
-      await pause(REACTION_MS, limit)
-      await this.#deps.realms.settled(product.id, limit)
-      const stopped = driver.takeStopped()
-      if (stopped) return refusal("denied", explain(stopped), "review")
-      if (this.#deps.realms.takeStayed(product.id)) return { ok: false, error: UNSAVED_CHANGES }
-      const after = await this.#look(limit)
-      if (after.ok || after.error.code !== "denied") return after
-      return refusal("denied", "That was done, but the page it led to isn't open to agents.", "review")
+      if (Number(reading) !== this.#reading.number || document !== this.#reading.document) return "stale"
+      return { reading: Number(reading), index: Number(index) }
+    }
+    const [by, words] = name !== undefined ? ["name", name] as const : text !== undefined ? ["text", text] as const : ["record", record ?? ""] as const
+    return { by, words, ...(nth !== undefined && { nth }) } satisfies Named
+  }
+
+  /** Reads the page once it waits for nothing any more, or has waited long enough. */
+  #reread(limit: AbortSignal): Promise<Result<PageReading>> {
+    return this.#look(limit, async (driver, document) => {
+      if (driver.isBusy) await driver.rest(limit)
+      this.#reading = { number: this.#deps.drivers.nextReading(), document }
+      const value = await driver.read(this.#reading.number, { bytes: MAX_TEXT_BYTES, handles: MAX_HANDLES }, limit)
+      return { ok: true, value: { ...value, ...(driver.isBusy && { loading: true as const }) } }
     })
+  }
+
+  /** Where the agent is, in short. */
+  async #place(limit: AbortSignal): Promise<Result<PagePlace>> {
+    const look = await this.#look(limit)
+    if (!look.ok) return look
+    const { width: _width, height: _height, scrollTop: _top, scrollHeight: _scrollHeight, ...place } = look.value
+    return { ok: true, value: place }
   }
 
   /** Collects something about the page, and gives it out only if the member still sees the same page afterwards. */
@@ -232,18 +264,18 @@ export class PageTools {
     const site = await this.#open(limit)
     if (!site.ok) return site
     const { product, driver, document } = site.value
-    const stopped = driver.takeStopped()
+    const what = driver.takeStopped()
     const collected = collect ? await collect(driver, document) : { ok: true as const, value: {} as T }
     if (!collected.ok) return collected
     const view = await driver.view(limit)
     const now = await this.#open(limit)
     if (!now.ok) return now
-    if (now.value.product.id !== product.id || now.value.document !== document) return { ok: false, error: PROBLEM.stale }
-    return { ok: true, value: { product: product.label, ...view, ...(stopped && { stopped: explain(stopped) }), ...collected.value } }
+    if (now.value.product.id !== product.id || now.value.document !== document) return PROBLEM.stale
+    return { ok: true, value: { product: product.label, ...view, ...(what !== undefined && { stopped: stopped(what).error.reason }), ...collected.value } }
   }
 
   /** The page the member sees at this moment. */
-  async #open(limit: AbortSignal): Promise<Result<{ product: Product, driver: PageDriver, document: string }>> {
+  async #open(limit: AbortSignal): Promise<Result<Site>> {
     limit.throwIfAborted()
     if (!this.#deps.inFront()) return BEHIND
     const product = this.#deps.realms.onScreen
@@ -254,9 +286,7 @@ export class PageTools {
     }
     const driver = this.#deps.drivers.open(product.id)
     const document = await driver.document(limit)
-    if (document === undefined || this.#deps.realms.onScreen?.id !== product.id) {
-      return refusal("denied", "The page on screen isn't open to agents.", "review")
-    }
+    if (document === undefined || this.#deps.realms.onScreen?.id !== product.id) return CLOSED
     return { ok: true, value: { product, driver, document } }
   }
 
@@ -279,26 +309,4 @@ export class PageTools {
     this.#last = turn
     return turn
   }
-}
-
-function explain(request: string): string {
-  return `Workbench stopped this request of the site: ${request}. The member has to do that. An agent can't.`
-}
-
-function pause(milliseconds: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = () => {
-      clearTimeout(timer)
-      reject(signal.reason)
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", abort)
-      resolve()
-    }, milliseconds)
-    signal.addEventListener("abort", abort, { once: true })
-  })
-}
-
-function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"]): { ok: false, error: Failure } {
-  return { ok: false, error: { code, reason, recovery } }
 }

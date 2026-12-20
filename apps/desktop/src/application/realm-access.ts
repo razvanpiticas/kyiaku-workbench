@@ -34,8 +34,13 @@ export interface SiteViews {
   reload(product: string): void
   /** Goes back to the start in the same view. */
   begin(product: string, start: Start): void
-  /** Opens another page of the product in the same view. */
-  visit(product: string, address: string, by: Actor): void
+  /**
+   * Opens another page of the product in the same view, with the site's own navigation where it can. `keep` leaves a page
+   * that is there already, unless something changed the product since it was loaded.
+   */
+  visit(product: string, address: string, by: Actor, keep: boolean): void
+  /** Something changed the product's records from outside its page, which doesn't hear of it. */
+  outdated(product: string): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
   place(bounds: Bounds | undefined): void
@@ -202,16 +207,24 @@ export class RealmAccess {
     return { ok: true, value: site }
   }
 
-  /** Opens a page in the product's own tab, selects it and waits for the page. Only a product that the member uses has one. */
-  async visit(product: string, address: string, by: Actor, signal: AbortSignal): Promise<Result<Site>> {
+  /**
+   * Opens a page in the product's own tab, selects it and waits for the page. Only a product that the member uses has one.
+   * `keep` leaves the page on screen if it is that one and up to date.
+   */
+  async visit(product: string, address: string, by: Actor, signal: AbortSignal, keep = false): Promise<Result<Site>> {
     if (!this.admits(product)) return refuse("invalid", "Sign in to that product first.", "signIn")
     this.#stayed.delete(product)
     // Whoever waits for the new page must not take the old one for it.
     this.#change(product, { load: "loading" })
-    this.#deps.views.visit(product, address, by)
+    this.#deps.views.visit(product, address, by, keep)
     const selected = this.#select(product)
     await this.settled(product, signal)
     return this.takeStayed(product) ? { ok: false, error: UNSAVED_CHANGES } : selected
+  }
+
+  /** Something changed the product's records from outside its page, so a page of it loads anew next time. */
+  outdated(product: string): void {
+    if (this.#viewed.has(product)) this.#deps.views.outdated(product)
   }
 
   /** True once after the product's page refused to be left because of unsaved changes. */

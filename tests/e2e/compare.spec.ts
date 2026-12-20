@@ -141,7 +141,7 @@ test("#22 every tool of the product is offered, with its own name, words and mar
   expect(names).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_add_entry", "mentat_retire_entry", "mentat_create_routine", "mentat_delete_entry", "mentat_purge"]))
   expect(tools.find(({ name }) => name === "mentat_list_work_items")?.description).toBe("list_work_items does what it says.")
   // What the agent's own question to the member goes by.
-  expect(tools.filter(({ annotations }) => annotations?.destructiveHint).map(({ name }) => name)).toEqual(["click", "mentat_delete_entry"])
+  expect(tools.filter(({ annotations }) => annotations?.destructiveHint).map(({ name }) => name)).toEqual(["click", "act", "mentat_delete_entry"])
 })
 
 test("#22 a delete goes through at once, without a question of Workbench, and the console lists no record that is gone", async ({ computer, products, start }) => {

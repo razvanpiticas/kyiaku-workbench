@@ -19,6 +19,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     reload: vi.fn<SiteViews["reload"]>(),
     begin: vi.fn<SiteViews["begin"]>(),
     visit: vi.fn<SiteViews["visit"]>(),
+    outdated: vi.fn<SiteViews["outdated"]>(),
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
   }
@@ -435,7 +436,7 @@ test("a visit needs a signed-in member, selects the tab and waits for the new pa
   for (const product of ["mentat", "fuseki"]) await enter(product)
   access.place(ROOM)
   const visit = access.visit("mentat", "https://mentat.business/dashboard/work", "agent", limit)
-  expect(views.visit).toHaveBeenCalledExactlyOnceWith("mentat", "https://mentat.business/dashboard/work", "agent")
+  expect(views.visit).toHaveBeenCalledExactlyOnceWith("mentat", "https://mentat.business/dashboard/work", "agent", false)
   expect(access.state.active).toBe("mentat")
   let there = false
   const waiting = Promise.all([visit, access.seen("mentat", limit)]).then(() => { there = true })
@@ -564,4 +565,13 @@ test("signing in opens the member's first page, which leads a stranger to the si
   access.signIn("mentat")
   expect(views.begin).toHaveBeenCalledExactlyOnceWith("mentat", "home")
   expect(access.signIn("other")).toMatchObject({ ok: false })
+})
+
+test("only a product whose tab was opened hears that its page is outdated", async () => {
+  const { access, views, enter } = realms()
+  access.outdated("fuseki")
+  expect(views.outdated).not.toHaveBeenCalled()
+  await enter("fuseki")
+  access.outdated("fuseki")
+  expect(views.outdated).toHaveBeenCalledExactlyOnceWith("fuseki")
 })

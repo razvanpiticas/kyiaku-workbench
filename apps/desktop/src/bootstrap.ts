@@ -48,7 +48,7 @@ import { HttpTracking, pseudonym, trackingAddress, TRACKING_VARIABLE } from "./i
 import { isOnTrial, passTrial } from "./infrastructure/trial.ts"
 import { createBundleStore, installedProgram, restartWorkbench } from "./infrastructure/updater.ts"
 import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
-import { RecordOverlay } from "./infrastructure/views/overlay.ts"
+import { SiteOverlays } from "./infrastructure/views/overlay.ts"
 import { ProductRecords } from "./infrastructure/views/product-records.ts"
 import { RealmMemberships } from "./infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "./infrastructure/views/realm-view.ts"
@@ -191,11 +191,18 @@ async function compose(): Promise<void> {
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
   })
-  for (const { product, access } of sites) access.watch(account => realms.identified(product.id, account?.name))
+  for (const { product, access } of sites) {
+    access.watch(account => {
+      realms.identified(product.id, account?.name)
+      // What the page shows was another account's.
+      realms.outdated(product.id)
+    })
+  }
+  const overlays = new SiteOverlays(views, error => console.error(`drawing on a site failed: ${safeCause(error)}`))
   const reveals: RevealChange = new RevealChange({
     realms,
     records: new ProductRecords(sites),
-    marks: new RecordOverlay(views, error => console.error(`outlining a record failed: ${safeCause(error)}`)),
+    marks: overlays,
     measures: metrics,
     inFront: session => sessions.state.active === session,
     publish,
@@ -208,7 +215,7 @@ async function compose(): Promise<void> {
     folder: sessionFolder,
     program,
     desks: session => serveSession({
-      lines: sites.map(({ line }) => line), realms, reveals, debuggers, session, inFront: () => sessions.state.active === session,
+      lines: sites.map(({ line }) => line), realms, reveals, debuggers, overlays, session, inFront: () => sessions.state.active === session,
     }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })

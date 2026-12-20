@@ -263,9 +263,11 @@ async function answerTest(tools) {
     if (taking.has(file)) continue
     taking.add(file)
     await rename(ask, taken)
-    const answer = await tools
-      .then(client => tool === undefined ? client.listTools() : client.callTool({ name: tool, arguments: input }, { timeout: 60_000 }))
+    const client = await tools.catch(error => ({ listTools: () => Promise.reject(error), callTool: () => Promise.reject(error) }))
+    const asked = Date.now()
+    const reply = await (tool === undefined ? client.listTools() : client.callTool({ name: tool, arguments: input }, { timeout: 60_000 }))
       .catch(error => ({ failed: error.message }))
+    const answer = { ...reply, asked, answered: Date.now() }
     if (!interactive) process.stdout.write(`\r\n${tool ?? "tools"}${answer.isError ? " refused" : ""}\r\n> `)
     writeFileSync(`${taken}.new`, JSON.stringify(answer))
     await rename(`${taken}.new`, ask.replace(".ask-", ".answer-"))

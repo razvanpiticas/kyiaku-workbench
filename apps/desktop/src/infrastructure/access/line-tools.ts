@@ -11,6 +11,8 @@ interface LineToolsDependencies {
   readonly line: ProductLine
   /** Hears of every change of a record that the product confirmed, once. */
   readonly saved: (change: SavedChange) => void
+  /** Hears of every request that may change the product, before it is sent. */
+  readonly changing: () => void
   readonly failed: (product: string, error: unknown) => void
 }
 
@@ -47,6 +49,7 @@ export class LineTools implements ProductTools {
     let sent = false
     const answer = await line.visit(signal, async (visit, limit) => {
       sent = true
+      if (!reads) this.#deps.changing()
       const value = await visit.server.request("tools/call", { name, arguments: args }, limit)
       if (!reads) await this.#report(visit, name, args, value)
       return { account: visit.account, value }

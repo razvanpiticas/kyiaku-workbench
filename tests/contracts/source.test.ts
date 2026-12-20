@@ -15,12 +15,14 @@ import { TestSite } from "../fixtures/site.ts"
 
 const signal = new AbortController().signal
 const saved = vi.fn<(change: SavedChange) => void>()
+const changing = vi.fn()
 const failed = vi.fn()
 let site: TestSite
 let desks: ProductDesk[]
 
 beforeEach(async () => {
   saved.mockReset()
+  changing.mockReset()
   failed.mockReset()
   desks = []
   site = await TestSite.create("fuseki")
@@ -31,7 +33,7 @@ afterEach(async () => {
   await site.dispose()
 })
 
-const tools = (line = site.line) => new LineTools({ line, saved, failed })
+const tools = (line = site.line) => new LineTools({ line, saved, changing, failed })
 const call = (name: string, request: object) => tools().call(name, { request }, signal)
 const read = () => call("list_work_items", { projectKey: "KWB" })
 const used = (tool: string) => site.product.calls.filter(call => call.tool === tool)
@@ -215,6 +217,16 @@ test("a confirmed change names its record from the product's own answer, and a r
   await call("delete_work_item", { referenceCode: "KWB-1" })
   expect(saved).not.toHaveBeenCalled()
   expect(failed).not.toHaveBeenCalled()
+})
+
+test("every request that may change the product says so before it leaves, and no read does", async () => {
+  // A tool that the list doesn't mark as a read counts as a change.
+  await site.line.catalogue(signal)
+  await read()
+  expect(changing).not.toHaveBeenCalled()
+  await call("create_work_item", { projectKey: "NONE", title: "x" })
+  await call("close_sprint", { projectKey: "KWB" })
+  expect(changing).toHaveBeenCalledTimes(2)
 })
 
 test("the project comes from the record's code or the field, and only from what the tool reads", async () => {

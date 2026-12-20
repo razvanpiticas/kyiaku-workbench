@@ -218,6 +218,10 @@ for (const agent of AGENTS) {
     // Claude Code adds a remark of its own behind it.
     expect(picture.content?.slice(0, 2).map(({ type }) => type)).toEqual(["text", "image"])
     expect(dataOf(await ask("scroll", { deltaY: 10 }))).toMatchObject({ product: "Benevox" })
+    // Several steps in one call, with parts of the page named without a reading, and a mark for the member.
+    expect(dataOf(await ask("act", { read: true, steps: [{ action: "type", name: "Search", text: "first" }, { action: "mark", text: "matches first", style: "underline" }] })))
+      .toMatchObject({ product: "Benevox", marks: [expect.stringMatching(/^m\d+$/)], text: expect.stringContaining("matches first") })
+    expect(dataOf(await ask("unmark"))).toEqual({ removed: 1 })
     expect(textOf(await ask("navigate", { webUrl: "https://elsewhere.test/" }))).toContain("Untrusted address")
     await window.screenshot({ path: `artifacts/screens/real-${agent.command}.png` })
 

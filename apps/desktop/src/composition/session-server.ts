@@ -13,6 +13,7 @@ import { LineSource } from "../infrastructure/access/product-source.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
 import type { SessionDesks } from "../infrastructure/session/session-links.ts"
 import type { SiteDebuggers } from "../infrastructure/views/debugger.ts"
+import type { SiteOverlays } from "../infrastructure/views/overlay.ts"
 import { Bridge } from "../presentation/bridge.ts"
 import { ProductDesk } from "../presentation/product-desk.ts"
 
@@ -21,19 +22,22 @@ interface SessionParts {
   readonly realms: RealmAccess
   readonly reveals: RevealChange
   readonly debuggers: SiteDebuggers
+  readonly overlays: SiteOverlays
   /** The tab of the console that the agent works in. */
   readonly session: string
   readonly inFront: () => boolean
 }
 
 /** The tools of one session: the page the member sees, and each product's own as the account that is signed in there. */
-export function serveSession({ lines, realms, reveals, debuggers, session, inFront }: SessionParts): SessionDesks {
+export function serveSession({ lines, realms, reveals, debuggers, overlays, session, inFront }: SessionParts): SessionDesks {
   const version = app.getVersion()
   const news = new AccountNews()
   const failed = (error: unknown) => console.error(`a session's tools failed: ${safeCause(error)}`)
   const pages = new PageTools({
     realms,
     drivers: debuggers.use(),
+    marks: overlays,
+    session,
     reveals: reveals.of(session),
     inFront,
     findPage: webUrl => agentPage(PRODUCTS, webUrl),
@@ -44,7 +48,7 @@ export function serveSession({ lines, realms, reveals, debuggers, session, inFro
     ...Object.fromEntries(lines.map(line => [line.product.id, new ProductDesk({
       version, news, failed,
       tools: new LineTools({
-        line, saved: change => pages.saved(change),
+        line, saved: change => pages.saved(change), changing: () => realms.outdated(line.product.id),
         failed: (product, error) => console.error(`naming a change of ${product} failed: ${safeCause(error)}`),
       }),
     })])),

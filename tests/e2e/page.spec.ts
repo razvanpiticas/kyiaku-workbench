@@ -166,36 +166,46 @@ const senders = (requests: Readonly<Record<string, string>>) => `${Object.entrie
 const MENTAT = "gateway.mentat.business/business-intelligence"
 const FUSEKI = "gateway.fuseki.dev/projectmanagement"
 
+/** What the agent reads about a request that only the member may cause. */
+const stoppedFor = (what: string) => `Only the member can ${what}, so Workbench stopped this request of the site.`
+
 for (const { product, refused, ordinary } of [
   {
     product: "mentat",
     refused: {
-      "Open charter": `PATCH ${MENTAT}/projects/1/charter-documents/2`, "Open instructions": `PATCH ${MENTAT}/portfolios/1/agents/2/documents/3`,
-      "Start routine": `POST ${MENTAT}/projects/1/routines/2/enable`, "Save goal": `PUT ${MENTAT}/projects/1/goals/2`, "Decide": `POST ${MENTAT}/projects/1/hypotheses/5/decision`,
-      "Pause run": `POST ${MENTAT}/projects/1/runs/2/pause`, "Invite": "POST gateway.mentat.business/tenancy/invitations",
-      "Approve comment": "POST gateway.kyiaku.com/articles/api/v1/comments/1/approve", "Delete project": `DELETE ${MENTAT}/projects/1`, "Something new": `POST ${MENTAT}/projects/1/added-later`,
+      "Invite": ["POST gateway.mentat.business/tenancy/invitations", "invite or remove people or change their roles"],
+      "Upgrade": ["POST gateway.mentat.business/tenancy/billing/checkout", "change payments and billing"],
+      "Publish": ["POST gateway.kyiaku.com/articles/api/v1/articles/1/publish", "publish something to the outside"],
+      "Scan": ["POST gateway.mentat.business/opportunity-scanner/scans", "administer the platform"],
+      "Switch": ["POST mentat.business/api/accounts/1/activate", "sign in, sign out or switch the account"],
     },
-    ordinary: { "Add entry": `POST ${MENTAT}/projects/1/entries`, "Save entry": `PATCH ${MENTAT}/projects/1/entries/2`, "Delete entry": `DELETE ${MENTAT}/projects/1/entries/2`, "Keep place": `PUT ${MENTAT}/me/selection` },
+    ordinary: {
+      "Add entry": `POST ${MENTAT}/projects/1/entries`, "Save goal": `PUT ${MENTAT}/projects/1/goals/2`, "Start routine": `POST ${MENTAT}/projects/1/routines/2/enable`,
+      "Delete project": `DELETE ${MENTAT}/projects/1`, "Something new": `POST ${MENTAT}/projects/1/added-later`, "Keep place": `PUT ${MENTAT}/me/selection`,
+    },
   },
   {
     product: "fuseki",
     refused: {
-      "Add person": `POST ${FUSEKI}/projects/KWB/members`, "Save project": `PATCH ${FUSEKI}/projects/KWB`, "Close sprint": `POST ${FUSEKI}/sprints/1/close`,
-      "Change many": `POST ${FUSEKI}/work-items/bulk`, "Sign out": "POST fuseki.dev/api/auth/signout", "Delete link": `DELETE ${FUSEKI}/work-items/KWB-5/links/1`,
+      "Add person": [`POST ${FUSEKI}/projects/KWB/members`, "invite or remove people or change their roles"],
+      "Change role": ["PATCH gateway.fuseki.dev/tenancy/memberships/1", "invite or remove people or change their roles"],
+      "Sign out": ["POST fuseki.dev/api/auth/signout", "sign in, sign out or switch the account"],
     },
     ordinary: {
-      "Add item": `POST ${FUSEKI}/projects/KWB/work-items`, "Save item": `PATCH ${FUSEKI}/work-items/KWB-5`, "Comment": `POST ${FUSEKI}/work-items/KWB-5/comments`,
-      "Next column": `POST ${FUSEKI}/work-items/KWB-5/transition`, "Move up": `PATCH ${FUSEKI}/work-items/KWB-5/rank`, "Delete item": `DELETE ${FUSEKI}/work-items/KWB-5`, "Renew": "POST fuseki.dev/api/auth/session",
+      "Save item": `PATCH ${FUSEKI}/work-items/KWB-5`, "Close sprint": `POST ${FUSEKI}/sprints/1/close`, "Change many": `POST ${FUSEKI}/work-items/bulk`,
+      "Delete link": `DELETE ${FUSEKI}/work-items/KWB-5/links/1`, "Save project": `PATCH ${FUSEKI}/projects/KWB`, "Renew": "POST fuseki.dev/api/auth/session",
     },
   },
 ] as const) {
-  test(`#23 the ordinary changes of ${product} go through its site, and every other one is stopped and named`, async ({ computer, products, start }) => {
-    const { ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0], { product, page: `<h1>Page</h1>${senders({ ...refused, ...ordinary })}` })
+  test(`#23 C2 every ordinary change and delete of ${product} goes through its site, and only the member's own areas are stopped`, async ({ computer, products, start }) => {
+    const { ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0], {
+      product, page: `<h1>Page</h1>${senders({ ...Object.fromEntries(Object.entries(refused).map(([name, [request]]) => [name, request])), ...ordinary })}`,
+    })
     const before = products[product].calls.length
-    for (const [name, request] of Object.entries(refused)) {
+    for (const [name, [, what]] of Object.entries(refused)) {
       const stopped = await ask("click", await handleOf(`button "${name}"`))
       expect(stopped.isError).toBe(true)
-      expect(textOf(stopped)).toBe(`Workbench stopped this request of the site: ${request}. The member has to do that. An agent can't.`)
+      expect(textOf(stopped)).toBe(stoppedFor(what))
       expect((await read()).text).toContain("not sent")
     }
     for (const name of Object.keys(ordinary)) expect((await ask("click", await handleOf(`button "${name}"`))).isError).toBeFalsy()
@@ -218,7 +228,7 @@ test("#23 a page that an agent opens changes nothing by itself, and the page bef
   await ask("navigate", { webUrl: "https://benevox.dev/dashboard/invitation" })
   await expect.poll(changes).toEqual([`PUT ${draft}`])
   const { stopped } = dataOf<{ stopped?: string }>(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/invitation" }))
-  expect(stopped ?? dataOf<{ stopped?: string }>(await ask("current_view")).stopped).toContain(`POST ${accept}`)
+  expect(stopped ?? dataOf<{ stopped?: string }>(await ask("current_view")).stopped).toBe(stoppedFor("invite or remove people or change their roles"))
   expect(changes()).toEqual([`PUT ${draft}`])
   // The same page, loaded by the member, belongs to the member.
   await later(2100)
@@ -282,17 +292,21 @@ test("#23 a page with unsaved changes stays open, and the agent hears why and ca
   expect(dataOf<View>(await ask("click", await handleOf("link \"Other\"")))).toMatchObject({ address: "https://benevox.dev/dashboard/other" })
 })
 
-test("#23 an agent saves and deletes nothing in Benevox, and the member still does", async ({ computer, products, start }) => {
-  const { app, window, site, ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0])
+test("#23 C2 an agent saves and deletes in Benevox, a change in the member's area is stopped, and the member still makes it", async ({ computer, products, start }) => {
+  const approval = "gateway.benevox.dev/studio/videos/1/approval"
+  const { app, window, site, ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0], {
+    page: `<button id="approve" onclick="fetch('https://${approval}', { method: 'POST' }).then(() => out.textContent = 'approved', () => out.textContent = 'not approved')">Approve for publishing</button>${PAGE}`,
+  })
   const later = await stopClock(app)
-  const changes = () => products.benevox.calls.filter(({ method }) => method === "DELETE" || method === "PUT").map(({ method }) => method)
-  for (const [button, outcome, request] of [["Delete", "not deleted", "DELETE gateway.benevox.dev/studio/videos/1"], ["Save", "saved", "PUT gateway.benevox.dev/studio/videos/1/title"]] as const) {
-    const stopped = await ask("click", await handleOf(`button "${button}"`))
-    expect(stopped.isError).toBe(true)
-    expect(textOf(stopped)).toContain(`Workbench stopped this request of the site: ${request}.`)
+  const changes = () => products.benevox.calls.filter(({ method, url }) => ["DELETE", "PUT", "POST"].includes(method) && url.startsWith("https://gateway.")).map(({ method, url }) => `${method} ${url.replace("https://", "")}`)
+  for (const [button, outcome] of [["Delete", "asked"], ["Save", "saved"]] as const) {
+    expect((await ask("click", { name: button })).isError).toBeFalsy()
     expect((await read()).text).toContain(outcome)
   }
-  expect(changes()).toEqual([])
+  expect(changes()).toEqual(["DELETE gateway.benevox.dev/studio/videos/1", "PUT gateway.benevox.dev/studio/videos/1/title"])
+  const stopped = await ask("click", { name: "Approve for publishing" })
+  expect(textOf(stopped)).toBe(stoppedFor("publish something to the outside"))
+  expect((await read()).text).toContain("not approved")
 
   // The agent reads why its own click did nothing. The member has no part in it.
   const notice = window.getByText("Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.")
@@ -300,25 +314,22 @@ test("#23 an agent saves and deletes nothing in Benevox, and the member still do
 
   // Right after the agent's click nobody can tell whose request it is, so it is stopped too, and the member reads why.
   await ask("click", await handleOf("button \"New video\""))
-  await memberClicks(app, site, "delete")
-  await expect(site.locator("#out")).toHaveText("not deleted")
+  await memberClicks(app, site, "approve")
+  await expect(site.locator("#out")).toHaveText("not approved")
   await expect(notice).toBeVisible()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/page-stopped.png" })
-  expect(changes()).toEqual([])
   await later(2100)
-  await memberClicks(app, site, "delete")
-  await expect.poll(changes).toEqual(["DELETE"])
+  await memberClicks(app, site, "approve")
+  await expect.poll(changes).toContain(`POST ${approval}`)
   await expect(notice).toHaveCount(0)
-  await memberClicks(app, site, "save")
-  await expect.poll(changes).toEqual(["DELETE", "PUT"])
 })
 
 test("#23 the message about a stopped change goes when the member moves on, saves something or closes it", async ({ computer, products, start }) => {
   const item = "https://gateway.fuseki.dev/projectmanagement/work-items/KWB-5"
   const { app, window, site, ask, handleOf } = await openVideos(computer, products, start, AGENTS[0], { product: "fuseki", page: `<h1>Work item</h1>
     <button>Harmless</button>
-    <button id="unlink" onclick="fetch('${item}/links/1', { method: 'DELETE' }).catch(() => {})">Remove link</button>
+    <button id="unlink" onclick="fetch('https://gateway.fuseki.dev/tenancy/memberships/1', { method: 'DELETE' }).catch(() => {})">Remove person</button>
     <button id="next" onclick="history.pushState({}, '', '/dashboard/items/KWB-6')">Next</button>
     <button id="filter" onclick="history.replaceState({}, '', '?filter=mine')">Filter</button>
     <button id="save" onclick="fetch('${item}', { method: 'PATCH' }).catch(() => {})">Save</button>` })
@@ -329,7 +340,7 @@ test("#23 the message about a stopped change goes when the member moves on, save
     await memberClicks(app, site, "unlink")
     await expect(notice).toBeVisible()
   }
-  const changes = () => products.fuseki.calls.filter(({ method }) => method === "DELETE" || method === "PATCH").map(({ method }) => method)
+  const changes = () => products.fuseki.calls.filter(({ method }) => method === "PATCH").map(({ method }) => method)
 
   await stopped()
   // Another filter is still the same page.

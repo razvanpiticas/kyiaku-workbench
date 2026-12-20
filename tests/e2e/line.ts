@@ -7,7 +7,7 @@ export const changes = (window: Page) => window.getByRole("list", { name: "Chang
 export const path = (window: Page) => window.locator(".thread path").evaluateAll(([line]) => line?.getAttribute("d") ?? null)
 
 /** Colour of points on the live page of the visible site, or on the window's own page, each in that page's pixels. */
-function colours(app: ElectronApplication, points: readonly (readonly [number, number])[], part: "site" | "window" = "site"): Promise<string[]> {
+export function colours(app: ElectronApplication, points: readonly (readonly [number, number])[], part: "site" | "window" = "site"): Promise<string[]> {
   return app.evaluate(async ({ BrowserWindow }, [at, drawnIn]) => {
     const host = BrowserWindow.getAllWindows()[0]
     const site = host?.contentView.children.find(child => "webContents" in child && child.getVisible()) as Electron.WebContentsView | undefined
