@@ -1,20 +1,24 @@
+import { createHash } from "node:crypto"
+import { mkdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { z } from "zod"
 
-import { findExecutable, requireVariable } from "../executable.ts"
+import { findExecutable } from "../executable.ts"
 import { SetupFailure, unsupported, unverified } from "../failure.ts"
 import { osName, type AgentHost, type Environment, type Platform } from "../host.ts"
 import { verifyAuthenticode } from "../platform-signature.ts"
-import { run } from "../process.ts"
 import { downloadVerified, fetchMetadata, requireWritable, withDownloadFolder } from "../publisher.ts"
 import type { PreparedInstall } from "../reviewed-install.ts"
 import { installFolder, profileFolder } from "./probe.ts"
+import { runPublisherScript } from "./publisher-script.ts"
 
 const RELEASES = "https://releases.openai.com/codex"
 const GITHUB_RELEASES = "https://api.github.com/repos/openai/codex/releases/tags"
 const PUBLISHER = "OpenAI OpCo, LLC"
 const TAG_PREFIX = "rust-v"
+/** The list of checksums that the script compares the package with. */
+const CHECKSUMS = "codex-package_SHA256SUMS"
 
 const TRIPLE: Readonly<Record<Platform["os"], Readonly<Record<Platform["arch"], string>>>> = {
   win32: { x64: "x86_64-pc-windows-msvc", arm64: "aarch64-pc-windows-msvc" },
@@ -39,13 +43,16 @@ export async function prepareCodex(host: AgentHost, platform: Platform, signal: 
   const mirrored = await readRelease(host, `${GITHUB_RELEASES}/${published.tag_name}`, signal)
 
   const script = platform.os === "win32" ? "install.ps1" : "install.sh"
-  const packageDigest = agreedDigest(published, mirrored, `codex-package-${TRIPLE[platform.os][platform.arch]}.tar.gz`)
+  const target = TRIPLE[platform.os][platform.arch]
+  const program = `codex-package-${target}.tar.gz`
+  const packageDigest = agreedDigest(published, mirrored, program)
   const scriptDigest = agreedDigest(published, mirrored, script)
 
   const env = await host.environment(signal)
   const folder = installFolder(env)
   const packages = join(profileFolder(env), "packages", "standalone")
-  const source = `${RELEASES}/releases/${version}/${script}`
+  const release = `${RELEASES}/releases/${version}`
+  const source = `${release}/${script}`
 
   return {
     plan: {
@@ -63,34 +70,36 @@ export async function prepareCodex(host: AgentHost, platform: Platform, signal: 
       digest: packageDigest,
     },
     evidence: [packageDigest, scriptDigest],
-    execute: async running => {
+    execute: async (running, onProgress) => {
       await requireTools(platform, env)
       await requireWritable(folder)
       await requireWritable(packages)
       await withDownloadFolder(host, async downloads => {
         const file = join(downloads, script)
+        const files = join(downloads, "release")
+        await mkdir(files)
         await downloadVerified(host, { url: source, file, digest: scriptDigest }, running)
-        const installer = await installerFor(platform, file, env, host.neutralFolder, running)
-        // The script checks the package against the digests compared above before it installs anything.
-        const { code } = await run({
-          file: installer.file,
-          args: [...installer.args, version],
-          env: { ...env, CODEX_NON_INTERACTIVE: "1" },
-          cwd: host.neutralFolder,
-        }, running)
+        if (platform.os === "win32") await verifyAuthenticode({ file, env, cwd: host.neutralFolder }, PUBLISHER, running)
+        await downloadVerified(host, { url: `${release}/${program}`, file: join(files, program), digest: packageDigest, onProgress }, running)
+        await writeReleaseList(files, published.tag_name, program, packageDigest)
+        // No command leads to what an earlier installation left here. The script would start it, and even keep it, unchecked.
+        for (const left of ["current", join("releases", `${version}-${target}`)]) await rm(join(packages, left), { recursive: true, force: true })
+        const { code } = await runPublisherScript(platform, { file, version, release, files, env, cwd: host.neutralFolder }, running)
         if (code !== 0) throw new SetupFailure("uncertain", `OpenAI's installer stopped with code ${code}.`, "retry")
       })
     },
   }
 }
 
-async function installerFor({ os }: Platform, script: string, env: Environment, cwd: string, signal: AbortSignal) {
-  if (os !== "win32") return { file: "/bin/sh", args: [script, "--release"] }
-  await verifyAuthenticode({ file: script, env, cwd }, PUBLISHER, signal)
-  return {
-    file: join(requireVariable(env, "SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-    args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-Release"],
-  }
+/** What the script reads about the release. It names the one reviewed package, so the script can install nothing else. */
+async function writeReleaseList(folder: string, tag: string, program: string, digest: string): Promise<void> {
+  const checksums = `${digest}  ${program}\n`
+  const assets = [
+    { name: program, digest: `sha256:${digest}` },
+    { name: CHECKSUMS, digest: `sha256:${createHash("sha256").update(checksums).digest("hex")}` },
+  ]
+  await writeFile(join(folder, CHECKSUMS), checksums)
+  await writeFile(join(folder, "release.json"), JSON.stringify({ tag_name: tag, assets }))
 }
 
 async function readRelease(host: AgentHost, url: string, signal: AbortSignal): Promise<Release> {
@@ -111,15 +120,12 @@ function agreedDigest(published: Release, mirrored: Release, name: string): stri
 export function codexPrerequisites({ os }: Platform): string[] {
   switch (os) {
     case "win32": return ["Windows 11"]
-    case "darwin": return ["macOS 12 or later", "curl and tar"]
-    case "linux": return ["Ubuntu 20.04, Debian 10 or later", "curl or wget, and tar"]
+    case "darwin": return ["macOS 12 or later", "tar"]
+    case "linux": return ["Ubuntu 20.04, Debian 10 or later", "tar"]
   }
 }
 
 async function requireTools({ os }: Platform, env: Environment): Promise<void> {
   if (os === "win32") return
-  const downloader = await findExecutable("curl", env, []) ?? await findExecutable("wget", env, [])
-  const archiver = await findExecutable("tar", env, [])
-  const missing = [...(downloader ? [] : ["curl or wget"]), ...(archiver ? [] : ["tar"])]
-  if (missing.length > 0) throw new SetupFailure("unsupported", `Install ${missing.join(" and ")} first.`, "retry")
+  if (await findExecutable("tar", env, []) === undefined) throw new SetupFailure("unsupported", "Install tar first.", "retry")
 }

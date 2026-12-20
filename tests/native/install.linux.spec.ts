@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process"
-import { createPublicKey } from "node:crypto"
+import { createHash, createPublicKey } from "node:crypto"
 import { existsSync } from "node:fs"
-import { appendFile, chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { homedir, hostname } from "node:os"
+import { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { homedir, hostname, tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -33,6 +33,26 @@ async function review(tool: string, name: string) {
   return region
 }
 
+/** Every installed file comes from the package whose checksum GitHub lists for this release. */
+async function expectReviewedCodex(releases: string): Promise<void> {
+  const [release = "", ...others] = await readdir(releases)
+  expect(others).toEqual([])
+  const [, version = "", target = ""] = /^([\d.]+)-(.+)$/.exec(release) ?? []
+  const list = await (await fetch(`https://api.github.com/repos/openai/codex/releases/tags/rust-v${version}`)).json() as { assets: { name: string, digest: string, browser_download_url: string }[] }
+  const listed = list.assets.find(({ name }) => name === `codex-package-${target}.tar.gz`)
+  if (!listed) throw new Error("GitHub doesn't list the package")
+  const bytes = Buffer.from(await (await fetch(listed.browser_download_url)).arrayBuffer())
+  expect(`sha256:${createHash("sha256").update(bytes).digest("hex")}`).toBe(listed.digest)
+  const folder = await mkdtemp(join(tmpdir(), "codex-package-"))
+  await writeFile(join(folder, "package.tar.gz"), bytes)
+  await mkdir(join(folder, "files"))
+  await promisify(execFile)("tar", ["-xzf", join(folder, "package.tar.gz"), "-C", join(folder, "files")])
+  const { stdout } = await promisify(execFile)("diff", ["-r", "--no-dereference", join(folder, "files"), join(releases, release)]).catch((error: unknown) => error as { stdout: string })
+  // The installer adds one link of its own.
+  expect(stdout.trim()).toBe(`Only in ${join(releases, release)}: codex`)
+  await rm(folder, { recursive: true })
+}
+
 test("the package is the one the test channel signed @package", async () => {
   const manifest: unknown = JSON.parse(await readFile(`${PACKAGE}.release.json`, "utf8"))
   const trustRoot = createPublicKey(await readFile("artifacts/signing/test-release-key.pub.pem"))
@@ -51,19 +71,13 @@ test("#1 a clean computer opens setup with both agents missing @clean", async ()
   await expect(row(window, "claude-code")).toContainText(/Missing.*Install/)
   await expect(row(window, "codex")).toContainText(/Missing.*Install/)
   await expect(row(window, "claude-code")).toContainText("Needs Ubuntu 20.04, Debian 10 or later · 4 GB of memory")
-  await expect(row(window, "codex")).toContainText("curl or wget, and tar")
+  await expect(row(window, "codex")).toContainText("Needs Ubuntu 20.04, Debian 10 or later · tar")
   await expect(row(window, "last30days")).toContainText(/Missing.*Install/)
   await expect(row(window, "treg")).toContainText(/Disconnected.*Connect/)
   await expect(row(window, "background-routines")).toContainText(/0\.1\.0.*Installed.*Enable/)
   expect(existsSync(join(homedir(), ".config", "autostart"))).toBe(false)
   await window.screenshot({ path: shot("first-launch") })
 
-  // Without curl or wget OpenAI's installer can't run, and the row says what to do.
-  await (await review("codex", "Codex")).getByRole("button", { name: "Install" }).click()
-  await expect(row(window, "codex")).toContainText("Install curl or wget first.")
-  await expect(row(window, "codex").getByRole("button", { name: "Retry" })).toBeVisible()
-  await window.screenshot({ path: shot("missing-prerequisite") })
-  expect(existsSync(join(homedir(), ".codex", "packages"))).toBe(false)
   await leave(app)
   for (const pid of (await readFile(background, "utf8")).trim().split("\n")) process.kill(Number(pid))
   await rm(background)
@@ -121,6 +135,8 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
   await expect(codex).toContainText(/\d+\.\d+\.\d+.*Installed.*Sign in/, { timeout: 600_000 })
   await expect(claude).toContainText("Installed")
   await window.screenshot({ path: shot("both-installed") })
+  expect(await readdir(downloads)).toEqual([])
+  await expectReviewedCodex(join(home, ".codex", "packages", "standalone", "releases"))
   expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toContain("model_reasoning_effort = \"low\"")
 
   // Cancel a real sign-in. Nothing is stored, and Sign in is offered again.

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -18,6 +19,25 @@ export function claudeBinary(): string {
 
 export function codexInstaller(): string {
   return `${CODEX}/releases/${CODEX_VERSION}/install.${process.platform === "win32" ? "ps1" : "sh"}`
+}
+
+/** The package for this computer, as OpenAI names it. */
+export function codexPackage(): string {
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64"
+  const system = { win32: "pc-windows-msvc", darwin: "apple-darwin" }[process.platform as string] ?? "unknown-linux-musl"
+  return `${CODEX}/releases/${CODEX_VERSION}/codex-package-${arch}-${system}.tar.gz`
+}
+
+/** Both release lists name these bytes as the package for this computer. */
+export function listPackage(routes: Routes, bytes: Buffer): void {
+  const list = JSON.parse((routes[CODEX_MIRROR] ?? Buffer.of()).toString("utf8")) as { assets: { name: string, digest: string }[] }
+  for (const asset of list.assets) if (codexPackage().endsWith(`/${asset.name}`)) asset.digest = `sha256:${createHash("sha256").update(bytes).digest("hex")}`
+  for (const url of [CODEX_MIRROR, `${CODEX}/channels/latest`, `${CODEX}/releases/${CODEX_VERSION}/release.json`]) routes[url] = Buffer.from(JSON.stringify(list))
+}
+
+/** OpenAI's own installer for macOS and Linux. */
+export function recordedCodexScript(): Promise<Buffer> {
+  return readFile(join(FOLDER, `codex-${CODEX_VERSION}-install.sh`))
 }
 
 export type Routes = Record<string, Buffer>

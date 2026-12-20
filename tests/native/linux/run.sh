@@ -16,8 +16,7 @@ $TESTS --project=native install.linux --grep @package
 apt-get update -qq
 apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb > /dev/null
 as_member --project=native install.linux --grep @clean
-# The built app needs the libraries the package brought, and OpenAI's installer needs curl.
-apt-get install -y -qq curl > /dev/null
+# The built app needs the libraries the package brought.
 # Nothing after these three depends on them, so a failure is told at the end.
 as_member --project=e2e realm --grep "without a keyring" || failed=1
 apt-get install -y -qq --no-install-recommends gnome-keyring > /dev/null
@@ -27,6 +26,8 @@ KEYRING="sh tests/native/linux/keyring.sh"
 as_member --project=e2e || failed=1
 as_member --project=native restart.spec
 KEYRING=""
+# OpenAI's real installer with a small package, as a member without curl or wget.
+runuser -u member -- env -i HOME=/home/member PATH="$PATH" LANG=C.UTF-8 node node_modules/vitest/vitest.mjs run tests/contracts/agents.test.ts -t "installing Codex"
 as_member --project=native install.linux --grep @publishers
 as_member --project=native update.spec
 as_member --project=native full-disk.linux

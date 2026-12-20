@@ -1,13 +1,13 @@
 import { execFile } from "node:child_process"
-import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import { join } from "node:path"
+import { chmod, copyFile, mkdir, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises"
+import { basename, dirname, join } from "node:path"
 import { promisify } from "node:util"
 
 import type { Agent, Row, SessionLink, Tool } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, describe, test } from "vitest"
 
 import type { Computer } from "../fixtures/computer.ts"
-import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, replace } from "../fixtures/publishers.ts"
+import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, codexPackage, listPackage, recordedCodexScript, replace } from "../fixtures/publishers.ts"
 import { Adapters } from "./adapters.ts"
 
 let adapters: Adapters
@@ -175,6 +175,65 @@ describe.each([
 test("a release list that Anthropic didn't sign is refused", async () => {
   adapters.routes[CLAUDE_MANIFEST] = replace(adapters.routes[CLAUDE_MANIFEST] ?? Buffer.of(), "\"size\": ", "\"size\": 1")
   expect(await adapter("claude-code").run("preview")).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("isn't signed by Anthropic") } })
+})
+
+/** OpenAI's real installer with a small package. Its Windows form changes the registry, so it never runs here. */
+describe.skipIf(process.platform === "win32")("installing Codex", () => {
+  /** A package whose programs write down that they ran. */
+  async function pack(name: string): Promise<{ folder: string, bytes: Buffer }> {
+    const folder = join(computer.home, name)
+    for (const file of ["bin/codex", "bin/codex-code-mode-host", "codex-path/rg", "codex-resources/bwrap"]) {
+      await mkdir(dirname(join(folder, file)), { recursive: true })
+      await writeFile(join(folder, file), `#!/bin/sh\necho ${name} >> "${ran()}"\n[ "$1" = --version ] && echo "codex-cli ${CODEX_VERSION}"\n`, { mode: 0o755 })
+    }
+    await writeFile(join(folder, "codex-package.json"), "{}")
+    await symlink("bin/codex", join(folder, "codex"))
+    const archive = `${folder}.tar.gz`
+    await promisify(execFile)("tar", ["-czf", archive, "-C", folder, "."])
+    return { folder, bytes: await readFile(archive) }
+  }
+  const ran = () => join(computer.home, "ran.log")
+  const standalone = () => join(computer.home, ".codex", "packages", "standalone")
+
+  beforeEach(async () => {
+    adapters.routes[codexInstaller()] = await recordedCodexScript()
+  })
+
+  test("only the reviewed package is installed and started, whatever an earlier installation left", async () => {
+    const reviewed = await pack("reviewed")
+    listPackage(adapters.routes, reviewed.bytes)
+    adapters.routes[codexPackage()] = reviewed.bytes
+    const { run, plan } = await previewed("codex")
+    const left = await pack("left")
+    const release = join(standalone(), "releases", basename(codexPackage(), ".tar.gz").replace("codex-package", CODEX_VERSION))
+    await mkdir(dirname(release), { recursive: true })
+    await rename(left.folder, release)
+    await symlink(release, join(standalone(), "current"))
+
+    expect(await run("install", { planId: plan.id })).toMatchObject({ ok: true, value: { status: "installed", version: CODEX_VERSION } })
+    expect(await readFile(join(computer.home, ".local", "bin", "codex"))).toEqual(await readFile(join(reviewed.folder, "bin", "codex")))
+    expect(new Set((await readFile(ran(), "utf8")).trim().split("\n"))).toEqual(new Set(["reviewed"]))
+    expect(await readdir(join(computer.data, "downloads"))).toEqual([])
+  })
+
+  test("another package than the reviewed one never runs, although the release host vouches for it", async () => {
+    const [reviewed, other] = [await pack("reviewed"), await pack("other")]
+    listPackage(adapters.routes, reviewed.bytes)
+    adapters.routes[codexPackage()] = other.bytes
+    const { run, plan } = await previewed("codex")
+    expect(await run("install", { planId: plan.id })).toMatchObject({ ok: false, error: { code: "invalid", reason: expect.stringContaining("checksum") } })
+    await expect(readFile(ran())).rejects.toThrow("ENOENT")
+    await expect(readdir(standalone())).rejects.toThrow("ENOENT")
+    expect(await adapter("codex").run("probe")).toMatchObject({ value: { status: "missing" } })
+  })
+
+  test("a computer without tar is told so before any download", async () => {
+    const { run, plan } = await previewed("codex")
+    Object.assign(computer.env, { PATH: computer.temp })
+    adapters.requested = []
+    expect(await run("install", { planId: plan.id })).toMatchObject({ ok: false, error: { code: "unsupported", reason: "Install tar first.", recovery: "retry" } })
+    expect(adapters.requested).not.toContain(codexInstaller())
+  })
 })
 
 test("Codex needs the same checksums from OpenAI and GitHub", async () => {
