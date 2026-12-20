@@ -174,7 +174,7 @@ Focus uses warm ivory on a charcoal frame. The website can change its own theme 
 
 ### Secondary
 
-Focus marks a saved result with a spring green check and moss background. A green dot also accompanies the ready label.
+Focus marks a saved change with a moss background and a pill in spring green. A green dot also accompanies the ready label.
 
 ### Neutral
 
@@ -190,7 +190,7 @@ Barlow Semi Condensed, bundled as `BarlowSemi`, with Segoe UI and sans-serif fal
 
 ## Layout
 
-The title bar spans the window. Beneath it the console stays left and the website fills the right. Their toolbars share a baseline and height. The console status strip (44px) stops at the divider. The website occupies its full remaining height.
+The title bar spans the window. Beneath it the console stays left and the website fills the right. Their toolbars share a baseline and height. The console status strip (44px) stops at the divider. It names the state of the agent on screen and how many sites the member is signed in to, such as **Signed in to 2 of 3 sites**. The website occupies its full remaining height.
 
 The console width follows `clamp(436px, 36vw, 740px)`. The title bar ranges from 49px to 60px and the toolbars from 46px to 54px. Console gutters scale from 17px to 32px. The transcript can adjust its vertical spacing to align the result with a visible table row.
 
@@ -235,9 +235,21 @@ The plus after the last tab opens a list with the last folders and **Other folde
 
 Closing a tab whose agent is at work asks in a line above the console, with **Close tab** filled and **Keep it open** outlined.
 
+### Console messages
+
+What the agent puts into the console stands as cards in a strip at the foot of the terminal, directly under the agent's input, above the status strip. It takes no row of the terminal and covers none of its text. The newest card is at the bottom and comes into view by itself, unless the member scrolled the strip away. The strip takes at most 24em or half of the console, and gives way before the terminal does.
+
+A card (`panel`, 1px `split` border, 7px corners) is one of three kinds, as in the approved picture (`contracts/console-messages.png` of KWB-5):
+
+- **List** — a header in `quiet` with the title and a short summary at the right, then one row for each record: its code in JetBrains at 84%, its title in one line that ends in an ellipsis, and its state as a pill (20px corners, `split` border).
+- **Change** — one row of the same kind for a record that the product confirmed, on the moss `saved` background, with the product's own verb in a spring green pill. A record that was only shown has no pill. The product's name stands in place of a code that members don't use.
+- **Question** — the question in `text` at 110%, then up to four buttons side by side. The first is filled until the member answers, and then the chosen one is. A word below says that the agent has the answer or no longer waits for one.
+
+A row is one button whose name is the record's title. Its code, state and what was saved are its description and its pointer hint. Below a row stands why its record can't be seen, or **Opening…**. At 300px and less a row puts its code and state on one line and its title on the next. **F6** moves the keyboard from the terminal to the messages and back, and Escape goes back too. While a question waits, the status strip names **F6** beside **needs an answer**, and the tab carries the vermilion mark.
+
 ### Console result and line
 
-Show the saved state with a check mark above the underlined result. Selecting the title reveals the record. Start the line (1px) just beyond that title, cross the divider and meet the outlined record at its left midpoint. Bend at the divider if the endpoints differ in height. Preserve pointer access through the line.
+Selecting a row reveals the record. The row of the outlined record has its title underlined in the line color. Start the line (1px) beyond the right edge of that row, at the height of its title, cross the divider and meet the outlined record at its left midpoint. Bend at the divider if the endpoints differ in height. Preserve pointer access through the line.
 
 In this local sample, the target can be a row, list item or article. Its inset outline and title underline use the line color. Recalculate on scroll and resize. Hide the connector when either end leaves view, a filter list opens or the unique match disappears.
 

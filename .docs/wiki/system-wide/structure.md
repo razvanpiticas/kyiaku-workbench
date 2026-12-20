@@ -38,7 +38,7 @@ No subsystem has its own guide yet.
 
 ## System-Wide Naming Conventions
 
-- Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. The tools a session offers come from `page-actions.ts` beside it. Labels are chosen in the renderer.
+- Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. The tools a session offers come from `page-actions.ts` and `console-messages.ts` beside it. Labels are chosen in the renderer.
 - Everything an installed Workbench owns by name comes from `packaging/channel.ts`. The test channel never shares a name with the released product.
 
 ## Special Directories
