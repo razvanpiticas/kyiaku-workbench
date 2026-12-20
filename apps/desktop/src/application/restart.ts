@@ -8,7 +8,7 @@ import type { Session } from "./session.ts"
 import type { Setup } from "./setup.ts"
 
 interface RestartDependencies {
-  readonly session: Pick<Session, "latest" | "updating">
+  readonly session: Pick<Session, "latest" | "starting" | "updating">
   readonly reveals: Pick<RevealChange, "saved">
   readonly approval: Pick<Approval, "current">
   readonly setup: Pick<Setup, "steps">
@@ -37,13 +37,14 @@ export class Restart {
   }
 
   #effects(): RestartEffect[] {
-    const { session: { latest, updating }, reveals: { saved }, approval, setup, presence } = this.#deps
+    const { session: { latest, starting, updating }, reveals: { saved }, approval, setup, presence } = this.#deps
     const decision = openDecision(approval)
     const { action, working } = presence.state
     const steps = setup.steps.map((step): RestartEffect => ({ kind: "step", ...step }))
     const enabling: RestartEffect = { kind: "step", tool: TOOL.routines, action: SETUP_ACTION.enable }
     return [
       ...latest && latest.exitCode === undefined ? [{ kind: "session", id: latest.id, agent: latest.profile.agent } as const] : [],
+      ...starting ? [{ kind: "starting", agent: starting } as const] : [],
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
       ...decision ? [decision] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),

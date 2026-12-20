@@ -9,7 +9,7 @@ import { turnOn } from "../e2e/routines.ts"
 import { hasKeyring, leave, recordBrowser, row, screen } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { ProductRealm } from "../fixtures/product-realm.ts"
-import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
+import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
 import { appLog, connectTo, inUse, notice, openProgram, programOf, versionsOf, type Opened } from "./opened.ts"
@@ -57,7 +57,7 @@ test.afterEach(async () => {
   if (failures.length > 0) throw new AggregateError(failures, "Cleaning up failed")
 })
 
-test("#31 #37 a restart for an update names a waiting delete, deletes nothing, and the new version can ask again", async () => {
+test("#31 #37 a restart for an update names a waiting delete and an agent's start, deletes nothing, and the new version can ask again", async () => {
   await connectMentat()
   host.publish("0.2.0")
   const first = await openWorkbench()
@@ -82,7 +82,16 @@ test("#31 #37 a restart for an update names a waiting delete, deletes nothing, a
   await first.window.screenshot({ path: shot("names-delete") })
   await effects.getByRole("button", { name: "Not now" }).click()
   await expect(question.getByRole("heading")).toHaveText("Delete “Old”?")
+
+  // Another agent that is still checked would take the session's place.
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
+  await first.window.getByRole("button", { name: "Choose agent" }).click()
+  await first.window.getByRole("button", { name: "Codex", exact: true }).click()
+  // The waiting question has the status line's words, so only Cancel tells about the start.
+  await expect(first.window.locator(".status").getByRole("button", { name: "Cancel" })).toBeVisible()
   await restart.click()
+  await expect(effects).toContainText("The start of Codex is cancelled.")
+  await first.window.screenshot({ path: shot("names-start") })
   await effects.getByRole("button", { name: "Restart now" }).click()
   await expect.poll(() => first.browser.isConnected(), { timeout: 60_000 }).toBe(false)
 

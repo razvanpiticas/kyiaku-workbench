@@ -86,6 +86,7 @@ test("#37 a restart names what it would end, beside a waiting delete and a stopp
   await send(app, { type: "approval", approval: QUESTION })
   const effects: RestartEffect[] = [
     { kind: "session", id: QUESTION.id, agent: "claude-code" },
+    { kind: "starting", agent: "codex" },
     { kind: "question", id: QUESTION.id, code: "KWB-9" },
     { kind: "agentUpdate", agent: "claude-code" },
   ]
@@ -95,6 +96,7 @@ test("#37 a restart names what it would end, beside a waiting delete and a stopp
   await expect(window.getByText("Workbench stopped a change on this page")).toBeVisible()
   await update.getByRole("button", { name: "Restart" }).click()
   await expect(question).toContainText("Restarting ends the Claude Code session")
+  await expect(question).toContainText("The start of Codex is cancelled.")
   await expect(question).toContainText("The question about deleting KWB-9 goes away, and nothing is deleted.")
   await expect(question).toContainText("Claude Code is updating itself.")
 

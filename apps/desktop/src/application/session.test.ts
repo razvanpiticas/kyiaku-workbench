@@ -107,6 +107,31 @@ test("a start can be given up while the agent is checked, and the running agent 
   expect(session.latest).toMatchObject({ profile: claude })
 })
 
+test("an agent counts as starting until it runs, is refused or is given up", async () => {
+  const checked = Promise.withResolvers<undefined>()
+  const { session } = sessionWith({
+    "claude-code": async (...args) => {
+      await checked.promise
+      return ready("claude")(...args)
+    },
+    codex: endless(),
+  })
+  expect(session.starting).toBeUndefined()
+  const start = session.start(claude)
+  expect(session.starting).toBe("claude-code")
+  checked.resolve(undefined)
+  await start
+  expect(session.starting).toBeUndefined()
+
+  const given = session.start(codex)
+  expect(session.starting).toBe("codex")
+  const cancelled = session.cancelStart()
+  // It may still be stopping its check, and a restart takes nothing from it any more.
+  expect(session.starting).toBeUndefined()
+  await Promise.all([given, cancelled])
+  expect(session.starting).toBeUndefined()
+})
+
 test("a start given up while the old agent closes starts nothing either", async () => {
   const { session, run } = sessionWith({ "claude-code": ready("claude"), codex: ready("codex") })
   run.mockImplementationOnce((_id, _command, signal) => new Promise((_resolve, reject) => {

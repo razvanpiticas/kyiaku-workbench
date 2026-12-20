@@ -15,6 +15,8 @@ export type OpenDecision = z.infer<typeof openDecisionSchema>
 export const restartEffectSchema = z.discriminatedUnion("kind", [
   /** The agent stops in the middle of whatever it does. */
   z.strictObject({ kind: z.literal("session"), id: z.uuid(), agent: agentSchema }),
+  /** An agent that is still checked before its session opens. Its start is cancelled. */
+  z.strictObject({ kind: z.literal("starting"), agent: agentSchema }),
   /** The list of what the session's agent changed. The changes themselves are saved in their products. */
   z.strictObject({ kind: z.literal("changes"), count: z.int().positive() }),
   questionSchema,

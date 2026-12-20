@@ -13,6 +13,7 @@ const QUESTION: Approval = {
 function workbench() {
   const now = {
     latest: undefined as Session | undefined,
+    starting: undefined as Agent | undefined,
     updating: [] as Agent[],
     saved: 0,
     current: undefined as Approval | undefined,
@@ -37,6 +38,7 @@ test("a restart that ends nothing begins at once, and only once", () => {
 test("whatever a restart would end is named first, and the member accepts exactly that", () => {
   const { now, leave, restart } = workbench()
   now.latest = SESSION
+  now.starting = "codex"
   now.saved = 2
   now.updating = ["claude-code"]
   now.steps = [{ tool: "codex", action: "install" }]
@@ -44,6 +46,7 @@ test("whatever a restart would end is named first, and the member accepts exactl
   const effects = restart.request([])
   expect(effects).toEqual([
     { kind: "session", id: SESSION.id, agent: "claude-code" },
+    { kind: "starting", agent: "codex" },
     { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
     { kind: "step", tool: "codex", action: "install" },
@@ -69,6 +72,28 @@ test("whatever a restart would end is named first, and the member accepts exactl
   // What ended by itself in the meantime asks nothing again.
   now.latest = undefined
   expect(restart.request(more)).toEqual([])
+  expect(leave).toHaveBeenCalledOnce()
+})
+
+test("an agent whose start is still checked is named, and its session asks again", () => {
+  const { now, leave, restart } = workbench()
+  now.starting = "codex"
+  const effects = restart.request([])
+  expect(effects).toEqual([{ kind: "starting", agent: "codex" }])
+  expect(leave).not.toHaveBeenCalled()
+
+  // The member accepted the end of a start, not of the session that came out of it.
+  now.starting = undefined
+  now.latest = { ...SESSION, profile: { agent: "codex", profileId: "default" } }
+  expect(restart.request(effects)).toEqual([{ kind: "session", id: SESSION.id, agent: "codex" }])
+  expect(leave).not.toHaveBeenCalled()
+
+  // Another agent isn't the one that was named either.
+  now.latest = undefined
+  now.starting = "claude-code"
+  expect(restart.request(effects)).toEqual([{ kind: "starting", agent: "claude-code" }])
+  now.starting = "codex"
+  expect(restart.request(effects)).toEqual([])
   expect(leave).toHaveBeenCalledOnce()
 })
 

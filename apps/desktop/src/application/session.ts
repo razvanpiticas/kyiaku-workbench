@@ -66,6 +66,11 @@ export class Session {
     return this.#latest
   }
 
+  /** The agent that is checked before its session opens, unless the member gave it up. */
+  get starting(): Agent | undefined {
+    return this.#starting?.controller.signal.aborted ? undefined : this.#starting?.agent
+  }
+
   /** Agents that replace their own program at this moment. */
   get updating(): Agent[] {
     return [...this.#updating]

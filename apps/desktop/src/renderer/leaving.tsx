@@ -57,6 +57,7 @@ export function CloseNotice({ decision: { kind, code } }: { decision: OpenDecisi
 function effectText(effect: RestartEffect): string {
   switch (effect.kind) {
     case "session": return `Restarting ends the ${TOOL_LABEL[effect.agent]} session and whatever it is doing.`
+    case "starting": return `The start of ${TOOL_LABEL[effect.agent]} is cancelled.`
     case "changes": return effect.count === 1 ? "The console’s list of one change goes away. The change stays saved." : `The console’s list of ${effect.count} changes goes away. The changes stay saved.`
     case "question": return `The question about deleting ${effect.code} goes away, and nothing is deleted.`
     case "deleting": return `The delete of ${effect.code} isn’t confirmed yet. Restart once you see how it ended.`
