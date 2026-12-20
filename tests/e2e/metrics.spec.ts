@@ -60,7 +60,7 @@ test("#40 setup exits and first sessions of two installations are measured, and 
 
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
   await signInFromLanding(app, products.mentat)
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await expect.poll(() => collector.kinds().slice(7)).toEqual(["active"])
   await window.keyboard.press("Tab")
   await window.screenshot({ path: shot("working") })
@@ -176,10 +176,10 @@ test("#40 an account whose site came back to its sign-in page counts as nobody",
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
   const connected = window.locator(".status .connected")
-  await expect(connected).toHaveText("1 product connected")
+  await expect(connected).toHaveText("Signed in to 1 of 3 sites")
   products.mentat.member = "signedOut"
   await siteOf(app, products.mentat)?.evaluate(() => { location.href = "/dashboard/x" })
-  await expect(connected).toHaveText("No products connected")
+  await expect(connected).toHaveText("Signed in to 0 of 3 sites")
   await window.getByRole("button", { name: "Agents and tools" }).click()
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")

@@ -41,7 +41,7 @@ export async function signInTo(app: ElectronApplication, window: Page, products:
   for (const [index, product] of products.entries()) {
     const site = await openSignIn(app, window, product)
     await signInWith(product, site)
-    await expect(window.locator(".status .connected")).toHaveText(index === 0 ? "1 product connected" : `${index + 1} products connected`, { timeout: 45_000 })
+    await expect(window.locator(".status .connected")).toHaveText(`Signed in to ${index + 1} of 3 sites`, { timeout: 45_000 })
   }
 }
 

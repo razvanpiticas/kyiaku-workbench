@@ -488,6 +488,8 @@ test("Codex gets its session's tools on the command line, and the product server
       `mcp_servers.${server}.args=['''--session''','''${addressOf(server).replaceAll("\\", "/")}''','''${variable}''']`,
       `mcp_servers.${server}.env_vars=['''${variable}''']`,
       `mcp_servers.${server}.enabled=true`,
+      // Workbench's own server waits for the member's answer to a question.
+      ...server === "workbench" ? ["mcp_servers.workbench.tool_timeout_sec=1560"] : [],
     ]),
     ...DOORS.map(([, variable]) => `shell_environment_policy.set.${variable}=''''''`),
   ].flatMap(setting => ["-c", setting])])

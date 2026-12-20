@@ -82,7 +82,7 @@ test("#10 four sessions of both agents work in four folders at once, through a s
   expect(textOf(await ask("codex", "four", "current_view"))).toContain("The member is looking at another tab of the console")
   expect(textOf(await ask("codex", "four", "show", { webUrl: mentat.addressOf(ENTRY) }))).toContain("The record waits in the list of this tab")
   expect(await pageNow()).toEqual(before)
-  await expect(window.getByRole("list", { name: "Changes" })).toHaveCount(0)
+  await expect(window.getByRole("list", { name: /^Messages of / })).toHaveCount(0)
   await window.screenshot({ path: shot("tabs-changed-behind") })
   // The session on screen uses the page as before.
   expect(textOf(await ask("claude", "one", "current_view"))).toContain("Mentat")
@@ -127,7 +127,7 @@ test("#10 four sessions of both agents work in four folders at once, through a s
   await press(window, "Codex in four")
   await expect(marked(window, "Codex in four")).toHaveAttribute("aria-pressed", "true")
   await expect(screen(window, "Codex terminal")).toContainText("you said I am four")
-  await window.getByRole("list", { name: "Changes" }).getByRole("button", { name: "Solo", exact: true }).click()
+  await window.getByRole("list", { name: /^Messages of / }).getByRole("button", { name: "Solo", exact: true }).click()
   await expect.poll(() => siteOf(app, mentat)?.url()).toBe(mentat.addressOf(ENTRY))
   await expect(window.locator(".thread path")).toHaveAttribute("d", /^M/)
   await window.screenshot({ path: shot("tabs-shown-later") })

@@ -155,7 +155,7 @@ test("#22 a delete goes through at once, without a question of Workbench, and th
   expect(dataOf(await computer.ask(claude.command, "mentat_delete_entry", { request: { projectId: WORKBENCH, entryId: entry, canvasVersion: 12 } }))).toEqual({ canvasVersion: 13 })
   expect(dataOf(await computer.ask(claude.command, "fuseki_delete_work_item", { request: { referenceCode: "KWB-7" } }))).toMatchObject({ body: { referenceCode: "KWB-7" } })
   expect([products.mentat.records.all, products.fuseki.records.all]).toEqual([[], []])
-  await expect(window.getByRole("list", { name: "Changes" })).toHaveCount(0)
+  await expect(window.getByRole("list", { name: /^Messages of / })).toHaveCount(0)
 })
 
 /** The member chooses another account on the site, or signs out there. Like the real sites, its page then loads anew. */

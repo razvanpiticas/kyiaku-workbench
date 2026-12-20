@@ -49,6 +49,8 @@ export interface RecordFocus {
   readonly titleOf: (answer: unknown) => string | undefined
   /** What the member reads about a record that isn't there. */
   readonly missing: string
+  /** Set when members call a record by the id in its address, as a Fuseki item by its code. */
+  readonly readable?: true
   /** Reads what an agent changed from the product's own answer. Nothing comes back for an answer it can't read. */
   readonly saved?: (change: Change) => SavedRecord | undefined
 }

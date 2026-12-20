@@ -1,5 +1,5 @@
 import {
-  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, restartEffectSchema, setupRequestSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, questionAnswerSchema, restartEffectSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
   type HostEvent, type Shell, type TabKey, type Tool,
 } from "@workbench/contracts"
@@ -8,6 +8,7 @@ import { z } from "zod"
 
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
+import type { Questions } from "../application/questions.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
 import type { Restart } from "../application/restart.ts"
 import type { RevealChange } from "../application/reveal-change.ts"
@@ -25,6 +26,7 @@ interface IpcDependencies {
   readonly presence: Presence
   readonly realms: RealmAccess
   readonly reveals: RevealChange
+  readonly questions: Questions
   readonly version: string
   /** Missing in a copy that can't update itself. */
   readonly updates: Updates | undefined
@@ -50,7 +52,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, reveals, updates, sessions, terminals } = deps
+  const { window, setup, preferences, presence, realms, reveals, questions, updates, sessions, terminals } = deps
   const send = (event: HostEvent) => sendEvent(window, event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -92,6 +94,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.dismissHeld, productIdSchema, product => realms.dismissHeld(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
   handle(CHANNEL.show, z.uuid(), operationId => reveals.choose(operationId))
+  handle(CHANNEL.answer, questionAnswerSchema, ({ question, option }) => questions.answer(question, option))
   handle(CHANNEL.join, z.boolean(), visible => reveals.join(visible))
   handle(CHANNEL.retryUpdate, nothing, () => supported(updates).retry())
   handle(CHANNEL.restart, z.array(restartEffectSchema), accepted => {
@@ -112,6 +115,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send(updates?.state ?? { type: "update", version: deps.version })
     send({ type: "sites", ...realms.state })
     for (const receipts of reveals.state) send(receipts)
+    for (const asked of questions.state) send(asked)
   })
 }
 

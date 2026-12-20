@@ -9,7 +9,7 @@ interface ThreadProps {
   readonly pane: RefObject<HTMLDivElement | null>
 }
 
-/** The line from the title in the console to the edge of the website, where the website's own part goes on. */
+/** The line from the record's title in the console to the edge of the website, where the website's own part goes on. */
 export function Thread({ trace: { operationId, middle }, source, pane }: ThreadProps) {
   const line = useRef<SVGPathElement>(null)
   const height = useRef(middle)
@@ -23,7 +23,7 @@ export function Thread({ trace: { operationId, middle }, source, pane }: ThreadP
     const list = title?.closest("ol")
     if (!path || !title || !site || !list) return
     const drawn = connector.current = drawConnector({
-      line: path, title, list, pane: site, middle: () => height.current, onVisible: visible => void window.workbench.join(visible),
+      line: path, title, start: title.closest("button") ?? title, list, pane: site, middle: () => height.current, onVisible: visible => void window.workbench.join(visible),
     })
     return () => {
       connector.current = undefined

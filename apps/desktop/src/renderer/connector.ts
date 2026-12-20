@@ -46,6 +46,8 @@ export function endInView(text: HTMLElement, list: HTMLElement): DOMRect | undef
 interface ConnectorParts {
   readonly line: SVGPathElement
   readonly title: HTMLElement
+  /** The line leaves at its right edge, at the height of the title's last line. */
+  readonly start: HTMLElement
   /** Cuts off the titles that were scrolled away. */
   readonly list: HTMLElement
   readonly pane: HTMLElement
@@ -56,7 +58,7 @@ interface ConnectorParts {
 }
 
 /** Draws the console's part of the line and keeps it between its two ends, until `stop`. */
-export function drawConnector({ line, title, list, pane, middle, onVisible }: ConnectorParts): { update: () => void, stop: () => void } {
+export function drawConnector({ line, title, start, list, pane, middle, onVisible }: ConnectorParts): { update: () => void, stop: () => void } {
   let frame = 0
   let visible = false
   const tell = (next: boolean) => {
@@ -82,7 +84,8 @@ export function drawConnector({ line, title, list, pane, middle, onVisible }: Co
     const { left, top, bottom } = pane.getBoundingClientRect()
     // The host places the website on whole pixels.
     const height = Math.round(top) + middle()
-    return height > bottom ? undefined : consoleLine({ title: { x: end.right, y }, edge: Math.round(left), middle: height, scale: devicePixelRatio })
+    const x = Math.max(end.right, start.getBoundingClientRect().right)
+    return height > bottom ? undefined : consoleLine({ title: { x, y }, edge: Math.round(left), middle: height, scale: devicePixelRatio })
   }
   /** Any number of changes costs one look per frame. */
   const update = () => {

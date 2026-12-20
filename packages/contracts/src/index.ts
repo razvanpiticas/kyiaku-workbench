@@ -1,4 +1,5 @@
 export * from "./change.ts"
+export * from "./console-messages.ts"
 export * from "./device.ts"
 export * from "./helper.ts"
 export * from "./metrics.ts"

@@ -1,4 +1,4 @@
-import { REVEAL, type Failure, type HostEvent, type LatestOpening, type Receipt, type Result, type Trace } from "@workbench/contracts"
+import { MESSAGE_LIMITS, REVEAL, type ConsoleList, type Failure, type HostEvent, type LatestOpening, type ListInput, type Receipt, type Result, type Trace } from "@workbench/contracts"
 
 import type { WriteMeasures } from "./metrics.ts"
 import type { SessionReveals } from "./page-tools.ts"
@@ -16,6 +16,8 @@ export interface RecordPage {
   readonly missing: string
   /** False when the address leaves out something that the product needs to find the record, such as its project. */
   readonly isFull: boolean
+  /** What members call the record, when that is the id in its address. */
+  readonly code?: string
 }
 
 /** What the product itself says about a record. `webUrl` is the full address it was found under. */
@@ -48,6 +50,12 @@ export interface RecordMarks {
   clear(): void
 }
 
+/** The lists of one session's console. */
+export interface SessionLists {
+  /** Puts a list of records into the console, where a press on a row shows its record. */
+  list(list: ListInput): Result<{ readonly rows: number }>
+}
+
 export interface SavedChange {
   readonly webUrl: string
   readonly title: string
@@ -63,6 +71,8 @@ interface RevealDependencies {
   readonly measures: WriteMeasures
   /** Whether the member sees this tab of the console. Only its agent moves what they see on the sites. */
   readonly inFront: (session: string) => boolean
+  /** The next place among the messages of the console. */
+  readonly order: () => number
   readonly publish: (event: Extract<HostEvent, { type: "receipts" | "trace" }>) => void
   readonly failed: (product: string, error: unknown) => void
 }
@@ -81,6 +91,8 @@ interface Shelf {
   readonly session: string
   readonly run: string
   entries: Entry[]
+  /** The lists of the agent. Their rows are entries too. */
+  lists: ConsoleList[]
   /** The record that was opened last, and how many were opened up to it. */
   latest: LatestOpening | undefined
   /**
@@ -92,7 +104,7 @@ interface Shelf {
 
 type Outcome = Pick<Receipt, "reveal" | "note">
 
-/** Older ones leave the console. */
+/** Older ones leave the console. Rows of a list stay as long as their list. */
 const MAX_RECEIPTS = 100
 /** Whether a record exists is only a help, so a slow answer isn't waited for. */
 const READ_TIMEOUT_MS = 5000
@@ -114,8 +126,8 @@ const BEHIND = "The member is looking at another tab of the console. The record 
 const LATE = "The page didn’t answer in time."
 
 /**
- * Shows the records that the agents changed in place, in the order they were saved. It has no way to change one. Every
- * tab of the console has a list of its own, and the sites show one record at a time.
+ * Shows the records that the agents changed, showed or listed in place, in the order they were saved. It has no way to
+ * change one. Every tab of the console has records of its own, and the sites show one record at a time.
  */
 export class RevealChange {
   readonly #deps: RevealDependencies
@@ -149,7 +161,7 @@ export class RevealChange {
   /** Another agent in the same tab starts without the records of the last one. Every change counts under its run. */
   begin(session: string, run: string): void {
     this.end(session)
-    const shelf: Shelf = { session, run, entries: [], latest: undefined, found: new Map() }
+    const shelf: Shelf = { session, run, entries: [], lists: [], latest: undefined, found: new Map() }
     this.#shelves.set(session, shelf)
     this.#announce(shelf)
   }
@@ -165,12 +177,29 @@ export class RevealChange {
   }
 
   /** The records of one tab, for the tools of its agent. */
-  of(session: string): SessionReveals {
+  of(session: string): SessionReveals & SessionLists {
     return {
       save: change => this.#save(session, change),
       showSaved: (operationId, signal) => this.#showSaved(operationId, signal),
       showAddress: (webUrl, signal) => this.#showAddress(session, webUrl, signal),
+      list: list => this.#list(session, list),
     }
+  }
+
+  /** Puts a list of records into the console. Every row has to be the own page of a record, or nothing is listed. */
+  #list(session: string, { title, summary, rows }: ListInput): Result<{ readonly rows: number }> {
+    const records = rows.map(row => this.#deps.records.find(row.webUrl))
+    const wrong = records.findIndex(record => !record)
+    if (wrong !== -1) return refusal("invalid", `Row ${wrong + 1} is no record's own page. Only a Mentat canvas entry, a Fuseki work item or a Benevox video can be listed.`)
+    const shelf = this.#shelf(session)
+    const list: ConsoleList = { id: crypto.randomUUID(), at: this.#deps.order(), title, ...(summary !== undefined && { summary }) }
+    shelf.lists = [...shelf.lists, list].slice(-MESSAGE_LIMITS.kept)
+    const added = rows.flatMap(({ title, code, state }, index) => {
+      const record = records[index]
+      return record ? [this.#entryOf(shelf, record, { title, list: list.id, ...(code !== undefined && { code }), ...(state !== undefined && { state }) })] : []
+    })
+    this.#keep(shelf, added)
+    return { ok: true, value: { rows: added.length } }
   }
 
   /** Keeps what a product confirmed, and names it for `showSaved`. */
@@ -195,7 +224,7 @@ export class RevealChange {
     const record = this.#deps.records.find(webUrl)
     if (!record) return refusal("denied", "Untrusted address. Only the own page of a Mentat canvas entry, a Fuseki work item or a Benevox video can be shown.")
     const shelf = this.#shelf(session)
-    const entry = shelf.entries.findLast(entry => keyOf(entry.record) === keyOf(record)) ?? this.#add(shelf, record, { title: record.entity })
+    const entry = shelf.entries.findLast(entry => entry.receipt.list === undefined && keyOf(entry.record) === keyOf(record)) ?? this.#add(shelf, record, { title: record.entity })
     entry.record = record
     if (!this.#deps.inFront(session)) return refusal("stale", BEHIND)
     const { reveal, note } = await this.#reveal(entry, "agent", signal)
@@ -230,11 +259,24 @@ export class RevealChange {
   }
 
   #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project">): Entry {
-    const { product, label } = record
-    const entry = { shelf, record, turn: this.#turn, receipt: { runId: shelf.run, operationId: crypto.randomUUID(), product, label, ...details } }
-    shelf.entries = [...shelf.entries, entry].slice(-MAX_RECEIPTS)
-    this.#announce(shelf)
+    const entry = this.#entryOf(shelf, record, details)
+    this.#keep(shelf, [entry])
     return entry
+  }
+
+  #entryOf(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "list" | "code" | "state">): Entry {
+    const { product, label, code } = record
+    const receipt = { runId: shelf.run, operationId: crypto.randomUUID(), at: this.#deps.order(), product, label, ...(code !== undefined && { code }), ...details }
+    return { shelf, record, turn: this.#turn, receipt }
+  }
+
+  /** Adds entries, and lets the oldest records and the rows of lists that are gone leave the console. */
+  #keep(shelf: Shelf, added: readonly Entry[]): void {
+    const entries = [...shelf.entries, ...added]
+    const own = entries.filter(({ receipt }) => receipt.list === undefined).slice(-MAX_RECEIPTS)
+    const lists = new Set(shelf.lists.map(({ id }) => id))
+    shelf.entries = entries.filter(entry => entry.receipt.list === undefined ? own.includes(entry) : lists.has(entry.receipt.list))
+    this.#announce(shelf)
   }
 
   async #reveal(entry: Entry, by: Actor, signal: AbortSignal): Promise<Outcome> {
@@ -416,8 +458,8 @@ export class RevealChange {
   }
 }
 
-function stateOf({ session, entries, latest }: Shelf): Extract<HostEvent, { type: "receipts" }> {
-  return { type: "receipts", session, receipts: entries.map(({ receipt }) => receipt), ...(latest && { latest }) }
+function stateOf({ session, entries, lists, latest }: Shelf): Extract<HostEvent, { type: "receipts" }> {
+  return { type: "receipts", session, receipts: entries.map(({ receipt }) => receipt), lists, ...(latest && { latest }) }
 }
 
 function goneOf({ missing }: RecordPage, { denied }: Extract<RecordStanding, { found: false }>): Outcome {

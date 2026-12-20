@@ -2,7 +2,10 @@ import type { ElectronApplication, Page } from "@playwright/test"
 
 import { expect, slotOf } from "./workbench.ts"
 
-export const changes = (window: Page) => window.getByRole("list", { name: "Changes" }).getByRole("listitem")
+/** What the agent put into the console of the tab on screen. */
+export const messages = (window: Page) => window.getByRole("list", { name: /^Messages of / })
+/** One for each message: a record, a list or a question. The rows of a list stand inside its message. */
+export const changes = (window: Page) => messages(window).locator(":scope > li")
 /** The window's half of the line. Nothing comes back while none is drawn. */
 export const path = (window: Page) => window.locator(".thread path").evaluateAll(([line]) => line?.getAttribute("d") ?? null)
 

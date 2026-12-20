@@ -25,7 +25,7 @@ test("#12 every product has its tab from the start, gray until the member signs 
   const opened = await recordBrowser(app)
   await products.serve(app, "mentat", "benevox")
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
   const tabs = window.getByRole("group", { name: "Products" }).getByRole("button")
   const tab = (label: string) => window.getByRole("button", { name: label, exact: true })
   const onScreen = async () => (await views(app)).find(({ visible }) => visible)?.url
@@ -42,7 +42,7 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await expect.poll(onScreen).toBe("https://benevox.dev/")
   await tab("Mentat").click()
   await expect.poll(onScreen).toBe("https://mentat.business/")
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
 
   await press(siteOf(app, products.mentat), "#signIn")
   await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
@@ -54,10 +54,10 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await window.screenshot({ path: "artifacts/screens/realm-browser-fallback.png" })
   await window.getByRole("button", { name: "Continue in browser" }).click()
   await expect.poll(opened).toEqual(["https://mentat.business/dashboard"])
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
 
   await press(siteOf(app, products.mentat), "#continue")
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   await expect(window.locator(".notice")).toBeHidden()
   await expect(tabs).toHaveClass(["", "out", "out"])
   await expect(tab("Mentat")).toHaveAccessibleDescription("Mentat")
@@ -68,7 +68,7 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await tab("Benevox").click()
   await press(siteOf(app, products.benevox), "#signIn")
   await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Create your organisation")
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
 
   await expect(tabs).toHaveClass(["", "out", "out"])
 
@@ -82,7 +82,7 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await siteOf(app, products.mentat)?.evaluate(() => { location.href = "/" })
   await expect(tab("Mentat")).toHaveClass("out")
   await expect.poll(onScreen).toBe("https://mentat.business/")
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
   products.mentat.member = "member"
   await press(siteOf(app, products.mentat), "#signIn")
   await expect(tab("Mentat")).not.toHaveClass("out")
@@ -98,7 +98,7 @@ test("#13 Settings says who is signed in on each product's tab, whichever agent 
   await products.serve(app, "mentat", "fuseki", "benevox")
   await products.serveTools(app)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   const tab = (label: string) => window.getByRole("button", { name: label, exact: true })
   const rows = () => window.locator("[data-product]").allTextContents()
   const before = ["Mentatmember@example.testSigned inOpen", "FusekiSigned outSign in", "BenevoxSigned outSign in"]
@@ -149,7 +149,7 @@ test("#14 a restart keeps valid sign-ins, and an expired or revoked one leaves t
   await products.serve(first.app, "mentat", "fuseki", "benevox")
   await first.window.getByRole("button", { name: "Set up later" }).click()
   for (const product of ["mentat", "fuseki", "benevox"] as const) await openSite(products, first.app, first.window, product)
-  await expect(first.window.locator(CONNECTED)).toHaveText("3 products connected")
+  await expect(first.window.locator(CONNECTED)).toHaveText("Signed in to 3 of 3 sites")
   await expect.poll(kept).toHaveLength(3)
   await first.app.close()
 
@@ -162,7 +162,7 @@ test("#14 a restart keeps valid sign-ins, and an expired or revoked one leaves t
     await tab(label).click()
     await expect(window.getByRole("heading", { name: `Couldn’t load ${label}` })).toBeVisible()
   }
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
   expect(await kept()).toHaveLength(3)
   await products.serve(app, "mentat", "fuseki", "benevox")
   const onScreen = async () => (await views(app)).find(({ visible }) => visible)?.url
@@ -176,7 +176,7 @@ test("#14 a restart keeps valid sign-ins, and an expired or revoked one leaves t
   products.benevox.member = "signedOut"
   await expect.poll(onScreen).toBe("https://benevox.dev/")
   await window.screenshot({ path: "artifacts/screens/realm-restored.png" })
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   for (const [label, colour] of [["Mentat", ""], ["Fuseki", "out"], ["Benevox", "out"]] as const) await expect(tab(label)).toHaveClass(colour)
   await expect.poll(kept).toEqual(["mentat"])
 
@@ -217,7 +217,7 @@ test("#14 a removed account's old session shows nothing, and the next sign-in st
   await expect(window.getByText("Loading Mentat…")).toBeVisible()
   await window.waitForTimeout(1000)
   expect(await shown()).toEqual([])
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
   expect(await kept()).toEqual([])
 
   // No answer is no permission either.
@@ -238,7 +238,7 @@ test("#14 a removed account's old session shows nothing, and the next sign-in st
   await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
   await expect(denied).toHaveCount(0)
   await press(siteOf(app, products.mentat), "#continue")
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   await expect.poll(kept).toEqual(["mentat"])
 })
 
@@ -248,13 +248,13 @@ test("#14 an organisation the membership service can't name isn't a refusal", as
   await products.serve(first.app, "mentat")
   await first.window.getByRole("button", { name: "Set up later" }).click()
   await first.window.getByRole("button", { name: "Mentat", exact: true }).click()
-  await expect(first.window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(first.window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   const asked = () => products.mentat.calls.filter(({ url }) => url.endsWith("/tenancy/me")).length
   const before = asked()
   await first.window.getByRole("button", { name: "Mentat", exact: true }).click()
   await expect.poll(asked).toBeGreaterThan(before)
   await first.window.waitForTimeout(500)
-  await expect(first.window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(first.window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   expect((await views(first.app)).map(({ visible }) => visible)).toEqual([true])
 })
 
@@ -262,11 +262,11 @@ test("#14 a sign-in that can't be remembered says so until it can", async ({ com
   products.mentat.member = "member"
   const { app, window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.locator(CONNECTED)).toHaveText("No products connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 0 of 3 sites")
   const unlockSettings = await computer.lockSettings()
   await products.serve(app, "mentat")
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
-  await expect(window.locator(CONNECTED)).toHaveText("1 product connected")
+  await expect(window.locator(CONNECTED)).toHaveText("Signed in to 1 of 3 sites")
   const alert = window.getByRole("region", { name: "Website" }).getByRole("alert")
   await expect(alert).toContainText("Workbench couldn't save where you are signed in, so a tab may stay gray after a restart until you choose it.")
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))

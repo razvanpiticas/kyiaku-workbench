@@ -90,6 +90,7 @@ export function App() {
       activeSession={activeSession}
       news={state.news}
       changes={state.changes}
+      questions={state.questions}
       shells={state.shells}
       home={state.home}
       tabs={tabs}

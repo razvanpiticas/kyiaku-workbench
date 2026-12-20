@@ -26,6 +26,7 @@ const bridge: WorkbenchBridge = {
   dismissHeld: product => ipcRenderer.invoke(CHANNEL.dismissHeld, product),
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
   show: operationId => ipcRenderer.invoke(CHANNEL.show, operationId),
+  answer: (question, option) => ipcRenderer.invoke(CHANNEL.answer, { question, option }),
   join: visible => ipcRenderer.invoke(CHANNEL.join, visible),
   retryUpdate: () => ipcRenderer.invoke(CHANNEL.retryUpdate),
   restart: accepted => ipcRenderer.invoke(CHANNEL.restart, accepted),

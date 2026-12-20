@@ -48,7 +48,7 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
   }
   const tab = (label: string) => window.getByRole("button", { name: label, exact: true })
   const connected = (count: number) =>
-    expect(window.locator(CONNECTED)).toHaveText(count === 1 ? "1 product connected" : `${count} products connected`, { timeout: 45_000 })
+    expect(window.locator(CONNECTED)).toHaveText(`Signed in to ${count} of 3 sites`, { timeout: 45_000 })
   const look = async (product: LiveProduct, name: string) => {
     const site = await siteOf(app, product)
     await hideAccount(site, product, await accountOf(app, product))

@@ -1,6 +1,6 @@
 import type { Computer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
-import { acrossLine, areDrawn, changes, expectLine, expectNoLine, path } from "./line.ts"
+import { acrossLine, areDrawn, changes, expectLine, expectNoLine, messages, path } from "./line.ts"
 import { expect, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
@@ -35,7 +35,8 @@ for (const agent of AGENTS) {
     const answer = dataOf(await ask("mentat_update_entry", { projectId: WORKBENCH, entryId: SECOND, title: TITLE }))
     expect(answer).toMatchObject({ id: SECOND, webUrl: products.mentat.addressOf(SECOND) })
     await expect.poll(visible).toBe(products.mentat.addressOf(SECOND))
-    await expect(changes(window)).toHaveText([`Updated Mentat / WorkbenchTitleSaved in Mentat.${TITLE}`])
+    await expect(changes(window)).toHaveText([`Mentat${TITLE}Updated`])
+    await expect(window.getByRole("button", { name: TITLE })).toHaveAttribute("title", "Mentat · Updated title in Mentat / Workbench · Show this record in Mentat / Workbench")
     const mentat = siteOf(app, products.mentat)
     if (!mentat) throw new Error("Mentat has no view")
     await expectLine(app, window, mentat, TITLE, "#it")
@@ -68,7 +69,7 @@ test("#25 a record that can't be shown stays saved, says why, and is one press a
     contents?.sendInputEvent({ type: "mouseUp", x: 40, y: 80, button: "left", clickCount: 1 })
   })
   await computer.ask("claude", "fuseki_create_work_item", { request: { projectKey: "KWB", title: "KWB-5 test" } })
-  await expect(changes(window)).toContainText("Saved in Fuseki.KWB-5 testThe page on screen has unsaved changes")
+  await expect(changes(window)).toContainText("KWB-1KWB-5 testCreatedThe page on screen has unsaved changes")
   expect(site.url()).toBe("https://fuseki.dev/dashboard")
   await site.evaluate(() => { (document.getElementById("draft") as HTMLInputElement).value = "saved" })
   await window.getByRole("button", { name: "KWB-5 test" }).click()
@@ -88,7 +89,7 @@ test("#25 a new change that can't be shown at once comes into view with its expl
   }
   // The member may change this item and not look at it.
   products.fuseki.records.set("KWB-1", { title: "Hidden", gone: "forbidden" })
-  const list = window.getByRole("list", { name: "Changes" })
+  const list = messages(window)
   const isInView = (text: string) => list.evaluate((element, wanted) => {
     const edge = element.getBoundingClientRect()
     const found = [...element.querySelectorAll("li:last-child *")].filter(part => part.childElementCount === 0 && part.textContent === wanted).flatMap(part => [...part.getClientRects()])
@@ -101,7 +102,7 @@ test("#25 a new change that can't be shown at once comes into view with its expl
     await expect.poll(() => path(window)).toMatch(/^M/)
     const title = `KWB-5 test at ${width}`
     await computer.ask("claude", "fuseki_update_work_item", { request: { referenceCode: "KWB-1", title } })
-    await expect(changes(window).last()).toContainText(`Saved in Fuseki.${title}Access denied`)
+    await expect(changes(window).last()).toContainText(`KWB-1${title}UpdatedAccess denied`)
     await expect.poll(() => isInView("Access denied")).toBe(true)
     expect(await isInView(title)).toBe(true)
     await window.screenshot({ path: `artifacts/screens/focus-denied-${width}.png` })
@@ -127,7 +128,7 @@ test("#26 the underlined result opens its record past filters and 4,000 rows, an
   products.benevox.records.set(entity, { title: "Same title" })
   const { app, window, site, show } = await openVideos({ computer, products, start })
   expect(dataOf(await show(entity))).toMatchObject({ product: "Benevox", address: products.benevox.addressOf(entity) })
-  await expect(changes(window)).toHaveText(["Opened BenevoxSame title"])
+  await expect(changes(window)).toHaveText(["BenevoxSame title"])
   await expectLine(app, window, site, "Same title", "main")
 
   // The member goes back to the list, where a filter hides it, and then to a page of the list without it.
@@ -198,8 +199,9 @@ for (const { scale, thickness } of [{ scale: 1.25, thickness: 1 }, { scale: 1.5,
 }
 
 test("#26 the shown result stays in the list through every layout, until the member scrolls it away", async ({ computer, products, start }) => {
-  const titles = ["One", "Two", "Three", "Four", "Five", "Six"]
-  for (const [index, title] of titles.entries()) products.benevox.records.set(`00000000-0000-4000-8000-00000000000${index + 1}`, { title: `${title} of several records with a title that wraps` })
+  // Enough of them that the messages scroll.
+  const titles = ["One", "Two", "Three", "Four", "Five", "Seven", "Eight", "Nine", "Ten", "Eleven", "Six"]
+  for (const [index, title] of titles.entries()) products.benevox.records.set(`00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, { title: `${title} of several records with a title that wraps` })
   const { app, window, site, show } = await openVideos({ computer, products, start })
   for (const { id } of products.benevox.records.all) await show(id)
   const title = "Six of several records with a title that wraps"
@@ -226,7 +228,7 @@ test("#26 the shown result stays in the list through every layout, until the mem
   await follows()
 
   // What the member scrolled away stays away.
-  await window.getByRole("list", { name: "Changes" }).evaluate(list => { list.scrollTop = 0 })
+  await messages(window).evaluate(list => { list.scrollTop = 0 })
   await expectNoLine(app, window)
   await layouts(() => expectNoLine(app, window))
 })
@@ -236,7 +238,7 @@ test("#26 a result whose state changes leaves the list where the member scrolled
   for (const [index, entity] of ids.entries()) products.benevox.records.set(entity, { title: `Record ${index + 1}`, ...(index === 7 && { draws: "<h1>Bare</h1>" }) })
   const { app, window, site, show } = await openVideos({ computer, products, start })
   for (const entity of ids.slice(0, 7)) await show(entity)
-  const list = window.getByRole("list", { name: "Changes" })
+  const list = messages(window)
   const last = changes(window).last()
   const isInView = () => last.getByRole("button").evaluate(button => {
     const [edge, box] = [button.closest("ol")?.getBoundingClientRect(), button.getBoundingClientRect()]
@@ -275,7 +277,7 @@ test("#27 a page that takes the place of a record is never called the record's",
   await expect.poll(() => products.server.pending).toHaveLength(1)
   await expectLine(app, window, site, "Record 1", "main")
   held()
-  await expect(first).toHaveText("Opened BenevoxRecord 1")
+  await expect(first).toHaveText("BenevoxRecord 1")
 
   // The agent leaves while the record's page is still on its way.
   await show(SECOND)
@@ -284,7 +286,7 @@ test("#27 a page that takes the place of a record is never called the record's",
   await expect.poll(() => products.server.pending).toHaveLength(1)
   await computer.ask("claude", "navigate", { webUrl: list })
   held()
-  await expect(first).toHaveText("Opened BenevoxRecord 1Another page was opened in its place.")
+  await expect(first).toHaveText("BenevoxRecord 1Another page was opened in its place.")
   expect(site.url()).toBe(list)
   await expectNoLine(app, window)
 
@@ -293,7 +295,7 @@ test("#27 a page that takes the place of a record is never called the record's",
   await expectLine(app, window, site, "Record 1", "main")
   await computer.ask("claude", "navigate", { webUrl: list })
   await expectNoLine(app, window)
-  await expect(first).toHaveText("Opened BenevoxRecord 1")
+  await expect(first).toHaveText("BenevoxRecord 1")
 
   // The page is slow to draw its record, and the member goes on to another one without waiting for it.
   products.benevox.records.set(SECOND, { title: "Record 2", draws: "<h1>Still loading</h1>" })
@@ -302,7 +304,7 @@ test("#27 a page that takes the place of a record is never called the record's",
   await expect(site.getByRole("heading")).toHaveText("Still loading")
   await site.evaluate(() => history.pushState({}, "", "/dashboard/studio/videos"))
   expect(textOf(await slow)).toBe("Another page was opened in its place.")
-  await expect(changes(window).filter({ hasText: "Record 2" })).toHaveText("Opened BenevoxRecord 2Another page was opened in its place.")
+  await expect(changes(window).filter({ hasText: "Record 2" })).toHaveText("BenevoxRecord 2Another page was opened in its place.")
 })
 
 test("#26 the outline leaves what the site shows over the record alone", async ({ computer, products, start }) => {
@@ -331,11 +333,13 @@ test("#26 the outline leaves what the site shows over the record alone", async (
 test("#27 the line goes with either end and comes back only for the same record", async ({ computer, products, start }) => {
   const far = `<style>body{margin:0}main{margin:40px 60px;padding:20px}</style><main data-entity="${FIRST}"><h1>First</h1></main><p style="margin-top:2000px">End</p>`
   products.benevox.records.set(FIRST, { title: "First", draws: far })
-  for (const [index, title] of ["Second", "Third", "Fourth", "Fifth"].entries()) products.benevox.records.set(`00000000-0000-4000-8000-00000000000${index + 2}`, { title })
+  // Enough of them that the messages scroll.
+  const others = ["Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh"]
+  for (const [index, title] of others.entries()) products.benevox.records.set(`00000000-0000-4000-8000-${String(index + 2).padStart(12, "0")}`, { title })
   const { app, window, site, show } = await openVideos({ computer, products, start })
   products.fuseki.member = "member"
   for (const { id } of [...products.benevox.records.all].reverse()) await show(id)
-  await expect(changes(window)).toHaveCount(5)
+  await expect(changes(window)).toHaveCount(others.length + 1)
   await expectLine(app, window, site, "First", "main")
 
   await site.evaluate(() => scrollTo(0, 1500))
@@ -343,7 +347,7 @@ test("#27 the line goes with either end and comes back only for the same record"
   await site.evaluate(() => scrollTo(0, 0))
   await expectLine(app, window, site, "First", "main")
 
-  const list = window.getByRole("list", { name: "Changes" })
+  const list = messages(window)
   await list.evaluate(element => { element.scrollTop = 0 })
   await expectNoLine(app, window)
   await list.evaluate(element => { element.scrollTop = element.scrollHeight })
@@ -386,23 +390,23 @@ test("#28 a missing, ambiguous, denied, unmarked or untrusted target marks nothi
   const last = changes(window).last()
 
   expect(textOf(await show(id(1)))).toBe("This draft is missing.")
-  await expect(last).toHaveText(`Opened Benevox${id(1)}This draft is missing.`)
+  await expect(last).toHaveText(`Benevox${id(1)}This draft is missing.`)
   // The site shows its own empty state.
   await expect(site.getByRole("heading")).toHaveText("There is no such record")
   await expectNoLine(app, window)
   await window.screenshot({ path: "artifacts/screens/focus-missing.png" })
 
   expect(textOf(await show(id(2)))).toBe("No unique match")
-  await expect(last).toHaveText("Opened BenevoxTwiceNo unique match")
+  await expect(last).toHaveText("BenevoxTwiceNo unique match")
   await expectNoLine(app, window)
   // The other copy goes away, and the one that is left is the record.
   await site.evaluate(() => document.querySelector("[data-entity]")?.remove())
-  await expect(last).toHaveText("Opened BenevoxTwice")
+  await expect(last).toHaveText("BenevoxTwice")
   await expectLine(app, window, site, "Twice", "[data-entity]")
 
   // The record's page opens while the product is asked, and the site explains it there.
   expect(textOf(await show(id(3)))).toBe("Access denied")
-  await expect(last).toHaveText(`Opened Benevox${id(3)}Access denied`)
+  await expect(last).toHaveText(`Benevox${id(3)}Access denied`)
   await expect(site.getByRole("heading")).toHaveText("There is no such record")
   await expectNoLine(app, window)
 
@@ -424,9 +428,9 @@ test("#28 a missing, ambiguous, denied, unmarked or untrusted target marks nothi
   await openSite(products, app, window, "mentat")
   const copied = (entity: string) => computer.ask("claude", "show", { webUrl: `https://mentat.business/dashboard/business-intelligence/entries/${entity}` })
   expect(textOf(await copied(id(6)))).toBe("This entry is missing.")
-  await expect(last).toHaveText(`Opened Mentat${id(6)}This entry is missing.`)
+  await expect(last).toHaveText(`Mentat${id(6)}This entry is missing.`)
   expect(dataOf(await copied(id(5)))).toMatchObject({ product: "Mentat" })
-  await expect(last).toHaveText("Opened MentatCopied")
+  await expect(last).toHaveText("MentatCopied")
 })
 
 test("#26 #28 an entry is found again under every address it has, whatever project was opened since", async ({ computer, products, start }) => {
@@ -447,7 +451,7 @@ test("#26 #28 an entry is found again under every address it has, whatever proje
   await show(copied(FIRST))
   await expectLine(app, window, site, "In one", "main")
   await show(within(SECOND, two))
-  await expect(changes(window)).toHaveText(["Opened MentatIn two", "Opened MentatIn one"])
+  await expect(changes(window)).toHaveText(["MentatIn two", "MentatIn one"])
   await expectLine(app, window, site, "In two", "main")
 
   // The site remembers the second project now, and the first entry is still found.
@@ -459,5 +463,5 @@ test("#26 #28 an entry is found again under every address it has, whatever proje
   await show(within(SECOND, two))
   await window.getByRole("button", { name: "In one" }).click()
   await expectLine(app, window, site, "In one", "main")
-  await expect(changes(window)).toHaveText(["Opened MentatIn two", "Opened MentatIn one"])
+  await expect(changes(window)).toHaveText(["MentatIn two", "MentatIn one"])
 })

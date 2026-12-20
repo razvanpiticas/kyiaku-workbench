@@ -1,4 +1,4 @@
-import type { SessionDoor } from "@workbench/contracts"
+import { QUESTION_WAIT_MS, SESSION_SERVER, type SessionDoor } from "@workbench/contracts"
 import { z } from "zod"
 
 import type { Connection, LaunchRequest } from "../agent-adapter.ts"
@@ -12,6 +12,8 @@ const STARTABLE = /^[\w:@/.-]+$/
 /** Codex splits the name of a setting at every dot, and needs quotes around other signs. */
 const PLAIN = /^[\w-]+$/
 const LIST = ["mcp", "list", "--json"]
+/** Codex ends a tool call after a minute by default, and Workbench's own server waits for the member's answer to a question. */
+const QUESTION_LIMIT_S = Math.ceil(QUESTION_WAIT_MS / 1000) + 60
 
 const serversSchema = z.array(z.object({
   name: z.string(),
@@ -47,7 +49,10 @@ export async function connectCodex({ host, command, link, signal }: LaunchReques
   const listed = await listServers({ ...command, args: LIST }, signal)
   const connections = connectionsIn(listed, host.productServers)
   const names = await namesFor(host.productServers, { listed, connections, signal, command, file: link.file })
-  const servers = link.doors.map(door => settingsFor(names.get(door.server) ?? door.server, link.file, door))
+  const servers = link.doors.map(door => ({
+    ...settingsFor(names.get(door.server) ?? door.server, link.file, door),
+    ...door.server === SESSION_SERVER && { [`mcp_servers.${SESSION_SERVER}.tool_timeout_sec`]: String(QUESTION_LIMIT_S) },
+  }))
   const settings: Settings = {
     ...turnedOff(connections.filter(({ name }) => ![...names.values()].includes(name))),
     ...Object.assign({}, ...servers),

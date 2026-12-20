@@ -248,3 +248,26 @@ for (const agent of AGENTS) {
     other.close()
   })
 }
+
+for (const agent of AGENTS) {
+  test(`the real ${agent.name} shows a list in the console, and waits longer than a minute for the answer to its question`, async ({ computer, products, start }) => {
+    const real = REAL[agent.command]
+    test.skip(real === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
+    products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
+    products.fuseki.records.set("KWB-1", { title: "Approve the new canteen menu for spring" })
+    const { window } = await connectAgent({ computer, products, start }, agent, ["fuseki"], { ...(real !== undefined && { real }) })
+    const strip = window.getByRole("list", { name: `Messages of ${agent.name}` })
+    const listed = await computer.ask(agent.command, "show_list", { title: "Fuseki · Workbench", rows: [{ webUrl: products.fuseki.addressOf("KWB-1"), title: "Menu", state: "To do" }] })
+    expect(dataOf(listed)).toEqual({ rows: 1 })
+    await expect(strip.getByRole("button", { name: "Menu" })).toBeVisible()
+    const question = { question: "Who should approve the menu?", options: ["Me", "Ramona"] }
+    const answer = computer.ask(agent.command, "ask", question, undefined, 150_000)
+    const card = strip.getByRole("group", { name: question.question })
+    await expect(card).toBeVisible()
+    // Codex ends a tool call after a minute unless its server says otherwise.
+    await window.waitForTimeout(75_000)
+    await expect(card.getByRole("button", { name: "Ramona" })).toBeEnabled()
+    await card.getByRole("button", { name: "Ramona" }).click()
+    expect(dataOf(await answer)).toEqual({ answer: "Ramona" })
+  })
+}

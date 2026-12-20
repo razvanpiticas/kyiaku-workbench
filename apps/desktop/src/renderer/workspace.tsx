@@ -1,4 +1,4 @@
-import { TOOL_LABEL, type Agent, type Failure, type OpenTab, type Product, type Session, type Settings, type Shell, type Site, type Trace } from "@workbench/contracts"
+import { QUESTION_STATE, TOOL_LABEL, type Agent, type ConsoleQuestion, type Failure, type OpenTab, type Product, type Session, type Settings, type Shell, type Site, type Trace } from "@workbench/contracts"
 import { Ellipsis } from "lucide-react"
 import { useCallback, useRef, useState } from "react"
 
@@ -6,9 +6,9 @@ import type { Changes, News } from "./bridge.ts"
 import { ConsoleTabs, nameOf } from "./console-tabs.tsx"
 import { folderName } from "./folder.ts"
 import { Menu } from "./menu.tsx"
+import { Messages, MESSAGES_KEY } from "./messages.tsx"
 import { NewTab } from "./new-tab.tsx"
 import { Website } from "./products.tsx"
-import { Receipts } from "./receipts.tsx"
 import type { Opening } from "./start.ts"
 import type { Tabs } from "./tabs.ts"
 import { useActivity, type Activity } from "./terminal-views.ts"
@@ -25,6 +25,7 @@ interface WorkspaceProps {
   readonly activeSession: string | undefined
   readonly news: ReadonlyMap<string, News>
   readonly changes: ReadonlyMap<string, Changes>
+  readonly questions: ReadonlyMap<string, readonly ConsoleQuestion[]>
   readonly shells: readonly Shell[]
   readonly home: string
   readonly tabs: Tabs
@@ -35,7 +36,7 @@ interface WorkspaceProps {
 
 /** The console stays left and the website right at every width. */
 export function Workspace({
-  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, shells, home, tabs, trace, starting, openTools,
+  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, home, tabs, trace, starting, openTools,
 }: WorkspaceProps) {
   const { large } = settings
   const title = useRef<HTMLSpanElement>(null)
@@ -48,7 +49,9 @@ export function Workspace({
     if (!result.ok) setUnsavedSize(result.error.reason)
   }
   const session = sessions.find(({ id }) => id === activeSession)
-  const { receipts, latest } = (session && changes.get(session.id)) ?? { receipts: [] }
+  const { receipts, lists, latest } = (session && changes.get(session.id)) ?? { receipts: [], lists: [] }
+  const asked = (session && questions.get(session.id)) ?? []
+  const waiting = new Set([...questions].filter(([, all]) => all.some(({ state }) => state === QUESTION_STATE.open)).map(([id]) => id))
   const connected = sites.filter(({ access }) => access === "member").length
   const { adding, setAdding } = tabs
   const found = useCallback(() => setAdding(false), [setAdding])
@@ -60,7 +63,7 @@ export function Workspace({
   return <main className="workspace">
     <section className="left" aria-label="Console">
       <div className="tools">
-        <ConsoleTabs sessions={sessions} active={activeSession} home={home} news={news} tabs={tabs}><NewTab {...list} focused /></ConsoleTabs>
+        <ConsoleTabs sessions={sessions} active={activeSession} home={home} news={news} waiting={waiting} tabs={tabs}><NewTab {...list} focused /></ConsoleTabs>
         <div className="grow" />
         <Menu label="Console options" trigger={<Ellipsis />} side="end">
           <button type="button" onClick={() => void enlarge()}>{large ? "Standard" : "Larger"} terminal text</button>
@@ -85,13 +88,16 @@ export function Workspace({
           <p>It stopped with code {session.exitCode}.</p>
           <button type="button" className="outlined" onClick={() => tabs.close(session)}>Close tab</button>
         </div>}
-        {session && receipts.length > 0 && <Receipts key={`${session.id} changes`} session={session.id} receipts={receipts} latest={latest} traced={trace?.operationId} source={title} />}
+        {session && receipts.length + lists.length + asked.length > 0 && <Messages
+          key={`${session.id} messages`} session={session.id} agent={nameOf(session)} receipts={receipts} lists={lists} questions={asked} latest={latest}
+          traced={trace?.operationId} source={title}
+        />}
       </div>
       <div className="status">
-        <div role="status"><Status session={session} activity={session && activity.get(session.id)} pending={starting.pending} /></div>
+        <div role="status"><Status session={session} activity={session && (waiting.has(session.id) ? "asking" : activity.get(session.id))} pending={starting.pending} /></div>
         {starting.pending && <button type="button" onClick={starting.cancel}>Cancel</button>}
         <i />
-        <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
+        <span className="connected">Signed in to {connected} of {sites.length} sites</span>
       </div>
     </section>
     <Website products={products} sites={sites} active={active} unsaved={unsaved} pane={pane} />
@@ -101,7 +107,8 @@ export function Workspace({
 
 interface StatusProps {
   readonly session: Session | undefined
-  readonly activity: Activity | undefined
+  /** Asking is a question of the agent in the console. */
+  readonly activity: Activity | "asking" | undefined
   readonly pending: Agent | undefined
 }
 
@@ -112,6 +119,7 @@ function Status({ session, activity, pending }: StatusProps) {
   if (!session.agent) return <span>{session.shell.label}</span>
   const name = TOOL_LABEL[session.agent.tool]
   switch (activity) {
+    case "asking": return <span className="waiting">{name} needs an answer<kbd>{MESSAGES_KEY}</kbd></span>
     case "waiting": return <span className="waiting">{name} needs an answer</span>
     case "working": return <span className="ready">{name} is working</span>
     default: return <span className="ready">{name} ready</span>

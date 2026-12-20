@@ -38,6 +38,7 @@ export const fusekiFocus: RecordFocus = {
   missingStatus: 409,
   titleOf: answer => titled.safeParse(answer).data?.title,
   missing: "This item is missing.",
+  readable: true,
   saved({ tool, request, answer }) {
     const verb = VERBS[tool]
     if (verb === undefined) return undefined

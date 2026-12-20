@@ -1,9 +1,9 @@
-import type { Product, Receipt, Result, Site, Trace } from "@workbench/contracts"
+import type { ConsoleList, Product, Receipt, Result, Site, Trace } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import type { SessionReveals } from "./page-tools.ts"
 import { UNSAVED_CHANGES } from "./realm-access.ts"
-import { RevealChange, type RecordPage, type RecordStanding, type SavedChange, type Sight } from "./reveal-change.ts"
+import { RevealChange, type RecordPage, type RecordStanding, type SavedChange, type SessionLists, type Sight } from "./reveal-change.ts"
 
 const FUSEKI: Product = { id: "fuseki", label: "Fuseki" }
 const page = (entity: string): RecordPage =>
@@ -59,7 +59,9 @@ const RUN = "11111111-1111-4111-8111-111111111111"
 /** Two tabs of the console. The first one is on screen unless a test says otherwise. */
 const [TAB, OTHER] = ["aaaaaaaa-1111-4111-8111-111111111111", "bbbbbbbb-1111-4111-8111-111111111111"] as const
 let inFront: string
-let agent: SessionReveals
+let agent: SessionReveals & SessionLists
+/** The lists of the console in the tab on screen. */
+let shownLists: ConsoleList[]
 /** What the console lists in each tab. */
 let lists: Map<string, Receipt[]>
 /** The record that was opened last, as the window hears it. */
@@ -75,13 +77,15 @@ beforeEach(() => {
   interrupted = undefined
   admitted = true
   receipts = []
+  shownLists = []
   lists = new Map()
   inFront = TAB
   latest = undefined
   traces = []
   sights = new Map([["A-1", { matches: 1, middle: 40.5 }], ["A-2", { matches: 1, middle: 80.5 }]])
+  let place = 0
   reveals = new RevealChange({
-    realms, records, marks, measures, failed,
+    realms, records, marks, measures, failed, order: () => ++place,
     inFront: session => session === inFront,
     publish: event => {
       if (event.type === "trace") {
@@ -89,7 +93,7 @@ beforeEach(() => {
         return
       }
       lists.set(event.session, event.receipts)
-      if (event.session === TAB) ({ receipts, latest } = event)
+      if (event.session === TAB) ({ receipts, latest, lists: shownLists } = event)
     },
   })
   reveals.begin(TAB, RUN)
@@ -110,7 +114,7 @@ test("only saved changes count for the list that a restart takes away, and a new
 
 test("a saved change is listed, opened as the agent's page, outlined and traced", async () => {
   const id = agent.save(change("A-1"))
-  expect(receipts).toEqual([{ runId: RUN, operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
+  expect(receipts).toEqual([{ runId: RUN, operationId: id, at: 1, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])
   await agent.showSaved(id, signal)
   expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "agent", expect.any(AbortSignal), false)
   expect(receipts).toMatchObject([{ reveal: "shown", title: "Same title" }])
@@ -232,7 +236,7 @@ test("an untrusted address never opens and leaves nothing in the console", async
   expect(await agent.showAddress("https://elsewhere.test/A-1", signal)).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Untrusted address") } })
   expect(records.read).not.toHaveBeenCalled()
   expect(realms.visit).not.toHaveBeenCalled()
-  expect(reveals.state).toEqual([{ type: "receipts", session: TAB, receipts: [] }])
+  expect(reveals.state).toEqual([{ type: "receipts", session: TAB, receipts: [], lists: [] }])
 })
 
 test("a page that can't open keeps the receipt with the reason", async () => {
@@ -460,4 +464,32 @@ test("a tab that isn't on screen keeps its changes to itself until the member ch
   expect(reveals.saved).toBe(1)
   reveals.end(OTHER)
   expect(traces.at(-1)).toBeUndefined()
+})
+
+test("a list stands in the console in its place, and a press on a row shows that row's record", async () => {
+  agent.save(change("A-1"))
+  const row = (entity: string, title: string) => ({ webUrl: page(entity).webUrl, title, state: "To do" })
+  expect(agent.list({ title: "Fuseki · A08", summary: "2 open", rows: [row("A-2", "Payroll"), row("A-1", "Menu")] })).toEqual({ ok: true, value: { rows: 2 } })
+  const [list] = shownLists
+  expect(shownLists).toEqual([{ id: expect.any(String), at: 2, title: "Fuseki · A08", summary: "2 open" }])
+  expect(receipts.map(({ at, list, title, state }) => ({ at, list, title, state }))).toEqual([
+    { at: 1, list: undefined, title: "Same title", state: undefined },
+    { at: 3, list: list?.id, title: "Payroll", state: "To do" },
+    { at: 4, list: list?.id, title: "Menu", state: "To do" },
+  ])
+  // The agent's own show of a listed record stands by itself.
+  await agent.showAddress(page("A-2").webUrl, signal)
+  expect(receipts).toHaveLength(4)
+  const listed = receipts[2]?.operationId ?? ""
+  await reveals.choose(listed)
+  expect(traces.at(-1)).toEqual({ operationId: listed, product: "fuseki", middle: 40.5 })
+  // The product names its own record better than an agent.
+  expect(receipts[2]).toMatchObject({ reveal: "shown", title: "Title from Fuseki" })
+})
+
+test("a list with an address that is no record's own page lists nothing", () => {
+  expect(agent.list({ title: "Mixed", rows: [{ webUrl: page("A-1").webUrl, title: "One" }, { webUrl: "https://example.com/x", title: "Two" }] }))
+    .toMatchObject({ ok: false, error: { reason: expect.stringMatching(/^Row 2 is no record's own page/) } })
+  expect(shownLists).toEqual([])
+  expect(receipts).toEqual([])
 })

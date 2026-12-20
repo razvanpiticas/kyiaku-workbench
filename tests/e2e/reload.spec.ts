@@ -26,7 +26,7 @@ test("#29 an interrupted site explains itself and reloads, while the console and
   await expect(window.getByRole("button", { name: "Agents and tools" })).toBeEnabled()
   await window.getByRole("button", { name: "Mentat", exact: true }).click()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toBe("https://mentat.business/dashboard")
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
 
@@ -34,7 +34,7 @@ test("#29 an interrupted site explains itself and reloads, while the console and
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect(window.getByText(INTERRUPTED)).toBeHidden()
   await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Product page")
-  await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 2 of 3 sites")
 })
 
 test("#29 a page that was interrupted on the way opens again at its own address", async ({ products, start }) => {
@@ -44,7 +44,7 @@ test("#29 a page that was interrupted on the way opens again at its own address"
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await products.cut(app, "fuseki")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
@@ -70,7 +70,7 @@ test("#29 a page that never answers counts as interrupted after half a minute", 
   await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 60_000 })
   products.server.silent = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
 })
 
 test("a download leaves the page that offered it", async ({ products, start }) => {
@@ -86,7 +86,7 @@ test("a download leaves the page that offered it", async ({ products, start }) =
   })
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await window.evaluate(() => {
     const loads: string[] = []
     Object.assign(globalThis, { loads })
@@ -124,7 +124,7 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
   const failed = window.getByRole("heading", { name: "Couldn’t load Mentat" })
   await expect(failed).toBeVisible()
   expect((await views(app)).filter(({ visible }) => visible)).toEqual([])
-  await expect(window.locator(".status .connected")).toHaveText("No products connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 0 of 3 sites")
   expect(await computer.settings()).toMatchObject({ products: [] })
   await window.getByRole("button", { name: "Settings" }).click()
   await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
@@ -133,13 +133,13 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
   products.mentat.broken = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await signInFromLanding(app, products.mentat)
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
 
   // The same answer later takes the page away, but not the product.
   products.mentat.broken = /mentat\.business\/dashboard/
   await window.getByRole("button", { name: "Reload website" }).click()
   await expect(failed).toBeVisible()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   products.mentat.broken = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect(failed).toBeHidden()
@@ -173,7 +173,7 @@ test("#29 a page that stays broken leads back to the product's home page", async
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   const failed = window.getByRole("heading", { name: "Couldn’t load Fuseki" })
   await expect(failed).toBeVisible()
@@ -187,7 +187,7 @@ test("#29 a page that stays broken leads back to the product's home page", async
   await window.getByRole("button", { name: "Go to home page" }).click()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard" })
   await expect(failed).toBeHidden()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   expect(asked()).toBe(2)
 
   // With the home page broken too, it would only repeat Reload.
@@ -218,7 +218,7 @@ for (const [where, broken, after] of [["the first page", /\/dashboard/, "Public 
     await expect.poll(heading).toBe(after)
     if (after === "Public page") await signInFromLanding(app, products.mentat)
     else await siteOf(app, products.mentat)?.evaluate(() => document.getElementById("continue")?.click())
-    await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+    await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   })
 }
 
@@ -231,9 +231,9 @@ test("#28 an error page that the site shows a signed-in member stays on screen",
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await siteOf(app, products.fuseki)?.evaluate(() => document.querySelector("a")?.click())
   await expect.poll(() => siteOf(app, products.fuseki)?.getByRole("heading").textContent()).toBe("Error 404")
   await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(true)
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
 })

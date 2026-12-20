@@ -111,7 +111,7 @@ for (const scale of [1, 1.5]) {
         await expectScreens("without a site", ["Mentat", "Fuseki", "Benevox", "Reload website"])
 
         await press("Mentat")
-        await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+        await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
         const site = siteOf(app, mentat)
         if (!site) throw new Error("Mentat has no view")
         await expect(site.getByRole("button", { name: "On the site" })).toBeVisible()
@@ -127,7 +127,7 @@ for (const scale of [1, 1.5]) {
         await expect(button(window, "Mentat")).toHaveAttribute("aria-pressed", "true")
         await press("Settings")
         await press("Sign in to Fuseki")
-        await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+        await expect(window.locator(".status .connected")).toHaveText("Signed in to 2 of 3 sites")
 
         await computer.ask("claude", "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
         await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Benevox", "Reload website", "Solo"])

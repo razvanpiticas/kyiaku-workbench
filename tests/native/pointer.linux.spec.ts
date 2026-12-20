@@ -103,9 +103,9 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
 
   await test.step("product tabs and the site", async () => {
     await press("Mentat")
-    await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+    await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
     await press("Fuseki")
-    await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+    await expect(window.locator(".status .connected")).toHaveText("Signed in to 2 of 3 sites")
     await expect(button(window, "Fuseki")).toHaveAttribute("aria-pressed", "true")
     await press("Mentat")
     await expect(button(window, "Mentat")).toHaveAttribute("aria-pressed", "true")
@@ -189,7 +189,7 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
   await test.step("a result in the list of changes", async () => {
     await press("Workspace")
     await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title: "Solo" })
-    await expect(window.getByRole("list", { name: "Changes" })).toContainText("Solo")
+    await expect(window.getByRole("list", { name: /^Messages of / })).toContainText("Solo")
     await press("Fuseki")
     await expect(button(window, "Fuseki")).toHaveAttribute("aria-pressed", "true")
     await press("Solo")

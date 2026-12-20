@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { MESSAGE_LIMITS, messagePlaceSchema } from "./console-messages.ts"
 import { productIdSchema } from "./product.ts"
 
 /** Whether the member can see a record in place. */
@@ -21,17 +22,24 @@ export const REVEAL = {
 } as const
 export type Reveal = (typeof REVEAL)[keyof typeof REVEAL]
 
-/** A record in the console: one that the session's agent changed, or one that it was asked to show. */
+/** A record in the console: one that the session's agent changed, was asked to show, or listed. */
 export const receiptSchema = z.strictObject({
   /** The session whose agent did it. */
   runId: z.uuid(),
   operationId: z.uuid(),
+  at: messagePlaceSchema,
+  /** The list it stands in. Without one it is a message of its own. */
+  list: z.uuid().optional(),
   product: productIdSchema,
   /** The product's name. */
   label: z.string().min(1),
   /** Missing when nobody said which project the record belongs to. */
   project: z.string().min(1).optional(),
   title: z.string().min(1),
+  /** The record's short name, such as a Fuseki item's code. */
+  code: z.string().min(1).max(MESSAGE_LIMITS.code).optional(),
+  /** What its list says about its state. */
+  state: z.string().min(1).max(MESSAGE_LIMITS.state).optional(),
   /** What the product confirmed. Missing for a record that was only shown. */
   saved: z.strictObject({ verb: z.string().min(1), fields: z.array(z.string().min(1)) }).optional(),
   /** Missing until somebody tried to show the record. */

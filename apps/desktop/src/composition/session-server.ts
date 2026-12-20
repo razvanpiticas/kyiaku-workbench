@@ -5,6 +5,7 @@ import { app } from "electron"
 import { AccountNews } from "../application/account-news.ts"
 import { Compare } from "../application/compare.ts"
 import { PageTools } from "../application/page-tools.ts"
+import type { Questions } from "../application/questions.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
 import type { RevealChange } from "../application/reveal-change.ts"
 import { LineTools } from "../infrastructure/access/line-tools.ts"
@@ -21,6 +22,7 @@ interface SessionParts {
   readonly lines: readonly ProductLine[]
   readonly realms: RealmAccess
   readonly reveals: RevealChange
+  readonly questions: Questions
   readonly debuggers: SiteDebuggers
   readonly overlays: SiteOverlays
   /** The tab of the console that the agent works in. */
@@ -29,22 +31,23 @@ interface SessionParts {
 }
 
 /** The tools of one session: the page the member sees, and each product's own as the account that is signed in there. */
-export function serveSession({ lines, realms, reveals, debuggers, overlays, session, inFront }: SessionParts): SessionDesks {
+export function serveSession({ lines, realms, reveals, questions, debuggers, overlays, session, inFront }: SessionParts): SessionDesks {
   const version = app.getVersion()
   const news = new AccountNews()
   const failed = (error: unknown) => console.error(`a session's tools failed: ${safeCause(error)}`)
+  const records = reveals.of(session)
   const pages = new PageTools({
     realms,
     drivers: debuggers.use(),
     marks: overlays,
     session,
-    reveals: reveals.of(session),
+    reveals: records,
     inFront,
     findPage: webUrl => agentPage(PRODUCTS, webUrl),
     log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
   })
   return {
-    [SESSION_SERVER]: new Bridge({ version, pages, failed, compare: new Compare(lines.map(line => new LineSource(line)), news) }),
+    [SESSION_SERVER]: new Bridge({ version, pages, failed, lists: records, questions: questions.of(session), compare: new Compare(lines.map(line => new LineSource(line)), news) }),
     ...Object.fromEntries(lines.map(line => [line.product.id, new ProductDesk({
       version, news, failed,
       tools: new LineTools({

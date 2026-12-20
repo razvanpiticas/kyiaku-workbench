@@ -88,7 +88,7 @@ test("#37 a restart for an update names the session, its changes and an agent's 
   const second = await connectTo("Open a tab", first.port)
   open.push(second)
   await inUse(versionsOf(computer), "0.2.0")
-  await expect(second.window.getByRole("list", { name: "Changes" })).toHaveCount(0)
+  await expect(second.window.getByRole("list", { name: /^Messages of / })).toHaveCount(0)
   expect(mentat.records.get(SEGMENT)?.title).toBe("Solo")
 
   await openTab(second.window, "Claude Code")

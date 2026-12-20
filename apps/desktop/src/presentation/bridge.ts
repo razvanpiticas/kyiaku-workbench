@@ -2,18 +2,22 @@ import type { Duplex } from "node:stream"
 
 import { Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server"
 import {
-  PAGE_ACTION, pageInputSchema, SESSION_SERVER, SOURCE_ACTION, sourceInputSchema, type PageStep as ContractStep, type PageTargetInput, type Result,
+  MESSAGE_ACTION, messageInputSchema, PAGE_ACTION, pageInputSchema, SESSION_SERVER, SOURCE_ACTION, sourceInputSchema, type PageStep as ContractStep, type PageTargetInput, type Result,
 } from "@workbench/contracts"
 import { z } from "zod"
 
 import { MAX_PROJECTS, type Compare } from "../application/compare.ts"
 import type { PagePicture, PageStep, PageTools } from "../application/page-tools.ts"
+import type { SessionQuestions } from "../application/questions.ts"
+import type { SessionLists } from "../application/reveal-change.ts"
 import { Desk } from "./desk.ts"
 
 interface BridgeDependencies {
   readonly version: string
   readonly pages: PageTools
   readonly compare: Compare
+  readonly lists: SessionLists
+  readonly questions: SessionQuestions
   readonly failed: (error: unknown) => void
 }
 
@@ -36,6 +40,8 @@ const INSTRUCTIONS = [
   "read_page, current_view, screenshot, navigate, click, type, press, scroll, mark and unmark use the page that is on screen, as the member sees it. Name a control by its handle from read_page, or by its name, its words or a record's id without reading first. act does several of them in one call.",
   "To point something out to the member, mark it: highlight, underline or outline. Take marks away with unmark when they no longer help.",
   "Each product's own tools stand in a server of their own. They act as the account that is signed in on the product's tab. The member can switch it at any time, and an answer then says so.",
+  "show_list puts a list of records into the member's console, below this terminal. A press on a row opens and outlines its record. Use it when you name several records, and still say in words what matters.",
+  "ask puts a question with two to four answers as buttons into the console, and waits until the member presses one. Use it when the member has to choose between a few named options.",
   "After you changed a record, Workbench opens its page and outlines it for the member by itself. show does the same for any other Mentat canvas entry, Fuseki work item or Benevox video. If a record can't be shown, it is still saved: never repeat the change.",
   "Name the product, and the project when an answer is about one, when you report it, and never mix projects with the same name.",
   "Find a project with list_sources and its search. An organisation can have thousands, and the products' own lists answer them all at once.",
@@ -53,7 +59,7 @@ export class Bridge {
 
   constructor(deps: BridgeDependencies) {
     this.#deps = deps
-    this.#tools = new Map([...pageTools(deps.pages), ...sourceTools(deps.compare)])
+    this.#tools = new Map([...pageTools(deps.pages), ...sourceTools(deps.compare), ...messageTools(deps)])
     this.#desk = new Desk(() => this.#createServer(), deps.failed)
   }
 
@@ -118,6 +124,17 @@ function pageTools(pages: PageTools): [string, LocalTool][] {
     [PAGE_ACTION.show, checked(pageInputSchema[PAGE_ACTION.show], false,
       "Opens the own page of one record, outlines the record and draws a line to it from the member's console. Answers why when the member can't see it there.",
       async ({ webUrl }, signal) => answered(await pages.show(webUrl, signal)))],
+  ]
+}
+
+function messageTools({ lists, questions }: Pick<BridgeDependencies, "lists" | "questions">): [string, LocalTool][] {
+  return [
+    [MESSAGE_ACTION.list, checked(messageInputSchema[MESSAGE_ACTION.list], true,
+      "Shows a list of records in the member's console, each with its code, title and state. A press on a row opens the record's page and outlines it. Every row needs the record's own address.",
+      async input => answered(lists.list(input)))],
+    [MESSAGE_ACTION.ask, checked(messageInputSchema[MESSAGE_ACTION.ask], true,
+      "Asks the member one question in the console, with two to four answers as buttons, and waits until they press one. Answers the text of that button.",
+      async (input, signal) => answered(await questions.ask(input, signal)))],
   ]
 }
 

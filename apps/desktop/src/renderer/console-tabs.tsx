@@ -14,13 +14,15 @@ interface ConsoleTabsProps {
   readonly home: string
   /** What happened in a tab while another one was on screen. */
   readonly news: ReadonlyMap<string, News>
+  /** Tabs whose agent waits for an answer to a question in the console. */
+  readonly waiting: ReadonlySet<string>
   readonly tabs: Tabs
   /** The list for a new tab. Without any tab it stands in the console already. */
   readonly children: ReactNode
 }
 
 /** One tab for each shell of the console. They look like the tabs of the sites. */
-export function ConsoleTabs({ sessions, active, home, news, tabs, children }: ConsoleTabsProps) {
+export function ConsoleTabs({ sessions, active, home, news, waiting, tabs, children }: ConsoleTabsProps) {
   const activity = useActivity()
   const list = useRef<HTMLDivElement>(null)
   // The tab on screen stays in view when the window or the number of tabs changes.
@@ -40,7 +42,7 @@ export function ConsoleTabs({ sessions, active, home, news, tabs, children }: Co
     >
       {sessions.map(session => {
         const { id, folder } = session
-        const sign = signOf(activity.get(id), id === active ? undefined : news.get(id))
+        const sign = signOf(waiting.has(id) ? "waiting" : activity.get(id), id === active ? undefined : news.get(id))
         const name = `${nameOf(session)} in ${folderName(folder, home)}${sign ? `, ${sign.words}` : ""}`
         return <div
           key={id} className="session" data-active={id === active || undefined}

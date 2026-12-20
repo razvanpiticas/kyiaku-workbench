@@ -1,6 +1,7 @@
 import { z } from "zod"
 
 import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
+import { consoleListSchema, consoleQuestionSchema } from "./console-messages.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
@@ -142,8 +143,12 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** One reason for each product whose routines are missing from the list. */
     unread: z.array(failureSchema),
   }),
-  /** The records of the latest agent in one tab, oldest first. */
-  z.strictObject({ type: z.literal("receipts"), session: z.uuid(), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
+  /** The records and lists of the latest agent in one tab, oldest first. */
+  z.strictObject({
+    type: z.literal("receipts"), session: z.uuid(), receipts: z.array(receiptSchema), lists: z.array(consoleListSchema), latest: latestOpeningSchema.optional(),
+  }),
+  /** The questions of the latest agent in one tab, oldest first. */
+  z.strictObject({ type: z.literal("questions"), session: z.uuid(), questions: z.array(consoleQuestionSchema) }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   updateEventSchema,
@@ -177,6 +182,7 @@ export const CHANNEL = {
   dismissHeld: "workbench:dismiss-held",
   place: "workbench:place",
   show: "workbench:show",
+  answer: "workbench:answer",
   join: "workbench:join",
   retryUpdate: "workbench:retry-update",
   restart: "workbench:restart",
@@ -226,6 +232,8 @@ export interface WorkbenchBridge {
   place(bounds: Bounds | null): Promise<void>
   /** Opens the record of one receipt on its product's site and outlines it. The receipt says how it went. */
   show(operationId: string): Promise<void>
+  /** Answers a question of an agent with the option that the member pressed. A question that no longer waits stays as it is. */
+  answer(question: string, option: number): Promise<void>
   /** Says whether the console's end of the line is on screen, so that the website draws its part only then. */
   join(visible: boolean): Promise<void>
   /** Looks for a new release again, and downloads one that failed before. */

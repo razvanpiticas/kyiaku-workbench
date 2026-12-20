@@ -243,7 +243,7 @@ test("#23 the member can sign in again after an agent opened a page with an ende
   expect((await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio" })).isError).toBe(true)
   await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Sign in")
   await siteOf(app, products.benevox)?.locator("#continue").click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   await expect.poll(async () => (await ask("current_view")).isError ?? false).toBe(false)
 })
 

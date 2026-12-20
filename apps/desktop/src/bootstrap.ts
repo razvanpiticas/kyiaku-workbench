@@ -16,6 +16,7 @@ import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
 import { Restart } from "./application/restart.ts"
+import { Questions } from "./application/questions.ts"
 import { RevealChange } from "./application/reveal-change.ts"
 import { Sessions } from "./application/sessions.ts"
 import { Setup } from "./application/setup.ts"
@@ -199,7 +200,12 @@ async function compose(): Promise<void> {
     })
   }
   const overlays = new SiteOverlays(views, error => console.error(`drawing on a site failed: ${safeCause(error)}`))
+  // Lists, records and questions stand in the console in the order they came.
+  let place = 0
+  const order = () => ++place
+  const questions = new Questions({ order, publish })
   const reveals: RevealChange = new RevealChange({
+    order,
     realms,
     records: new ProductRecords(sites),
     marks: overlays,
@@ -215,7 +221,7 @@ async function compose(): Promise<void> {
     folder: sessionFolder,
     program,
     desks: session => serveSession({
-      lines: sites.map(({ line }) => line), realms, reveals, debuggers, overlays, session, inFront: () => sessions.state.active === session,
+      lines: sites.map(({ line }) => line), realms, reveals, questions, debuggers, overlays, session, inFront: () => sessions.state.active === session,
     }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
@@ -238,9 +244,13 @@ async function compose(): Promise<void> {
       began: (session, run) => {
         metrics.began(run)
         reveals.begin(session, run)
+        questions.begin(session)
       },
       stopped: run => metrics.stopped(run),
-      closed: session => reveals.end(session),
+      closed: session => {
+        reveals.end(session)
+        questions.end(session)
+      },
       observed: (profile, row) => setup.observe(profile, row),
       failed: ({ agent, step, error }) => console.error(`${agent ?? "a shell"} ${step} failed: ${safeCause(error)}`),
     },
@@ -259,6 +269,7 @@ async function compose(): Promise<void> {
     presence,
     realms,
     reveals,
+    questions,
     version: app.getVersion(),
     updates,
     restart: new Restart({ sessions, reveals, setup, presence, restart: restartWorkbench }),

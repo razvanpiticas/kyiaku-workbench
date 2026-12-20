@@ -238,14 +238,15 @@ export class Computer {
   /**
    * Lets the running agent use one of its session's tools, the way a model would. Without a tool it lists them. A
    * product's own tool has the product in front here, such as mentat_add_entry. `folder` names one of several sessions.
+   * `waitMs` is how long the answer may take.
    */
-  async ask(command: Command, tool?: string, input: object = {}, folder?: string): Promise<ToolReply> {
+  async ask(command: Command, tool?: string, input: object = {}, folder?: string, waitMs = 60_000): Promise<ToolReply> {
     const id = randomUUID()
     const answer = `${this.#state(command)}.answer-${id}`
     const draft = `${this.#state(command)}.draft-${id}`
     await writeFile(draft, JSON.stringify({ tool, input, folder }))
     await rename(draft, `${this.#state(command)}.ask-${id}`)
-    const until = Date.now() + 60_000
+    const until = Date.now() + waitMs
     while (!existsSync(answer)) {
       if (Date.now() > until) throw new Error(`${tool ?? "The list of tools"} got no answer`)
       await new Promise(resolve => setTimeout(resolve, 50))

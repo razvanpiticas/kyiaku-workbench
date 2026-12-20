@@ -16,11 +16,11 @@ const TITLE = "Solo developers launching their first SaaS"
 const ROWS = 4
 const SIZES = [[1440, 900], [1586, 992], [1280, 720], [1366, 728], [1920, 1080], [390, 844]] as const
 
-/** How the list of changes lies in the console. */
+/** How the messages lie in the console. */
 const listOf = (window: Page) => window.evaluate(() => {
   const area = document.querySelector(".console")
-  const list = document.querySelector(".receipts")?.getBoundingClientRect() ?? new DOMRect()
-  const lines = [...document.querySelectorAll(".receipts button span")].at(-1)?.getClientRects() ?? []
+  const list = document.querySelector(".strip")?.getBoundingClientRect() ?? new DOMRect()
+  const lines = [...document.querySelectorAll(".strip .row span")].at(-1)?.getClientRects() ?? []
   return {
     scrolls: area !== null && (area.scrollHeight > area.clientHeight || area.scrollWidth > area.clientWidth),
     result: lines.length > 0 && [...lines].every(({ top, bottom }) => top >= list.top - 1 && bottom <= list.bottom + 1),
@@ -37,7 +37,7 @@ const rowsOf = (window: Page) => window.getByRole("region", { name: "Claude Code
 for (const scale of [1, 1.5]) {
   test.describe(`at ${scale * 100}% display scale`, () => {
     test.use({ scale })
-    test("#25 the list of changes leaves the terminal room at every size", async ({ computer, products, start }) => {
+    test("#25 the messages leave the terminal room at every size", async ({ computer, products, start }) => {
       const { mentat } = products
       mentat.projects = [{ id: PROJECT, name: "Workbench with a project name that is far longer than the console", records: [] }]
       mentat.records.set(SEGMENT, { title: "Solo developers" })

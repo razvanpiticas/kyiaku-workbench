@@ -1,4 +1,4 @@
-import { ROW_STATUS, TOOL, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type ConsoleList, type ConsoleQuestion, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useEffectEvent, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -12,9 +12,10 @@ declare global {
 /** What happened in a tab of the console while another one was on screen. */
 export type News = "changed" | "ended"
 
-/** What the agent of one tab did, oldest first. */
+/** The records and lists that the agent of one tab put into the console, oldest first. */
 export interface Changes {
   readonly receipts: readonly Receipt[]
+  readonly lists: readonly ConsoleList[]
   readonly latest?: LatestOpening | undefined
 }
 
@@ -41,6 +42,8 @@ interface WorkbenchState {
   readonly unsavedSites: string | undefined
   /** By the tab of the console. */
   readonly changes: ReadonlyMap<string, Changes>
+  /** By the tab of the console. */
+  readonly questions: ReadonlyMap<string, readonly ConsoleQuestion[]>
   /** The record that is outlined on its site. */
   readonly trace: Trace | undefined
   /** Tools that were ready when their last check ended. A check that runs now may still say otherwise. */
@@ -64,6 +67,7 @@ const INITIAL: WorkbenchState = {
   activeSite: undefined,
   unsavedSites: undefined,
   changes: new Map(),
+  questions: new Map(),
   trace: undefined,
   ready: new Set(),
 }
@@ -112,6 +116,8 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, sites: event.tabs, activeSite: event.active, unsavedSites: event.unsaved }
     case "receipts":
       return reduceReceipts(state, event)
+    case "questions":
+      return { ...state, questions: new Map(state.questions).set(event.session, event.questions) }
     case "trace":
       return { ...state, trace: event.trace }
   }
@@ -126,12 +132,14 @@ function reduceSessions(state: WorkbenchState, sessions: readonly Session[], act
     if (id !== active && now && (agent && !now.agent || exitCode === undefined && now.exitCode !== undefined)) news.set(id, "ended")
   }
   if (active !== undefined) news.delete(active)
-  return { ...state, sessions, activeSession: active, news, changes: new Map([...state.changes].filter(stays)) }
+  return { ...state, sessions, activeSession: active, news, changes: new Map([...state.changes].filter(stays)), questions: new Map([...state.questions].filter(stays)) }
 }
 
-function reduceReceipts(state: WorkbenchState, { session, receipts, latest }: Extract<HostEvent, { type: "receipts" }>): WorkbenchState {
-  const changes = new Map(state.changes).set(session, { receipts, latest })
-  const isNew = receipts.length > (state.changes.get(session)?.receipts.length ?? 0)
+function reduceReceipts(state: WorkbenchState, { session, receipts, lists, latest }: Extract<HostEvent, { type: "receipts" }>): WorkbenchState {
+  const changes = new Map(state.changes).set(session, { receipts, lists, latest })
+  // Only a saved change is news. A list or a record that was shown changes nothing.
+  const saved = (all: readonly Receipt[] | undefined) => all?.filter(({ saved }) => saved).at(-1)?.at ?? 0
+  const isNew = saved(receipts) > saved(state.changes.get(session)?.receipts)
   return { ...state, changes, ...(isNew && session !== state.activeSession && { news: new Map(state.news).set(session, "changed") }) }
 }
 

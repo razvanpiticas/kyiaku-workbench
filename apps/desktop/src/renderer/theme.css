@@ -109,8 +109,8 @@ nav [aria-current] svg{color:var(--accent)}
 .console h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
 .notices .ways{display:flex;flex-wrap:wrap;gap:10px}
-/* At least four rows, also after both are rounded to whole pixels. Without room for everything the list of changes gives
-   way first, and then the terminal down to one row. */
+/* At least four rows, also after both are rounded to whole pixels. Without room for everything the messages give way
+   first, and then the terminal down to one row. */
 .terminal-pane{flex:1 1000000 6.3em;align-self:stretch;min-height:1.75em;min-width:0;overflow:hidden}
 .sign-in .terminal-pane{height:100%}
 /* The terminal sets every letter on a grid, so the console's own spacing would push the last column out of view. */
@@ -119,28 +119,44 @@ nav [aria-current] svg{color:var(--accent)}
 .terminal .xterm-viewport{overflow:hidden;background:none}
 .console:has(.terminal-pane){padding-right:10px;padding-bottom:10px}
 .start{align-self:stretch}
-/* What the products confirmed stands apart from the terminal, which can print anything. */
-.receipts{
-  flex:0 1000000000 auto;min-height:0;align-self:stretch;list-style:none;margin:14px 0 0;padding:0 calc(var(--edge) - 10px) 6px 0;border-top:1px solid var(--rule);
-  max-height:min(17em,46%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent
+/* What the agent put into the console stands apart from the terminal, which can print anything. Each message is a card, as
+   in the approved picture, and the newest is at the bottom, next to where the member types. */
+.strip{
+  container:strip/inline-size;flex:0 1000000000 auto;min-height:0;align-self:stretch;list-style:none;margin:10px 0 0;padding:12px calc(var(--edge) - 10px) 4px 0;
+  border-top:1px solid var(--rule);max-height:min(24em,50%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent;
+  display:flex;flex-direction:column;gap:12px;font:500 calc(clamp(15px,1.08vw,18px)*var(--text-scale))/1.36 var(--sans);letter-spacing:normal
 }
-.receipts li{padding-top:12px;overflow-wrap:anywhere}
-.receipts p{margin:0}
-.operation,.receipts small,.result,.receipts .note{position:relative;display:block;padding-left:2em}
-.operation::before{content:"";position:absolute;left:.55em;top:.5em;width:.47em;height:.47em;border-radius:50%;background:var(--dim)}
-.operation strong{color:var(--text);font-weight:500}
-.receipts small{padding-left:3.28em;color:var(--quiet);font-size:.98em}
-.receipts small::before{content:"";position:absolute;left:2.18em;top:.22em;width:.66em;height:.62em;border-left:1px solid var(--quiet);border-bottom:1px solid var(--quiet)}
-.result{margin-top:6px}
-.result svg{position:absolute;left:.28em;top:.2em;width:1.1em;height:1.1em;stroke-width:2.4;color:var(--success)}
-.console .result button{
-  display:block;position:relative;width:calc(100% + 2em);min-height:0;margin:5px 0 0 -2em;padding:3px 0 5px 2em;border-radius:0;
-  text-align:left;white-space:normal;letter-spacing:inherit;background:none
+.strip:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.strip li{list-style:none;overflow-wrap:anywhere}
+.strip ul{margin:0;padding:0}
+.card{border:1px solid var(--split);border-radius:7px;background:var(--panel);overflow:hidden}
+.card header{display:flex;justify-content:space-between;gap:12px;padding:.5em .84em;color:var(--quiet);border-bottom:1px solid var(--rule);font-size:.97em}
+.card header span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card header span+span{flex:none}
+.card ul li+li{border-top:1px solid #2b2a29}
+.console .strip .row{
+  display:grid;grid-template-columns:minmax(4.6em,auto) minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-height:2.6em;padding:.5em .84em;
+  border-radius:0;text-align:left;font:inherit;color:var(--text);white-space:normal
 }
-.console .result.saved button{background:var(--saved)}
-.result button span{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:5px;text-decoration-thickness:1px}
-.result button:hover{color:var(--accent)}
-.receipts .note{margin-top:4px;color:var(--text)}
+.row code{min-width:0;overflow:hidden;text-overflow:ellipsis;font:400 .84em var(--mono);color:var(--quiet);white-space:nowrap}
+.row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row:hover span{color:var(--accent)}
+.pill{font-style:normal;border:1px solid var(--split);border-radius:20px;padding:0 .58em;font-size:.9em;color:var(--dim);white-space:nowrap}
+.pill.saved{border-color:#6f9a45;color:var(--success)}
+.console .strip .row[data-saved]{background:var(--saved)}
+.row[data-traced] span{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:5px;text-decoration-thickness:1.5px}
+.strip .note{margin:0;padding:0 .84em .5em;color:var(--text);font-size:.94em}
+.question{padding:.78em .84em}
+.question p{margin:0 0 .7em;color:var(--text);font-size:1.1em;line-height:1.3}
+.question .ways{display:flex;flex-wrap:wrap;gap:9px}
+.console .question button{flex:1 1 7em;min-height:2.32em;padding:0 .8em;font-weight:600;white-space:normal}
+.question button:disabled{opacity:.6}
+.question small{display:block;margin-top:.6em;color:var(--quiet);font-size:.9em}
+/* At 390 px a row keeps its code and state on one line and gives the title the next. */
+@container strip (max-width:300px){
+  .console .strip .row{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  .row span{grid-column:1/-1;grid-row:2;white-space:normal}
+}
 .thread{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;fill:none;stroke:var(--line);stroke-width:1}
 .terminal-pane+.start{margin-top:1em;padding-top:1.2em;border-top:1px solid var(--rule)}
 .console button{font-weight:500;min-height:2.6em;padding:0 1em}
@@ -148,6 +164,7 @@ nav [aria-current] svg{color:var(--accent)}
 .status i{width:1px;height:14px;background:var(--split)}
 .status button{min-height:28px;margin-left:-16px;padding:0 6px;color:var(--text)}
 .status span{display:flex;align-items:center;gap:9px}
+.status kbd{font:500 .9em var(--sans);border:1px solid var(--split);border-radius:4px;padding:0 5px;color:var(--dim)}
 .status .waiting,.status .ready{color:var(--text)}
 .status .waiting::before,.status .ready::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--line)}
 .status .ready::before{background:var(--success)}

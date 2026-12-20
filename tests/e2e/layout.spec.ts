@@ -18,7 +18,7 @@ async function openVideos(products: Products, app: ElectronApplication, window: 
   await products.serve(app, "benevox")
   await window.getByRole("button", { name: session ? "Continue" : "Set up later" }).click()
   await window.getByRole("button", { name: "Benevox", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
   const site = siteOf(app, products.benevox)
   if (!site) throw new Error("Benevox has no view")
   return site
@@ -48,7 +48,7 @@ test("#19 the site opens at the right of the console, which names the agent, its
     await window.screenshot({ path: `artifacts/screens/layout-${width}.png` })
   }
   await resize(app, window, 1440, 900)
-  await expect(window.locator(".status")).toHaveText("No tab open1 product connected")
+  await expect(window.locator(".status")).toHaveText("No tab openSigned in to 1 of 3 sites")
   await window.getByRole("button", { name: "Settings" }).click()
   await window.getByRole("radio", { name: "Codex" }).click()
   await window.getByRole("button", { name: "Back to Workspace" }).click()
@@ -121,7 +121,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   const site = await openVideos(products, app, window, true)
   const terminal = screen(window, "Claude Code terminal")
   await expect(terminal).toContainText("> ")
-  await expect(window.locator(".status")).toHaveText("Claude Code ready1 product connected")
+  await expect(window.locator(".status")).toHaveText("Claude Code readySigned in to 1 of 3 sites")
   await expect(window.getByRole("button", { name: "Claude Code in Home", exact: true })).toBeVisible()
   const pid = await computer.session("claude")
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
@@ -134,7 +134,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   products.fuseki.member = "member"
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("2 products connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 2 of 3 sites")
   await window.getByRole("button", { name: "Benevox", exact: true }).click()
   await window.getByRole("button", { name: "Reload website" }).click()
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
@@ -194,7 +194,7 @@ test("#21 the site's own controls work while the console stays available", async
   await site.getByRole("link", { name: "Details" }).click()
   await expect.poll(() => site.url()).toBe("https://benevox.dev/dashboard/studio/videos/1")
   await expect(window.getByRole("button", { name: "Agents and tools" })).toBeEnabled()
-  await expect(window.locator(".status .connected")).toHaveText("1 product connected")
+  await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")
 })
 
 test("#20 a text size that can't be saved says so, and works once it can be", async ({ computer, start }) => {

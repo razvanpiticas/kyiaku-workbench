@@ -68,7 +68,7 @@ for (const agent of AGENTS) {
 
       await answerOf(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.version, descriptionMarkdown: "Changed by a Workbench test." } }))
       await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
-      await expect(last).toHaveText(`Updated Fuseki / ${project.name}DescriptionSaved in Fuseki.${title}`)
+      await expect(last).toHaveText(`${referenceCode}${title}Updated`)
       await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
       await expect(fuseki.locator(`[data-entity="${referenceCode}"]`)).toContainText("Changed by a Workbench test.")
       await look(FUSEKI, fuseki, "25-fuseki-item")

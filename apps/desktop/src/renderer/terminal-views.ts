@@ -51,6 +51,7 @@ class TerminalViews {
       case "sites":
       case "device":
       case "receipts":
+      case "questions":
       case "trace":
       case "shells":
       case "update":
