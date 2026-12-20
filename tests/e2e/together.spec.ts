@@ -9,6 +9,8 @@ const PROJECT = "11111111-1111-4111-8111-111111111111"
 const [SEGMENT, OLD] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
 const [CLAUDE] = AGENTS
 const TITLE = "Solo developers launching their first SaaS"
+/** The least of the terminal that is still of use: a prompt with its frame, and a line above it. */
+const ROWS = 4
 const SIZES = [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const
 
 test("#25 #31 a list of changes and a question fit together at every size, and the question loses nothing", async ({ computer, products, start }) => {
@@ -33,13 +35,19 @@ test("#25 #31 a list of changes and a question fit together at every size, and t
   const boxes = () => window.evaluate(() => {
     const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
     const area = document.querySelector(".console")
-    const title = [...document.querySelectorAll(".receipts button span")].at(-1)?.getBoundingClientRect() ?? new DOMRect()
+    const lines = [...document.querySelectorAll(".receipts button span")].at(-1)?.getClientRects() ?? []
+    const isInView = ({ top, bottom }: DOMRect) => top >= receipts.top - 1 && bottom <= receipts.bottom + 1
     const [receipts, approval] = [box(".receipts"), box(".approval")]
     return {
       below: approval.top >= receipts.bottom, above: receipts.bottom >= receipts.top,
       scrolls: area !== null && (area.scrollHeight > area.clientHeight || area.scrollWidth > area.clientWidth),
-      result: title.top >= receipts.top - 1 && title.bottom <= receipts.bottom + 1,
+      result: [...lines].every(isInView), end: [...lines].slice(-1).some(isInView),
     }
+  })
+  /** Whole rows of the terminal on screen. */
+  const rows = () => window.getByRole("region", { name: "Claude Code terminal" }).evaluate(pane => {
+    const { top, bottom } = pane.getBoundingClientRect()
+    return [...pane.querySelectorAll(".xterm-rows > div")].map(row => row.getBoundingClientRect()).filter(row => row.height > 0 && row.top >= top - 1 && row.bottom <= bottom + 1).length
   })
   for (const size of ["standard", "larger"]) {
     if (size === "larger") {
@@ -50,14 +58,26 @@ test("#25 #31 a list of changes and a question fit together at every size, and t
       await resize(app, window, width, height)
       await test.step(`${size} text at ${width}`, async () => {
         await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
-        await expect.poll(boxes).toEqual({ below: true, above: true, scrolls: false, result: true })
+        // The narrowest window has no room for a whole title of many lines. The line starts at its last one.
+        await expect.poll(boxes).toEqual({ below: true, above: true, scrolls: false, result: size === "standard" || width > 390, end: true })
+        await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
         await expectWholeQuestion(panel, ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."])
         await expectLine(app, window, site, TITLE, "main")
         await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
         await site.screenshot({ path: `artifacts/screens/together-${size}-${width}-site.png` })
       })
     }
+    // Nothing else has room beside the question in the lowest windows, and everything comes back with the room.
+    for (const [width, height] of [[1000, 560], [390, 480]] as const) {
+      await resize(app, window, width, height)
+      await expect.poll(async () => (await boxes()).scrolls).toBe(false)
+      for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
+      await window.screenshot({ path: `artifacts/screens/together-lowest-${size}-${width}.png` })
+    }
   }
+  await resize(app, window, 1440, 900)
+  await expect.poll(rows).toBeGreaterThanOrEqual(ROWS)
+  await expectLine(app, window, site, TITLE, "main")
 
   // Another change is saved while the member still reads the question, which stays where it is.
   const before = await panel.boundingBox()

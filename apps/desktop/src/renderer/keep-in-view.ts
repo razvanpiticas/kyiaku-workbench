@@ -18,8 +18,9 @@ export function keepInView(list: HTMLElement, item: HTMLElement, end: () => HTML
   }
   const scrolled = () => {
     // A list that changed size scrolls by itself too, and that says nothing about what the member wants to see.
-    if (size === sizeNow()) kept = endInView(end(), list) !== undefined
-    else bring()
+    if (size !== sizeNow()) bring()
+    // One that is lower than a line shows nobody the end, wherever it is scrolled.
+    else if (list.clientHeight >= (end().getClientRects()[0]?.height ?? 0)) kept = endInView(end(), list) !== undefined
   }
   const sizes = new ResizeObserver(bring)
   const watch = () => { for (const element of [list, ...list.children]) sizes.observe(element) }
