@@ -241,6 +241,8 @@ Show the saved state with a check mark above the underlined result. Selecting th
 
 In this local sample, the target can be a row, list item or article. Its inset outline and title underline use the line color. Recalculate on scroll and resize. Hide the connector when either end leaves view, a filter list opens or the unique match disappears.
 
+An agent's marks use the same vermilion and no line to the console: a highlight fills the words at 22% opacity, an underline (2px) runs one pixel below them, and an outline (2px) draws around the whole part. Like the record's outline they lie above the site, take no clicks, stop where something of the site covers them and follow scrolling and layout.
+
 ### Messages of the window
 
 One line under the title bar, the same on every screen, says what a restart for an update would end, with **Restart now** filled and **Not now** outlined. Its buttons stand beside the words, and below them up to 745px.

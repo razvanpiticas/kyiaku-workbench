@@ -70,7 +70,7 @@ Check last30days for the selected profile, including runtime and existing copies
 3. The agent calls `show(webUrl)` with a focus address. Workbench selects the product tab, opens the page, finds the stable `data-entity` identity, scrolls and outlines the record.
 4. The member checks the saved row in the product. Repeat for Mentat segments, Fuseki items and Benevox content.
 
-Local MCP uses the embedded page’s Chrome DevTools Protocol for current-view inspection, screenshots, navigation, clicks, typing, scrolling and outlines. External sessions and background workers receive no page controls.
+Local MCP uses the embedded page’s Chrome DevTools Protocol for current-view inspection, screenshots, navigation, clicks, typing, key presses, scrolling, outlines and an agent’s highlights, underlines and outlines of any part of a page, one step or several in a call. External sessions and background workers receive no page controls.
 
 ### Hand off one scheduled occurrence
 
