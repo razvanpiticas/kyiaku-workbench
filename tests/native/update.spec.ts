@@ -17,7 +17,7 @@ import { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { appLog, connectTo, inUse, notice, openProgram, said, type Opened } from "./opened.ts"
+import { appLog, connectTo, inUse, notice, openProgram, programOf, said, versionsOf, type Opened } from "./opened.ts"
 import { endPrograms, install, installedFolder, removeSilently } from "./windows.ts"
 
 const windows = process.platform === "win32"
@@ -46,7 +46,7 @@ test.beforeEach(async () => {
   startup = new Startup(computer)
   host = await ReleaseHost.start()
   if (windows) await install(computer)
-  program = windows ? join(installedFolder(computer), "Workbench Test.exe") : "/opt/Workbench Test/workbench-test"
+  program = programOf(computer)
 })
 test.afterEach(async () => {
   const { status, expectedStatus } = test.info()
@@ -438,7 +438,7 @@ function isRunning(pid: number): boolean {
 }
 
 function versionsFolder(): string {
-  return windows ? currentLayout(currentChannel).versions(program) : join(computer.home, ".local", "share", "workbench-test", "versions")
+  return versionsOf(computer)
 }
 
 function recordFile(): string {

@@ -82,6 +82,10 @@ function leaveTrial(error: unknown): void {
 }
 
 async function compose(): Promise<void> {
+  const onTrial = await isOnTrial()
+  // A version on trial can be stopped at any moment, so it reaches no product and reports nothing before it is proven.
+  const proven = Promise.withResolvers<true>()
+  if (!onTrial) proven.resolve(true)
   const data = app.getPath("userData")
   const neutralFolder = join(data, "checks")
   // Agents ask to trust the home folder on every start, so a session gets a folder of its own.
@@ -117,14 +121,14 @@ async function compose(): Promise<void> {
     },
   )
   const metrics = new Metrics({
-    tracking: createTracking(),
+    tracking: createTracking(proven.promise),
     deviceId: preferences.current.deviceId,
     setup: () => preferences.current.setup,
     pseudonym,
     now: () => new Date(),
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
-  const access = await createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION))
+  const access = await createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION), proven.promise)
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -271,16 +275,15 @@ async function compose(): Promise<void> {
   })
   presence.watch()
   const helper = presence.restore()
-  const onTrial = await isOnTrial()
   if (onTrial) {
     await passTrial({ window, drawn: drawn.promise, helperWorks: async () => {
       const started = await helper
       if (preferences.current.enabled && !started.ok) throw new PlainError(`The helper of this version didn't start (${started.error.code})`)
     } })
+    proven.resolve(true)
   } else {
     window.once("ready-to-show", () => window.show())
   }
-  // A version on trial can be stopped at any moment, so it reaches no product before it is proven.
   approval.resume(unansweredDeletes(sent, access))
   metrics.opened()
   const restored = realms.restore(preferences.current.products)
@@ -304,11 +307,14 @@ async function createUpdates(host: AgentHost, publish: (event: HostEvent) => voi
 }
 
 /** Nothing is sent until this computer names a destination. A wrong one is the same as none. */
-function createTracking(): HttpTracking | undefined {
+function createTracking(proven: Promise<unknown>): HttpTracking | undefined {
   try {
     const address = trackingAddress(process.env[TRACKING_VARIABLE])
     const network = electronSession.fromPartition(TRACKING_PARTITION)
-    return address && new HttpTracking(address, (url, init) => network.fetch(url, { ...init, credentials: "omit", cache: "no-store" }))
+    return address && new HttpTracking(address, async (url, init) => {
+      await proven
+      return network.fetch(url, { ...init, credentials: "omit", cache: "no-store" })
+    })
   } catch (error) {
     console.error(error instanceof Error ? error.message : "The usage destination can't be read")
     return undefined

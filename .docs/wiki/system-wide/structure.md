@@ -5,7 +5,8 @@
 | Path | Holds |
 | --- | --- |
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, or an agent's link to its session with `--session`, which is never passed on |
-| `apps/desktop/src/bootstrap.ts` | Desktop composition root |
+| `apps/desktop/src/bootstrap.ts` | Desktop composition root, and the only one |
+| `apps/desktop/src/composition/` | Two parts of that root: an agent's access to the products, and the tools of one session |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
 | `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |

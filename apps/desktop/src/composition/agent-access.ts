@@ -19,13 +19,19 @@ export interface AgentAccessLine {
   readonly version: string
 }
 
-/** What every use of an agent's access shares: its grants, and requests that carry nothing of the member's sign-ins. */
-export async function createAgentAccess(folder: string, network: ElectronSession): Promise<AgentAccessLine> {
+/**
+ * What every use of an agent's access shares: its grants, and requests that carry nothing of the member's sign-ins. None
+ * leaves before `proven`, because a version that is stopped while it renews a grant would lose the access with it.
+ */
+export async function createAgentAccess(folder: string, network: ElectronSession, proven: Promise<unknown>): Promise<AgentAccessLine> {
   const store = new GrantStore(folder, systemVault, error => console.error(`reading an agent's access failed: ${safeCause(error)}`))
   await store.removeUnprotected()
   return {
     grants: new LiveGrants(store),
-    fetch: (url, init) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),
+    fetch: async (url, init) => {
+      await proven
+      return network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" })
+    },
     version: app.getVersion(),
   }
 }

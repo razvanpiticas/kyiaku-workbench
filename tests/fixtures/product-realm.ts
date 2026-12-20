@@ -430,16 +430,18 @@ export class RealmServer {
   }
 
   async #answer(method: string, address: string, body: string): Promise<Answer> {
-    for (const realm of this.#realms) {
-      const { origin, identity, membership, agentAccess } = realm.product
-      const mine = [origin, `${identity.origin}${identity.path}`, new URL(membership).origin, agentAccess?.endpoint]
-      if (mine.some(prefix => prefix !== undefined && address.startsWith(prefix))) return realm.answer(method, address, body)
-    }
-    return { status: 404 }
+    return realmOf(this.#realms, address)?.answer(method, address, body) ?? { status: 404 }
   }
 }
 
-async function read(request: IncomingMessage): Promise<string> {
+/** The product that an address belongs to, whether it is its site, its sign-in realm, its services or its agent server. */
+export function realmOf(realms: readonly ProductRealm[], address: string): ProductRealm | undefined {
+  return realms.find(({ product: { origin, identity, membership, agentAccess } }) =>
+    [origin, `${identity.origin}${identity.path}`, new URL(membership).origin, agentAccess?.endpoint].some(prefix => prefix !== undefined && address.startsWith(prefix)))
+}
+
+/** The body of a request. */
+export async function read(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = []
   for await (const chunk of request) chunks.push(chunk as Buffer)
   return Buffer.concat(chunks).toString("utf8")

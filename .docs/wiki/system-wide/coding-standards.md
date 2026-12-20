@@ -100,7 +100,7 @@ Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a mem
 
 ## Code Against Abstractions
 
-- Inject services, repositories and significant collaborators through narrow application interfaces. Give each program a single composition root at `apps/desktop/src/bootstrap.ts` or `apps/helper/src/bootstrap.ts`.
+- Inject services, repositories and significant collaborators through narrow application interfaces. Give each program a single composition root at `apps/desktop/src/bootstrap.ts` or `apps/helper/src/bootstrap.ts`. Wiring that changes for a reason of its own goes to `composition/` beside it, which only the root may import.
 - Instantiate concrete infrastructure at those roots. Entry points call the root, start the program and arrange teardown.
 
 ```ts
@@ -131,6 +131,7 @@ The injected parts check the current account and address on every call. The use 
 | Desktop `renderer/` | UI components and safe contracts | React views and input |
 | Desktop `preload/` | Narrow Electron bridge and contracts | Expose named operations to the trusted UI |
 | `bootstrap.ts` | Program modules | Compose dependencies and lifecycle |
+| Desktop `composition/` | Application, infrastructure and presentation | Wire one part for `bootstrap.ts`, without rules of its own |
 
 - Fail the build on forbidden imports, including type-only shortcuts that couple the domain to Electron. Use package exports and ESLint import restrictions.
 - Never import infrastructure into application code or application code into the domain. Map transport payloads at the boundary.

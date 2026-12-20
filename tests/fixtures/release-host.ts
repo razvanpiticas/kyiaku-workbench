@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, X509Certificate } from "node:crypto"
 import { once } from "node:events"
 import { createReadStream } from "node:fs"
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises"
-import type { ServerResponse } from "node:http"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import { createServer, type Server } from "node:https"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -18,6 +18,7 @@ import { PRODUCTS } from "@workbench/products"
 import { signRelease } from "../../packaging/release.ts"
 import { currentChannel } from "../../packaging/channel.ts"
 import { findOpenssl, loadSigning } from "../../packaging/signing.ts"
+import { read, realmOf, type ProductRealm } from "./product-realm.ts"
 
 const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
 const UPDATES = join(ARTIFACTS, "updates")
@@ -25,6 +26,8 @@ const UPDATES = join(ARTIFACTS, "updates")
 const HUGE = 2 ** 52
 /** Names an account, and nothing here checks its signature. */
 const TOKEN = `header.${Buffer.from(JSON.stringify({ sub: "member" })).toString("base64url")}.signature`
+/** Electron names the program and its version in every request. */
+const VERSION_IN_AGENT = /workbench\S*\/(\d+\.\d+\.\d+)/i
 const MANIFEST = `workbench-test-${process.platform}-${process.arch}.json`
 
 /** What is wrong with the release this computer receives. */
@@ -40,6 +43,13 @@ type Fault =
   /** The release needs more space than any disk has. */
   | "huge"
 
+/** One request, and the version of Workbench that sent it. */
+interface Asked {
+  readonly address: string
+  readonly version: string | undefined
+  readonly at: number
+}
+
 /**
  * The test channel's release host, and every product site, on this computer only. Chromium's own switches send the
  * app here and accept this one certificate, so the app needs no test switch and no certificate store changes.
@@ -53,6 +63,10 @@ export class ReleaseHost {
   downloads = 0
   /** How long the list of releases takes to answer. */
   delayMs = 0
+  /** Products with records and an agent server of their own. Every other one only has a site that remembers its member. */
+  products: readonly ProductRealm[] = []
+  /** Every request, whichever host it was meant for. */
+  readonly asked: Asked[] = []
 
   private constructor(server: Server, certificate: string, folder: string) {
     this.#server = server
@@ -71,7 +85,7 @@ export class ReleaseHost {
     const server = createServer({ key: await readFile(key), cert: text })
     const host = new ReleaseHost(server, text, folder)
     server.on("request", (request, response) => {
-      host.#answer(new URL(request.url ?? "/", `https://${request.headers.host ?? "unknown.test"}`), request.headers.cookie, response).catch(() => response.destroy())
+      host.#answer(new URL(request.url ?? "/", `https://${request.headers.host ?? "unknown.test"}`), request, response).catch(() => response.destroy())
     })
     server.listen(0, "127.0.0.1")
     await once(server, "listening")
@@ -95,8 +109,16 @@ export class ReleaseHost {
     await rm(this.#folder, { recursive: true, force: true })
   }
 
-  async #answer(address: URL, cookie: string | undefined, response: ServerResponse): Promise<void> {
-    if (address.hostname !== "release.test") return product(address.href, cookie, response)
+  async #answer(address: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
+    this.asked.push({ address: `${address.origin}${address.pathname}`, version: VERSION_IN_AGENT.exec(request.headers["user-agent"] ?? "")?.[1], at: Date.now() })
+    const realm = realmOf(this.products, address.href)
+    if (realm) {
+      const { status = 200, headers, body } = await realm.answer(request.method ?? "GET", address.href, await read(request))
+      return void response.writeHead(status, { ...headers }).end(body)
+    }
+    // A sign-in realm has nothing beside its own addresses, and whoever looks for more has to hear so.
+    if (this.products.some(({ product: { identity } }) => identity.origin === address.origin)) return void response.writeHead(404).end()
+    if (address.hostname !== "release.test") return product(address.href, request.headers.cookie, response)
     if (!this.#release) return void response.writeHead(404).end()
     const { version, fault } = this.#release
     const name = basename(address.pathname)

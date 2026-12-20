@@ -25,6 +25,7 @@ KEYRING="sh tests/native/linux/keyring.sh locked"
 as_member --project=e2e realm --grep "locked keyring" || failed=1
 KEYRING="sh tests/native/linux/keyring.sh"
 as_member --project=e2e || failed=1
+as_member --project=native restart.spec
 KEYRING=""
 as_member --project=native install.linux --grep @publishers
 as_member --project=native update.spec

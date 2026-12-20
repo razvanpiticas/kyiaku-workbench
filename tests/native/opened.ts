@@ -5,6 +5,11 @@ import { createServer, type AddressInfo } from "node:net"
 import { join } from "node:path"
 
 import { chromium, expect, test, type Browser, type Page } from "@playwright/test"
+import { currentChannel } from "@workbench/packaging/channel"
+import { currentLayout } from "@workbench/packaging/install"
+
+import type { Computer } from "../fixtures/computer.ts"
+import { installedFolder } from "./windows.ts"
 
 export interface Opened {
   readonly browser: Browser
@@ -12,6 +17,16 @@ export interface Opened {
   readonly port: number
   /** Closes the window the way a member does and waits until the program is gone. */
   leave(): Promise<void>
+}
+
+/** The program that the system's package installed. */
+export function programOf(computer: Computer): string {
+  return process.platform === "win32" ? join(installedFolder(computer), "Workbench Test.exe") : "/opt/Workbench Test/workbench-test"
+}
+
+/** Where this member's newer versions are kept. */
+export function versionsOf(computer: Computer): string {
+  return process.platform === "win32" ? currentLayout(currentChannel).versions(programOf(computer)) : join(computer.home, ".local", "share", "workbench-test", "versions")
 }
 
 /** Where every program a test opened writes its log, one after the other. */

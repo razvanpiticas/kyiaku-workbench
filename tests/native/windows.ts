@@ -49,9 +49,9 @@ export function startAs(computer: Computer, file: string, args: readonly string[
 }
 
 /** Opens the installed program in a way the test can drive. */
-export async function openInstalled(computer: Computer): Promise<Workbench> {
+export async function openInstalled(computer: Computer, args: readonly string[] = []): Promise<Workbench> {
   const app = await _electron.launch({
-    executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`], env: { ...computer.env },
+    executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`, ...args], env: { ...computer.env },
   })
   return { app, window: await app.firstWindow() }
 }
