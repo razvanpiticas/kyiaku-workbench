@@ -159,10 +159,16 @@ export async function expectToFit(window: Page): Promise<void> {
   })).toEqual({ sideways: 0, down: 0 })
 }
 
-/** Asks the program in a terminal how wide it is. A new size reaches it some time after the window, so poll this. */
+let asked = 0
+
+/**
+ * Asks the program in a terminal how wide it is. A new size reaches it some time after the window, so poll this. Every
+ * question has a number, because the last answer may still be on screen when the next question is typed.
+ */
 export async function columnsOf(window: Page, terminal: Locator): Promise<number> {
-  const answer = /columns (\d+)\s*>\s*$/
-  await window.keyboard.type("columns\r")
+  asked += 1
+  const answer = new RegExp(`columns ${asked} (\\d+)\\s*>\\s*$`)
+  await window.keyboard.type(`columns ${asked}\r`)
   await base.expect(terminal).toContainText(answer)
   return Number(answer.exec(await terminal.innerText())?.[1])
 }

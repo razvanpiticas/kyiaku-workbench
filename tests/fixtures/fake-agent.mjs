@@ -140,7 +140,7 @@ async function session(name, profile, server) {
       process.stdin.destroy()
       return { code: Number(argument ?? 0) }
     }
-    if (word === "columns") process.stdout.write(`columns ${process.stdout.getWindowSize()[0]}\r\n`)
+    if (word === "columns") process.stdout.write(`columns ${argument} ${process.stdout.getWindowSize()[0]}\r\n`)
     else if (word === "env") process.stdout.write(`${argument}=${process.env[argument] ?? "unset"}\r\n`)
     else if (word === "flood") for (let index = 0; index < Number(argument); index += 1) process.stdout.write(`line ${index} ${"x".repeat(60)}\r\n`)
     else process.stdout.write(`you said ${line}\r\n`)
