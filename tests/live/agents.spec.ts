@@ -1,10 +1,9 @@
 import { chromium } from "@playwright/test"
-import { PRODUCTS } from "@workbench/products"
 
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
-import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
-import { accountOf, hideAccount, LIVE_PRODUCTS, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseServiceWrites, signInTo, siteOf } from "./steps.ts"
+import { expect, openSettings, screen, test, views } from "../e2e/workbench.ts"
+import { accountOf, hideAccount, LIVE_PRODUCTS } from "./accounts.ts"
+import { answerOf, mentatProject, picture, refuseServiceWrites, signInTo, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -16,13 +15,11 @@ interface Listing { readonly sources: readonly { readonly product: string, reado
 interface Compared { readonly sources: readonly { readonly product: string, readonly project?: string, readonly outcome: string, readonly reason?: string, readonly answer?: unknown }[] }
 interface Reading { readonly product: string, readonly address: string, readonly text: string, readonly scrollTop: number, readonly stopped?: string }
 
-// Codex has its own access to both products here. Claude Code was never connected to Fuseki.
-for (const agent of [...AGENTS].reverse()) {
+for (const agent of AGENTS) {
   test(`#22 #23 ${agent.name} compares the live products and uses the live Benevox page, read only`, async ({ computer, start }) => {
     if (!MENTAT || !FUSEKI || !BENEVOX) throw new Error("A product is missing")
     const real = REAL[agent.command]
     test.info().annotations.push({ type: "agent", description: real === undefined ? "scripted client" : "copy of the real program" })
-    const connected: LiveProduct[] = agent.command === "codex" ? [MENTAT, FUSEKI] : [MENTAT]
     const browser = await chromium.launch({ channel: "msedge" })
     await computer.install(agent.command, { version: agent.version, signedIn: true, ...(real !== undefined && { real }) })
     const { app, window } = await start()
@@ -31,56 +28,43 @@ for (const agent of [...AGENTS].reverse()) {
 
     await window.getByRole("radio", { name: agent.name }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
-    await signInTo(app, window, [...connected, BENEVOX])
-    const opened = await recordBrowser(app)
-    await window.getByRole("button", { name: "Settings" }).click()
-    for (const product of connected) await connectAgentTo(browser, window, product, opened)
+    await signInTo(app, window, LIVE_PRODUCTS)
+    await openSettings(window)
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, `${agent.name} terminal`)).toContainText("> ")
 
+    const segments = await mentatProject(ask, (type, description) => test.info().annotations.push({ type, description }))
     const { sources: found } = dataOf<Listing>(await ask("list_sources"))
-    expect(found.map(({ product, outcome }) => [product, outcome])).toEqual([["Mentat", "ready"], ["Fuseki", connected.includes(FUSEKI) ? "ready" : "notConnected"]])
-    const [segments] = found[0]?.projects ?? []
-    const [items] = found[1]?.projects ?? [{ id: "KWB", name: "Workbench" }]
-    if (!segments || !items) throw new Error("The test accounts have no project to compare")
+    expect(found.map(({ product, outcome }) => [product, outcome])).toEqual([["Mentat", "ready"], ["Fuseki", "ready"], ["Benevox", "ready"]])
+    const [items, channel] = [found[1]?.projects?.[0], found[2]?.projects?.[0]]
+    if (!items || !channel) throw new Error("The test accounts have no project to compare")
+    // Every product names the tools that this account may use. The agent has exactly those, however many there are.
     const tools = (await computer.ask(agent.command)).tools?.map(({ name }) => name) ?? []
-    // The live products have every reading tool on the list and mark it as one. Nothing else comes through, beside the
-    // ordinary changes for an account that may make them.
-    const listed = PRODUCTS.filter(({ id }) => connected.some(product => product.id === id))
-    const names = (of: "reads" | "changes") => listed.flatMap(({ id, agentActions }) =>
-      (of === "reads" ? agentActions.reads : agentActions.changes.map(({ tool }) => tool)).map(name => `${id}_${name}`))
-    const offered = tools.filter(name => /^(mentat|fuseki|benevox)_/.test(name) && !names("changes").includes(name))
-    expect(offered.sort()).toEqual(names("reads").sort())
-    test.info().annotations.push({ type: "tools offered", description: String(tools.length) })
+    for (const { id } of LIVE_PRODUCTS) {
+      const { tools: own } = await answerOf<{ tools: string[] }>(ask(`${id}_server_info`))
+      expect(tools.flatMap(name => name.startsWith(`${id}_`) ? [name.slice(id.length + 1)] : []).sort()).toEqual([...own].sort())
+      test.info().annotations.push({ type: `${id} tools offered`, description: String(own.length) })
+    }
 
     const { sources } = dataOf<Compared>(await ask("compare", { sources: [
-      { product: "Mentat", project: segments.id, tool: "mentat_get_block", request: { blockCode: "CS" } },
-      { product: "Fuseki", project: items.id, tool: "fuseki_list_work_items", request: { pageSize: 3 } },
+      { product: "Mentat", project: segments.id, tool: "get_block", request: { blockCode: "CS" } },
+      { product: "Fuseki", project: items.id, tool: "list_work_items", request: { pageSize: 3 } },
+      { product: "Benevox", project: channel.name, tool: "get_channel" },
     ] }))
     expect(sources[0]).toMatchObject({ product: "Mentat", project: segments.name, outcome: "answered" })
     expect(sources[0]?.answer).toBeTruthy()
-    expect(sources[1]).toMatchObject(connected.includes(FUSEKI)
-      ? { product: "Fuseki", project: items.name, outcome: "answered", answer: { items: expect.anything() } }
-      : { product: "Fuseki", project: items.id, outcome: "notConnected", reason: expect.stringContaining("hasn't connected") })
-    // Mentat reads any record's history, whichever project the request names.
-    const history = { table: "BlockEntries", entityId: "00000000-0000-4000-8000-000000000000" }
-    expect(tools).toContain("mentat_get_history")
-    const { sources: [past] } = dataOf<Compared>(await ask("compare", { sources: [{ product: "Mentat", project: segments.id, tool: "mentat_get_history", request: history }] }))
-    expect(past).toMatchObject({ project: segments.name, outcome: "failed", reason: expect.stringContaining("doesn't keep to one project") })
-    const alone = dataOf<Compared["sources"][number]>(await ask("mentat_get_history", { request: { projectId: segments.id, ...history } }))
-    expect(alone).toMatchObject({ product: "Mentat", outcome: "answered" })
-    expect(alone).not.toHaveProperty("project")
-    if (connected.includes(FUSEKI)) {
-      // A real tool that takes an id alone. Its answer could belong to any project, so it isn't even asked.
-      const { sources: [sprint] } = dataOf<Compared>(await ask("compare", { sources: [
-        { product: "Fuseki", project: items.id, tool: "fuseki_get_sprint", request: { sprintId: "00000000-0000-4000-8000-000000000000", projectKey: items.id } },
-      ] }))
-      expect(sprint).toMatchObject({ project: items.name, outcome: "failed", reason: expect.stringContaining("doesn't keep to one project") })
-    }
+    expect(sources[1]).toMatchObject({ product: "Fuseki", project: items.name, outcome: "answered", answer: { items: expect.anything() } })
+    expect(sources[2]).toMatchObject({ product: "Benevox", project: channel.name, outcome: "answered", answer: { channel: { id: channel.id } } })
+    // Mentat reads any record's history, whichever project the request names. Fuseki has a tool that takes an id alone.
+    const nowhere = "00000000-0000-4000-8000-000000000000"
+    expect(dataOf<Compared>(await ask("compare", { sources: [
+      { product: "Mentat", project: segments.id, tool: "get_history", request: { table: "BlockEntries", entityId: nowhere } },
+      { product: "Fuseki", project: items.id, tool: "get_sprint", request: { sprintId: nowhere, projectKey: items.id } },
+    ] })).sources).toEqual([segments, items].map(({ name }) => expect.objectContaining({ project: name, outcome: "failed", reason: expect.stringContaining("doesn't keep to one project") })))
     // The sites need nothing beside what is named for them. A page that asked for more would say so here.
     for (const webUrl of [
       "https://mentat.business/dashboard/business-intelligence", `https://mentat.business/dashboard/business-intelligence/projects/${segments.id}`, "https://mentat.business/dashboard/business-intelligence/inbox",
-      ...connected.includes(FUSEKI) ? ["https://fuseki.dev/dashboard", "https://fuseki.dev/dashboard/items", `https://fuseki.dev/dashboard/projects/${items.id}/board`, `https://fuseki.dev/dashboard/projects/${items.id}/backlog`] : [],
+      "https://fuseki.dev/dashboard", "https://fuseki.dev/dashboard/items", `https://fuseki.dev/dashboard/projects/${items.id}/board`, `https://fuseki.dev/dashboard/projects/${items.id}/backlog`,
       "https://benevox.dev/dashboard", "https://benevox.dev/dashboard/studio/library",
     ]) {
       const opened = dataOf<Reading>(await ask("navigate", { webUrl }))

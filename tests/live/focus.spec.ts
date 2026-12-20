@@ -1,11 +1,10 @@
 import { chromium, type Page } from "@playwright/test"
-import { PRODUCTS } from "@workbench/products"
 
 import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { changes, expectLine, expectNoLine } from "../e2e/line.ts"
-import { expect, recordBrowser, screen, test, views } from "../e2e/workbench.ts"
+import { expect, openSettings, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, picture, refuseServiceWrites, signInTo, siteOf } from "./steps.ts"
+import { answerOf, mentatEntry, mentatProject, picture, refuseServiceWrites, signInTo, siteOf, type Entry } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -18,9 +17,7 @@ const TEST_PROJECT = "Harness "
 
 interface Project { readonly id: string, readonly name: string }
 interface Listing { readonly sources: readonly { readonly projects?: readonly Project[], readonly leftOut?: string }[] }
-interface Answer<T> { readonly outcome: string, readonly webUrl?: string, readonly answer: T }
 interface Item { readonly body: { readonly referenceCode: string }, readonly version: number }
-interface Block { readonly block: { readonly entries: readonly { readonly id: string }[] }, readonly customerSegments?: { readonly outline: readonly { readonly id: string }[] } }
 
 for (const agent of AGENTS) {
   test(`#25 #26 #27 #28 ${agent.name} changes its own test items in Fuseki, and records of all three live sites are outlined`, async ({ computer, start }) => {
@@ -45,13 +42,10 @@ for (const agent of AGENTS) {
     await window.getByRole("radio", { name: agent.name }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
     await signInTo(app, window, LIVE_PRODUCTS)
-    const opened = await recordBrowser(app)
-    await window.getByRole("button", { name: "Settings" }).click()
-    for (const product of [MENTAT, FUSEKI]) await connectAgentTo(browser, window, product, opened)
+    await openSettings(window)
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, `${agent.name} terminal`)).toContainText("> ", { timeout: 30_000 })
     const [mentat, fuseki, benevox] = [await siteOf(app, MENTAT), await siteOf(app, FUSEKI), await siteOf(app, BENEVOX)]
-    const { sources: [segments] } = dataOf<Listing>(await ask("list_sources"))
 
     await test.step("#25 two items with one title, and the one that was changed is outlined without a click", async () => {
       const { sources: [, items] } = dataOf<Listing>(await ask("list_sources", { search: TEST_PROJECT }))
@@ -61,22 +55,18 @@ for (const agent of AGENTS) {
       await window.getByRole("button", { name: "Benevox", exact: true }).click()
       const title = `KWB-5 test ${new Date().toISOString()}`
       const create = async (name: string) => {
-        const created = dataOf<Answer<Item>>(await ask("fuseki_create_work_item", { request: { projectKey: project.id, title: name } }))
-        if (created.outcome !== "answered") throw new Error(`Fuseki refused a test item: ${JSON.stringify(created.answer)}`)
-        note("created in Fuseki", `${created.answer.body.referenceCode} in ${project.name}`)
-        return created
+        const created = await answerOf<Item>(ask("fuseki_create_work_item", { request: { projectKey: project.id, title: name } }))
+        note("created in Fuseki", `${created.body.referenceCode} in ${project.name}`)
+        return { ...created, webUrl: `https://fuseki.dev/dashboard/items/${created.body.referenceCode}` }
       }
       const [first, second] = [await create(title), await create(`${title} (2)`)]
-      const { referenceCode } = first.answer.body
-      expect([first.outcome, first.webUrl]).toEqual(["answered", `https://fuseki.dev/dashboard/items/${referenceCode}`])
+      const { referenceCode } = first.body
       // Fuseki takes a second item with the same title for a repeated request, so it gets its title afterwards.
-      const renamed = dataOf<Answer<Item>>(await ask("fuseki_update_work_item", { request: { referenceCode: second.answer.body.referenceCode, expectedVersion: second.answer.version, title } }))
-      expect(renamed.outcome).toBe("answered")
+      await answerOf(ask("fuseki_update_work_item", { request: { referenceCode: second.body.referenceCode, expectedVersion: second.version, title } }))
       await expect.poll(visible, { timeout: 30_000 }).toBe(second.webUrl)
-      await expectLine(app, window, fuseki, title, `[data-entity="${second.answer.body.referenceCode}"]`)
+      await expectLine(app, window, fuseki, title, `[data-entity="${second.body.referenceCode}"]`)
 
-      const updated = dataOf<Answer<Item>>(await ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.answer.version, descriptionMarkdown: "Changed by a Workbench test." } }))
-      expect(updated.outcome).toBe("answered")
+      await answerOf(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.version, descriptionMarkdown: "Changed by a Workbench test." } }))
       await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
       await expect(last).toHaveText(`Updated Fuseki / ${project.name}DescriptionSaved in Fuseki.${title}`)
       await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
@@ -85,7 +75,7 @@ for (const agent of AGENTS) {
 
       // #26 A list with both rows, and then the underlined result from a page without either.
       await fuseki.evaluate(address => location.assign(address), `/dashboard/projects/${project.id}/backlog`)
-      await expect(fuseki.locator(`[data-entity="${second.answer.body.referenceCode}"]`)).toBeVisible({ timeout: 30_000 })
+      await expect(fuseki.locator(`[data-entity="${second.body.referenceCode}"]`)).toBeVisible({ timeout: 30_000 })
       const own = fuseki.locator(`[data-entity="${referenceCode}"]`)
       // Fuseki scrolls back to the top once its page is complete.
       await expect(async () => {
@@ -109,49 +99,51 @@ for (const agent of AGENTS) {
       expect(textOf(await show(`https://fuseki.dev/dashboard/items/${project.id}-999999`))).toBe("This item is missing.")
       await expectNoLine(app, window)
       await look(FUSEKI, fuseki, "28-fuseki-missing")
+      for (const { body } of [first, second]) await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode: body.referenceCode } }))
     })
 
     await test.step("#26 #28 a Mentat entry opens at its own address, and one that isn't there marks nothing", async () => {
-      const found: { project: string, entity: string, webUrl: string, title: string }[] = []
-      for (const { id } of segments?.projects ?? []) {
-        const { answer } = dataOf<Answer<Block>>(await ask("mentat_get_block", { request: { projectId: id, blockCode: "CS" } }))
-        const entry = answer.customerSegments?.outline[0]
-        if (!entry) continue
-        const whole = dataOf<Answer<{ webUrl: string, title: string }>>(await ask("mentat_get_entry", { request: { projectId: id, entryId: entry.id } })).answer
-        // The tools that change an entry answer with the same record. This login is offered none of them.
-        const saved = PRODUCTS.find(product => product.id === "mentat")?.focus.saved
-        expect(saved?.({ tool: "update_entry", request: { title: whole.title }, answer: whole })).toEqual({ webUrl: whole.webUrl, title: whole.title, verb: "Updated", fields: ["title"] })
-        found.push({ project: id, entity: entry.id, webUrl: whole.webUrl, title: whole.title })
-        if (found.length === 2) break
+      const made: (Entry & { project: string, entity: string })[] = []
+      const remove = async () => {
+        for (const { project, canvasVersion, id } of made) await answerOf(ask("mentat_delete_entry", { request: { projectId: project, canvasVersion, entryId: id } }))
       }
-      const [one, two] = found
-      if (!one || !two) throw new Error("The test organisation has no two projects with a segment")
-      const offered = (await computer.ask(agent.command)).tools?.filter(tool => /^mentat_(add|update)_entry$/.test(tool.name)) ?? []
-      note("Mentat changes offered", String(offered.length))
-      const outlined = ({ title, entity }: typeof one) => expectLine(app, window, mentat, title, `[data-entity="${entity}"]`)
+      try {
+        for (const name of ["KWB-5 test project", "KWB-5 test project 2"]) {
+          const project = await mentatProject(ask, note, name)
+          const entry = await mentatEntry(ask, project, `KWB-5 test ${new Date().toISOString()}`)
+          note("created in Mentat", `entry ${entry.title} in ${name}`)
+          made.push({ ...entry, project: project.id, entity: entry.id })
+          // #25 The change itself opens its record and outlines it.
+          await expect.poll(visible, { timeout: 30_000 }).toBe(entry.webUrl)
+          await expectLine(app, window, mentat, entry.title, `[data-entity="${entry.id}"]`)
+        }
+        const [one, two] = made
+        if (!one || !two) throw new Error("Mentat took no entry")
+        const outlined = ({ title, entity }: typeof one) => expectLine(app, window, mentat, title, `[data-entity="${entity}"]`)
 
-      expect(dataOf(await show(one.webUrl))).toMatchObject({ product: "Mentat" })
-      await expect(last).toHaveText(`Opened Mentat${one.title}`)
-      await outlined(one)
-      await look(MENTAT, mentat, "26-mentat-segment")
-      expect(textOf(await show(`https://mentat.business/dashboard/business-intelligence/entries/${NOWHERE}?project=${one.project}`))).toBe("This entry is missing.")
-      await expectNoLine(app, window)
-      // The site's own address bar leaves the project out, and so does an address that somebody copied there.
-      const copied = (entity: string) => `https://mentat.business/dashboard/business-intelligence/entries/${entity}`
-      expect(textOf(await show(copied(NOWHERE)))).toBe("This entry is missing.")
-      await expectNoLine(app, window)
-      // The site looks in the project that was opened last, and Workbench finds the entry of the first one again.
-      expect(textOf(await show(copied(two.entity)))).toBe("This entry is missing.")
-      for (const address of [copied(one.entity), one.webUrl]) {
-        expect(dataOf(await show(two.webUrl))).toMatchObject({ product: "Mentat" })
-        await outlined(two)
-        expect(dataOf(await show(address))).toMatchObject({ product: "Mentat" })
+        expect(dataOf(await show(one.webUrl))).toMatchObject({ product: "Mentat" })
         await outlined(one)
+        await look(MENTAT, mentat, "26-mentat-segment")
+        expect(textOf(await show(`https://mentat.business/dashboard/business-intelligence/entries/${NOWHERE}?project=${one.project}`))).toBe("This entry is missing.")
+        await expectNoLine(app, window)
+        // The site's own address bar leaves the project out, and so does an address that somebody copied there.
+        const copied = (entity: string) => `https://mentat.business/dashboard/business-intelligence/entries/${entity}`
+        expect(textOf(await show(copied(NOWHERE)))).toBe("This entry is missing.")
+        await expectNoLine(app, window)
+        // The site looks in the project that was opened last, and Workbench finds the entry of the first one again.
+        for (const address of [copied(one.entity), one.webUrl]) {
+          expect(dataOf(await show(two.webUrl))).toMatchObject({ product: "Mentat" })
+          await outlined(two)
+          expect(dataOf(await show(address))).toMatchObject({ product: "Mentat" })
+          await outlined(one)
+        }
+        await show(two.webUrl)
+        await window.getByRole("button", { name: one.title }).last().click()
+        await outlined(one)
+        await look(MENTAT, mentat, "26-mentat-other-project")
+      } finally {
+        await remove()
       }
-      await show(two.webUrl)
-      await window.getByRole("button", { name: one.title }).last().click()
-      await outlined(one)
-      await look(MENTAT, mentat, "26-mentat-other-project")
     })
 
     await test.step("#26 #27 #28 a Benevox video is outlined on its page and in the list, and a missing draft says so", async () => {

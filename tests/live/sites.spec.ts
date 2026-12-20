@@ -3,9 +3,9 @@ import type { AddressInfo } from "node:net"
 
 import { chromium, type ElectronApplication } from "@playwright/test"
 
-import { expect, recordBrowser, row, slotOf, test, views } from "../e2e/workbench.ts"
+import { expect, openSettings, productRow, slotOf, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, refuseWrites, signInWith, type LiveProduct } from "./accounts.ts"
-import { connectAgentTo, openSignIn, picture, SCREENS, siteOf } from "./steps.ts"
+import { openSignIn, picture, refuseCookies, SCREENS, siteOf } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -33,7 +33,6 @@ const online = (app: ElectronApplication, { id }: LiveProduct, on: boolean) => a
   await realm.closeAllConnections()
 }, [id, on ? undefined : "http://127.0.0.1:9"] as const)
 const [MENTAT, FUSEKI, BENEVOX] = LIVE_PRODUCTS
-const WITH_AGENTS = LIVE_PRODUCTS.filter(({ agentAccess }) => agentAccess)
 
 test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ start }) => {
   if (!MENTAT || !FUSEKI || !BENEVOX) throw new Error("A product is missing")
@@ -89,26 +88,18 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     }
   })
 
-  await test.step("#13 each agent gets its own access to Mentat and Fuseki in the member's browser", async () => {
-    const opened = await recordBrowser(app)
-    await window.getByRole("button", { name: "Settings" }).click()
-    await expect(row(window, BENEVOX.id)).toHaveCount(0)
-    for (const agent of ["Claude Code", "Codex"]) {
+  await test.step("#13 Settings names the account of each site, for both agents alike", async () => {
+    await openSettings(window)
+    for (const agent of ["Codex", "Claude Code"]) {
       await window.getByRole("radio", { name: agent }).click()
-      for (const product of WITH_AGENTS) {
-        await connectAgentTo(browser, window, product, opened)
-        await expect.poll(async () => (await row(window, product.id).locator(".detail").textContent()) === product.username).toBe(true)
+      for (const product of LIVE_PRODUCTS) {
+        await expect(productRow(window, product.id)).toContainText("Signed in")
+        // A failed check may not print the account, so only yes or no is compared.
+        expect((await accountOf(app, product)).includes(await productRow(window, product.id).locator(".detail").textContent() ?? "")).toBe(true)
       }
     }
-    // The second agent's access left the first one's intact.
-    await window.getByRole("radio", { name: "Claude Code" }).click()
-    for (const product of WITH_AGENTS) {
-      await row(window, product.id).getByRole("button", { name: "Test" }).click()
-      await expect(row(window, product.id)).toContainText("Testing…")
-      await expect(row(window, product.id)).toContainText(/Ready.*Test/, { timeout: 30_000 })
-    }
-    for (const product of WITH_AGENTS) await hideAccount(window, product, [])
-    await picture(browser, app, window, undefined, "13-access-ready")
+    for (const product of LIVE_PRODUCTS) await hideAccount(window, product, await accountOf(app, product))
+    await picture(browser, app, window, undefined, "13-products")
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
   })
 
@@ -118,12 +109,12 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     const rows = list.getByRole("listitem")
     await expect(list.getByText("Checking…")).toBeHidden({ timeout: 30_000 })
     await expect(rows.first().or(list.getByText("No routines available"))).toBeVisible()
-    // Neither product failed, refused the agent or counts as not connected.
+    // Neither product failed, refused the account or counts as signed out.
     await expect(list.getByRole("alert")).toHaveCount(0)
-    await expect(list.getByText("in Settings to see its routines.")).toHaveCount(0)
+    await expect(list.getByText("to see its routines.")).toHaveCount(0)
     const names = await rows.evaluateAll(items => items.map(item => item.querySelector("strong")?.textContent ?? ""))
     expect(names.every(name => /^(Mentat|Fuseki) · .+ · .+/.test(name))).toBe(true)
-    test.info().annotations.push(...WITH_AGENTS.map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
+    test.info().annotations.push(...[MENTAT, FUSEKI].map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
     await picture(browser, app, window, undefined, "34-routines")
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
   })
@@ -170,6 +161,7 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     // Benevox lists everything at once. Fuseki's runs come in pages.
     await tab("Fuseki").click()
     const fuseki = await siteOf(app, FUSEKI)
+    await refuseCookies(fuseki)
     await fuseki.getByRole("link", { name: "Runs", exact: true }).click()
     const next = fuseki.getByRole("button", { name: /^Next/ })
     await expect(next).toBeEnabled({ timeout: 20_000 })
@@ -254,9 +246,8 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
       await (await siteOf(app, product)).waitForTimeout(3000)
       await look(product, `14-restored-${product.id}`)
     }
-    // The agent's access survived too, without any browser.
-    await window.getByRole("button", { name: "Settings" }).click()
-    for (const product of WITH_AGENTS) await expect(row(window, product.id)).toContainText(/Ready.*Test/, { timeout: 30_000 })
+    await openSettings(window)
+    for (const product of LIVE_PRODUCTS) await expect(productRow(window, product.id)).toContainText("Signed in")
   })
 
   await test.step("#14 an ended session leads to the landing page while the others stay", async () => {

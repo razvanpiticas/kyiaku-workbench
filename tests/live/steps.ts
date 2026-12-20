@@ -1,6 +1,8 @@
 import type { Browser, ElectronApplication, Page } from "@playwright/test"
 
-import { expect, row, views } from "../e2e/workbench.ts"
+import { dataOf, textOf } from "../e2e/agent-session.ts"
+import { expect, views } from "../e2e/workbench.ts"
+import type { ToolReply } from "../fixtures/computer.ts"
 import { signInWith, type LiveProduct } from "./accounts.ts"
 
 export const SCREENS = "artifacts/screens/live"
@@ -13,6 +15,12 @@ export async function siteOf(app: ElectronApplication, { origin, identity }: Liv
   const page = find()
   if (!page) throw new Error("The site has no view")
   return page
+}
+
+/** Answers a site's question about cookies with no, because it lies over the controls below. Not every site asks. */
+export async function refuseCookies(site: Page): Promise<void> {
+  const refuse = site.getByRole("button", { name: "Reject all" })
+  if (await refuse.waitFor({ timeout: 5000 }).then(() => true, () => false)) await refuse.click()
 }
 
 /** Goes from the tab of a product to its sign-in, the way its public landing page leads there. */
@@ -73,18 +81,47 @@ export async function picture(browser: Browser, app: ElectronApplication, window
   await canvas.close()
 }
 
-/** Gives the selected agent its own access to a product, in a browser of its own. Settings has to be open. */
-export async function connectAgentTo(browser: Browser, window: Page, product: LiveProduct, opened: () => Promise<string[]>): Promise<void> {
-  const before = (await opened()).length
-  await expect(row(window, product.id)).toContainText("Disconnected")
-  await row(window, product.id).getByRole("button", { name: "Connect" }).click()
-  await expect.poll(async () => (await opened()).length, { timeout: 20_000 }).toBe(before + 1)
-  const context = await browser.newContext()
-  const page = await context.newPage()
-  await page.goto((await opened())[before] ?? "")
-  await page.locator("#username").waitFor()
-  await signInWith(product, page)
-  await page.getByText("You can close this page and return to Workbench.").waitFor()
-  await context.close()
-  await expect(row(window, product.id)).toContainText(/Ready.*Test/, { timeout: 30_000 })
+/** Uses one tool of the running agent, named as `Computer.ask` takes it. */
+export type Ask = (tool: string, input?: object) => Promise<ToolReply>
+
+interface Project { readonly id: string, readonly name: string }
+interface Listing { readonly sources: readonly { readonly product: string, readonly outcome: string, readonly projects?: readonly Project[] }[] }
+interface Kind { readonly definitionId: string, readonly code: string, readonly storage: string }
+export interface Entry { readonly id: string, readonly title: string, readonly webUrl: string, readonly canvasVersion: number }
+
+/** What a product's own tool answered. It rejects with the product's words when the product refused. */
+export async function answerOf<T>(reply: Promise<ToolReply>): Promise<T> {
+  const answer = await reply
+  if (answer.isError || answer.failed !== undefined) throw new Error(`The product refused: ${textOf(answer).slice(0, 500)}`)
+  return dataOf<T>(answer)
+}
+
+/** Everything that the live tests make in Mentat carries this in its name. */
+const OWN = "KWB-5 test"
+
+/** A project of the test login's own organisation that an earlier run of these tests made, or a new one. Mentat deletes no project. */
+export async function mentatProject(ask: Ask, note: (type: string, description: string) => void, name = `${OWN} project`): Promise<Project> {
+  const { sources } = await answerOf<Listing>(ask("list_sources", { search: name }))
+  const known = sources.find(({ product }) => product === "Mentat")?.projects?.find(project => project.name === name)
+  if (known) return known
+  const { items: [portfolio] } = await answerOf<{ items: readonly { readonly id: string }[] }>(ask("mentat_list_portfolios", { request: {} }))
+  if (!portfolio) throw new Error("The test organisation has no portfolio")
+  const created = await answerOf<{ readonly id?: string, readonly project?: { readonly id: string } }>(ask("mentat_create_project", {
+    request: { portfolioId: portfolio.id, name, timeZone: "Europe/Bucharest", isExistingBusiness: false },
+  }))
+  const id = created.id ?? created.project?.id
+  if (id === undefined) throw new Error("Mentat didn't name the new project")
+  note("created in Mentat", `project ${name}`)
+  return { id, name }
+}
+
+/** Writes an entry of its own into such a project. */
+export async function mentatEntry(ask: Ask, project: Project, title: string): Promise<Entry> {
+  const read = await answerOf<{ readonly canvasVersion: number, readonly block: { readonly id: string, readonly kinds: readonly Kind[] } }>(
+    ask("mentat_get_block", { request: { projectId: project.id, blockCode: "CH" } }))
+  const kind = read.block.kinds.find(({ storage }) => storage === "FreeForm") ?? read.block.kinds[0]
+  if (!kind) throw new Error("The block takes no entry")
+  return answerOf<Entry>(ask("mentat_add_entry", {
+    request: { projectId: project.id, canvasVersion: read.canvasVersion, blockId: read.block.id, kindDefinitionId: kind.definitionId, title, body: "Written by a Workbench test.", status: "Unknown" },
+  }))
 }
