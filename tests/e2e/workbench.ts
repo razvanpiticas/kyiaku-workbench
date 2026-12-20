@@ -27,6 +27,8 @@ interface Fixtures {
   readonly computer: Computer
   /** True only for tests of the live products. */
   readonly network: boolean
+  /** A module that runs in Workbench before its own code. */
+  readonly before: string | undefined
   /** Starts the app, with other variables for this start if the test names some. */
   readonly start: (env?: Readonly<Record<string, string>>) => Promise<Workbench>
   readonly products: Products
@@ -50,16 +52,17 @@ type ProductId = "mentat" | "fuseki" | "benevox"
 /** Starts the built app as a separate member. Every app and folder a test opened is gone afterwards. */
 export const test = base.extend<Fixtures>({
   network: [false, { option: true }],
+  before: [linuxKeyring === undefined ? undefined : KEYRING, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
   computer: async ({}, use) => {
     const computer = await Computer.create()
     await use(computer)
     await computer.dispose()
   },
-  start: async ({ computer, network }, use) => {
+  start: async ({ computer, network, before }, use) => {
     const running: ElectronApplication[] = []
     await use(async env => {
-      const app = await _electron.launch({ args: [...(linuxKeyring !== undefined ? ["-r", KEYRING] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })

@@ -37,6 +37,8 @@ interface IpcDependencies {
   readonly session: Session
   readonly terminals: Terminals
   readonly approval: Approval
+  /** False when the page that asks gets no input and is about to be replaced. */
+  readonly getsInput: () => Promise<boolean>
   /** The member typed into a terminal, or decided about something the agent asked for. */
   readonly worked: () => void
   readonly openInstructions: (tool: Tool) => Promise<void>
@@ -99,7 +101,9 @@ export function registerIpc(deps: IpcDependencies): void {
     approval.decide(decision)
     deps.worked()
   })
-  handle(CHANNEL.ready, nothing, () => {
+  handle(CHANNEL.ready, nothing, async () => {
+    // The page shows no control before it knows the settings, so nobody presses one that can't react.
+    if (!await deps.getsInput()) return
     send({ type: "computer", name: deps.computer, products: [...realms.products] })
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })

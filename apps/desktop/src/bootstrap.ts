@@ -31,6 +31,7 @@ import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
 import { LocalHelperLink } from "./infrastructure/helper-link.ts"
 import { HelperTool } from "./infrastructure/helper-tool.ts"
+import { InputCheck } from "./infrastructure/input-check.ts"
 import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
 import { manageLifetime } from "./infrastructure/lifetime.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
@@ -229,6 +230,7 @@ async function compose(): Promise<void> {
   const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
 
   const drawn = Promise.withResolvers<true>()
+  const input = new InputCheck(window, page => console.error(`page ${page} of the window got no input`))
   registerIpc({
     window,
     origin: LOCAL_ORIGIN,
@@ -247,6 +249,7 @@ async function compose(): Promise<void> {
     terminals,
     worked: () => metrics.worked(),
     approval,
+    getsInput: () => input.passes(),
     openLink: url => shell.openExternal(url),
     openInstructions: async tool => {
       const url = SETUP_INSTRUCTIONS[tool]
