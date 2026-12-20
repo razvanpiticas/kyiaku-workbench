@@ -1,4 +1,4 @@
-import { TOOL, type Approval, type DeviceEvent, type HostEvent, type LatestOpening, type OpenDecision, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { TOOL, type Approval, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type OpenDecision, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -31,6 +31,8 @@ interface WorkbenchState {
   readonly approval: Approval | undefined
   /** What closing the window would do to this, once the member tried to. */
   readonly closing: OpenDecision | undefined
+  /** Agents that were never connected to a product. */
+  readonly missing: ConnectionsEvent["missing"]
 }
 
 const INITIAL: WorkbenchState = {
@@ -50,6 +52,7 @@ const INITIAL: WorkbenchState = {
   trace: undefined,
   approval: undefined,
   closing: undefined,
+  missing: [],
 }
 
 /** Mirrors the host's state. The window never decides what is installed or connected. */
@@ -91,6 +94,8 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, receipts: event.receipts, latest: event.latest }
     case "trace":
       return { ...state, trace: event.trace }
+    case "connections":
+      return { ...state, missing: event.missing }
     case "approval":
       return { ...state, approval: event.approval }
     case "closing":

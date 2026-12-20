@@ -1,8 +1,9 @@
-import { toolSchema, type Profile } from "@workbench/contracts"
+import { AGENT, DEFAULT_PROFILE_ID, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
 import { PRODUCTS, type AgentProduct, type Fetch } from "@workbench/products"
 import { app, shell, type Session as ElectronSession } from "electron"
 
 import type { Unanswered } from "../application/approval.ts"
+import { Connections } from "../application/connections.ts"
 import { AccessTool } from "../infrastructure/access/access-tool.ts"
 import { BrowserSignIn } from "../infrastructure/access/browser-answer.ts"
 import { GrantedDeletions } from "../infrastructure/access/granted-deletions.ts"
@@ -40,6 +41,20 @@ export async function createAgentAccess(folder: string, network: ElectronSession
 export function createAccessTools(access: AgentAccessLine): AccessTool[] {
   const deps = { ...access, browser: new BrowserSignIn(), openExternal: (url: string) => shell.openExternal(url) }
   return PRODUCTS.flatMap(({ id, agentAccess }) => agentAccess ? [new AccessTool(toolSchema.parse(id), agentAccess, deps)] : [])
+}
+
+/** Follows which agents were never connected to a product, from the first moment on. */
+export function createConnections({ grants }: AgentAccessLine, publish: (event: HostEvent) => void): Connections {
+  const connections = new Connections({
+    pairs: Object.values(AGENT).flatMap(agent => PRODUCTS.flatMap(({ id, agentAccess }) =>
+      agentAccess ? [{ profile: { agent, profileId: DEFAULT_PROFILE_ID }, product: toolSchema.parse(id) }] : [])),
+    isGiven: pair => grants.isGiven(pair),
+    publish,
+    failed: error => console.error(`looking for an agent's access failed: ${safeCause(error)}`),
+  })
+  grants.watch(() => void connections.refresh())
+  void connections.refresh()
+  return connections
 }
 
 interface AgentDeletionsRequest {

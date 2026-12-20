@@ -23,7 +23,7 @@ The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md)
 
 ## Test Structure
 
-Real publisher downloads and installations run only in the container. It also runs the end-to-end tests on Linux, reads every supported shell, opens sessions with the real agents and sets up last30days and Treg in them:
+Real publisher downloads and installations run only in the container. It also runs the end-to-end tests on Linux, reads every supported shell, uses the window with a real mouse and keyboard, opens sessions with the real agents and sets up last30days and Treg in them:
 
 ```sh
 docker build -t workbench-linux -f tests/native/linux/Dockerfile .
@@ -33,6 +33,8 @@ docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:s
 The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. Before that, the same two tests run once without a keyring and once with a locked one. They prove that nothing is connected or left readable, and that the keyring is named as the cause when an earlier access can't be read. A failed end-to-end test doesn't stop the later stages.
 
 The image also holds a package of the released channel, signed with a throwaway key. `released.linux.spec.ts` installs it last and proves that it can't be started with remote debugging.
+
+`pointer.linux.spec.ts` needs a window manager, which `tests/native/linux/desktop.sh` starts.
 
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `/small` is the disk that `full-disk.linux.spec.ts` fills to its last byte. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
@@ -61,6 +63,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - `Collector` in `tests/fixtures/collector.ts` takes usage events on this computer and refuses any with an unknown field. `tests/fixtures/cohort.ts` is a week of events with known results. Never name a live address in `WORKBENCH_TRACKING_URL`.
 - `tests/fixtures/publishers/` holds what the publishers really served, OpenAI's installer for macOS and Linux included. A contract test runs that script with a small package. The Windows script changes the registry, so on Windows only `runPublisherScript` is tested, with scripts that ask for files the same way.
 - The `scale` option of `tests/e2e/workbench.ts` starts the app at another display scale. `acrossLine` in `tests/e2e/line.ts` reads the screen's pixels across the line.
+- `WindowsPointer` in `tests/e2e/pointer.ts` clicks like Windows does: it asks the window who gets the click at that point, and posts the messages that fit the answer. It moves no real mouse. `tests/fixtures/scale.mjs` sets the display scale of one test.
 - `openVault` in `tests/fixtures/vault.ts` stands in for the system's protected storage in unit tests about something else. `lockedVault` beside it is the same storage behind a locked keyring.
 - `tests/fixtures/deaf-page.mjs` keeps input from the first pages of a window, as many as `DEAF_PAGES` says. The `before` option of `tests/e2e/workbench.ts` names a module that runs ahead of Workbench's own code.
 - `tests/fixtures/spell-check.mjs` gives the member a language that Windows has no spell checker for, so Chromium needs a dictionary on every system. It sends all requests to the test's own proxy, which answers nothing.
@@ -83,6 +86,8 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - The test login gets no tool that changes a Mentat entry. Showing a Mentat change by itself is proven with `ProductRealm`, and its record and outline on the live site with `show`.
 - The live test proves that a real sign-in of each product gives an `active` event under the account of its own token.
 - Saved and shown events are proven with `ProductRealm`. No live test names a collector while it changes a record.
+- Playwright sends its clicks into the page, so they arrive even where the title bar, a site or the system would take them. Two tests cover that. `pointer.spec.ts` asks Windows about every control of every screen and menu, in a normal and a maximised window, with and without a site, at two scales, and clicks each one. `pointer.linux.spec.ts` walks through the app with `xdotool` alone.
+- Windows follows a press on its own window buttons and a move of the window with the real mouse, which no test may take. There the test checks whose click it is, and sends the command of the button. The container presses and drags for real.
 - Copy and paste in the terminal run only in the container. Anywhere else the clipboard belongs to whoever runs the tests.
 - Agent access is proven on Windows and in the container, where `tests/fixtures/keyring.mjs` undoes Playwright's order to leave the keyring alone.
 - Closing Workbench during an update of Claude Code is proven end to end with the fake agent. The native test proves that a real copy reads its updates as off with a session's settings. The real update was watched once by hand in a container, with the npm installation.
@@ -108,6 +113,7 @@ Windows native tests read and press real windows through `tests/native/window.ps
 - A failed test in `update.spec.ts` prints the update record and its age, the versions, the running helpers, what the windows say and the app's log. The log also stays in the test's folder in `test-results/`.
 - Wait for the state a test needs, never for a time. The limits in `playwright.config.ts` and `vitest.config.ts` only say when a test gives up, so they are long. Name a longer one where the product itself takes its time, and a shorter one never. No test is repeated after it failed.
 - To test something that has to happen while something else still runs, hold that with `holds`, `hold` of `RealmServer`, `stopClock` in `page.spec.ts` or a fake that doesn't answer, and then let it go. A delay is too short on a busy computer.
+- A new control, menu or layer in the window belongs into `pointer.spec.ts`, which finds the controls of a screen by itself but has to open the screen first.
 - A fixed wait is right only to show that nothing happens. Better wait for the end of what could still cause it, such as the program that was cancelled, or for Workbench to be gone.
 - Resize with `resize` in `tests/e2e/workbench.ts`. Windows rounds the size on a scaled display, and forgets it when the window moves to a screen with another scale. A window outside of every screen stays 14 pixels too large.
 - A process number counts only once the process did something that no other one can do. A helper that checks in holds the lock.

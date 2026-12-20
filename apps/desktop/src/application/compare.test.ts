@@ -46,6 +46,14 @@ test("each source answers under its own product and project, and one refusal lea
   ])
 })
 
+test("an agent that was never connected hears so in full, and never that it was refused", async () => {
+  const missing: Failure = { code: "invalid", reason: "The member hasn't connected Codex to Fuseki.", recovery: "connect" }
+  const compare = new Compare([source("mentat", shop).source, source("fuseki", { ok: false, error: missing }, { ok: false, error: missing }).source], onSaved)
+  expect(await compare.list({}, signal)).toMatchObject([{ outcome: "ready" }, { product: "Fuseki", outcome: "notConnected", reason: missing.reason }])
+  expect(await compare.read([ask("Mentat"), ask("Fuseki")], signal)).toMatchObject([{ outcome: "answered" }, { outcome: "notConnected", reason: missing.reason }])
+  expect(await compare.call("fuseki_list", {}, signal)).toMatchObject({ outcome: "notConnected", reason: missing.reason })
+})
+
 test("a long list of projects is cut short, leaves closed ones out and says so", async () => {
   const many = Array.from({ length: 2996 }, (_, index) => ({ id: `P${index}`, name: `Harness ${index}`, ...(index % 2 === 1 && { closed: true as const }) }))
   const listed = async (search?: string) => {

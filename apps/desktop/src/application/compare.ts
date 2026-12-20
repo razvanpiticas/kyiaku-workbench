@@ -54,13 +54,13 @@ interface Origin {
 export type SourceResult = Origin & (
   /** `webUrl` is the own page of the record that was changed. */
   | { readonly outcome: "answered" | "refused", readonly answer: unknown, readonly webUrl?: string }
-  | { readonly outcome: "denied" | "missing" | "failed", readonly reason: string }
+  | { readonly outcome: "denied" | "notConnected" | "missing" | "failed", readonly reason: string }
   | { readonly outcome: "ambiguous", readonly reason: string, readonly choices: readonly SourceProject[] }
 )
 
 export interface SourceListing {
   readonly product: string
-  readonly outcome: "ready" | "denied" | "failed"
+  readonly outcome: "ready" | "denied" | "notConnected" | "failed"
   readonly reason?: string
   readonly projects?: readonly SourceProject[]
   /** Says how many projects aren't in the list, and why. */
@@ -204,8 +204,10 @@ function outcomeOf(result: Result<SourceAnswer>) {
   return { outcome: refused ? "refused" as const : "answered" as const, answer }
 }
 
-function refusal({ code, reason }: Failure) {
-  return code === "denied" ? { outcome: "denied" as const, reason: ACCESS_DENIED } : { outcome: "failed" as const, reason }
+/** Only a product's own refusal is called denied. An agent that was never connected hears what the member can do. */
+function refusal({ code, reason, recovery }: Failure) {
+  if (code === "denied") return { outcome: "denied" as const, reason: ACCESS_DENIED }
+  return { outcome: recovery === "connect" ? "notConnected" as const : "failed" as const, reason }
 }
 
 function same(one: string, other: string): boolean {

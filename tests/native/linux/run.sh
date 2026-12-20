@@ -4,12 +4,13 @@ set -eu
 cd /workbench
 TESTS="node node_modules/@playwright/test/cli.js test"
 KEYRING=""
+DESKTOP=""
 failed=0
 as_member() {
   install -d artifacts/screens
   chown -R member test-results artifacts/screens
   runuser -u member -- env -i HOME=/home/member USER=member LOGNAME=member SHELL=/bin/bash PATH="$PATH" LANG=C.UTF-8 CI=1 \
-    $KEYRING xvfb-run -a -s "-screen 0 1600x1000x24" $TESTS "$@"
+    $KEYRING xvfb-run -a -s "-screen 0 1600x1000x24" $DESKTOP $TESTS "$@"
 }
 
 $TESTS --project=native install.linux --grep @package
@@ -25,6 +26,11 @@ as_member --project=e2e realm --grep "locked keyring" || failed=1
 KEYRING="sh tests/native/linux/keyring.sh"
 as_member --project=e2e || failed=1
 as_member --project=native restart.spec
+# Only a window manager lets a mouse move a window.
+apt-get install -y -qq --no-install-recommends openbox xdotool > /dev/null
+DESKTOP="sh tests/native/linux/desktop.sh"
+as_member --project=native pointer.linux || failed=1
+DESKTOP=""
 KEYRING=""
 # OpenAI's real installer with a small package, as a member without curl or wget.
 runuser -u member -- env -i HOME=/home/member PATH="$PATH" LANG=C.UTF-8 node node_modules/vitest/vitest.mjs run tests/contracts/agents.test.ts -t "installing Codex"

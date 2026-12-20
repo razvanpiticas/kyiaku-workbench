@@ -7,6 +7,7 @@ const WORKBENCH = "11111111-1111-4111-8111-111111111111"
 const SEGMENTS = ["Solo developers launching their first SaaS", "Agencies"]
 const NOTES = ["First launch setup"]
 const SECRET_RECORD = "Figures nobody else may see"
+const NOT_CONNECTED = "The member hasn't connected Claude Code to Fuseki, or that access ended. Only the member can connect it, in Workbench under Settings, Products for Claude Code."
 
 interface Source {
   readonly product: string
@@ -105,7 +106,7 @@ test("#22 an agent without access to one product still gets the other, and two p
   const names = async () => (await computer.ask("claude")).tools?.map(({ name }) => name) ?? []
 
   expect(dataOf<Sources>(await ask("list_sources")).sources).toMatchObject([
-    { product: "Mentat", outcome: "ready" }, { product: "Fuseki", outcome: "denied", reason: "Access denied" },
+    { product: "Mentat", outcome: "ready" }, { product: "Fuseki", outcome: "notConnected", reason: NOT_CONNECTED },
   ])
   expect((await names()).filter(name => name.startsWith("fuseki_"))).toEqual([])
   const { sources } = dataOf<Sources>(await ask("compare", { sources: [
@@ -114,18 +115,18 @@ test("#22 an agent without access to one product still gets the other, and two p
     { product: "Mentat", project: products.mentat.projects[1]?.id, tool: "mentat_list_work_items" },
   ] }))
   expect(sources).toMatchObject([
-    { product: "Fuseki", project: "Workbench", outcome: "denied", reason: "Access denied" },
+    { product: "Fuseki", project: "Workbench", outcome: "notConnected", reason: NOT_CONNECTED },
     { product: "Mentat", project: "Launch", outcome: "ambiguous", choices: [{ name: "Launch" }, { name: "launch" }] },
     { product: "Mentat", project: "launch", outcome: "answered", answer: { records: ["two"] } },
   ])
   const direct = await ask("fuseki_list_work_items", { request: { projectKey: "KWB" } })
   expect(direct.isError).toBe(true)
   expect(textOf(direct)).not.toContain(SECRET_RECORD)
-  expect(dataOf(direct)).toMatchObject({ product: "Fuseki", project: "KWB", outcome: "denied", reason: "Access denied" })
+  expect(dataOf(direct)).toMatchObject({ product: "Fuseki", project: "KWB", outcome: "notConnected", reason: NOT_CONNECTED })
 
   // The agent ends with the window, and its access to the product ends on the way. The tools of the other stay.
   products.mentat.agent = "forbidden"
-  expect(dataOf(await ask("mentat_list_work_items", { request: { projectId: products.mentat.projects[0]?.id } }))).toMatchObject({ outcome: "denied" })
+  expect(dataOf(await ask("mentat_list_work_items", { request: { projectId: products.mentat.projects[0]?.id } }))).toMatchObject({ outcome: "denied", reason: "Access denied" })
   await expect(window.locator(".status")).toContainText("Claude Code ready")
 })
 

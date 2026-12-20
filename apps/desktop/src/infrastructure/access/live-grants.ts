@@ -38,6 +38,11 @@ export class LiveGrants {
     return await this.#store.read(profile, product) !== undefined
   }
 
+  /** Whether the member gave this access. One that can't be read or that its product refuses counts too. */
+  isGiven({ profile, product }: Pair): Promise<boolean> {
+    return this.#store.has(profile, product)
+  }
+
   async keep(pair: Pair, grant: Grant): Promise<void> {
     await this.#inTurn(pair, async () => {
       await this.#store.write(pair.profile, pair.product, grant)

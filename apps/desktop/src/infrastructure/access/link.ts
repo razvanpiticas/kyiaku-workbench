@@ -1,4 +1,4 @@
-import type { Failure } from "@workbench/contracts"
+import { TOOL_LABEL, type Agent, type Failure } from "@workbench/contracts"
 import type { Fetch } from "@workbench/products"
 
 const SERVER_ERROR = 500
@@ -59,6 +59,15 @@ export class Link {
     const response = await this.#fetch(url, init)
     if (response.status >= SERVER_ERROR) this.#lost = true
     return response
+  }
+}
+
+/** Nobody refused anything. There is no access, and only the member can give one. */
+export function notConnected(label: string, agent: Agent): Failure {
+  const name = TOOL_LABEL[agent]
+  return {
+    code: "invalid", recovery: "connect",
+    reason: `The member hasn't connected ${name} to ${label}, or that access ended. Only the member can connect it, in Workbench under Settings, Products for ${name}.`,
   }
 }
 

@@ -23,7 +23,7 @@ import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { Updates } from "./application/updates.ts"
-import { createAccessTools, createAgentAccess, unansweredDeletes } from "./composition/agent-access.ts"
+import { createAccessTools, createAgentAccess, createConnections, unansweredDeletes } from "./composition/agent-access.ts"
 import { serveSession } from "./composition/session-server.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
 import { SentDeletes } from "./infrastructure/access/sent-deletes.ts"
@@ -133,6 +133,7 @@ async function compose(): Promise<void> {
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
   const access = await createAgentAccess(join(data, "access"), ownSession(ACCESS_PARTITION), proven.promise)
+  const connections = createConnections(access, publish)
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -252,6 +253,7 @@ async function compose(): Promise<void> {
     terminals,
     worked: () => metrics.worked(),
     approval,
+    connections,
     getsInput: () => input.passes(),
     openLink: url => shell.openExternal(url),
     openInstructions: async tool => {

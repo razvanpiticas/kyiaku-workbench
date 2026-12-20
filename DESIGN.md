@@ -233,6 +233,8 @@ Place Workspace, Routines and Settings beside the red K and wordmark. Give Works
 
 Place each product mark and label in the right toolbar. The selected tab takes the shell’s active surface and a vermilion top edge. Keep accessible names when space hides labels. Website actions such as Review video sit at the far right of this same toolbar.
 
+When the agent was never connected to the product on screen, one slim row under the tabs says so, with an outlined **Connect** and a plain **Not now**. The website starts below it.
+
 ### Console result and line
 
 Show the saved state with a check mark above the underlined result. Selecting the title reveals the record. Start the line (1px) just beyond that title, cross the divider and meet the outlined record at its left midpoint. Bend at the divider if the endpoints differ in height. Preserve pointer access through the line.

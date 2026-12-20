@@ -1,4 +1,4 @@
-import { readdir, readFile, rm } from "node:fs/promises"
+import { access, readdir, readFile, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { Failure, Profile } from "@workbench/contracts"
@@ -81,6 +81,11 @@ export class GrantStore {
       if (state !== "ready") throw new VaultClosed(state)
       return undefined
     }
+  }
+
+  /** Whether an access is kept, without asking the keyring for it. */
+  async has(profile: Profile, product: string): Promise<boolean> {
+    return await unlessAbsent(access(this.#file(profile, product)).then(() => true)) ?? false
   }
 
   async write(profile: Profile, product: string, grant: Grant): Promise<void> {

@@ -6,7 +6,7 @@ import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import { openDecisionSchema, type RestartEffect } from "./restart.ts"
-import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
+import { failureSchema, profileSchema, rowSchema, setupActionSchema, toolSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
@@ -112,6 +112,8 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
+  /** Agents that the member never connected to a product. Nothing here says that a product refused one. */
+  z.strictObject({ type: z.literal("connections"), missing: z.array(z.strictObject({ profile: profileSchema, product: toolSchema })) }),
   /** The delete that waits for the member, or how the last one ended. Nothing once the member put it away. */
   z.strictObject({ type: z.literal("approval"), approval: approvalSchema.optional() }),
   /** The member tried to close the window, which stays open until they heard what that does to this. Missing otherwise. */
@@ -120,6 +122,7 @@ export const hostEventSchema = z.discriminatedUnion("type", [
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
+export type ConnectionsEvent = Extract<HostEvent, { type: "connections" }>
 export type DeviceEvent = Extract<HostEvent, { type: "device" }>
 
 export const CHANNEL = {

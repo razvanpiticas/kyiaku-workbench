@@ -68,7 +68,7 @@ for (const agent of [...AGENTS].reverse()) {
     expect(sources[0]?.answer).toBeTruthy()
     expect(sources[1]).toMatchObject(connected.includes(FUSEKI)
       ? { product: "Fuseki", project: items.name, outcome: "answered", answer: { items: expect.anything() } }
-      : { product: "Fuseki", project: items.id, outcome: "denied", reason: "Access denied" })
+      : { product: "Fuseki", project: items.id, outcome: "notConnected", reason: expect.stringContaining("hasn't connected") })
     // Mentat reads any record's history, whichever project the request names.
     const history = { table: "BlockEntries", entityId: "00000000-0000-4000-8000-000000000000" }
     expect(tools).toContain("mentat_get_history")

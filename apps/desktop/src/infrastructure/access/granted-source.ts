@@ -7,7 +7,7 @@ import { z } from "zod"
 
 import type { ProductSource, SourceAnswer } from "../../application/compare.ts"
 import { VaultClosed } from "./grant-store.ts"
-import { Link } from "./link.ts"
+import { Link, notConnected } from "./link.ts"
 import type { LiveGrants } from "./live-grants.ts"
 
 interface GrantedSourceDependencies {
@@ -136,8 +136,8 @@ export class GrantedSource implements ProductSource {
   }
 
   /**
-   * Works with the access of this agent alone. Denied means that it has none, or that the product itself said so, and
-   * unsupported that the keyring keeps it from being read.
+   * Works with the access of this agent alone. Denied means that the product itself said so, invalid that there is no
+   * access, and unsupported that the keyring keeps it from being read. The way on from the first two is to connect.
    */
   async use<T>(signal: AbortSignal, work: (call: Call) => Promise<T | "denied">): Promise<Result<T>> {
     const { grants, profile, version } = this.#deps
@@ -145,7 +145,7 @@ export class GrantedSource implements ProductSource {
     link.limit(CALL_TIMEOUT_MS)
     try {
       const accessToken = await grants.token({ profile, product: this.product }, this.#access, link)
-      if (accessToken === undefined) return this.#denied()
+      if (accessToken === undefined) return { ok: false, error: notConnected(this.label, profile.agent) }
       const answer = await work({ accessToken, version, fetch: link.fetch, signal: link.signal })
       if (answer === "denied") return this.#denied()
       const account = accountIn(accessToken)

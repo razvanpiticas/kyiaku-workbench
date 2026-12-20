@@ -107,7 +107,7 @@ for (const agent of AGENTS) {
       { product: "Fuseki", project: "Workbench", tool: "fuseki_list_work_items" },
     ] }))).toMatchObject({ sources: [
       { product: "Mentat", project: "Workbench", outcome: "answered", answer: { records: ["Solo developers"] } },
-      { product: "Fuseki", project: "Workbench", outcome: "denied", reason: "Access denied" },
+      { product: "Fuseki", project: "Workbench", outcome: "notConnected", reason: expect.stringContaining("hasn't connected") },
     ] })
     expect(dataOf(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos" }))).toMatchObject({ product: "Benevox" })
     await ask("type", { handle: await handleOf("field \"Search\""), text: "launch" })

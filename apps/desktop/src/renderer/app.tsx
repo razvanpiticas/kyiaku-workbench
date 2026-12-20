@@ -1,4 +1,4 @@
-import { FIRST_PROFILE } from "@workbench/contracts"
+import { FIRST_PROFILE, SETUP_ACTION, type Profile, type Tool } from "@workbench/contracts"
 import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -18,8 +18,13 @@ export function App() {
   const [screen, setScreen] = useState<Screen>("workspace")
   const restarting = useRestart()
   const starting = useStarting(() => setScreen("workspace"))
+  /** The product that the member just asked to connect from Workspace. */
+  const [connecting, setConnecting] = useState<Tool>()
+  /** What the member doesn't want to connect now, until Workbench starts again. */
+  const [declined, setDeclined] = useState<readonly string[]>([])
   const show = (next: Screen) => {
     starting.dismiss()
+    setConnecting(undefined)
     setScreen(next)
   }
   const { settings, session, fullscreen } = state
@@ -42,8 +47,17 @@ export function App() {
   const first = settings.setup === "new"
   const onWorkspace = !first && screen === "workspace"
   const profile = settings.selected ?? FIRST_PROFILE
+  // Settings shows the selected agent, which may be another one than the session's.
+  const connect = async (owner: Profile, product: Tool) => {
+    const selected = owner.agent === settings.selected?.agent || (await window.workbench.select(owner)).ok
+    // This step goes ahead of the checks that Settings starts, and they leave it alone.
+    if (selected) void window.workbench.setup({ profile: owner, tool: product, action: SETUP_ACTION.connect, operationId: crypto.randomUUID() })
+    show("tools")
+    setConnecting(product)
+  }
   const checklist = <AgentChecklist
     first={first}
+    connecting={connecting}
     computer={state.computer}
     profile={profile}
     rows={state.rows}
@@ -85,6 +99,9 @@ export function App() {
       trace={state.trace}
       starting={starting}
       approval={state.approval}
+      missing={state.missing.filter(({ profile: { agent }, product }) => !declined.includes(`${agent}/${product}`))}
+      connect={(owner, product) => void connect(owner, product)}
+      decline={({ agent }, product) => setDeclined([...declined, `${agent}/${product}`])}
       openTools={() => show("tools")}
     />}
   </div>

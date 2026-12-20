@@ -73,7 +73,7 @@ export class GrantedDeletions implements DeletionSource {
     }
     if (key !== undefined) return { outcome: "uncertain", key }
     if (unkept) return { outcome: "failed", reason: "Workbench couldn’t keep a note of the request on this computer, so it wasn’t sent." }
-    return result.error.code === "denied" ? { outcome: "changed" } : { outcome: "failed", reason: result.error.reason }
+    return result.error.recovery === "connect" ? { outcome: "changed" } : { outcome: "failed", reason: result.error.reason }
   }
 
   async conclude({ target, account }: Review, key: string): Promise<Concluded> {
@@ -85,6 +85,7 @@ export class GrantedDeletions implements DeletionSource {
     if (!result.ok) {
       switch (result.error.code) {
         case "denied":
+        case "invalid":
           return { outcome: "hidden", reason: `${agent} has no access to ${this.label} any more. Connect it in Settings, then check again.` }
         case "unsupported":
           return { outcome: "hidden", reason: result.error.reason }

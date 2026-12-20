@@ -55,8 +55,12 @@ const tokens = () => realm.calls.filter(({ url }) => url.endsWith("/token")).len
 const read = () => source.call("list_work_items", { request: { projectKey: "KWB" } }, signal)
 
 test("without this agent's own grant the product isn't even asked", async () => {
-  expect(await read()).toMatchObject({ ok: false, error: { code: "denied", recovery: "connect" } })
-  expect(await source.projects(signal)).toMatchObject({ ok: false, error: { code: "denied" } })
+  expect(await read()).toMatchObject({ ok: false, error: { code: "invalid", recovery: "connect" } })
+  const reason = "The member hasn't connected Codex to Fuseki, or that access ended. Only the member can connect it, in Workbench under Settings, Products for Codex."
+  // Nobody refused anything, so the agent hears what is missing and where the member changes that.
+  const compare = new Compare([source], vi.fn())
+  expect(await compare.list({}, signal)).toEqual([{ product: "Fuseki", outcome: "notConnected", reason }])
+  expect(await compare.call("fuseki_list_work_items", { request: { projectKey: "KWB" } }, signal)).toEqual({ product: "Fuseki", project: "KWB", outcome: "notConnected", reason })
   expect(realm.calls).toEqual([])
   expect(used).not.toHaveBeenCalled()
 })
@@ -104,13 +108,13 @@ test("an answer names the account it was given to, and a refusal names none", as
   expect(used).not.toHaveBeenCalled()
 })
 
-test("a grant that ended denies every later call and says so once", async () => {
+test("a grant that ended is told like a missing one, and once", async () => {
   await connect()
   const changed = vi.fn()
   grants.watch(changed)
   realm.agent = "ended"
-  expect(await read()).toMatchObject({ error: { code: "denied" } })
-  expect(await read()).toMatchObject({ error: { code: "denied" } })
+  expect(await read()).toMatchObject({ error: { code: "invalid", recovery: "connect" } })
+  expect(await read()).toMatchObject({ error: { code: "invalid", recovery: "connect" } })
   expect(changed).toHaveBeenCalledOnce()
 })
 

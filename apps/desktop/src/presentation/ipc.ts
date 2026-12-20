@@ -8,6 +8,7 @@ import { z } from "zod"
 
 import type { Approval } from "../application/approval.ts"
 import type { Closing } from "../application/closing.ts"
+import type { Connections } from "../application/connections.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
@@ -37,6 +38,7 @@ interface IpcDependencies {
   readonly session: Session
   readonly terminals: Terminals
   readonly approval: Approval
+  readonly connections: Connections
   /** False when the page that asks gets no input and is about to be replaced. */
   readonly getsInput: () => Promise<boolean>
   /** The member typed into a terminal, or decided about something the agent asked for. */
@@ -113,6 +115,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send(deps.closing.state)
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })
+    send(deps.connections.state)
     send({ type: "sites", ...realms.state })
     send(reveals.state)
   })

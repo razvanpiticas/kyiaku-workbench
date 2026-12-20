@@ -2,7 +2,7 @@ import {
   AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
   type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
 import type { Restarting } from "./leaving.tsx"
@@ -13,6 +13,8 @@ import { UpdateRow } from "./updates.tsx"
 interface AgentChecklistProps {
   /** First launch, before the member finished or postponed setup. */
   readonly first: boolean
+  /** The product whose connection was started from Workspace. */
+  readonly connecting: Tool | undefined
   readonly computer: string
   readonly profile: Profile
   readonly rows: ReadonlyMap<string, RowEvent>
@@ -36,11 +38,16 @@ const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 const PRODUCTS: readonly Tool[] = [TOOL.mentat, TOOL.fuseki]
 
-export function AgentChecklist({ first, computer, profile, rows, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, connecting, computer, profile, rows, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
-  const [announced, setAnnounced] = useState<Tool>()
+  const [announced, setAnnounced] = useState(connecting)
+  const products = useRef<HTMLElement>(null)
   const [unsaved, setUnsaved] = useState<Unsaved>()
 
+  // Its row stands below the others.
+  useEffect(() => {
+    if (connecting) products.current?.scrollIntoView({ block: "center" })
+  }, [connecting])
   // The computer may have changed since the last visit, so every visit reads it again.
   const { agent, profileId } = profile
   useEffect(() => {
@@ -120,7 +127,7 @@ export function AgentChecklist({ first, computer, profile, rows, update, restart
       {unsaved?.choice === "agent" && <p className="failure" role="alert">{unsaved.reason}</p>}
       <section aria-labelledby="agents"><h2 id="agents">Agents</h2>{list(AGENTS)}</section>
       <section aria-labelledby="optional"><h2 id="optional">Optional tools for {TOOL_LABEL[profile.agent]}</h2>{list(OPTIONAL)}</section>
-      {!first && <section aria-labelledby="products">
+      {!first && <section aria-labelledby="products" ref={products}>
         <h2 id="products">Products for {TOOL_LABEL[profile.agent]}</h2>
         {list(PRODUCTS)}
         <p className="needs">The agent’s access is separate from your sign-in on the site.</p>

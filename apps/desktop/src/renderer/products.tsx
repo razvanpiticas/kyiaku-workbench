@@ -4,6 +4,13 @@ import { useEffect, useState, type RefObject } from "react"
 
 import mentat from "./marks/mentat.svg"
 
+/** The agent of this workspace was never connected to the product on screen. */
+interface ConnectOffer {
+  readonly agent: string
+  readonly connect: () => void
+  readonly decline: () => void
+}
+
 interface WebsiteProps {
   readonly products: readonly Product[]
   readonly sites: readonly Site[]
@@ -12,9 +19,10 @@ interface WebsiteProps {
   /** The receipt whose record is being opened. */
   readonly opening: string | undefined
   readonly pane: RefObject<HTMLDivElement | null>
+  readonly offer: ConnectOffer | undefined
 }
 
-export function Website({ products, sites, active, unsaved, opening, pane }: WebsiteProps) {
+export function Website({ products, sites, active, unsaved, opening, pane, offer }: WebsiteProps) {
   const [choosing, setChoosing] = useState(false)
   const [opened, setOpened] = useState(opening)
   if (opening !== opened) {
@@ -57,7 +65,7 @@ export function Website({ products, sites, active, unsaved, opening, pane }: Web
     </div>
     {showChoice
       ? <SignInChoice first={open.length === 0} products={closed} denied={denied} signIn={signIn} />
-      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} pane={pane} />}
+      : <SitePane site={site} label={open.find(({ id }) => id === site.product)?.label ?? site.product} unsaved={unsaved} pane={pane} offer={offer} />}
   </section>
 }
 
@@ -87,9 +95,10 @@ interface SitePaneProps {
   readonly label: string
   readonly unsaved: string | undefined
   readonly pane: RefObject<HTMLDivElement | null>
+  readonly offer: ConnectOffer | undefined
 }
 
-function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
+function SitePane({ site, label, unsaved, pane, offer }: SitePaneProps) {
   if (site.access === "ended") {
     return <div className="choice">
       <h1>Your {label} session ended.</h1>
@@ -112,6 +121,13 @@ function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
       {site.held && <div className="notice">
         <p role="status">Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.</p>
         <button type="button" className="outlined" onClick={() => void window.workbench.dismissHeld(site.product)}>Close</button>
+      </div>}
+      {offer && site.access === "member" && <div className="notice offer">
+        <p role="status">{offer.agent} isn’t connected to {label}.</p>
+        <div className="ways">
+          <button type="button" className="outlined" onClick={offer.connect}>Connect</button>
+          <button type="button" onClick={offer.decline}>Not now</button>
+        </div>
       </div>}
     </div>
     <SiteSlot pane={pane}>

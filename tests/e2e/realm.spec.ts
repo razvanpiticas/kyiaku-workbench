@@ -6,7 +6,7 @@ import type { ElectronApplication, Page } from "@playwright/test"
 
 import { answerFromBrowser, openSettings } from "./access.ts"
 import { AGENTS, connectAgent, dataOf, openSite } from "./agent-session.ts"
-import { expect, hasKeyring, hasLockedKeyring, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
+import { expect, expectToFit, hasKeyring, hasLockedKeyring, pressTwice, recordBrowser, resize, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const CONNECTED = ".status .connected"
 const [PROJECT, ENTRY] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
@@ -148,6 +148,79 @@ test("#13 a refusal, a cancelled browser and a busy port each explain themselves
   await expect(mentat).toContainText(/Disconnected.*Connect/)
 })
 
+test("#13 Workspace says which product its agent isn't connected to, and offers to connect it", async ({ computer, products, start }) => {
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
+  for (const { command, version } of AGENTS) await computer.install(command, { version, signedIn: true })
+  const { app, window } = await start()
+  await products.serveAgents(app)
+  const opened = await recordBrowser(app)
+  const tab = (label: string) => window.getByRole("button", { name: label, exact: true })
+  const offer = window.locator(".notice", { hasText: "isn’t connected" })
+  const places = () => Promise.all([slotOf(window), views(app).then(all => all.find(({ visible }) => visible)?.bounds)])
+  await window.getByRole("button", { name: "Continue" }).click()
+  // A product that the member isn't signed in to needs that first.
+  await expect(window.locator(".status")).toContainText("Claude Code ready")
+  await expect(offer).toHaveCount(0)
+  for (const product of ["benevox", "fuseki", "mentat"] as const) await openSite(products, app, window, product)
+
+  for (const [width, height] of [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const) {
+    await resize(app, window, width, height)
+    await expect(offer).toHaveText("Claude Code isn’t connected to Mentat.ConnectNot now")
+    await expect(offer).toBeInViewport({ ratio: 1 })
+    for (const name of ["Connect", "Not now"]) await expect(offer.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
+    expect((await offer.boundingBox())?.height).toBeLessThan(width > 390 ? 60 : 130)
+    await expectToFit(window)
+    // The site starts below it and loses nothing else.
+    await expect(async () => {
+      const [slot, site] = await places()
+      expect(site).toEqual(slot)
+    }).toPass()
+    await window.screenshot({ path: `artifacts/screens/realm-not-connected-${width}.png` })
+  }
+  await resize(app, window, 1440, 900)
+  await expect(window.getByText("Access denied")).toHaveCount(0)
+
+  // Benevox has nothing for agents. Every other answer counts for one agent and one product.
+  await tab("Benevox").click()
+  await expect(tab("Benevox")).toHaveAttribute("aria-pressed", "true")
+  await expect(offer).toHaveCount(0)
+  await tab("Fuseki").click()
+  await offer.getByRole("button", { name: "Not now" }).click()
+  await expect(offer).toHaveCount(0)
+  await tab("Mentat").click()
+  await expect(offer).toContainText("Mentat")
+  await tab("Fuseki").click()
+  await expect(tab("Fuseki")).toHaveAttribute("aria-pressed", "true")
+  await expect(offer).toHaveCount(0)
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Codex" }).click()
+  await expect(offer).toContainText("Codex isn’t connected to Fuseki.")
+
+  // The session keeps its agent, whichever one the member looks at in Settings. Connect shows the right one there.
+  await openSettings(window)
+  await window.getByRole("radio", { name: "Claude Code" }).click()
+  await expect(window.getByRole("heading", { name: "Products for Claude Code" })).toBeVisible()
+  await window.getByRole("button", { name: "Back to Workspace" }).click()
+  await offer.getByRole("button", { name: "Connect" }).click()
+  await expect(window.getByRole("heading", { name: "Products for Codex" })).toBeInViewport()
+  await expect(row(window, "fuseki")).toContainText("Connecting…")
+  await expect(row(window, "fuseki")).toBeInViewport()
+  await expect.poll(opened).toHaveLength(1)
+  await answerFromBrowser((await opened())[0] ?? "")
+  await expect(row(window, "fuseki")).toContainText(/Ready.*Test/)
+  await window.getByRole("button", { name: "Back to Workspace" }).click()
+  await expect(tab("Fuseki")).toHaveAttribute("aria-pressed", "true")
+  await expect(offer).toHaveCount(0)
+
+  // A product that refuses the agent says so itself. That agent has been connected.
+  products.fuseki.agent = "forbidden"
+  await openSettings(window)
+  await expect(row(window, "fuseki")).toContainText("Access denied")
+  await window.getByRole("button", { name: "Back to Workspace" }).click()
+  await expect(tab("Fuseki")).toHaveAttribute("aria-pressed", "true")
+  await expect(offer).toHaveCount(0)
+})
+
 test("#5 #13 pressing Connect twice opens one browser page, and cancelling a test keeps the access", async ({ products, start }) => {
   test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.fuseki.member = "member"
@@ -223,7 +296,10 @@ for (const { keyring, here, reason } of [
 
   const { sources } = dataOf<{ sources: object[] }>(await computer.ask("claude", "list_sources", {}))
   // Nobody ever connected Fuseki.
-  expect(sources).toEqual([{ product: "Mentat", outcome: "failed", reason }, { product: "Fuseki", outcome: "denied", reason: "Access denied" }])
+  expect(sources).toEqual([{ product: "Mentat", outcome: "failed", reason }, {
+    product: "Fuseki", outcome: "notConnected",
+    reason: "The member hasn't connected Claude Code to Fuseki, or that access ended. Only the member can connect it, in Workbench under Settings, Products for Claude Code.",
+  }])
   // The site has the member's own sign-in, so showing a record needs no access of the agent.
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openSite(products, app, window, "mentat")
