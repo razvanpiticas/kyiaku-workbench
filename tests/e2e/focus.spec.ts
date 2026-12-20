@@ -1,16 +1,14 @@
 import type { Computer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
 import { areDrawn, changes, expectLine, expectNoLine, path } from "./line.ts"
-import { expect, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
+import { expect, hasKeyring, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
 const TITLE = "Solo developers launching their first SaaS"
 const [FIRST, SECOND] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"]
 const [CLAUDE] = AGENTS
-// Each of these reads the pixels of a page many times.
-test.setTimeout(180_000)
 
-const NO_KEYRING = "The container has no keyring, so an agent has no access to change anything with."
+const NO_KEYRING = "An agent gets no access without a keyring"
 
 async function openVideos(
   { computer, products, start }: { computer: Computer, products: Products, start: Parameters<typeof connectAgent>[0]["start"] }, agent: TestAgent = CLAUDE,
@@ -25,7 +23,7 @@ async function openVideos(
 
 for (const agent of AGENTS) {
   test(`#25 ${agent.name} changes a segment and an item, and each is shown in place without a click`, async ({ computer, products, start }) => {
-    test.skip(process.platform === "linux", NO_KEYRING)
+    test.skip(!hasKeyring, NO_KEYRING)
     products.mentat.projects = [{ id: WORKBENCH, name: "Workbench", records: [] }]
     products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
     for (const entity of [FIRST, SECOND]) products.mentat.records.set(entity, { title: TITLE })
@@ -61,7 +59,7 @@ for (const agent of AGENTS) {
 }
 
 test("#25 a record that can't be shown stays saved, says why, and is one press away", async ({ computer, products, start }) => {
-  test.skip(process.platform === "linux", NO_KEYRING)
+  test.skip(!hasKeyring, NO_KEYRING)
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   products.fuseki.page = "<h1>Draft</h1><input id=draft><script>addEventListener('beforeunload', event => { if (draft.value !== 'saved') event.preventDefault() })</script>"
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
@@ -83,7 +81,7 @@ test("#25 a record that can't be shown stays saved, says why, and is one press a
 })
 
 test("#25 a new change that can't be shown at once comes into view with its explanation", async ({ computer, products, start }) => {
-  test.skip(process.platform === "linux", NO_KEYRING)
+  test.skip(!hasKeyring, NO_KEYRING)
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
   await openSite(products, app, window, "benevox")
@@ -103,8 +101,7 @@ test("#25 a new change that can't be shown at once comes into view with its expl
     return found.length > 0 && found.every(({ top, bottom }) => top >= edge.top - 1 && bottom <= edge.bottom + 1)
   }, text)
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size[0], size[1]), [width, height] as const)
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBe(width)
+    await resize(app, window, width, height)
     // The member looks at an earlier result.
     await window.getByRole("button", { name: "Three", exact: true }).click()
     await expect.poll(() => path(window)).toMatch(/^M/)
@@ -156,7 +153,7 @@ test("#26 the underlined result opens its record past filters and 4,000 rows, an
   await expect.poll(() => site.url()).toBe(products.benevox.addressOf(entity))
   await expectLine(app, window, site, "Same title", "main")
   for (const [width, height] of [[1120, 700], [390, 844], [1586, 992]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size[0], size[1]), [width, height] as const)
+    await resize(app, window, width, height)
     await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
     await expectLine(app, window, site, "Same title", "main")
     await window.screenshot({ path: `artifacts/screens/focus-line-${width}.png` })
@@ -170,7 +167,7 @@ test("#26 the underlined result opens its record past filters and 4,000 rows, an
       site.locator("main").evaluate(element => (element.getBoundingClientRect().top + element.getBoundingClientRect().bottom) / 2), slotOf(window), path(window),
     ])
     expect(Math.abs(Number(/V([\d.]+)H[\d.]+$/.exec(d ?? "")?.[1]) - slot.y - middle * 1.25)).toBeLessThan(2)
-  }).toPass({ timeout: 10_000 })
+  }).toPass()
 })
 
 test("#26 the shown result stays in the list through every layout, until the member scrolls it away", async ({ computer, products, start }) => {
@@ -180,7 +177,6 @@ test("#26 the shown result stays in the list through every layout, until the mem
   for (const { id } of products.benevox.records.all) await show(id)
   const title = "Six of several records with a title that wraps"
   const follows = () => expectLine(app, window, site, title, "main")
-  const resize = (width: number, height: number) => app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size[0], size[1]), [width, height] as const)
   const textSize = async (name: string) => {
     await window.getByRole("button", { name: "Console options" }).click()
     await window.getByRole("button", { name }).click()
@@ -190,8 +186,7 @@ test("#26 the shown result stays in the list through every layout, until the mem
       await textSize(size)
       await check()
       for (const [width, height] of [[1280, 720], [1586, 992], [390, 844], [1440, 900]] as const) {
-        await resize(width, height)
-        await expect.poll(() => window.evaluate(() => innerWidth)).toBe(width)
+        await resize(app, window, width, height)
         await check()
       }
     }
@@ -227,7 +222,8 @@ test("#26 a result whose state changes leaves the list where the member scrolled
   await list.evaluate(element => { element.scrollTop = 0 })
   expect(textOf(await bare)).toBe("The record is open, but it can’t be marked on this page.")
   await expect(last).toContainText("can’t be marked")
-  await window.waitForTimeout(500)
+  // Whatever the new state moves has moved once the window drew it.
+  await list.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   expect(await list.evaluate(element => element.scrollTop)).toBe(0)
 
   // The same record is asked for again, so its result comes back into view.
@@ -243,22 +239,36 @@ test("#27 a page that takes the place of a record is never called the record's",
   const { app, window, site, show } = await openVideos({ computer, products, start })
   const list = "https://benevox.dev/dashboard/studio/videos"
   await show(FIRST)
-  for (const wait of [0, 50, 100, 150, 200]) {
-    await show(SECOND)
-    // The agent leaves just after the member chose a result.
-    const left = window.waitForTimeout(wait).then(() => computer.ask("claude", "navigate", { webUrl: list }))
-    await window.getByRole("button", { name: "Record 1" }).click()
-    await left
-    await expect(changes(window).filter({ hasText: "Opening…" })).toHaveCount(0, { timeout: 4000 })
-    const open = site.url()
-    const receipt = await changes(window).allTextContents()
-    if (open === list) {
-      expect(["Opened BenevoxRecord 1", "Opened BenevoxRecord 1Another page was opened in its place."]).toContain(receipt.find(text => text.includes("Record 1")))
-      await expectNoLine(app, window)
-    } else {
-      await expectLine(app, window, site, "Record 1", "main")
-    }
-  }
+  const first = changes(window).filter({ hasText: "Record 1" })
+  const own = `${FIRST}$`
+  // The member chooses a result, and the agent leaves while the product is still asked for it.
+  await show(SECOND)
+  let held = products.server.hold(new RegExp(`gateway.*${own}`))
+  await window.getByRole("button", { name: "Record 1" }).click()
+  await expect.poll(() => products.server.pending).toHaveLength(1)
+  await computer.ask("claude", "navigate", { webUrl: list })
+  held()
+  await expectLine(app, window, site, "Record 1", "main")
+  await expect(first).toHaveText("Opened BenevoxRecord 1")
+
+  // The agent leaves while the record's page is still on its way.
+  await show(SECOND)
+  held = products.server.hold(new RegExp(`^https://benevox.*${own}`))
+  await window.getByRole("button", { name: "Record 1" }).click()
+  await expect.poll(() => products.server.pending).toHaveLength(1)
+  await computer.ask("claude", "navigate", { webUrl: list })
+  held()
+  await expect(first).toHaveText("Opened BenevoxRecord 1Another page was opened in its place.")
+  expect(site.url()).toBe(list)
+  await expectNoLine(app, window)
+
+  // The agent leaves once the record was seen, which says nothing against it.
+  await window.getByRole("button", { name: "Record 1" }).click()
+  await expectLine(app, window, site, "Record 1", "main")
+  await computer.ask("claude", "navigate", { webUrl: list })
+  await expectNoLine(app, window)
+  await expect(first).toHaveText("Opened BenevoxRecord 1")
+
   // The page is slow to draw its record, and the member goes on to another one without waiting for it.
   products.benevox.records.set(SECOND, { title: "Record 2", draws: "<h1>Still loading</h1>" })
   const slow = show(SECOND)
@@ -288,7 +298,7 @@ test("#26 the outline leaves what the site shows over the record alone", async (
   await expect(async () => {
     const end = Number(/V([\d.]+)H[\d.]+$/.exec(await path(window) ?? "")?.[1]) - (await slotOf(window)).y
     expect(Math.abs(end - 120)).toBeLessThan(1)
-  }).toPass({ timeout: 10_000 })
+  }).toPass()
   await expect.poll(() => areDrawn(app, [[50, 120], [100, 120], [100, 250], [100, 350]])).toEqual([true, true, false, true])
 })
 

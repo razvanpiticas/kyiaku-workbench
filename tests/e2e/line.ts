@@ -3,7 +3,8 @@ import type { ElectronApplication, Page } from "@playwright/test"
 import { expect, slotOf } from "./workbench.ts"
 
 export const changes = (window: Page) => window.getByRole("list", { name: "Changes" }).getByRole("listitem")
-export const path = async (window: Page) => await window.locator(".thread path").getAttribute("d", { timeout: 100 }).catch(() => null)
+/** The window's half of the line. Nothing comes back while none is drawn. */
+export const path = (window: Page) => window.locator(".thread path").evaluateAll(([line]) => line?.getAttribute("d") ?? null)
 
 /** Colour of points on the live page of the visible site, in its own pixels. */
 function colours(app: ElectronApplication, points: readonly (readonly [number, number])[]): Promise<string[]> {
@@ -59,7 +60,7 @@ export async function expectLine(app: ElectronApplication, window: Page, site: P
     expect(d?.endsWith(`H${slot.x}`)).toBe(true)
     // The website's half runs level from its edge to the outline.
     expect(await areDrawn(app, [[2, height], [Math.max(box.x - 3, 2), height], [box.x, box.y + 8]])).toEqual([true, true, true])
-  }).toPass({ timeout: 10_000 })
+  }).toPass()
 }
 
 /** Neither half is drawn. The outline may stay when only the title is gone. */

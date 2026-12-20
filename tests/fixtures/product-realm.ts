@@ -376,7 +376,8 @@ export class RealmServer {
   silent: RegExp | undefined
   /** Requests whose address matches take effect at once, and their answers take this long. */
   slow: { readonly match: RegExp, readonly milliseconds: number } | undefined
-  /** Addresses of the requests whose answers are held back by `slow` at this moment. */
+  #held: { readonly match: RegExp, readonly released: Promise<undefined> } | undefined
+  /** Addresses of the requests whose answers are held back by `slow` or `hold` at this moment. */
   readonly pending: string[] = []
   /** Addresses of the requests that stayed unanswered. */
   readonly unanswered: string[] = []
@@ -391,9 +392,11 @@ export class RealmServer {
           return
         }
         const { status = 200, headers = {}, body: text } = await this.#answer(request.method ?? "GET", address, body)
-        if (this.slow?.match.test(address)) {
+        const wait = this.#held?.match.test(address) ? this.#held.released
+          : this.slow?.match.test(address) ? new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds)) : undefined
+        if (wait) {
           this.pending.push(address)
-          await new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds))
+          await wait
           this.pending.splice(this.pending.indexOf(address), 1)
         }
         response.writeHead(status, { ...headers }).end(text)
@@ -409,6 +412,16 @@ export class RealmServer {
 
   get address(): string {
     return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}/`
+  }
+
+  /** Requests whose address matches take effect at once, and their answers wait until the returned function runs. */
+  hold(match: RegExp): () => void {
+    const { promise, resolve } = Promise.withResolvers<undefined>()
+    this.#held = { match, released: promise }
+    return () => {
+      this.#held = undefined
+      resolve(undefined)
+    }
   }
 
   stop(): void {

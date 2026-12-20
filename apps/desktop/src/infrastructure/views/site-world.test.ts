@@ -10,9 +10,17 @@ class FakePage implements Pick<SiteConnection, "frame" | "send" | "listen" | "re
   loader = "first"
   readonly ran: string[] = []
   #failing = false
+  #trips = 0
+  #reached: { readonly trips: number, readonly resolve: () => void } | undefined
 
   failOnce(): void {
     this.#failing = true
+  }
+
+  /** Resolves as soon as this many round trips are over. */
+  after(trips: number): Promise<void> {
+    if (this.#trips >= trips) return Promise.resolve()
+    return new Promise(resolve => { this.#reached = { trips, resolve } })
   }
 
   async frame(_user: object, signal: AbortSignal): Promise<SiteFrame> {
@@ -38,6 +46,8 @@ class FakePage implements Pick<SiteConnection, "frame" | "send" | "listen" | "re
 
   async #trip(signal: AbortSignal): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, 1))
+    this.#trips += 1
+    if (this.#trips === this.#reached?.trips) this.#reached.resolve()
     signal.throwIfAborted()
   }
 }
@@ -51,7 +61,7 @@ const { signal } = new AbortController()
 test.each([0, 1, 2, 3])("two calls that overlap by %i round trips share one script, in the order they came", async trips => {
   const { page, world } = open()
   const first = world.run("count", [1], signal)
-  await new Promise(resolve => setTimeout(resolve, trips * 1.5))
+  await page.after(trips)
   await Promise.all([first, world.run("count", [2], signal)])
   expect(page.ran).toEqual(["install", "world.count(1)", "world.count(2)"])
 })

@@ -47,7 +47,7 @@ export async function connectAgent(
   }
   await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
   await window.getByRole("button", { name: "Continue" }).click()
-  await expect(screen(window, `${agent.name} terminal`)).toContainText("> ", { timeout: 30_000 })
+  await expect(screen(window, `${agent.name} terminal`)).toContainText("> ")
   return workbench
 }
 

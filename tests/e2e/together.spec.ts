@@ -1,11 +1,9 @@
 import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
 import { changes, expectLine, path } from "./line.ts"
 import { expectWholeQuestion } from "./question.ts"
-import { expect, siteOf, test } from "./workbench.ts"
+import { expect, hasKeyring, resize, siteOf, test } from "./workbench.ts"
 
-test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to change or delete with.")
-// Each size reads the pixels of the page several times.
-test.setTimeout(240_000)
+test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const [SEGMENT, OLD] = ["22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
@@ -49,8 +47,7 @@ test("#25 #31 a list of changes and a question fit together at every size, and t
       await window.getByRole("button", { name: "Larger terminal text" }).click()
     }
     for (const [width, height] of SIZES) {
-      await app.evaluate(({ BrowserWindow }, to) => BrowserWindow.getAllWindows()[0]?.setContentSize(to[0], to[1]), [width, height] as const)
-      await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+      await resize(app, window, width, height)
       await test.step(`${size} text at ${width}`, async () => {
         await window.screenshot({ path: `artifacts/screens/together-${size}-${width}.png` })
         await expect.poll(boxes).toEqual({ below: true, above: true, scrolls: false, result: true })
