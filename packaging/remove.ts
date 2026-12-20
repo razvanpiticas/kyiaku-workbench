@@ -129,7 +129,8 @@ esac
 getent passwd | while IFS=: read -r user _ _ _ _ home _; do
   entry="$home/.config/autostart/${startupEntry}.desktop"
   if [ -e "$entry" ] || [ -L "$entry" ]; then
-    runuser -u "$user" -- rm -f -- "$entry"
+    # Whatever an account put there, the others still get their removal.
+    runuser -u "$user" -- rm -f -- "$entry" || true
   fi
 done
 
