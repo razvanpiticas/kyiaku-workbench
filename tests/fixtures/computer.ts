@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { delimiter, join } from "node:path"
 
@@ -79,6 +79,9 @@ const FAKE_RUNTIME = join(import.meta.dirname, "fake-runtime.mjs")
 /** Variables a program needs to start at all, or to reach the keyring. Nothing about the real member's agents is passed on. */
 const SYSTEM = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "windir", "ProgramFiles", "ProgramData", "NUMBER_OF_PROCESSORS", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS", "LANG"]
 
+/** A test says itself whether its member has Python or Git, whatever the computer that runs it has. */
+const PROVIDED = /^(git|py|python[\d.]*)$/
+
 /** A throwaway member account: its own home, profiles, app data and PATH. */
 export class Computer {
   readonly home: string
@@ -89,6 +92,8 @@ export class Computer {
   readonly #made: string
   readonly #root: string
   readonly #bin: string
+  /** The folders of the system's own programs. */
+  readonly #system: readonly string[]
 
   private constructor(made: string, member: string) {
     this.#made = made
@@ -98,12 +103,12 @@ export class Computer {
     this.home = join(root, "home")
     this.data = join(root, "data")
     this.temp = join(root, "temp")
-    const system = windows
+    this.#system = windows
       ? [join(process.env["SystemRoot"] ?? "C:\\Windows", "System32"), join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0")]
-      : ["/usr/bin", "/bin"]
+      : [join(root, "system")]
     this.env = {
       ...Object.fromEntries(SYSTEM.flatMap(name => process.env[name] ? [[name, process.env[name]]] : [])),
-      PATH: [this.#bin, ...system].join(delimiter),
+      PATH: [this.#bin, ...this.#system].join(delimiter),
       HOME: this.home,
       USERPROFILE: this.home,
       APPDATA: join(this.home, "AppData", "Roaming"),
@@ -122,8 +127,11 @@ export class Computer {
     for (const folder of [computer.#bin, computer.data, computer.temp, computer.home, join(computer.home, ".codex"), join(computer.home, ".claude")]) {
       await mkdir(folder, { recursive: true })
     }
-    // A login shell starts from the system's PATH, so the profile adds the member's folder like a real one does.
-    if (!windows) await writeFile(join(computer.home, ".profile"), `PATH="${computer.#bin}:$PATH"\nexport PATH\n`)
+    if (!windows) {
+      for (const folder of computer.#system) await linkPrograms(folder)
+      // A login shell starts from the PATH of the real system, so the profile names the member's own.
+      await writeFile(join(computer.home, ".profile"), `PATH="${computer.env["PATH"]}"\nexport PATH\n`)
+    }
     return computer
   }
 
@@ -277,4 +285,14 @@ export class Computer {
   #state(command: Command): string {
     return join(this.#root, `${command}.json`)
   }
+}
+
+/** Links every program of the system into one folder, without those that a test provides. */
+async function linkPrograms(folder: string): Promise<void> {
+  await mkdir(folder)
+  const programs = new Map<string, string>()
+  for (const source of ["/bin", "/usr/bin"]) {
+    for (const name of await readdir(source)) if (!PROVIDED.test(name)) programs.set(name, join(source, name))
+  }
+  await Promise.all([...programs].map(([name, file]) => symlink(file, join(folder, name))))
 }

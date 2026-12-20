@@ -76,7 +76,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 
 ## Fixtures and Factories
 
-`Computer` in `tests/fixtures/computer.ts` is a throwaway member account with its own home, profiles, app data and PATH. The member's name is part of every path. The update tests use Ștefan and the Windows removal tests O'Brien, because such names broke system commands. Never run a test against the real `~/.claude` or `~/.codex`.
+`Computer` in `tests/fixtures/computer.ts` is a throwaway member account with its own home, profiles, app data and PATH. The member's name is part of every path. On Linux and macOS its PATH holds links to the system's programs without Python and Git, which only `provide` adds. The update tests use Ștefan and the Windows removal tests O'Brien, because such names broke system commands. Never run a test against the real `~/.claude` or `~/.codex`.
 
 ## Coverage
 
@@ -119,7 +119,7 @@ Windows native tests read and press real windows through `tests/native/window.ps
 - A process number counts only once the process did something that no other one can do. A helper that checks in holds the lock.
 - Find a native window by the folder of its program, as `NativeWindow` does. Other copies of Workbench have windows with the same title. Press its buttons with the command their dialog expects, because Windows drops a click while another window is active.
 - End a native test with `cleanUp`, whatever happened in it. It ends the installer, uninstaller and Workbench of that test first.
-- `host-messages.ts` in `tests/e2e/` sends the window what only a packaged app would hear, such as a waiting update. The tests with real input use it too.
+- `host-messages.ts` in `tests/e2e/` sends the window what only a packaged app would hear, such as a waiting update. The tests with real input use it too. `holdMessages` there keeps the host's messages back, for a press that comes before the window heard of something.
 - `openSession` in `tests/e2e/deletes.ts` opens a session whose agent may ask for a delete.
 - An agent gives up a tool call after a minute, which takes its question back. Ask again for a longer test.
 - Playwright keeps the programs it starts away from the Linux keyring, and only a copy run from source takes the fixture that undoes this. A packaged program that needs the keyring starts with `openProgram`. On Windows never let a packaged program open a sign-in page, unless `recordBrowser` is in place.
@@ -142,5 +142,6 @@ Windows native tests read and press real windows through `tests/native/window.ps
 - A click that stops at "performing click action" reached a page that gets no input. Start with `--enable-stats-collection-bindings` and read `statsCollectionController.getHistogram("Mojo.DirectReceiver.AdoptPipeResult")` in the page, and `MergePortalsResult` beside it. Anything but as many successes in both means that Chromium lost the way into that page. `page … of the window got no input` in the app's output means that Workbench noticed.
 - `lockSettings` of `Computer` makes every save fail until the test unlocks them.
 - A download ends a navigation with `did-stop-loading` alone.
+- A new listener on `workbench.subscribe` first gets the host's whole state, and in the container that can take longer than what the test does next. Wait for it.
 - Playwright empties `test-results/` on every run. Save screenshots in `artifacts/screens/`.
 - Electron becomes ready only after its main module finished loading, so `main.ts` must not await the start.
