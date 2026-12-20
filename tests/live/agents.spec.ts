@@ -16,7 +16,7 @@ interface Listing { readonly sources: readonly { readonly product: string, reado
 interface Compared { readonly sources: readonly { readonly product: string, readonly project?: string, readonly outcome: string, readonly reason?: string, readonly answer?: unknown }[] }
 interface Reading { readonly product: string, readonly address: string, readonly text: string, readonly scrollTop: number, readonly stopped?: string }
 
-// Codex has its own access to both products here. Claude Code has none to Fuseki, which is the denied source.
+// Codex has its own access to both products here. Claude Code was never connected to Fuseki.
 for (const agent of [...AGENTS].reverse()) {
   test(`#22 #23 ${agent.name} compares the live products and uses the live Benevox page, read only`, async ({ computer, start }) => {
     if (!MENTAT || !FUSEKI || !BENEVOX) throw new Error("A product is missing")
@@ -46,18 +46,20 @@ for (const agent of [...AGENTS].reverse()) {
     await expect(screen(window, `${agent.name} terminal`)).toContainText("> ")
 
     const { sources: found } = dataOf<Listing>(await ask("list_sources"))
-    expect(found.map(({ product, outcome }) => [product, outcome])).toEqual([["Mentat", "ready"], ["Fuseki", connected.includes(FUSEKI) ? "ready" : "denied"]])
+    expect(found.map(({ product, outcome }) => [product, outcome])).toEqual([["Mentat", "ready"], ["Fuseki", connected.includes(FUSEKI) ? "ready" : "notConnected"]])
     const [segments] = found[0]?.projects ?? []
     const [items] = found[1]?.projects ?? [{ id: "KWB", name: "Workbench" }]
     if (!segments || !items) throw new Error("The test accounts have no project to compare")
     const tools = (await computer.ask(agent.command)).tools?.map(({ name }) => name) ?? []
     // The live products have every reading tool on the list and mark it as one. Nothing else comes through, beside the
-    // ordinary changes for an account that may make them.
+    // ordinary changes for an account that may make them, and the delete that the member approves. Mentat's test login
+    // may not delete.
     const listed = PRODUCTS.filter(({ id }) => connected.some(product => product.id === id))
     const names = (of: "reads" | "changes") => listed.flatMap(({ id, agentActions }) =>
       (of === "reads" ? agentActions.reads : agentActions.changes.map(({ tool }) => tool)).map(name => `${id}_${name}`))
     const offered = tools.filter(name => /^(mentat|fuseki|benevox)_/.test(name) && !names("changes").includes(name))
-    expect(offered.sort()).toEqual(names("reads").sort())
+    const deletes = connected.includes(FUSEKI) ? ["fuseki_delete_work_item"] : []
+    expect(offered.sort()).toEqual([...names("reads"), ...deletes].sort())
     test.info().annotations.push({ type: "tools offered", description: String(tools.length) })
 
     const { sources } = dataOf<Compared>(await ask("compare", { sources: [
