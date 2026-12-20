@@ -1,14 +1,14 @@
 import type { Duplex } from "node:stream"
 
 import type { Server } from "@modelcontextprotocol/server"
-import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio"
+import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio"
 
 /** Serves one tool server of a session to every caller, until the session ends. */
 export class Desk {
   readonly #createServer: () => Server | Promise<Server>
   readonly #failed: (error: unknown) => void
-  readonly #connections = new Set<StdioServerHandle>()
-  readonly #servers = new Set<Server>()
+  /** Everyone who is connected, with the server that answers them once they said who they are. */
+  readonly #callers = new Map<Duplex, Server | undefined>()
 
   constructor(createServer: () => Server | Promise<Server>, failed: (error: unknown) => void) {
     this.#createServer = createServer
@@ -17,26 +17,38 @@ export class Desk {
 
   /** Talks to one caller that already proved to belong to this session, until either side leaves. */
   serve(caller: Duplex): void {
-    let server: Server | undefined
+    this.#callers.set(caller, undefined)
     const connection = serveStdio(async () => {
-      server = await this.#createServer()
-      if (!caller.destroyed) this.#servers.add(server)
+      const server = await this.#createServer()
+      if (this.#callers.has(caller)) this.#callers.set(caller, server)
       return server
     }, { transport: new StdioServerTransport(caller, caller), onerror: this.#failed })
-    this.#connections.add(connection)
     caller.once("close", () => {
-      this.#connections.delete(connection)
-      if (server) this.#servers.delete(server)
+      this.#leave(caller)
       void connection.close()
     })
   }
 
   /** Asks every agent to read the list of tools again. */
   toolsChanged(): void {
-    for (const server of this.#servers) server.sendToolListChanged().catch(this.#failed)
+    for (const server of this.#callers.values()) server?.sendToolListChanged().catch(this.#failed)
   }
 
-  async close(): Promise<void> {
-    await Promise.all([...this.#connections].map(connection => connection.close()))
+  /** Cuts everyone off at once, and ends what still runs for them. */
+  close(): void {
+    for (const caller of [...this.#callers.keys()]) {
+      this.#leave(caller)
+      caller.destroy()
+    }
+  }
+
+  /**
+   * Ends the server itself. The connection around it first says goodbye to a caller that listens for changes, and would
+   * wait for one that no longer reads without end.
+   */
+  #leave(caller: Duplex): void {
+    const server = this.#callers.get(caller)
+    this.#callers.delete(caller)
+    server?.close().catch(this.#failed)
   }
 }

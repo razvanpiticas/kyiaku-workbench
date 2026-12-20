@@ -49,6 +49,11 @@ class FakeRealm implements SiteRealm {
 let realm: FakeRealm
 let access: SiteAccess
 const failed = vi.fn()
+/** Lets the time pass that Workbench waits before it asks again. */
+async function later<T>(waiting: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(5000)
+  return waiting
+}
 const name = async () => (await access.pass(signal))?.account.name
 
 beforeEach(() => {
@@ -118,21 +123,33 @@ test("an answer that a switch or a sign-out overtook is never used, and changes 
     realm.meanwhile = undefined
     realm.signIn(OTHER_MEMBER)
   }
-  expect(await name()).toBe(OTHER_MEMBER.name)
+  expect(await later(name())).toBe(OTHER_MEMBER.name)
   realm.signIn(MEMBER)
   realm.meanwhile = () => {
     realm.meanwhile = undefined
     realm.signIn(undefined)
   }
-  expect(await access.pass(signal)).toBeUndefined()
+  expect(await later(access.pass(signal))).toBeUndefined()
   expect([...realm.jar.keys()]).toEqual(["site.csrf"])
+})
+
+test("a page that asks for its session many times while it loads only delays the answer", async () => {
+  realm.signIn(MEMBER)
+  let polls = 0
+  realm.meanwhile = () => {
+    polls += 1
+    if (polls <= 12) realm.signIn(MEMBER)
+  }
+  expect((await later(access.pass(signal)))?.account).toEqual(MEMBER)
+  expect(realm.asked).toBe(13)
 })
 
 test("a sign-in that never comes to rest is told instead of asked for without end", async () => {
   realm.signIn(MEMBER)
   realm.meanwhile = () => realm.signIn(MEMBER)
-  await expect(access.pass(signal)).rejects.toThrow(SignInUnread)
-  expect(realm.asked).toBe(5)
+  const told = expect(access.pass(signal)).rejects.toThrow(SignInUnread)
+  await vi.advanceTimersByTimeAsync(16_000)
+  await told
 })
 
 test("several requests at once ask the site once", async () => {

@@ -139,7 +139,7 @@ test("#13 an access that an earlier version kept for an agent is deleted", async
   await writeFile(join(access, "claude-code.default.fuseki"), "v10readable")
   const { window } = await start()
   await expect(window.getByRole("button", { name: "Set up later" })).toBeVisible()
-  expect(existsSync(access)).toBe(false)
+  await expect.poll(() => existsSync(access)).toBe(false)
 })
 
 test("#14 a restart keeps valid sign-ins, and an expired or revoked one leaves the landing page in its tab", async ({ computer, products, start }) => {

@@ -119,6 +119,26 @@ test("the next start knows the tools before the product answered or anybody sign
   expect(await names()).toContain("create_work_item")
 })
 
+test("a session ends at once, whatever its agent still waits for and even if it stopped reading", async () => {
+  const [near, far] = duplexPair()
+  const desk = new ProductDesk({ version: "1", news: new AccountNews(), failed, tools: tools() })
+  desk.serve(far)
+  const client = new Client({ name: "agent", version: "1" }, { versionNegotiation: { mode: "auto" }, listChanged: { tools: { autoRefresh: false, onChanged: () => undefined } } })
+  await client.connect(new StdioServerTransport(near, near))
+  const reached = Promise.withResolvers<undefined>()
+  site.meanwhile = () => {
+    reached.resolve(undefined)
+    return new Promise(() => undefined)
+  }
+  void client.request({ method: "tools/call", params: { name: "list_work_items", arguments: { request: { projectKey: "KWB" } } } }).catch(() => undefined)
+  await reached.promise
+  near.pause()
+  far.write("x".repeat(1_000_000))
+  await desk.close()
+  expect(far.destroyed).toBe(true)
+  near.destroy()
+})
+
 test("a list that couldn't be read is asked for again the next time", async () => {
   site.product.agent = "noOrganisation"
   expect(await site.line.catalogue(signal)).toBeUndefined()

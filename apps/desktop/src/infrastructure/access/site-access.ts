@@ -48,8 +48,8 @@ interface SiteAccessDependencies {
 const MARGIN_MS = 30_000
 /** How long an answer counts that can't be trusted for longer: nobody is signed in, or the site couldn't renew. */
 const SHORT_MS = 5000
-/** Each further try means that the account changed while the site was asked. */
-const ATTEMPTS = 5
+/** A page that loads asks for its session many times at once, and every answer sets new cookies. That takes a moment to end. */
+const PAUSE_MS = 100
 /** A site sets several cookies for one change. */
 const CALM_MS = 250
 const CHECK_TIMEOUT_MS = 15_000
@@ -69,7 +69,7 @@ export class SiteAccess {
   readonly #watchers = new Set<(account: Account | undefined) => void>()
   #isOpen = false
   #kept: Kept | undefined
-  #asking: Promise<void> | undefined
+  #asking: Promise<boolean> | undefined
   #account: Account | undefined
   #calm: NodeJS.Timeout | undefined
 
@@ -101,12 +101,14 @@ export class SiteAccess {
   /** The pass of this moment. Nothing comes back when nobody is signed in. */
   async pass(signal: AbortSignal): Promise<Pass | undefined> {
     if (!this.#isOpen) return undefined
-    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const until = Date.now() + CHECK_TIMEOUT_MS
+    for (;;) {
       const kept = this.#kept
       if (kept && Date.now() < kept.until && isSame(kept.cookies, await this.#deps.realm.cookies())) return kept.pass
-      await unlessAborted(this.#askOnce(), signal)
+      if (Date.now() >= until) throw new SignInUnread("The sign-in of the site keeps changing")
+      const isOwn = await unlessAborted(this.#askOnce(), signal)
+      if (!isOwn) await unlessAborted(new Promise(resolve => setTimeout(resolve, PAUSE_MS)), signal)
     }
-    throw new SignInUnread("The sign-in of the site keeps changing")
   }
 
   /** The product didn't accept this token. The site is asked for another one before the next request. */
@@ -124,32 +126,33 @@ export class SiteAccess {
     await this.pass(AbortSignal.timeout(CHECK_TIMEOUT_MS)).catch(this.#deps.failed)
   }
 
-  /** Whoever asks meanwhile gets the same answer. */
-  #askOnce(): Promise<void> {
+  /** Whoever asks meanwhile gets the same answer. False when the cookies changed under it, so that it counts for nothing. */
+  #askOnce(): Promise<boolean> {
     this.#asking ??= this.#ask().finally(() => { this.#asking = undefined })
     return this.#asking
   }
 
-  async #ask(): Promise<void> {
+  async #ask(): Promise<boolean> {
     await this.#deps.ready
     const before = await this.#deps.realm.cookies()
     // Without cookies nobody ever signed in there, so a site that the member doesn't use hears nothing.
     if (before.size === 0) {
       this.#keep({ cookies: before, until: Infinity, pass: undefined })
-      return
+      return true
     }
     const { cookies, accessToken, at } = await this.#deps.realm.ask(AbortSignal.timeout(CHECK_TIMEOUT_MS)).catch((error: unknown) => {
       throw new SignInUnread("The site gave no answer", { cause: error })
     })
-    if (!cookies) return
+    if (!cookies) return false
     if (accessToken === undefined) {
       this.#keep({ cookies, until: Date.now() + SHORT_MS, pass: undefined })
-      return
+      return true
     }
     const { account, endsAt } = readToken(accessToken)
     const left = endsAt - at
     if (left <= 0) throw new SignInUnread("The site couldn't renew the sign-in")
     this.#keep({ cookies, until: Date.now() + Math.max(left - MARGIN_MS, Math.min(left, SHORT_MS)), pass: { account, accessToken } })
+    return true
   }
 
   #keep(kept: Kept): void {

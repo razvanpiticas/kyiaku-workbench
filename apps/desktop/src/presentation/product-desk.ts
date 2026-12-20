@@ -42,7 +42,8 @@ export class ProductDesk {
 
   close(): Promise<void> {
     this.#unwatch()
-    return this.#desk.close()
+    this.#desk.close()
+    return Promise.resolve()
   }
 
   async #createServer(): Promise<Server> {

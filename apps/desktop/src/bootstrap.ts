@@ -127,8 +127,8 @@ async function compose(): Promise<void> {
     now: () => new Date(),
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
-  // An earlier version kept an access of its own for each agent here. Nothing reads it any more.
-  await rm(join(data, "access"), { recursive: true, force: true }).catch((error: unknown) => {
+  // An earlier version kept an access of its own for each agent here, and needs it if this one doesn't prove itself.
+  void proven.promise.then(() => rm(join(data, "access"), { recursive: true, force: true })).catch((error: unknown) => {
     console.error(`removing an earlier access failed: ${safeCause(error)}`)
   })
   const sites = createProductSites(join(data, "tools"), proven.promise)

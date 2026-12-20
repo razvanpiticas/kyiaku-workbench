@@ -57,8 +57,9 @@ export class Bridge {
     this.#desk.serve(caller)
   }
 
-  async close(): Promise<void> {
-    await Promise.all([this.#deps.pages.close(), this.#desk.close()])
+  close(): Promise<void> {
+    this.#desk.close()
+    return this.#deps.pages.close()
   }
 
   #createServer(): Server {
