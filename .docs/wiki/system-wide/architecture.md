@@ -125,6 +125,7 @@ flowchart LR
 - `start` in `packages/agents/src/process.ts` starts every outside program. It stops waiting for output one second after the program ended, because a background program can hold it open. Every request to `codex app-server` ends when the step is cancelled or its time is up.
 - Every row names what its tool needs. A signed-in Codex without a working `app-server` is ready without an account name.
 - While a step runs, its button stays in place without effect and Cancel stands beside it. A double click therefore can't start and cancel the same step.
+- Cancel means no, also when the step ends at that moment. The helper is then taken back with `takeBack` and its row says "Cancelled". An installation or sign-in that was already finished stays, and the row shows it.
 - Every adapter lists the actions it supports. The window names a row's next step, and offers a button only when the adapter supports it. An unsupported request fails explicitly.
 - An installation needs a reviewed plan. The adapter reads the publisher's metadata again before it runs and stops when a checksum changed. It writes and removes a trial file in the install folder before any download. A start removes downloads that a crash left.
 - Claude Code: the release list must carry Anthropic's signature, checked against a key kept in the source, and the program must match its checksum before it runs and after it is installed. Windows and macOS also check the platform signature.
@@ -166,7 +167,7 @@ The installed program is never changed. Each newer version is a whole app with i
 
 The helper only waits and checks in. `apps/helper` has no code that starts an agent, a schedule or a job.
 
-- **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back. Why it failed stays on the page until the member asks again, also when Settings checks the helper in the meantime.
+- **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back, even when Cancel arrives just after the start ended. A helper that was on before stays on. Why it failed stays on the page until the member asks again, also when Settings checks the helper in the meantime.
 - **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
 - **Startup entry** — `apps/desktop/src/infrastructure/login-registration.ts` uses a Task Scheduler logon task on Windows, at normal priority and started even while the last helper is still ending, a LaunchAgent on macOS and XDG autostart on Linux. A new autostart entry replaces the old one whole, so a full disk can't empty it. A copy run from source gets its own entry name.
 - **Launch** — Windows and macOS start the helper themselves. On Linux a plain child would keep the desktop's open files, so the program starts itself again through Electron's `app.relaunch`, which closes them.

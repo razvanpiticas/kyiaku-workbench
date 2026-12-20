@@ -21,7 +21,7 @@ function manual() {
   return { run, finish: (result: Result<Row>) => finish(result), report: (row: Row) => report(row) }
 }
 
-function setupWith(handlers: Partial<Record<SetupAction, Run>>, tool: Tool = "codex") {
+function setupWith(handlers: Partial<Record<SetupAction, Run>>, tool: Tool = "codex", takeBack?: SetupTool["takeBack"]) {
   const events: RowEvent[] = []
   const failures: unknown[] = []
   const run: Run = (request, signal, report) => {
@@ -31,7 +31,7 @@ function setupWith(handlers: Partial<Record<SetupAction, Run>>, tool: Tool = "co
   }
   const setup = new Setup({
     device: "pc",
-    tools: [{ tool, supported: [...Object.keys(handlers) as SetupAction[], "cancel"], run }],
+    tools: [{ tool, supported: [...Object.keys(handlers) as SetupAction[], "cancel"], run, ...(takeBack && { takeBack }) }],
     publish: event => events.push(event),
     log: { failure: entry => failures.push(entry) },
   })
@@ -111,6 +111,22 @@ test("cancelling reads the computer again and keeps what was finished", async ()
   expect(cancelled).toMatchObject({ ok: false, error: { code: "cancelled" } })
   expect(await running).toEqual(cancelled)
   expect(last()).toMatchObject({ operationId: "1", row: { status: "cancelled", version: "1.0.0" }, failure: { reason: "Cancelled" } })
+})
+
+test("a Cancel that arrives as the step ends takes back what the tool can take back", async () => {
+  const takeBack = vi.fn<NonNullable<SetupTool["takeBack"]>>().mockResolvedValue({ ok: false, error: { code: "cancelled", reason: "Cancelled", recovery: "retry" } })
+  const { setup, last } = setupWith({
+    enable: () => Promise.resolve({ ok: true, value: { ...installed, status: "ready" } }),
+    probe: () => Promise.resolve({ ok: true, value: installed }),
+  }, "codex", takeBack)
+  await setup.run(request("enable", "1"))
+  // Somebody else's step, or a check, is never taken back.
+  await setup.run(request("cancel", "2"))
+  expect(takeBack).not.toHaveBeenCalled()
+  const cancelled = await Promise.all([setup.run(request("cancel", "1")), setup.run(request("cancel", "1"))])
+  for (const result of cancelled) expect(result).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(takeBack).toHaveBeenCalledOnce()
+  expect(last()).toMatchObject({ operationId: "1", action: "enable", row: { status: "cancelled", version: "1.0.0" }, failure: { reason: "Cancelled" } })
 })
 
 test("cancelling a step that already ended returns the current row", async () => {

@@ -9,8 +9,12 @@ import { SetupOperations, type Admission } from "../domain/setup.ts"
 export interface SetupTool {
   readonly tool: Tool
   readonly supported: readonly SetupAction[]
-  run(request: SetupRequest, signal: AbortSignal, report: (row: Row) => void): Promise<Result<Row>>
+  run: Step
+  /** Undoes an Enable that ended just before its Cancel arrived. Without it, what is done stays. */
+  takeBack?(): Promise<Result<Row>>
 }
+
+type Step = (request: SetupRequest, signal: AbortSignal, report: (row: Row) => void) => Promise<Result<Row>>
 
 export interface SetupLog {
   failure(entry: { operationId: string, tool: Tool, action: SetupAction, error: unknown }): void
@@ -60,7 +64,7 @@ export class Setup {
     const request = { ...input, profile: ownerOf(input) }
     const tool = this.#tools.get(request.tool)
     if (!tool) return refusal("unsupported", `${TOOL_LABEL[request.tool]} isn't available in this version.`, "instructions")
-    if (request.action === SETUP_ACTION.cancel) return this.#cancel(request)
+    if (request.action === SETUP_ACTION.cancel) return this.#cancel(tool, request)
     if (!tool.supported.includes(request.action)) {
       return refusal("unsupported", `${TOOL_LABEL[request.tool]} doesn't support this step here.`, "instructions")
     }
@@ -74,12 +78,7 @@ export class Setup {
         if (request.action === SETUP_ACTION.probe && current) return { ok: true, value: current.row }
         return refusal("invalid", `Another ${TOOL_LABEL[request.tool]} step is still running.`, "retry")
       }
-      case "started": {
-        const controller = new AbortController()
-        const outcome = this.#execute(tool, request, controller)
-        this.#running.set(request.operationId, { request, controller, outcome })
-        return outcome
-      }
+      case "started": return this.#begin(tool, request, (...step) => tool.run(...step))
     }
   }
 
@@ -112,13 +111,25 @@ export class Setup {
     await Promise.allSettled(running.map(({ outcome }) => outcome))
   }
 
-  async #cancel(request: SetupRequest): Promise<Result<Row>> {
+  #begin(tool: SetupTool, request: SetupRequest, step: Step): Promise<Result<Row>> {
+    const controller = new AbortController()
+    const outcome = this.#execute(tool, request, step, controller)
+    this.#running.set(request.operationId, { request, controller, outcome })
+    return outcome
+  }
+
+  async #cancel(tool: SetupTool, request: SetupRequest): Promise<Result<Row>> {
     const running = this.#running.get(request.operationId)
     if (running) {
       running.controller.abort()
       return running.outcome
     }
     const latest = this.#latest.get(rowKey(request.profile, request.tool))
+    const takeBack = tool.takeBack?.bind(tool)
+    if (takeBack && latest?.operationId === request.operationId && latest.action === SETUP_ACTION.enable && !latest.failure) {
+      const late = { ...request, action: latest.action }
+      if (this.#admit(late).kind === "started") return this.#begin(tool, late, takeBack)
+    }
     return latest ? { ok: true, value: latest.row } : refusal("stale", "That step already ended.", "retry")
   }
 
@@ -136,14 +147,14 @@ export class Setup {
     return running.outcome
   }
 
-  async #execute(tool: SetupTool, request: SetupRequest, controller: AbortController): Promise<Result<Row>> {
+  async #execute(tool: SetupTool, request: SetupRequest, step: Step, controller: AbortController): Promise<Result<Row>> {
     const previous = this.#latest.get(rowKey(request.profile, request.tool))?.row
     this.#publish(tool, request, {
       ...idle(previous, request.tool),
       status: request.action === SETUP_ACTION.probe ? ROW_STATUS.checking : ROW_STATUS.working,
     })
     try {
-      const result = await this.#attempt(tool, request, controller.signal)
+      const result = await this.#attempt(tool, request, step, controller.signal)
       if (result.ok) {
         this.#publish(tool, request, result.value)
         return result
@@ -162,12 +173,12 @@ export class Setup {
     }
   }
 
-  async #attempt(tool: SetupTool, request: SetupRequest, cancelled: AbortSignal): Promise<Result<Row>> {
+  async #attempt(tool: SetupTool, request: SetupRequest, step: Step, cancelled: AbortSignal): Promise<Result<Row>> {
     const deadline = new AbortController()
     const limit = DEADLINE_MS[request.action]
     const timer = limit === undefined ? undefined : setTimeout(() => deadline.abort(), limit)
     try {
-      const result = await tool.run(request, AbortSignal.any([cancelled, deadline.signal]), row => {
+      const result = await step(request, AbortSignal.any([cancelled, deadline.signal]), row => {
         if (this.#operations.accepts(request.operationId) && !cancelled.aborted) this.#publish(tool, request, row)
       })
       if (result.ok) return result
@@ -191,7 +202,7 @@ export class Setup {
   /** An interrupted step may have changed the computer, so the row shows what is there now. Leaving doesn't wait for that. */
   async #reconcile(tool: SetupTool, request: SetupRequest, previous: Row | undefined): Promise<Row> {
     const probe = { ...request, action: SETUP_ACTION.probe }
-    const result = await this.#attempt(tool, probe, this.#leaving.signal)
+    const result = await this.#attempt(tool, probe, (...step) => tool.run(...step), this.#leaving.signal)
     return result.ok ? result.value : idle(previous, request.tool)
   }
 

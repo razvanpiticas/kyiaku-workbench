@@ -21,6 +21,8 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
     breaks: new Set<"register" | "start" | "remove" | "close" | "save" | "answer">(),
     events: [] as DeviceEvent[],
     failures: [] as unknown[],
+    /** Runs while the consent is saved, and while the entry is looked up. */
+    during: (_step: "allow" | "read"): void => undefined,
   }
   const step = (name: "register" | "start" | "remove" | "close", effect: () => void) => async () => {
     pc.done.push(name)
@@ -40,12 +42,16 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
       allowBackground: (enabled, lastSeenUtc): Promise<Result<Settings>> => {
         if (pc.breaks.has("save")) return Promise.resolve({ ok: false, error: { code: "denied", reason: "not saved", recovery: "retry" } })
         pc.done.push(enabled ? "allow" : "withdraw")
+        if (enabled) pc.during("allow")
         pc.settings = { ...pc.settings, enabled, ...(lastSeenUtc !== undefined && { lastSeenUtc }) }
         return Promise.resolve({ ok: true, value: pc.settings })
       },
     },
     registration: {
-      isRegistered: () => Promise.resolve(pc.entry),
+      isRegistered: () => {
+        pc.during("read")
+        return Promise.resolve(pc.entry)
+      },
       register: step("register", () => { pc.entry = true }),
       start: step("start", () => {
         pc.running = !pc.breaks.has("answer")
@@ -143,6 +149,31 @@ test("leaving during a start takes it back first", async () => {
   await left
   expect(await result).toMatchObject({ ok: false, error: { code: "cancelled" } })
   expect(pc).toMatchObject({ entry: false, settings: { enabled: false } })
+})
+
+test.each(["allow", "read"] as const)("a Cancel while the last step of a start runs (%s) takes it back", async last => {
+  const { pc, presence } = computer()
+  const cancelled = new AbortController()
+  pc.during = step => { if (step === last && pc.entry) cancelled.abort() }
+  expect(await presence.enable(cancelled.signal)).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(pc).toMatchObject({ entry: false, running: false, settings: { enabled: false } })
+})
+
+test("a start that just finished can still be taken back, and shows as cancelled", async () => {
+  const { pc, presence, last } = computer()
+  await presence.enable()
+  expect(await presence.takeBack()).toMatchObject({ ok: false, error: { code: "cancelled" } })
+  expect(pc).toMatchObject({ entry: false, running: false, settings: { enabled: false } })
+  expect(last()).toMatchObject({ action: "enable", working: false, device: { enabled: false }, failure: { code: "cancelled" } })
+})
+
+test("taking back a start leaves a helper that was on before it", async () => {
+  const { pc, presence } = computer()
+  await presence.enable()
+  pc.running = false
+  await presence.enable()
+  expect(await presence.takeBack()).toMatchObject({ ok: true, value: { enabled: true, available: true } })
+  expect(pc).toMatchObject({ entry: true, running: true, settings: { enabled: true } })
 })
 
 test("turning on what is already on starts nothing again", async () => {

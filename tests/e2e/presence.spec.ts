@@ -108,15 +108,42 @@ test("#34 a start the system refuses changes nothing, and Retry works once it is
 test("#34 cancelling the start in Settings takes it back", async ({ computer, start, startup }) => {
   const { window } = await start()
   const routines = row(window, "background-routines")
+  const expectTakenBack = async () => {
+    await expect(routines).toContainText(/Cancelled.*Enable/, { timeout: 30_000 })
+    expect(await startup.entries()).toEqual([])
+    expect(await startup.helpers()).toEqual([])
+    expect(await computer.settings()).toMatchObject({ enabled: false })
+  }
+  await routines.getByRole("button", { name: "Enable" }).click()
+  // Pressed in the page as soon as it is there, because a start can be over before a test looks again.
+  const pressed = routines.evaluate(element => new Promise<string | null>(resolve => {
+    const observer = new MutationObserver(() => {
+      const [cancel, enable] = element.querySelectorAll<HTMLButtonElement>(":scope button")
+      if (!element.textContent.includes("Starting…") || cancel?.textContent !== "Cancel") return
+      observer.disconnect()
+      cancel.click()
+      // The pressed button keeps its place while Cancel stands beside it.
+      resolve(enable?.getAttribute("aria-disabled") ?? null)
+    })
+    observer.observe(element, { childList: true, subtree: true, characterData: true })
+  }))
+  await consent(window)
+  expect(await pressed).toBe("true")
+  await expectTakenBack()
+
+  // Cancel can also reach Workbench just after the start ended. The member said no all the same.
+  const operation = window.evaluate(() => new Promise<string>(resolve => {
+    const stop = self.workbench.subscribe(event => {
+      if (event.type !== "row" || event.action !== "enable" || event.row.status !== "ready") return
+      stop()
+      void self.workbench.setup({ profile: event.profile, tool: event.row.tool, action: "cancel", operationId: event.operationId })
+      resolve(event.operationId)
+    })
+  }))
   await routines.getByRole("button", { name: "Enable" }).click()
   await consent(window)
-  // The pressed button keeps its place while Cancel stands beside it.
-  await expect(routines.getByRole("button", { name: "Enable" })).toHaveAttribute("aria-disabled", "true")
-  await routines.getByRole("button", { name: "Cancel" }).click()
-  await expect(routines).toContainText(/Cancelled.*Enable/, { timeout: 30_000 })
-  expect(await startup.entries()).toEqual([])
-  expect(await startup.helpers()).toEqual([])
-  expect(await computer.settings()).toMatchObject({ enabled: false })
+  await operation
+  await expectTakenBack()
 })
 
 test("#35 one helper stays after the window closes, and the startup command brings it back", async ({ computer, start, startup }) => {

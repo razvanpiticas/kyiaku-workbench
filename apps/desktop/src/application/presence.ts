@@ -63,6 +63,8 @@ export const CONTACT_INTERVAL_MS = 30_000
 export const START_TIMEOUT_MS = 20_000
 const START_POLL_MS = 200
 
+const CANCELLED: Failure = { code: "cancelled", reason: "Cancelled", recovery: "retry" }
+
 /** What the member reads when a step failed for a reason that isn't theirs to know in detail. */
 const FAILED: Readonly<Record<DeviceAction, string>> = {
   [DEVICE_ACTION.status]: "Workbench couldn’t check this computer.",
@@ -81,6 +83,8 @@ export class Presence {
   #reading: Promise<void> = Promise.resolve()
   #queue: Promise<unknown> = Promise.resolve()
   #enabling: Enabling | undefined
+  /** Whether the last start turned on a helper that was off. */
+  #turnedOn = false
 
   constructor(deps: PresenceDependencies) {
     this.#deps = deps
@@ -124,6 +128,15 @@ export class Presence {
     } finally {
       cancelled?.removeEventListener("abort", cancel)
     }
+  }
+
+  /** For a Cancel that arrives when the start is already over. It ends like one that came in time. */
+  takeBack(): Promise<Result<Device>> {
+    return this.#next(DEVICE_ACTION.enable, new AbortController().signal, async signal => {
+      if (!this.#turnedOn) return this.#read(signal)
+      await this.#turnOff(signal)
+      throw new PresenceFailure(CANCELLED)
+    })
   }
 
   /** Leaving waits for a stop instead of cutting it short. */
@@ -182,13 +195,13 @@ export class Presence {
   }
 
   #explain(action: DeviceAction, signal: AbortSignal, error: unknown): Failure {
-    if (signal.aborted) return { code: "cancelled", reason: "Cancelled", recovery: "retry" }
+    if (signal.aborted) return CANCELLED
     if (error instanceof PresenceFailure) return error.failure
     this.#deps.failed(action, error)
     return { code: "uncertain", reason: FAILED[action], recovery: "retry" }
   }
 
-  /** Consent is saved last, once the entry exists and the helper it started has answered. */
+  /** Consent is saved last, once the entry exists and the helper it started has answered. A Cancel counts until the very end. */
   async #turnOn(signal: AbortSignal): Promise<Device> {
     const { consent, registration, link } = this.#deps
     const before = consent.current.enabled && await registration.isRegistered()
@@ -202,17 +215,21 @@ export class Presence {
       if (other || running.contact !== "answered") await registration.start()
       await this.#untilAnswered(signal)
       save(await consent.allowBackground(true))
+      const device = await this.#read(signal)
+      signal.throwIfAborted()
+      this.#turnedOn = !before
+      return device
     } catch (error) {
       // A helper that was on before keeps its entry: the member never turned it off.
       if (!before) await this.#turnOff(AbortSignal.timeout(START_TIMEOUT_MS))
       throw error
     }
-    return this.#read(signal)
   }
 
   /** The startup entry goes first, so nothing brings the helper back while it ends. */
   async #turnOff(signal: AbortSignal): Promise<void> {
     const { consent, registration, link } = this.#deps
+    this.#turnedOn = false
     await registration.remove()
     const answer = await link.ask(HELPER_REQUEST.stop, signal)
     const lastSeen = await this.#lastSeen(answer)

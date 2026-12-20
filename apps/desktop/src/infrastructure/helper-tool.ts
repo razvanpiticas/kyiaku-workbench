@@ -39,6 +39,11 @@ export class HelperTool implements SetupTool {
     }
   }
 
+  /** For a Cancel that arrives when the start is already over. */
+  async takeBack(): Promise<Result<Row>> {
+    return this.#row(await this.#presence.takeBack())
+  }
+
   #row(device: Result<Device>): Result<Row> {
     if (!device.ok) return device
     const { enabled, available } = device.value
