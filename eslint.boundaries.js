@@ -22,6 +22,10 @@ const LAYERS = {
     layers: ["application", "presentation"], packages: ["@workbench/contracts"], node: true, electron: true, npm: true,
     message: "Presentation calls application entry points with wire contracts.",
   },
+  composition: {
+    layers: ["application", "infrastructure", "presentation", "composition"], node: true, electron: true, npm: true,
+    message: "The parts of the composition root put the layers together and hold no rules.",
+  },
   preload: {
     layers: ["preload"], packages: ["@workbench/contracts"], node: false, electron: true, npm: true,
     message: "The bridge knows only safe contracts.",

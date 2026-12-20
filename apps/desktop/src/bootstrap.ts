@@ -2,60 +2,51 @@ import { createHash } from "node:crypto"
 import { mkdir, readFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
-import { setTimeout as delay } from "node:timers/promises"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
-import { agentPage, deletionIn, PRODUCTS, type AgentProduct, type Fetch, type ProductDescriptor, type SiteRequest } from "@workbench/products"
-import { app, dialog, session as electronSession, shell, type BrowserWindow, type Session as ElectronSession } from "electron"
+import { PRODUCTS } from "@workbench/products"
+import { app, dialog, session as electronSession, shell } from "electron"
 
-import { AgentDeletes } from "./application/agent-deletes.ts"
-import { Approval, type Unanswered } from "./application/approval.ts"
-import { Compare } from "./application/compare.ts"
+import { Approval } from "./application/approval.ts"
 import { Metrics } from "./application/metrics.ts"
-import { PageTools } from "./application/page-tools.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
 import { RealmAccess } from "./application/realm-access.ts"
-import { RevealChange } from "./application/reveal-change.ts"
 import { Restart } from "./application/restart.ts"
+import { RevealChange } from "./application/reveal-change.ts"
 import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { Updates } from "./application/updates.ts"
-import { AccessTool } from "./infrastructure/access/access-tool.ts"
-import { BrowserSignIn } from "./infrastructure/access/browser-answer.ts"
-import { GrantedDeletions } from "./infrastructure/access/granted-deletions.ts"
-import { GrantedSource } from "./infrastructure/access/granted-source.ts"
-import { GrantStore } from "./infrastructure/access/grant-store.ts"
-import { LiveGrants } from "./infrastructure/access/live-grants.ts"
+import { createAccessTools, createAgentAccess, unansweredDeletes } from "./composition/agent-access.ts"
+import { serveSession } from "./composition/session-server.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
 import { SentDeletes } from "./infrastructure/access/sent-deletes.ts"
-import { systemVault } from "./infrastructure/access/system-vault.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
 import { followFullscreen } from "./infrastructure/fullscreen.ts"
 import { LocalHelperLink } from "./infrastructure/helper-link.ts"
 import { HelperTool } from "./infrastructure/helper-tool.ts"
 import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
+import { manageLifetime } from "./infrastructure/lifetime.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
 import { startProgram } from "./infrastructure/pty.ts"
 import { PlainError, safeCause } from "./infrastructure/safe-cause.ts"
-import { SessionLinks, type SessionServer } from "./infrastructure/session/session-links.ts"
+import { SessionLinks } from "./infrastructure/session/session-links.ts"
 import { FileSettingsStore, SETTINGS_FILE } from "./infrastructure/settings-store.ts"
 import { shellEnvironment } from "./infrastructure/shell-environment.ts"
 import { SignedReleases } from "./infrastructure/signed-releases.ts"
 import { HttpTracking, pseudonym, trackingAddress, TRACKING_VARIABLE } from "./infrastructure/tracking.ts"
-import { comeBack, createBundleStore, installedProgram, restartWorkbench } from "./infrastructure/updater.ts"
-import { SiteDebuggers } from "./infrastructure/views/debugger.ts"
+import { isOnTrial, passTrial } from "./infrastructure/trial.ts"
+import { createBundleStore, installedProgram, restartWorkbench } from "./infrastructure/updater.ts"
 import { RecordOverlay } from "./infrastructure/views/overlay.ts"
 import { ProductRecords } from "./infrastructure/views/product-records.ts"
 import { RealmMemberships } from "./infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "./infrastructure/views/realm-view.ts"
-import { Bridge } from "./presentation/bridge.ts"
 import { registerIpc, sendEvent } from "./presentation/ipc.ts"
 
 /** Publisher metadata and downloads stay apart from every product's browser storage. */
@@ -64,9 +55,6 @@ const PUBLISHER_PARTITION = "publishers"
 const ACCESS_PARTITION = "agent-access"
 /** Usage events carry nothing of any sign-in. */
 const TRACKING_PARTITION = "tracking"
-
-/** Counts from the end of the page's load, so only a broken page needs longer. */
-const DRAW_TIMEOUT_MS = 15_000
 
 export async function startDesktop(): Promise<void> {
   app.setName(currentChannel.productName)
@@ -85,11 +73,6 @@ export async function startDesktop(): Promise<void> {
     dialog.showErrorBox(`${currentChannel.productName} couldn't start`, error instanceof Error ? error.message : String(error))
     app.exit(1)
   }
-}
-
-/** A version that was never used before has to show that it works. */
-async function isOnTrial(): Promise<boolean> {
-  return installedProgram !== process.execPath && !await createBundleStore().isProven(app.getVersion())
 }
 
 function leaveTrial(error: unknown): void {
@@ -280,13 +263,10 @@ async function compose(): Promise<void> {
   const helper = presence.restore()
   const onTrial = await isOnTrial()
   if (onTrial) {
-    await openLocalPage(window)
-    await inTime(drawn.promise)
-    const started = await helper
-    if (preferences.current.enabled && !started.ok) throw new PlainError(`The helper of this version didn't start (${started.error.code})`)
-    await createBundleStore().prove(app.getVersion())
-    // Only now, so nobody starts working in a window that may have to give way.
-    if (!window.isDestroyed()) window.show()
+    await passTrial({ window, drawn: drawn.promise, helperWorks: async () => {
+      const started = await helper
+      if (preferences.current.enabled && !started.ok) throw new PlainError(`The helper of this version didn't start (${started.error.code})`)
+    } })
   } else {
     window.once("ready-to-show", () => window.show())
   }
@@ -297,13 +277,6 @@ async function compose(): Promise<void> {
   if (!onTrial) await openLocalPage(window)
   updates?.watch()
   await restored
-}
-
-/** A page can load and still show nothing. */
-async function inTime(drawn: Promise<unknown>): Promise<void> {
-  await Promise.race([drawn, delay(DRAW_TIMEOUT_MS, undefined, { ref: false }).then(() => {
-    throw new PlainError("The page of this version showed nothing")
-  })])
 }
 
 async function createUpdates(host: AgentHost, publish: (event: HostEvent) => void): Promise<Updates> {
@@ -332,161 +305,8 @@ function createTracking(): HttpTracking | undefined {
   }
 }
 
-interface AgentAccessLine {
-  readonly grants: LiveGrants
-  readonly fetch: Fetch
-  readonly version: string
-}
-
-/** What every use of an agent's access shares: its grants, and requests that carry nothing of the member's sign-ins. */
-async function createAgentAccess(folder: string, network: ElectronSession): Promise<AgentAccessLine> {
-  const store = new GrantStore(folder, systemVault, error => console.error(`reading an agent's access failed: ${safeCause(error)}`))
-  await store.removeUnprotected()
-  return {
-    grants: new LiveGrants(store),
-    fetch: (url, init) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),
-    version: app.getVersion(),
-  }
-}
-
-interface SessionParts {
-  readonly access: AgentAccessLine
-  readonly realms: RealmAccess
-  readonly reveals: RevealChange
-  readonly views: RealmViews
-  readonly memberships: RealmMemberships
-  readonly approval: Approval
-  readonly sent: SentDeletes
-  readonly metrics: Metrics
-}
-
-interface AgentDeletionsRequest {
-  readonly product: AgentProduct & { readonly id: string, readonly label: string }
-  readonly profile: Profile
-  readonly source: GrantedSource
-  readonly sent: SentDeletes
-}
-
-function createDeletions({ product, profile, source, sent }: AgentDeletionsRequest): GrantedDeletions {
-  return new GrantedDeletions({
-    product, profile, source, sent, now: () => new Date(),
-    unclosed: error => console.error(`closing an approved delete of ${product.id} failed: ${safeCause(error)}`),
-  })
-}
-
-/** Deletes that the member approved before Workbench closed, and whose outcome nobody read. No session is needed to look them up. */
-function unansweredDeletes(sent: SentDeletes, access: AgentAccessLine): Unanswered[] {
-  return sent.all.flatMap(({ product: id, profile, account, project, record, code, key, sentAtUtc }) => {
-    const found = PRODUCTS.find(product => product.id === id)
-    if (!found?.agentAccess || !found.agentActions.deletion) return []
-    const product = { ...found, agentAccess: found.agentAccess }
-    const source = new GrantedSource({
-      ...access, product, profile,
-      used: () => undefined,
-      failed: (name, error) => console.error(`looking up an approved delete of ${name} failed: ${safeCause(error)}`),
-      remove: () => Promise.reject(new Error("Nothing is deleted outside a session")),
-    })
-    return [{
-      key,
-      source: createDeletions({ product, profile, source, sent }),
-      review: {
-        target: { project, record }, project, account: { id: account, name: account },
-        // The title was never kept, so the record goes by its short name.
-        record: { title: code, code, revision: "", changedAtUtc: sentAtUtc },
-      },
-    }]
-  })
-}
-
-/** The tools of one session: the page the member sees, and the products its own agent has access to. */
-function serveSession(profile: Profile, { access, realms, reveals, views, memberships, approval, sent, metrics }: SessionParts): SessionServer {
-  const deletes = new AgentDeletes(approval)
-  const deletions = new Map<string, GrantedDeletions>()
-  const sources = PRODUCTS.flatMap(({ agentAccess, ...found }) => {
-    if (!agentAccess) return []
-    const product = { ...found, agentAccess }
-    const source: GrantedSource = new GrantedSource({
-      ...access,
-      product,
-      profile,
-      used: account => metrics.used(product.id, account),
-      failed: (name, error) => console.error(`using ${name} for an agent failed: ${safeCause(error)}`),
-      remove: (target, signal) => deletes.fromTool(deletion, target, signal),
-    })
-    const deletion = createDeletions({ product, profile, source, sent })
-    deletions.set(product.id, deletion)
-    return [source]
-  })
-  const askMember = (product: ProductDescriptor, request: SiteRequest) => {
-    const target = deletionIn(product, request)
-    const deletion = deletions.get(product.id)
-    return target && deletion && deletes.fromSite(deletion, target, {
-      isSignedIn: async account => await memberships.account(product.id) === account,
-      refresh: () => views.refresh(product.id),
-    })
-  }
-  const pages = new PageTools({
-    realms,
-    drivers: new SiteDebuggers(views, askMember),
-    reveals,
-    findPage: webUrl => agentPage(PRODUCTS, webUrl),
-    log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
-  })
-  const bridge = new Bridge({
-    version: access.version,
-    pages,
-    compare: new Compare(sources, change => pages.saved(change)),
-    failed: error => console.error(`a session's tools failed: ${safeCause(error)}`),
-  })
-  const unwatch = access.grants.watch(({ profile: { agent }, product }) => {
-    if (agent !== profile.agent) return
-    sources.find(source => source.product === product)?.forget()
-    bridge.toolsChanged()
-  })
-  return {
-    serve: caller => bridge.serve(caller),
-    close: () => {
-      unwatch()
-      deletes.close()
-      return bridge.close()
-    },
-  }
-}
-
-/** The products an agent can get its own access to. Their sign-ins share one browser, so only one waits at a time. */
-function createAccessTools(access: AgentAccessLine): AccessTool[] {
-  const deps = { ...access, browser: new BrowserSignIn(), openExternal: (url: string) => shell.openExternal(url) }
-  return PRODUCTS.flatMap(({ id, agentAccess }) => agentAccess ? [new AccessTool(toolSchema.parse(id), agentAccess, deps)] : [])
-}
-
 /** A copy run from its source keeps its own entry, apart from an installed Workbench and from other copies. */
 function startupEntry(data: string): string {
   if (app.isPackaged) return currentChannel.startupEntry
   return `${currentChannel.startupEntry}.source-${createHash("sha256").update(data).digest("hex").slice(0, 12)}`
-}
-
-/** Keeps one copy open, and ends running installers, sign-ins, agents and helper starts before the program leaves. */
-function manageLifetime(window: BrowserWindow, dispose: () => Promise<unknown>): void {
-  let leaving = false
-  let stopped = false
-  app.on("window-all-closed", () => app.quit())
-  app.on("before-quit", event => {
-    if (stopped) return
-    event.preventDefault()
-    if (leaving) return
-    leaving = true
-    void dispose().finally(() => {
-      stopped = true
-      app.quit()
-    })
-  })
-  app.on("second-instance", () => {
-    if (leaving) {
-      // This copy has no window to show any more, so a new one starts as soon as it is gone.
-      comeBack()
-      return
-    }
-    if (window.isMinimized()) window.restore()
-    window.focus()
-  })
 }
