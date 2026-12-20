@@ -189,6 +189,11 @@ nav [aria-current] svg{color:var(--accent)}
 .session span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .sessions .session .close{position:absolute;right:4px;top:calc(50% - 12px);width:24px;height:24px;min-height:0;padding:0;border-radius:5px;color:var(--quiet)}
 .session .close svg{width:14px;height:14px}
+/* Without a scroll bar these say that tabs are cut off on their side. */
+.left button.more{flex:none;align-self:stretch;width:24px;min-height:0;padding:0;border-radius:0;color:var(--dim)}
+.left button.more.after{border-left:1px solid var(--rule)}
+.left button.more.before{border-right:1px solid var(--rule)}
+.more svg{width:15px;height:15px}
 .claude{color:var(--claude)}
 .codex{color:var(--codex)}
 .session i{flex:none;width:8px;height:8px;border-radius:50%;border:1px solid var(--strong)}
@@ -228,6 +233,11 @@ nav [aria-current] svg{color:var(--accent)}
 }
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}
+  /* The tab on screen keeps its mark and its close button whole, and the buttons beside it say where the others are. */
+  .session{min-width:54px}
+  .sessions .session>button:first-child{padding:0 26px 0 9px}
+  .sessions .session .close{right:2px}
+  .left button.more{width:20px}
   .left .dropdown>button{padding:0 5px}
   nav::before{display:none}
   nav{margin-left:0;gap:0}

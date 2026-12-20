@@ -8,7 +8,7 @@ import type { Computer } from "../fixtures/computer.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { openSite, textOf } from "./agent-session.ts"
-import { expect, leave, openSettings, openTab, pressTabKey, screen, siteOf, tabs, terminalText, test, views } from "./workbench.ts"
+import { expect, leave, openSettings, openTab, pressTabKey, resize, screen, siteOf, tabs, terminalText, test, views } from "./workbench.ts"
 
 const PROJECT = { id: "11111111-1111-4111-8111-111111111111", name: "Workbench" }
 const ENTRY = "22222222-2222-4222-8222-222222222222"
@@ -228,6 +228,40 @@ test("#10 the keys of Windows Terminal open, change and close tabs, also while a
   await pressTabKey(app, "Tab")
   await expect.poll(active).toMatch(/^Codex/)
   expect((await views(app)).some(({ visible }) => visible)).toBe(true)
+})
+
+test("#10 tabs that don't fit a narrow console are announced at the side where they are, and one press brings each into view", async ({ computer, start }) => {
+  await bothAgents(computer)
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  for (const what of ["Claude Code", "Codex", "Claude Code"]) await openTab(window, what)
+  const strip = tabs(window)
+  const inView = async (at: number) => strip.locator(".session").nth(at).evaluate(tab => {
+    const [own, view] = [tab.getBoundingClientRect(), (tab.parentElement as HTMLElement).getBoundingClientRect()]
+    return own.left >= view.left - 1 && own.right <= view.right + 1
+  })
+  await resize(app, window, 1440, 900)
+  await expect(window.getByRole("button", { name: /more tabs? (before|after)/ })).toHaveCount(0)
+  await resize(app, window, 390, 844)
+  await press(window, "Claude Code")
+  const before = window.getByRole("button", { name: /^\d more tabs? before$/ })
+  const after = window.getByRole("button", { name: /^\d more tabs? after$/ })
+  await window.screenshot({ path: shot("tabs-narrow") })
+  // The tab on screen is whole, and the strip says where the others are.
+  expect(await inView(0)).toBe(true)
+  await expect(before).toHaveCount(0)
+  await expect(after).toHaveAccessibleName("2 more tabs after")
+  await expect(async () => {
+    if (await after.count()) await after.click()
+    expect(await inView(2)).toBe(true)
+  }).toPass()
+  await expect(after).toHaveCount(0)
+  await expect(before).toBeVisible()
+  await before.click()
+  await expect(async () => {
+    if (await before.count()) await before.click()
+    expect(await inView(0)).toBe(true)
+  }).toPass()
 })
 
 test("#10 a shell tab is the member's own terminal, and an agent typed there is connected like any other", async ({ computer, products, start }) => {

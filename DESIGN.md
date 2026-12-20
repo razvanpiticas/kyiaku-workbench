@@ -227,7 +227,7 @@ In Settings each product has one row, the same for both agents: the account on i
 
 ### Console tabs
 
-Each session has a tab in the left toolbar, built like the product tabs: a mark, the name of its folder and a button to close it. The selected one takes the console’s surface and the vermilion top edge. Claude Code has an asterisk in soft coral, Codex a hexagon and a shell the terminal mark. Tabs scroll sideways once they don’t fit, and the selected one stays in view.
+Each session has a tab in the left toolbar, built like the product tabs: a mark, the name of its folder and a button to close it. The selected one takes the console’s surface and the vermilion top edge. Claude Code has an asterisk in soft coral, Codex a hexagon and a shell the terminal mark. Tabs scroll sideways once they don’t fit, and the selected one stays in view whole. The strip shows no scroll bar, so while any tab is cut off a narrow chevron button stands at each end of it, named for how many tabs are cut off on its side, such as **2 more tabs after**. A press brings the next one into view. The button of a side with none is disabled. At 560px and less a tab is at least 54px wide and the chevrons 20px.
 
 A small round mark after the name says what happens in a tab: a turning ring while the agent works, vermilion when it needs an answer, green when it changed something and hollow when it ended. The last two go as soon as the member looks at the tab. The name of the tab for a pointer or a screen reader says the same in words.
 
