@@ -119,12 +119,18 @@ test("#17 Test reports Ready or the cause with the next step, and runs only chec
   await computer.provide({ python: PYTHON, git: true })
   await computer.addSkill(".claude", { options: ["--preflight", "--nominate-only", "--judgments", "--finalize", "--search", "--no-browser-cookies", "--save-dir", "--plan"], preflight: 0 })
   const { window } = await start()
+  const asked = async (command: "claude" | "codex") => (await computer.calls(command)).length
   const checked = async (tool: string) => {
+    const command = tool === "codex" ? "codex" : "claude"
+    const before = await asked(command)
     await row(window, tool).getByRole("button", { name: "Test" }).click()
-    await expect(row(window, tool)).toContainText(/(Ready|Not finished)/)
+    // Until the agent is asked, the row can still show the state of the check before.
+    await expect.poll(() => asked(command)).toBeGreaterThan(before)
+    await expect(row(window, tool)).toHaveAttribute("data-status", /^(ready|failed)$/)
   }
-  for (const tool of ["claude-code", "codex", "last30days", "treg"]) {
-    await expect(row(window, tool)).toContainText(/Ready.*Test/)
+  const tools = ["claude-code", "codex", "last30days", "treg"]
+  for (const tool of tools) await expect(row(window, tool)).toContainText(/Ready.*Test/)
+  for (const tool of tools) {
     await checked(tool)
     await expect(row(window, tool)).toContainText(/Ready.*Test/)
   }
