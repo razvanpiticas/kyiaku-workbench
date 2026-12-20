@@ -21,7 +21,7 @@ export interface RecordPage {
 }
 
 /** What the product itself says about a record. `webUrl` is the full address it was found under. */
-export type RecordStanding = { readonly found: true, readonly webUrl: string, readonly title?: string } | { readonly found: false, readonly denied: boolean }
+export type RecordStanding = { readonly found: true, readonly webUrl: string, readonly title?: string, readonly code?: string } | { readonly found: false, readonly denied: boolean }
 
 export interface Records {
   /** Nothing comes back for an address that isn't the own page of a record. */
@@ -59,6 +59,8 @@ export interface SessionLists {
 export interface SavedChange {
   readonly webUrl: string
   readonly title: string
+  /** What the product calls the record, when its address doesn't say. */
+  readonly code?: string
   readonly verb: string
   readonly fields: readonly string[]
   readonly project?: string
@@ -203,12 +205,12 @@ export class RevealChange {
   }
 
   /** Keeps what a product confirmed, and names it for `showSaved`. */
-  #save(session: string, { webUrl, title, project, verb, fields }: SavedChange): string {
+  #save(session: string, { webUrl, title, code, project, verb, fields }: SavedChange): string {
     const record = this.#deps.records.find(webUrl)
     if (!record) throw new Error("A product confirmed a change of a record without an address")
     const shelf = this.#shelf(session)
     shelf.found.set(keyOf(record), record.webUrl)
-    const { receipt: { runId, operationId } } = this.#add(shelf, record, { title, saved: { verb, fields: [...fields] }, ...(project !== undefined && { project }) })
+    const { receipt: { runId, operationId } } = this.#add(shelf, record, { title, saved: { verb, fields: [...fields] }, ...(code !== undefined && { code }), ...(project !== undefined && { project }) })
     this.#deps.measures.saved({ runId, operationId })
     return operationId
   }
@@ -258,7 +260,7 @@ export class RevealChange {
     return shelf
   }
 
-  #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project">): Entry {
+  #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "code">): Entry {
     const entry = this.#entryOf(shelf, record, details)
     this.#keep(shelf, [entry])
     return entry
@@ -368,11 +370,18 @@ export class RevealChange {
     if (standing?.found) found.set(keyOf(record), standing.webUrl)
     // A refusal says nothing about where the record is.
     else if (standing?.denied === false) found.delete(keyOf(record))
-    if (standing?.found && standing.title !== undefined && !entry.receipt.saved && standing.title !== entry.receipt.title) {
-      entry.receipt = { ...entry.receipt, title: standing.title }
-      this.#announce(entry.shelf)
-    }
+    if (standing?.found) this.#name(entry, standing)
     return standing
+  }
+
+  /** The product's own title replaces the agent's, unless the product confirmed a change, and its code fills a gap. */
+  #name(entry: Entry, { title, code }: { readonly title?: string, readonly code?: string }): void {
+    const { receipt } = entry
+    const named = title !== undefined && !receipt.saved && title !== receipt.title
+    const coded = code !== undefined && receipt.code === undefined
+    if (!named && !coded) return
+    entry.receipt = { ...receipt, ...(named && { title }), ...(coded && { code }) }
+    this.#announce(entry.shelf)
   }
 
   /** Resolves when the record was found, or when it is too late to still expect it. */

@@ -6,9 +6,13 @@ const ORIGIN = "https://mentat.business"
 const SERVICE = "https://gateway.mentat.business/business-intelligence"
 const ENTRY = /^\/dashboard\/business-intelligence\/entries\/([0-9a-f-]{36})$/i
 const PROJECT = "project"
+/** The console shows a code up to this length. */
+const MAX_CODE = 40
 
 const id = z.uuid().transform(value => value.toLowerCase())
 const titled = z.object({ title: z.string().min(1) })
+/** Unique in its canvas and never used again, such as CH.NOTES-36. Members call an entry by it. */
+const coded = z.object({ referenceCode: z.string().min(1).max(MAX_CODE) })
 const choiceSchema = z.object({ projectId: id.nullable() })
 const answerSchema = titled.extend({ id, webUrl: z.url() })
 
@@ -37,6 +41,7 @@ export const mentatFocus: RecordFocus = {
   },
   missingStatus: 404,
   titleOf: answer => titled.safeParse(answer).data?.title,
+  codeOf: answer => coded.safeParse(answer).data?.referenceCode,
   missing: "This entry is missing.",
   saved({ tool, request, answer }) {
     const verb = VERBS[tool]
@@ -45,6 +50,7 @@ export const mentatFocus: RecordFocus = {
     const { webUrl, title } = entry.data
     // The address has to be about the entry that the answer names.
     if (mentatFocus.recordAt(new URL(webUrl))?.entity !== entry.data.id) return undefined
-    return { webUrl, title, verb, fields: namedFields(request, FIELDS) }
+    const code = mentatFocus.codeOf?.(answer)
+    return { webUrl, title, ...(code !== undefined && { code }), verb, fields: namedFields(request, FIELDS) }
   },
 }

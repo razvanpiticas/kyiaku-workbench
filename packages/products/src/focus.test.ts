@@ -84,3 +84,11 @@ test("an answer that doesn't name its record is never turned into one", () => {
   expect(saved("mentat", "add_entry", {}, { id: PROJECT, title: "Founders", webUrl: SEGMENT })).toBeUndefined()
   expect(saved("mentat", "add_entry", {}, { id: ENTRY, title: "Founders", webUrl: "https://elsewhere.test/" })).toBeUndefined()
 })
+
+test("a Mentat entry is named by the code the product gave it, since its address holds only an id", () => {
+  const answer = { id: ENTRY, referenceCode: "CH.NOTES-36", title: "Founders", webUrl: `${SEGMENT}?project=${PROJECT}` }
+  expect(saved("mentat", "add_entry", { projectId: PROJECT }, answer)).toMatchObject({ code: "CH.NOTES-36" })
+  expect(saved("mentat", "update_entry", { projectId: PROJECT }, { ...answer, referenceCode: undefined })).not.toHaveProperty("code")
+  expect(product("mentat").focus.codeOf?.({ referenceCode: "CS-2", title: "Founders" })).toBe("CS-2")
+  expect(product("mentat").focus.codeOf?.({ title: "Founders" })).toBeUndefined()
+})

@@ -28,6 +28,8 @@ export interface ChosenService {
 export interface SavedRecord {
   readonly webUrl: string
   readonly title: string
+  /** What members call the record, when the product names it and its address doesn't hold it. */
+  readonly code?: string
   readonly verb: string
   /** Names of what was sent, in the member's words. */
   readonly fields: readonly string[]
@@ -47,6 +49,8 @@ export interface RecordFocus {
   readonly missingStatus: number
   /** Reads the title out of the product's answer for one record. */
   readonly titleOf: (answer: unknown) => string | undefined
+  /** Reads what members call the record out of the same answer, for a product whose address holds only an id. */
+  readonly codeOf?: (answer: unknown) => string | undefined
   /** What the member reads about a record that isn't there. */
   readonly missing: string
   /** Set when members call a record by the id in its address, as a Fuseki item by its code. */

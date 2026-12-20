@@ -35,8 +35,10 @@ export class ProductRecords implements Records {
     if (answer.status === FORBIDDEN) return { found: false, denied: true }
     if (answer.status === product.focus.missingStatus) return { found: false, denied: false }
     if (!answer.ok) throw new Error(`${product.id} answered ${answer.status} about a record`)
-    const title = product.focus.titleOf(await answer.json())
-    return { found: true, webUrl: address, ...(title !== undefined && { title }) }
+    const body: unknown = await answer.json()
+    const title = product.focus.titleOf(body)
+    const code = product.focus.codeOf?.(body)
+    return { found: true, webUrl: address, ...(title !== undefined && { title }), ...(code !== undefined && { code }) }
   }
 
   #record(webUrl: string): ProductRecord | undefined {

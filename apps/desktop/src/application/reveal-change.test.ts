@@ -112,6 +112,14 @@ test("only saved changes count for the list that a restart takes away, and a new
   expect(reveals.saved).toBe(0)
 })
 
+test("a record whose address holds no code gets the one the product names, as a Mentat entry does", async () => {
+  const id = agent.save({ ...change("A-1"), code: "CH.NOTES-36" })
+  expect(receipts[0]).toMatchObject({ operationId: id, code: "CH.NOTES-36" })
+  records.read.mockImplementation(({ webUrl }) => Promise.resolve({ found: true, title: "Title from Mentat", code: "CS-2", webUrl }))
+  await agent.showAddress(page("A-2").webUrl, signal)
+  expect(receipts.at(-1)).toMatchObject({ code: "CS-2", title: "Title from Mentat" })
+})
+
 test("a saved change is listed, opened as the agent's page, outlined and traced", async () => {
   const id = agent.save(change("A-1"))
   expect(receipts).toEqual([{ runId: RUN, operationId: id, at: 1, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])

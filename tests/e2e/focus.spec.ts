@@ -35,8 +35,10 @@ for (const agent of AGENTS) {
     const answer = dataOf(await ask("mentat_update_entry", { projectId: WORKBENCH, entryId: SECOND, title: TITLE }))
     expect(answer).toMatchObject({ id: SECOND, webUrl: products.mentat.addressOf(SECOND) })
     await expect.poll(visible).toBe(products.mentat.addressOf(SECOND))
-    await expect(changes(window)).toHaveText([`Mentat${TITLE}Updated`])
-    await expect(window.getByRole("button", { name: TITLE })).toHaveAttribute("title", "Mentat · Updated title in Mentat / Workbench · Show this record in Mentat / Workbench")
+    // The entry's address holds only an id, so the card takes the code that Mentat answered.
+    const { referenceCode } = answer as { referenceCode: string }
+    await expect(changes(window)).toHaveText([`${referenceCode}${TITLE}Updated`])
+    await expect(window.getByRole("button", { name: TITLE })).toHaveAttribute("title", `${referenceCode} · Updated title in Mentat / Workbench · Show this record in Mentat / Workbench`)
     const mentat = siteOf(app, products.mentat)
     if (!mentat) throw new Error("Mentat has no view")
     await expectLine(app, window, mentat, TITLE, "#it")
