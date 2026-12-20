@@ -4,6 +4,7 @@ import { AgentAdapter } from "./agent-adapter.ts"
 import { claudeCode } from "./claude-code/index.ts"
 import { codex } from "./codex/index.ts"
 import type { AgentHost } from "./host.ts"
+import { InstalledAgents } from "./installed-agents.ts"
 import { last30daysActions } from "./last30days.ts"
 import { ProfileTool } from "./profile-tool.ts"
 import { tregActions } from "./treg.ts"
@@ -14,16 +15,22 @@ export { run, windowsShell, type Command } from "./process.ts"
 export { removeLeftDownloads } from "./publisher.ts"
 export { unlessAborted } from "./unless-aborted.ts"
 
-export function createAgents(host: AgentHost): AgentAdapter[] {
-  return [new AgentAdapter(claudeCode, host), new AgentAdapter(codex, host)]
+export interface AgentTools {
+  readonly agents: readonly AgentAdapter[]
+  /** The optional tools kept in each agent's profile. */
+  readonly profileTools: readonly ProfileTool[]
 }
 
-/** The optional tools kept in each agent's profile. */
-export function createProfileTools(host: AgentHost): ProfileTool[] {
-  return [
-    new ProfileTool(TOOL.last30days, last30daysActions(), host),
-    new ProfileTool(TOOL.treg, tregActions, host),
-  ]
+/** All of them come together, because an update of an agent concerns everything that asks this agent. */
+export function createAgentTools(host: AgentHost): AgentTools {
+  const installed = new InstalledAgents(host)
+  return {
+    agents: [claudeCode, codex].map(provider => new AgentAdapter(provider, host, installed)),
+    profileTools: [
+      new ProfileTool(TOOL.last30days, last30daysActions(), host, installed),
+      new ProfileTool(TOOL.treg, tregActions, host, installed),
+    ],
+  }
 }
 
 /** Where each publisher explains a manual setup. */

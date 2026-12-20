@@ -1,7 +1,7 @@
-import type { Failure, Profile, Result } from "@workbench/contracts"
+import { TOOL_LABEL, type Failure, type Profile, type Result } from "@workbench/contracts"
 import { accountOf, commitDeletion, concludeDeletion, reviewDeletion, type AgentProduct } from "@workbench/products"
 
-import type { Committed, DeletionSource, Review, Target } from "../../application/approval.ts"
+import type { Committed, Concluded, DeletionSource, Review, Target } from "../../application/approval.ts"
 import type { GrantedSource } from "./granted-source.ts"
 import type { SentDeletes } from "./sent-deletes.ts"
 
@@ -76,14 +76,19 @@ export class GrantedDeletions implements DeletionSource {
     return result.error.code === "denied" ? { outcome: "changed" } : { outcome: "failed", reason: result.error.reason }
   }
 
-  async conclude({ target, account }: Review, key: string): Promise<boolean> {
-    const { product, source, sent } = this.#deps
+  async conclude({ target, account }: Review, key: string): Promise<Concluded> {
+    const { product, source, profile, sent } = this.#deps
     const result = await source.use(new AbortController().signal, async options =>
       // Another account may not see the run or change set, and its answer would say nothing.
-      accountOf(options.accessToken).id === account.id ? concludeDeletion(product, target, key, options) : "denied")
-    if (!result.ok) throw new Error(`${this.label} didn't say what became of the delete: ${result.error.code}`)
+      accountOf(options.accessToken).id === account.id ? concludeDeletion(product, target, key, options) : "elsewhere")
+    const agent = TOOL_LABEL[profile.agent]
+    if (!result.ok) {
+      if (result.error.code !== "denied") throw new Error(`${this.label} didn't say what became of the delete: ${result.error.code}`)
+      return { outcome: "hidden", reason: `${agent} has no access to ${this.label} any more. Connect it in Settings, then check again.` }
+    }
+    if (result.value === "elsewhere") return { outcome: "hidden", reason: `${agent}’s access to ${this.label} now belongs to another account, which can’t see what happened.` }
     await sent.remove(key)
-    return result.value
+    return { outcome: result.value ? "deleted" : "kept" }
   }
 }
 

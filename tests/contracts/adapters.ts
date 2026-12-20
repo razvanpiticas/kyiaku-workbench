@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import { createAgents, createProfileTools, type AgentHost } from "@workbench/agents"
+import { createAgentTools, type AgentHost, type AgentTools } from "@workbench/agents"
 import type { Agent, Row, SetupAction, SetupRequest, Tool } from "@workbench/contracts"
 import { vi } from "vitest"
 
@@ -21,10 +21,13 @@ export class Adapters {
   requested: string[] = []
   readonly openExternal = vi.fn<AgentHost["openExternal"]>().mockResolvedValue()
   readonly terminal = vi.fn<AgentHost["terminal"]>().mockResolvedValue(0)
+  /** Made once, like the app does it. */
+  readonly tools: AgentTools
 
   private constructor(computer: Computer, routes: Routes) {
     this.computer = computer
     this.routes = routes
+    this.tools = createAgentTools(this.host())
   }
 
   static async create(): Promise<Adapters> {
@@ -51,8 +54,7 @@ export class Adapters {
   }
 
   adapter(tool: Tool) {
-    const host = this.host()
-    const found = [...createAgents(host), ...createProfileTools(host)].find(candidate => candidate.tool === tool)
+    const found = [...this.tools.agents, ...this.tools.profileTools].find(candidate => candidate.tool === tool)
     if (!found) throw new Error(`No adapter for ${tool}`)
     const rows: Row[] = []
     const run = (action: SetupAction, { agent = "claude-code", signal = new AbortController().signal, ...step }: Options = {}) => {

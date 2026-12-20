@@ -4,12 +4,11 @@ import {
 } from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
-import { findAgent } from "./find-agent.ts"
 import { currentPlatform, type AgentHost, type Platform } from "./host.ts"
+import type { InstalledAgents } from "./installed-agents.ts"
 import type { AgentCommand, Command } from "./process.ts"
 import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
 import { runInTerminal } from "./terminal-step.ts"
-import { unlessAborted } from "./unless-aborted.ts"
 
 /** What a check reads from the computer. */
 export type AgentState = Omit<Row, "prerequisites" | "signInMethods">
@@ -40,7 +39,8 @@ export interface AgentProvider {
   readonly tool: Agent
   /** What the agent needs on this system, installed or not. */
   prerequisites(platform: Platform): string[]
-  probe(host: AgentHost, signal: AbortSignal): Promise<AgentState>
+  /** Reads the state of an agent that is there. */
+  probe(host: AgentHost, command: AgentCommand, signal: AbortSignal): Promise<AgentState>
   /** Resolves and verifies the publisher's metadata. Changes nothing on the computer. */
   prepare(host: AgentHost, platform: Platform, signal: AbortSignal, version?: string): Promise<PreparedInstall>
   /** Empty when the provider's own page offers every choice. */
@@ -59,13 +59,14 @@ export class AgentAdapter {
   ]
   readonly #provider: AgentProvider
   readonly #host: AgentHost
+  readonly #agents: InstalledAgents
   readonly #installation: ReviewedInstall
-  #updating: Promise<void> | undefined
 
-  constructor(provider: AgentProvider, host: AgentHost) {
+  constructor(provider: AgentProvider, host: AgentHost, agents: InstalledAgents) {
     this.tool = provider.tool
     this.#provider = provider
     this.#host = host
+    this.#agents = agents
     this.#installation = new ReviewedInstall({
       probe: signal => this.#probe(signal),
       prepare: (signal, version) => provider.prepare(host, requirePlatform(), signal, version),
@@ -97,7 +98,7 @@ export class AgentAdapter {
       const row = await this.#probe(signal)
       report(row)
       const { status } = row
-      const command = await findAgent(this.tool, this.#host, signal)
+      const command = await this.#agents.find(this.tool, signal)
       if (status === ROW_STATUS.missing || !command) {
         throw new SetupFailure("unsupported", `${TOOL_LABEL[this.tool]} isn't installed any more.`, "review")
       }
@@ -108,10 +109,10 @@ export class AgentAdapter {
     })
   }
 
-  /** One update at a time. The signal gives up only the question whether there is one to make. */
-  update(signal: AbortSignal): Promise<void> {
-    this.#updating ??= (this.#provider.update?.(this.#host, signal) ?? Promise.resolve()).finally(() => { this.#updating = undefined })
-    return this.#updating
+  /** The signal gives up only the question whether there is an update to make. */
+  async update(signal: AbortSignal): Promise<void> {
+    const { update } = this.#provider
+    if (update) await this.#agents.update(this.tool, () => update(this.#host, signal))
   }
 
   async #probe(signal: AbortSignal): Promise<Row> {
@@ -125,12 +126,11 @@ export class AgentAdapter {
     }
   }
 
-  /** An update takes the program away for a moment, and that isn't a missing agent. */
-  async #read(signal: AbortSignal): Promise<AgentState> {
-    const state = await this.#provider.probe(this.#host, signal)
-    if (state.status !== ROW_STATUS.missing || !this.#updating) return state
-    await unlessAborted(this.#updating.catch(() => undefined), signal)
-    return this.#provider.probe(this.#host, signal)
+  #read(signal: AbortSignal): Promise<AgentState> {
+    return this.#agents.read(this.tool, signal, async () => {
+      const command = await this.#agents.find(this.tool, signal)
+      return command ? this.#provider.probe(this.#host, command, signal) : { tool: this.tool, status: ROW_STATUS.missing }
+    })
   }
 
   async #test(signal: AbortSignal): Promise<Row> {

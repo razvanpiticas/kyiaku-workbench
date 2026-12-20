@@ -2,7 +2,7 @@ import { APPROVAL_TIME_MS, approvalSchema, type Approval as ApprovalView } from 
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { AgentDeletes } from "./agent-deletes.ts"
-import { Approval, type Committed, type DeletionSource, type Review } from "./approval.ts"
+import { Approval, type Committed, type Concluded, type DeletionSource, type Review } from "./approval.ts"
 
 const TARGET = { project: "KWB", record: "KWB-7" }
 const REVIEW: Review = {
@@ -148,7 +148,7 @@ test.each<[Committed, string, string | undefined]>([
 
 test("a lost answer is looked up until the product says what happened, and nothing is sent again", async () => {
   commit.mockResolvedValue({ outcome: "uncertain", key: "run-1" })
-  conclude.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(true)
+  conclude.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ outcome: "deleted" })
   const deleted = vi.fn()
   const { id, decided } = await ask({ deleted })
   approval.decide({ id, choice: "approve" })
@@ -168,11 +168,28 @@ test("a product that stays away leaves the outcome open, and the member can ask 
   approval.decide({ id, choice: "approve" })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(await decided).toEqual({ state: "unconfirmed" })
-  conclude.mockReset().mockResolvedValue(false)
+  conclude.mockReset().mockResolvedValue({ outcome: "kept" })
   approval.decide({ id, choice: "reconcile" })
   await settle()
   expect(approval.current).toMatchObject({ state: "failed", reason: "The request to delete KWB-7 never reached Fuseki." })
   expect(commit).toHaveBeenCalledOnce()
+})
+
+test("a product that won't tell this agent what happened is named as the cause, and isn't asked over and over", async () => {
+  commit.mockResolvedValue({ outcome: "uncertain", key: "run-1" })
+  conclude.mockResolvedValue({ outcome: "hidden", reason: "It belongs to another account." })
+  const { id, decided } = await ask()
+  approval.decide({ id, choice: "approve" })
+  await settle()
+  expect(await decided).toEqual({ state: "unconfirmed", reason: "It belongs to another account." })
+  expect(approval.current).toMatchObject({ state: "unconfirmed", reason: "It belongs to another account." })
+  expect(conclude).toHaveBeenCalledOnce()
+  // Once the product stays away instead, the old cause is gone.
+  conclude.mockReset().mockRejectedValue(new Error("offline"))
+  approval.decide({ id, choice: "reconcile" })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(approval.current?.state).toBe("unconfirmed")
+  expect(approval.current?.reason).toBeUndefined()
 })
 
 test("a fault on the way ends the question instead of leaving it open", async () => {
@@ -219,7 +236,7 @@ test("closing Workbench doesn't wait for a product that stays away, because the 
 
 test("deletes that left before the last close are looked up one after the other, and never sent again", async () => {
   const other: Review = { ...REVIEW, target: { project: "KWB", record: "KWB-8" }, record: { ...REVIEW.record, title: "KWB-8", code: "KWB-8" } }
-  const first = Promise.withResolvers<boolean>()
+  const first = Promise.withResolvers<Concluded>()
   conclude.mockReturnValueOnce(first.promise).mockRejectedValue(new Error("offline"))
   approval.resume([{ source, review: REVIEW, key: "run-1" }, { source, review: other, key: "run-2" }])
   await settle()
@@ -227,13 +244,13 @@ test("deletes that left before the last close are looked up one after the other,
   expect(approvalSchema.parse(approval.current)).toEqual(approval.current)
   // Nobody may approve another one meanwhile.
   expect(await approval.ask({ source, target: TARGET, signal: new AbortController().signal })).toMatchObject({ ok: false })
-  first.resolve(true)
+  first.resolve({ outcome: "deleted" })
   await settle()
   expect(approval.current).toMatchObject({ state: "deleted", code: "KWB-7" })
   approval.decide({ id: approval.current?.id ?? "", choice: "close" })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(approval.current).toMatchObject({ state: "unconfirmed", code: "KWB-8" })
-  conclude.mockReset().mockResolvedValue(false)
+  conclude.mockReset().mockResolvedValue({ outcome: "kept" })
   approval.decide({ id: approval.current?.id ?? "", choice: "reconcile" })
   await settle()
   expect(approval.current).toMatchObject({ state: "failed", reason: "The request to delete KWB-8 never reached Fuseki." })

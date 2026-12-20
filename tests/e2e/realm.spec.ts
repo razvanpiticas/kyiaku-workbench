@@ -1,9 +1,11 @@
+import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
+import { join } from "node:path"
 
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import { answerFromBrowser, openSettings } from "./access.ts"
-import { expect, hasKeyring, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
+import { expect, hasKeyring, hasLockedKeyring, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const CONNECTED = ".status .connected"
 
@@ -175,8 +177,15 @@ test("#5 #13 pressing Connect twice opens one browser page, and cancelling a tes
   expect(await opened()).toHaveLength(1)
 })
 
-test("#13 without a keyring nothing is connected", async ({ products, start }) => {
-  test.skip(hasKeyring, "Windows and macOS always have protected storage, and the container has it in its other run")
+for (const { keyring, here, reason } of [
+  { keyring: "without a keyring", here: !hasKeyring && !hasLockedKeyring, reason: "This computer has no keyring to protect the access. Set one up, then try again." },
+  { keyring: "with a locked keyring", here: hasLockedKeyring, reason: "The keyring of this computer is locked or doesn't answer, so it can't protect the access. Unlock it, then start Workbench again." },
+]) test(`#13 ${keyring} nothing is connected, and nothing readable stays`, async ({ computer, products, start }) => {
+  test.skip(!here, "The container has each kind of keyring in a run of its own")
+  // What an earlier version kept with the key that everyone knows.
+  const access = join(computer.data, "access")
+  await mkdir(access, { recursive: true })
+  await writeFile(join(access, "claude-code.default.fuseki"), "v10readable")
   products.mentat.member = "member"
   const { app, window } = await start()
   await products.serve(app, "mentat")
@@ -186,8 +195,10 @@ test("#13 without a keyring nothing is connected", async ({ products, start }) =
   await window.getByRole("button", { name: "Sign in to Mentat" }).click()
   await openSettings(window)
   await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
-  await expect(row(window, "mentat")).toContainText("This computer has no keyring to protect the access. Set one up, then try again.")
+  await expect(row(window, "mentat")).toContainText(reason)
+  await window.screenshot({ path: `artifacts/screens/realm-${keyring.replaceAll(" ", "-")}.png` })
   expect(await opened()).toEqual([])
+  expect(await readdir(access)).toEqual([])
 })
 
 test("#14 a restart keeps valid sign-ins, offers Sign in for an expired one and drops a revoked one", async ({ computer, products, start }) => {

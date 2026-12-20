@@ -223,6 +223,25 @@ for (const { agent, name, command, version } of AGENTS) {
   })
 }
 
+test("#15 and #16 installed tools don't look absent while Claude Code updates itself", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: "held", treg: "connected" })
+  await computer.provide({ python: PYTHON, git: true })
+  await computer.addSkill(".claude", { options: ["--preflight"], preflight: 0 }, "5.0.1")
+  const { window } = await start()
+  const rows = [row(window, "claude-code"), row(window, "last30days"), row(window, "treg")]
+  for (const tool of rows) await expect(tool).toHaveAttribute("data-status", "ready")
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  await expect.poll(() => computer.has("claude"), { intervals: [50] }).toBe(false)
+  await window.getByRole("button", { name: "Settings" }).click()
+  // The helper's row needs no agent, so its answer shows that the checks are under way.
+  await expect(row(window, "background-routines")).not.toContainText("Checking…")
+  for (const tool of rows) await expect(tool).toContainText("Checking…")
+  await window.screenshot({ path: shot("tools-during-update") })
+  await computer.release("claude")
+  for (const tool of rows) await expect(tool).toHaveAttribute("data-status", "ready")
+})
+
 test("#18 Disconnect takes a tool from one profile and leaves the other one, tabs and agents alone", async ({ computer, products, start }) => {
   products.mentat.member = "member"
   await computer.provide({ python: PYTHON, git: true })

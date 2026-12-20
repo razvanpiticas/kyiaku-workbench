@@ -2,7 +2,7 @@ import { unlessAborted } from "@workbench/agents"
 import type { Profile } from "@workbench/contracts"
 import { renewGrant, type AgentAccess, type Grant, type LiveGrant } from "@workbench/products"
 
-import type { GrantStore } from "./grant-store.ts"
+import type { GrantStore, VaultState } from "./grant-store.ts"
 import type { Link } from "./link.ts"
 
 /** A token this close to its end is renewed first, so it doesn't end on its way. */
@@ -30,8 +30,8 @@ export class LiveGrants {
     this.#store = store
   }
 
-  available(): Promise<boolean> {
-    return this.#store.available()
+  vaultState(): Promise<VaultState> {
+    return this.#store.vaultState()
   }
 
   async has({ profile, product }: Pair): Promise<boolean> {

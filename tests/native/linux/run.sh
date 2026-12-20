@@ -18,9 +18,11 @@ apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb
 as_member --project=native install.linux --grep @clean
 # The built app needs the libraries the package brought, and OpenAI's installer needs curl.
 apt-get install -y -qq curl > /dev/null
-# Nothing after these two depends on them, so a failure is told at the end.
+# Nothing after these three depends on them, so a failure is told at the end.
 as_member --project=e2e realm --grep "without a keyring" || failed=1
 apt-get install -y -qq --no-install-recommends gnome-keyring > /dev/null
+KEYRING="sh tests/native/linux/keyring.sh locked"
+as_member --project=e2e realm --grep "locked keyring" || failed=1
 KEYRING="sh tests/native/linux/keyring.sh"
 as_member --project=e2e || failed=1
 KEYRING=""

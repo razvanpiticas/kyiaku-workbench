@@ -10,6 +10,7 @@ import { Link } from "../../apps/desktop/src/infrastructure/access/link.ts"
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { ProductRoutines } from "../../apps/desktop/src/infrastructure/access/product-routines.ts"
 import { ProductRealm } from "../fixtures/product-realm.ts"
+import { openVault } from "../fixtures/vault.ts"
 
 const codex: Profile = { agent: "codex", profileId: "default" }
 const NIGHTLY = { project: "Shop", name: "Nightly", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
@@ -22,11 +23,7 @@ async function product() {
   const realm = new ProductRealm("mentat")
   const { id, label, agentAccess } = realm.product
   if (!agentAccess) throw new Error("No access")
-  const store = new GrantStore(folder, {
-    available: () => Promise.resolve(true),
-    protect: text => Promise.resolve(Buffer.from(text)),
-    reveal: bytes => Promise.resolve(Buffer.from(bytes).toString()),
-  }, vi.fn())
+  const store = new GrantStore(folder, openVault, vi.fn())
   const grants = new LiveGrants(store)
   const state = { profile: FIRST_PROFILE, online: true }
   const failed = vi.fn()

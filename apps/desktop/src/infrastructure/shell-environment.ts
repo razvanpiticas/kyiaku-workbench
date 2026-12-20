@@ -22,8 +22,9 @@ export function memberShell(): string {
  * Shells differ in their login option and in how they treat unset variables. All of them take a leading dash in
  * their own name for a login, and start /bin/sh, which then holds exactly what an agent would.
  * A .bashrc may end bash or replace it with another shell, so bash answers once before it as well. When the login's own
- * file reads such a .bashrc, not even that answer comes. Then bash reads the files as a script that nothing can replace,
- * and answers when it ends, whatever ended it.
+ * file reads such a .bashrc, not even that answer comes. Then bash reads the files as a script and answers when it ends,
+ * whatever ended it. For that it loses the two commands that could replace it or its answer. Their plain names do
+ * nothing then, so the rest of a file is still read.
  */
 export async function shellEnvironment(cwd: string, signal: AbortSignal): Promise<Environment> {
   if (process.platform === "win32") return process.env
@@ -40,7 +41,7 @@ export async function shellEnvironment(cwd: string, signal: AbortSignal): Promis
   }
   const variables = name === "bash"
     ? await ask(["-ic", [print(login), READ_BASHRC, print(terminal)].join("; ")], `-${name}`)
-      ?? await ask(["--noprofile", "--norc", "-ic", [`exec() { :; }; answer() { ${print(terminal)}; }; trap answer EXIT`, READ_LOGIN, READ_BASHRC].join("; ")], name)
+      ?? await ask(["--noprofile", "--norc", "-ic", [`answer() { ${print(terminal)}; }; trap answer EXIT; enable -n exec trap; exec() { :; }; trap() { :; }`, READ_LOGIN, READ_BASHRC].join("; ")], name)
     : await ask(["-ic", print(login)], `-${name}`)
   if (!variables) throw unreadable(shell)
   return Object.fromEntries(variables.map(variable => {

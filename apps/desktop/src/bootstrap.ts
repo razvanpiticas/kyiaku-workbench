@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { createAgents, createProfileTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
+import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
 import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, toolSchema, type HostEvent, type Profile } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
@@ -116,7 +116,7 @@ async function compose(): Promise<void> {
     now: () => new Date(),
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
-  const access = createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION))
+  const access = await createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION))
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -142,12 +142,12 @@ async function compose(): Promise<void> {
     publish,
     failed: (action, error) => console.error(`background ${action} failed: ${safeCause(error)}`),
   })
-  const agents = createAgents(host)
+  const { agents, profileTools } = createAgentTools(host)
   const setup = new Setup({
     device: preferences.current.deviceId,
     tools: [
       ...agents,
-      ...createProfileTools(host),
+      ...profileTools,
       new HelperTool({ ...program, version: app.getVersion(), cwd: neutralFolder }, presence),
       ...createAccessTools(access),
     ],
@@ -270,8 +270,9 @@ interface AgentAccessLine {
 }
 
 /** What every use of an agent's access shares: its grants, and requests that carry nothing of the member's sign-ins. */
-function createAgentAccess(folder: string, network: ElectronSession): AgentAccessLine {
+async function createAgentAccess(folder: string, network: ElectronSession): Promise<AgentAccessLine> {
   const store = new GrantStore(folder, systemVault, error => console.error(`reading an agent's access failed: ${safeCause(error)}`))
+  await store.removeUnprotected()
   return {
     grants: new LiveGrants(store),
     fetch: (url, init) => network.fetch(String(url), { ...init, credentials: "omit", cache: "no-store" }),

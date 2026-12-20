@@ -24,10 +24,9 @@ export function useStarting(started: () => void): Starting {
     setRefusal(undefined)
     try {
       const result = await window.workbench.start({ agent, profileId: DEFAULT_PROFILE_ID })
-      if (result.ok) {
-        setRefusal(undefined)
-        started()
-      } else if (result.error.code !== "cancelled") setRefusal(result.error)
+      // A start that ended also ends what it stood in the way of, so an older refusal goes in any case.
+      setRefusal(result.ok || result.error.code === "cancelled" ? undefined : result.error)
+      if (result.ok) started()
     } finally {
       setOpen(requests => requests.filter(request => request.id !== id))
     }

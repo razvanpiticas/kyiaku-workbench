@@ -7,7 +7,6 @@ import { claudeFolder } from "./claude-code/probe.ts"
 import { profileFolder } from "./codex/probe.ts"
 import { homeFolder } from "./executable.ts"
 import { SetupFailure, unsupported } from "./failure.ts"
-import { findAgent } from "./find-agent.ts"
 import { currentPlatform, osName, type Environment } from "./host.ts"
 import { broken, checkEngine, findSkill, missingRuntime, PYTHON } from "./last30days-engine.ts"
 import { pluginHome, RELEASE, REPOSITORY_URL } from "./last30days-plugin.ts"
@@ -25,12 +24,13 @@ export function last30daysActions(): ToolActions {
     [SETUP_ACTION.probe]: step => probe(step, step.signal),
     [SETUP_ACTION.test]: test,
     [SETUP_ACTION.preview]: step => {
-      const profile = { agent: step.agent, host: step.host }
+      const { agent, host, find } = step
+      const profile = { agent, host, find }
       const installation = new ReviewedInstall({
         probe: signal => probe(profile, signal),
         prepare: async signal => prepare(profile.agent, await requireAgent(profile, signal)),
       })
-      reviewed.set(step.agent, installation)
+      reviewed.set(agent, installation)
       return installation.preview(step.signal)
     },
     [SETUP_ACTION.install]: step => {
@@ -43,9 +43,9 @@ export function last30daysActions(): ToolActions {
 }
 
 /** Looks for the plugin first, then for a separate skill copy, so nothing is added twice. */
-async function probe({ agent, host }: AgentProfile, signal: AbortSignal): Promise<Row> {
+async function probe({ agent, find }: AgentProfile, signal: AbortSignal): Promise<Row> {
   const row = { tool: TOOL.last30days, prerequisites: PREREQUISITES }
-  const command = await findAgent(agent, host, signal)
+  const command = await find(signal)
   if (!command) return { ...row, status: ROW_STATUS.missing }
 
   const copy = await findCopy(agent, command, signal)

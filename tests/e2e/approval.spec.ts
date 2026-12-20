@@ -416,6 +416,31 @@ test("#32 a delete without an answer is looked up after Workbench closed and sta
   expect(window.isClosed()).toBe(true)
 })
 
+test("#32 access that went to another account is named as the cause while the outcome stays unknown", async ({ computer, products, start }) => {
+  const { app, panel, realm, remove } = await openSession({ computer, products, start }, CLAUDE, "mentat")
+  realm.lost = "delete_entry"
+  realm.brokenTool = "get_history"
+  void remove().catch(() => undefined)
+  await approve(panel)
+  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown")
+  await leave(app)
+
+  realm.brokenTool = undefined
+  realm.account = "somebody else"
+  const again = await start()
+  await products.serveAgents(again.app)
+  const outcome = again.window.locator(".approval")
+  await expect(outcome.getByRole("heading")).toHaveText("Outcome unknown")
+  const cause = "Claude Code’s access to Mentat now belongs to another account, which can’t see what happened. “CS-02” may be deleted or not."
+  await expect(outcome).toContainText(cause)
+  await outcome.getByRole("button", { name: "Check again" }).click()
+  await expect(outcome).toContainText(cause)
+  await expect(outcome).not.toContainText("can’t be reached")
+  await again.window.screenshot({ path: "artifacts/screens/approval-other-account.png" })
+  await leave(again.app)
+  expect(JSON.parse(await readFile(join(computer.data, "sent-deletes.json"), "utf8"))).toHaveLength(1)
+})
+
 test("#31 the member's own delete on the site needs no approval", async ({ computer, products, start }) => {
   const { app, realm, panel, sentBySite, ask } = await openSession({ computer, products, start }, CLAUDE, "mentat")
   expect((await ask("read_page")).isError).toBeFalsy()

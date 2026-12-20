@@ -37,11 +37,8 @@ export async function findCodex(host: AgentHost, signal: AbortSignal): Promise<A
   return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
 }
 
-export async function probeCodex(host: AgentHost, signal: AbortSignal): Promise<AgentState> {
-  const command = await findCodex(host, signal)
+export async function probeCodex(host: AgentHost, command: AgentCommand, signal: AbortSignal): Promise<AgentState> {
   const row = { tool: AGENT.codex }
-  if (!command) return { ...row, status: ROW_STATUS.missing }
-
   const version = VERSION.exec((await run({ ...command, args: ["--version"] }, signal)).stdout)?.[1]
   if (version === undefined) throw new SetupFailure("invalid", "Codex is installed, but its version couldn't be read.", "retry")
   // The text can hold part of an API key, so only the exit code is read.

@@ -9,9 +9,11 @@ import type { Routes } from "../fixtures/publishers.ts"
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
 const KEYRING = join(import.meta.dirname, "..", "fixtures", "keyring.mjs")
 
-/** Linux keeps a secret only where a keyring runs. The container has one for every test but the one without it. */
-const linuxKeyring = process.platform === "linux" && process.env["DBUS_SESSION_BUS_ADDRESS"] !== undefined
-export const hasKeyring = process.platform !== "linux" || linuxKeyring
+/** "open" or "locked" in the container, which says so in tests/native/linux/keyring.sh. Undefined where none runs. */
+const linuxKeyring = process.platform === "linux" ? process.env["WORKBENCH_KEYRING"] : undefined
+/** Linux keeps a secret only where an open keyring runs. Windows and macOS always have protected storage. */
+export const hasKeyring = process.platform !== "linux" || linuxKeyring === "open"
+export const hasLockedKeyring = linuxKeyring === "locked"
 
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
@@ -57,7 +59,7 @@ export const test = base.extend<Fixtures>({
   start: async ({ computer, network }, use) => {
     const running: ElectronApplication[] = []
     await use(async env => {
-      const app = await _electron.launch({ args: [...(linuxKeyring ? ["-r", KEYRING] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(linuxKeyring !== undefined ? ["-r", KEYRING] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })

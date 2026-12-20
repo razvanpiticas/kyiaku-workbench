@@ -257,6 +257,29 @@ test("#10 choosing another agent doesn't hide the start that is running", async 
   await expect(window.getByRole("alert")).toBeHidden()
 })
 
+test("#10 cancelling a start takes the refusal of another agent along", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const { window } = await start()
+  // Only an agent that the member chose can be started from Workspace.
+  await window.getByRole("radio", { name: "Codex" }).click()
+  await window.getByRole("radio", { name: "Claude Code" }).click()
+  await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
+  // Windows keeps a command file busy while a check still runs it.
+  for (const tool of ["last30days", "treg"]) await expect(row(window, tool)).not.toContainText("Checking…")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
+  await window.getByRole("button", { name: "Start session" }).click()
+  await held(computer, "claude", true)
+  await window.getByRole("button", { name: "Choose agent" }).click()
+  await window.getByRole("button", { name: "Codex", exact: true }).click()
+  await expect(window.getByRole("alert")).toHaveText("Another agent is still starting.")
+  await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
+  await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  await expect(window.getByRole("alert")).toBeHidden()
+  await window.screenshot({ path: shot("start-cancelled-after-refusal") })
+})
+
 test("#10 text without a key press, as the emoji panel sends it, reaches the agent once", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { window } = await start()

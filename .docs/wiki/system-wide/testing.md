@@ -30,7 +30,7 @@ docker build -t workbench-linux -f tests/native/linux/Dockerfile .
 docker run --rm --security-opt seccomp=unconfined --shm-size=1g workbench-linux sh tests/native/linux/run.sh
 ```
 
-The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. One test runs before that, to prove that nothing is connected without one. A failed end-to-end test doesn't stop the later stages.
+The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. Two tests run before that, to prove that nothing is connected without a keyring or with a locked one. A failed end-to-end test doesn't stop the later stages.
 
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
@@ -55,6 +55,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - `servePublishers` in `tests/e2e/workbench.ts` answers requests inside one Electron session. An address without an answer fails like a lost connection. End-to-end tests start the app with a dead proxy, so none of them reaches a live site.
 - `ProductRealm` in `tests/fixtures/product-realm.ts` stands in for a product's site, sign-in realm and agent server. Its `records` have their own pages, which draw `data-entity` a moment after they loaded. A record with a `project` is missing in every other one, and an approved delete removes it. They also hold the runs and change sets of both products. Its `member`, `agent`, `broken`, `routines` and `brokenTool` fields choose what the product answers. Its agent server speaks an older version of the protocol than the live ones, so `packages/products/src/routines.test.ts` covers the newer answers. `lost` drops the answer of a tool that ran, and `dropped` the request. It keeps no cookies: after Workbench deleted a session, set `member` to `signedOut`. `slow` of `RealmServer` delays an answer whose request already took effect. The `products` fixture connects it to the app and can cut the connection.
 - `Collector` in `tests/fixtures/collector.ts` takes usage events on this computer and refuses any with an unknown field. `tests/fixtures/cohort.ts` is a week of events with known results. Never name a live address in `WORKBENCH_TRACKING_URL`.
+- `openVault` in `tests/fixtures/vault.ts` stands in for the system's protected storage in unit tests about something else.
 - `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
 - `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. It starts the session's tool server with the settings it was given, like the real agent. `ask` of `Computer` uses a tool through it.
 - `tests/fixtures/real-agent.mjs` runs a real agent without an account. Codex calls tools without its model. A local server plays the model of Claude Code and asks for the tool that the test names. The lists of tool servers and plugins come from the real program too.

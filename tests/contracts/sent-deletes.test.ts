@@ -12,6 +12,7 @@ import { GrantedSource } from "../../apps/desktop/src/infrastructure/access/gran
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { SentDeletes } from "../../apps/desktop/src/infrastructure/access/sent-deletes.ts"
 import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
+import { openVault } from "../fixtures/vault.ts"
 
 const profile: Profile = { agent: "codex", profileId: "default" }
 const TARGET = { project: "KWB", record: "KWB-7" }
@@ -21,6 +22,7 @@ const failed = vi.fn()
 let folder: string
 let file: string
 let realm: ProductRealm
+let store: GrantStore
 let grants: LiveGrants
 
 beforeEach(async () => {
@@ -29,12 +31,8 @@ beforeEach(async () => {
   file = join(folder, "sent-deletes.json")
   realm = new ProductRealm("fuseki")
   realm.records.all.push({ id: "KWB-7", project: "KWB", code: "KWB-7", title: TITLE, revision: 12, changedAtUtc: "2026-12-19T10:00:00+00:00" })
-  const vault = {
-    available: () => Promise.resolve(true),
-    protect: (text: string) => Promise.resolve(Buffer.from(text)),
-    reveal: (bytes: Uint8Array) => Promise.resolve(Buffer.from(bytes).toString()),
-  }
-  grants = new LiveGrants(new GrantStore(join(folder, "access"), vault, failed))
+  store = new GrantStore(join(folder, "access"), openVault, failed)
+  grants = new LiveGrants(store)
   await connect()
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
@@ -85,7 +83,7 @@ test.each([["lost", true], ["dropped", false]] as const)("a delete whose connect
   // Workbench starts again and knows nothing but the file.
   const later = await load()
   expect(later.all).toMatchObject([{ key, record: "KWB-7" }])
-  expect(await deletions(later).conclude(review, key)).toBe(deleted)
+  expect(await deletions(later).conclude(review, key)).toEqual({ outcome: deleted ? "deleted" : "kept" })
   expect(sentToProduct()).toBe(1)
   expect(realm.records.keys).toMatchObject([{ id: key, outcome: deleted ? "Completed" : "Failed" }])
   expect((await load()).all).toEqual([])
@@ -114,7 +112,7 @@ test("nothing is deleted when its key can't be kept", async () => {
   expect(sent.all).toEqual([])
 })
 
-test("another account answers nothing about a delete, and the note of it stays", async () => {
+test("another account answers nothing about a delete, the cause is named and the note of it stays", async () => {
   const sent = await load()
   const source = deletions(sent)
   const review = await reviewed(source)
@@ -122,7 +120,14 @@ test("another account answers nothing about a delete, and the note of it stays",
   await source.commit(review, "approval-1")
   realm.account = "0a5d1c1e-8a0e-4b52-9d53-6f0f4a0c7b11"
   await connect()
-  await expect(source.conclude(review, sent.all[0]?.key ?? "")).rejects.toThrow("denied")
+  const key = sent.all[0]?.key ?? ""
+  expect(await source.conclude(review, key)).toEqual({ outcome: "hidden", reason: "Codex’s access to Fuseki now belongs to another account, which can’t see what happened." })
+  expect((await load()).all).toHaveLength(1)
+
+  // After a restart only the product can say whether the access still counts.
+  realm.agent = "ended"
+  grants = new LiveGrants(store)
+  expect(await deletions(sent).conclude(review, key)).toEqual({ outcome: "hidden", reason: "Codex has no access to Fuseki any more. Connect it in Settings, then check again." })
   expect((await load()).all).toHaveLength(1)
 })
 

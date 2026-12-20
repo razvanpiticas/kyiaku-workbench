@@ -101,7 +101,7 @@ function outcomeText({ state, product, title, reason }: Approval): string {
     case "cancelled": return `“${title}” is unchanged.`
     case "stale": return "Nothing was deleted. The record, the account or its access changed, or the request expired."
     case "failed": return reason ?? `${product} refused it.`
-    case "unconfirmed": return `${product} can’t be reached. “${title}” may be deleted or not.`
+    case "unconfirmed": return `${reason ?? `${product} can’t be reached.`} “${title}” may be deleted or not.`
     case "waiting":
     case "verifying": throw new Error("An open question has no outcome")
   }

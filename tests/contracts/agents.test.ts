@@ -3,7 +3,6 @@ import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/pr
 import { join } from "node:path"
 import { promisify } from "node:util"
 
-import { createAgents } from "@workbench/agents"
 import type { Agent, Row, SessionLink, Tool } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, describe, test } from "vitest"
 
@@ -40,7 +39,7 @@ async function denyWriting(folder: string): Promise<() => Promise<void>> {
 const signal = () => new AbortController().signal
 
 function agent(tool: Agent) {
-  const found = createAgents(adapters.host()).find(candidate => candidate.tool === tool)
+  const found = adapters.tools.agents.find(candidate => candidate.tool === tool)
   if (!found) throw new Error(`No adapter for ${tool}`)
   return found
 }

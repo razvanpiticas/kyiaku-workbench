@@ -27,7 +27,15 @@ export const startProgram: StartProgram = (command, { columns, rows }, events) =
   })
   const program: TerminalProgram = {
     write: data => pty.write(data),
-    resize: size => { if (!ended) pty.resize(size.columns, size.rows) },
+    resize: size => {
+      if (ended || closing) return
+      try {
+        pty.resize(size.columns, size.rows)
+      } catch (error) {
+        // The end is reported only after the last output, and a program that is gone has no size.
+        if (isRunning(pty.pid)) throw error
+      }
+    },
     pause: () => pty.pause(),
     resume: () => pty.resume(),
     stop: () => {
@@ -45,6 +53,15 @@ export const startProgram: StartProgram = (command, { columns, rows }, events) =
 function inShell(command: TerminalCommand): { file: string, args: string | string[] } {
   if (process.platform === "win32") return windowsShell(command)
   return { file: memberShell(), args: ["-c", `exec ${[command.file, ...command.args].map(shellQuoted).join(" ")}`] }
+}
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**

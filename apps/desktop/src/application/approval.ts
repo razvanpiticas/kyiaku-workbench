@@ -33,6 +33,14 @@ export type Committed =
   /** The delete left and no answer came. The key finds out what happened. */
   | { readonly outcome: "uncertain", readonly key: string }
 
+/** What became of a delete whose answer got lost. */
+export type Concluded =
+  | { readonly outcome: "deleted" }
+  /** It never will be deleted under this key. */
+  | { readonly outcome: "kept" }
+  /** The product can be reached, and doesn't tell this agent, for this reason. */
+  | { readonly outcome: "hidden", readonly reason: string }
+
 /** Deletes in one product, with the access of the session's own agent. */
 export interface DeletionSource {
   readonly label: string
@@ -42,8 +50,8 @@ export interface DeletionSource {
   review(target: Target, signal: AbortSignal): Promise<Result<Review>>
   /** Checks everything again and deletes once. `id` is the approval's own. */
   commit(review: Review, id: string): Promise<Committed>
-  /** True when the record was deleted under this key, and false when it never will be. Rejects without an answer. */
-  conclude(review: Review, key: string): Promise<boolean>
+  /** Asks what happened under this key. Rejects without an answer. */
+  conclude(review: Review, key: string): Promise<Concluded>
 }
 
 export interface DeletionRequest {
@@ -255,9 +263,18 @@ export class Approval {
       // The first question is asked in any case. It may spare the next start.
       if (delay > 0 && signal.aborted) break
       try {
-        if (await source.conclude(review, key)) this.#end(entry, "deleted")
-        else this.#end(entry, "failed", `The request to delete ${review.record.code} never reached ${source.label}.`)
-        return
+        const concluded = await source.conclude(review, key)
+        switch (concluded.outcome) {
+          case "deleted":
+            this.#end(entry, "deleted")
+            return
+          case "kept":
+            this.#end(entry, "failed", `The request to delete ${review.record.code} never reached ${source.label}.`)
+            return
+          case "hidden":
+            this.#end(entry, "unconfirmed", concluded.reason)
+            return
+        }
       } catch (error) {
         this.#deps.log.failure(error)
       }

@@ -2,7 +2,6 @@ import { AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL, type Agent, type Row
 import { z } from "zod"
 
 import { SetupFailure, unverified } from "./failure.ts"
-import { findAgent } from "./find-agent.ts"
 import type { AgentHost } from "./host.ts"
 import type { AgentCommand } from "./process.ts"
 import { requireAgent, type AgentProfile, type ToolActions, type ToolStep } from "./profile-tool.ts"
@@ -33,18 +32,21 @@ const PERMISSIONS: Readonly<Record<TregState["access"], readonly string[]>> = {
 
 /** Hosted Treg. No action calls a Treg tool, so none can cost anything. */
 export const tregActions: ToolActions = {
-  [SETUP_ACTION.probe]: async ({ agent, host, signal }) => {
-    const command = await findAgent(agent, host, signal)
-    return command ? tregRow(agent, await linkOf({ agent, host }, command).read(signal)) : tregRow(agent, NOT_CONNECTED)
+  [SETUP_ACTION.probe]: async step => {
+    const { agent, signal } = step
+    const command = await step.find(signal)
+    return tregRow(agent, command ? await linkOf(step, command).read(signal) : NOT_CONNECTED)
   },
-  [SETUP_ACTION.test]: async ({ agent, host, signal }) => {
-    const state = await linkOf({ agent, host }, await requireAgent({ agent, host }, signal)).read(signal)
+  [SETUP_ACTION.test]: async step => {
+    const { agent, signal } = step
+    const state = await linkOf(step, await requireAgent(step, signal)).read(signal)
     if (state.status === "connected") return tregRow(agent, state)
     throw obstacle(agent, state) ?? lost(agent, state)
   },
   [SETUP_ACTION.connect]: connect,
-  [SETUP_ACTION.disconnect]: async ({ agent, host, signal }) => {
-    const link = linkOf({ agent, host }, await requireAgent({ agent, host }, signal))
+  [SETUP_ACTION.disconnect]: async step => {
+    const { agent, signal } = step
+    const link = linkOf(step, await requireAgent(step, signal))
     await link.signOut(signal)
     await link.forget(signal)
     return tregRow(agent, await link.read(signal))

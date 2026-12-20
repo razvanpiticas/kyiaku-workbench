@@ -65,6 +65,23 @@ test("closing the terminal ends the program and what it started", async () => {
   program.resize({ columns: 10, rows: 10 })
 })
 
+test.each([
+  { end: "closes", script: "console.log('waiting'); setInterval(() => {}, 1000)", closes: true },
+  { end: "ends by itself", script: "console.log('waiting'); process.stdin.once('data', () => process.exit(0))", closes: false },
+])("a resize is no error at any moment while the terminal $end", async ({ script, closes }) => {
+  const { program, ended, text } = await start(script)
+  await expect.poll(text).toContain("waiting")
+  if (closes) program.stop()
+  else program.write("go\r")
+  let over = false
+  const end = ended.then(() => { over = true })
+  for (let columns = 40; !over; columns = columns === 40 ? 41 : 40) {
+    program.resize({ columns, rows: 10 })
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  await end
+})
+
 test("a program that left the terminal keeps running when it closes", async () => {
   const { program, ended } = await start(`
     import { spawn } from "node:child_process"

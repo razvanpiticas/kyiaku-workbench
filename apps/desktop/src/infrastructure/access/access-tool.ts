@@ -7,7 +7,13 @@ import { checkAgentAccess, requestGrant, type AgentAccess, type Fetch, type Live
 import { PROBE_TIMEOUT_MS, type SetupTool } from "../../application/setup.ts"
 import { PortInUse, SignInOpen, type BrowserSignIn } from "./browser-answer.ts"
 import { accessDenied, Link } from "./link.ts"
+import type { VaultState } from "./grant-store.ts"
 import type { LiveGrants } from "./live-grants.ts"
+
+const UNPROTECTED: Readonly<Record<Exclude<VaultState, "ready">, string>> = {
+  missing: "This computer has no keyring to protect the access. Set one up, then try again.",
+  locked: "The keyring of this computer is locked or doesn't answer, so it can't protect the access. Unlock it, then start Workbench again.",
+}
 
 interface AccessDependencies {
   readonly grants: LiveGrants
@@ -58,9 +64,8 @@ export class AccessTool implements SetupTool {
 
   async #connect(profile: Profile, link: Link): Promise<Result<Row>> {
     const { grants, browser, openExternal } = this.#deps
-    if (!await grants.available()) {
-      return refusal("unsupported", "This computer has no keyring to protect the access. Set one up, then try again.", "retry")
-    }
+    const vault = await grants.vaultState()
+    if (vault !== "ready") return refusal("unsupported", UNPROTECTED[vault], "retry")
     const pair = { profile, product: this.tool }
     const again = await grants.has(pair)
     const request = await requestGrant(this.#access, { again, fetch: link.fetch })

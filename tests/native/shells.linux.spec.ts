@@ -70,6 +70,9 @@ for (const { what, end } of [
   { what: "hands over to another shell", end: "exec fish" },
   { what: "ends after an error", end: "set -e\nfalse" },
   { what: "ends by itself", end: "exit 0" },
+  { what: "says goodbye and ends", end: "trap 'echo bye' EXIT\nexit 0" },
+  { what: "hands over with bash's own command", end: "builtin exec fish" },
+  { what: "hands over without any alias", end: "command exec fish" },
 ]) {
   test(`#7 a login profile that reads a .bashrc which ${what} still tells what both say`, async () => {
     // Debian's own .profile reads .bashrc like this.

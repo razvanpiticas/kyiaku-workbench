@@ -10,6 +10,7 @@ import { GrantStore } from "../../apps/desktop/src/infrastructure/access/grant-s
 import { GrantedSource } from "../../apps/desktop/src/infrastructure/access/granted-source.ts"
 import { LiveGrants } from "../../apps/desktop/src/infrastructure/access/live-grants.ts"
 import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
+import { openVault } from "../fixtures/vault.ts"
 
 const profile: Profile = { agent: "codex", profileId: "default" }
 const pair = { profile, product: "fuseki" }
@@ -29,12 +30,7 @@ beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "workbench-source-"))
   realm = new ProductRealm("fuseki")
   realm.projects = [{ id: "KWB", name: "Workbench", records: ["First launch setup"] }]
-  const vault = {
-    available: () => Promise.resolve(true),
-    protect: (text: string) => Promise.resolve(Buffer.from(text)),
-    reveal: (bytes: Uint8Array) => Promise.resolve(Buffer.from(bytes).toString()),
-  }
-  grants = new LiveGrants(new GrantStore(folder, vault, failed))
+  grants = new LiveGrants(new GrantStore(folder, openVault, failed))
   source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
@@ -126,7 +122,7 @@ test("a renewal that nobody waits for any more is still kept, and Workbench can 
   await settled
   expect(await read()).toMatchObject({ ok: true })
   // A start of Workbench knows no more than what was saved.
-  grants = new LiveGrants(new GrantStore(folder, { available: () => Promise.resolve(true), protect: text => Promise.resolve(Buffer.from(text)), reveal: bytes => Promise.resolve(Buffer.from(bytes).toString()) }, failed))
+  grants = new LiveGrants(new GrantStore(folder, openVault, failed))
   source = new GrantedSource({ product: product(), profile, grants, fetch: realm.fetch, version: "1", used, failed, remove })
   expect(await read()).toMatchObject({ ok: true })
 })

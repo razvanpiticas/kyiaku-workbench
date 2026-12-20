@@ -9,7 +9,7 @@ export const approvalSchema = z.strictObject({
   /**
    * Waiting is the only state with a question. Verifying runs from the member's approval until the product answered, and
    * reconciling until it said what became of an answer that got lost. The others are ends. Unconfirmed means that the
-   * product couldn't be asked, so nobody knows yet.
+   * product didn't say, so nobody knows yet.
    */
   state: z.enum(["waiting", "verifying", "reconciling", "deleted", "cancelled", "stale", "failed", "unconfirmed"]),
   product: z.string().min(1),
@@ -23,7 +23,7 @@ export const approvalSchema = z.strictObject({
   /** What else goes with the record, and whether it can come back. */
   consequence: z.string().min(1),
   changedAtUtc: z.iso.datetime({ offset: true }),
-  /** Why it failed. */
+  /** Why it failed, or why a product that was reached didn't say what happened. */
   reason: z.string().min(1).optional(),
 })
 export type Approval = z.infer<typeof approvalSchema>

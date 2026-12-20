@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -13,7 +13,8 @@ const grant = { refreshToken: "secret-token", account: "member@example.test" }
 
 /** Turns the bytes around, which is enough to see whether anything was written as it is. */
 const vault: Vault = {
-  available: () => Promise.resolve(true),
+  state: () => Promise.resolve("ready"),
+  isProtected: bytes => Buffer.from(bytes).toString("utf8", 0, 3) !== "v10",
   protect: text => Promise.resolve(Uint8Array.from(Buffer.from(text), byte => byte ^ 255)),
   reveal: bytes => Promise.resolve(Buffer.from(bytes.map(byte => byte ^ 255)).toString("utf8")),
 }
@@ -37,6 +38,36 @@ test("each agent and product keeps its own protected grant", async () => {
   expect(await store.read(claude, "mentat")).toEqual(grant)
   await store.remove(claude, "mentat")
   expect(await store.read(claude, "mentat")).toBeUndefined()
+})
+
+test("a grant that anyone could read is removed at the start, and the protected ones stay", async () => {
+  const unreadable = vi.fn()
+  const store = new GrantStore(folder, vault, unreadable)
+  await store.write(claude, "mentat", grant)
+  const [file = ""] = await readdir(folder)
+  await writeFile(join(folder, file.replace("mentat", "fuseki")), `v10${JSON.stringify(grant)}`)
+  // A write that was cut off leaves its draft.
+  await writeFile(join(folder, "draft"), "v10secret")
+  await store.removeUnprotected()
+  expect(await readdir(folder)).toEqual([file])
+  expect(await store.read(claude, "mentat")).toEqual(grant)
+  expect(unreadable).toHaveBeenCalledTimes(2)
+  await new GrantStore(join(folder, "never"), vault, unreadable).removeUnprotected()
+  expect(unreadable).toHaveBeenCalledTimes(2)
+  // A folder that can't be listed doesn't keep Workbench from starting.
+  await new GrantStore(join(folder, file), vault, unreadable).removeUnprotected()
+  expect(unreadable).toHaveBeenCalledTimes(3)
+})
+
+test("a grant that anyone could read is never used, not even when the start couldn't remove it", async () => {
+  const store = new GrantStore(folder, vault, vi.fn())
+  await mkdir(join(folder, "a folder"))
+  await store.removeUnprotected()
+  await store.write(claude, "mentat", grant)
+  const file = join(folder, (await readdir(folder)).find(name => name.includes("mentat")) ?? "")
+  await writeFile(file, `v10${JSON.stringify(grant)}`)
+  expect(await store.read(claude, "mentat")).toBeUndefined()
+  await expect(readFile(file)).rejects.toThrow("ENOENT")
 })
 
 test("a damaged grant counts as none and can be replaced", async () => {

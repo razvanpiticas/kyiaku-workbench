@@ -37,11 +37,8 @@ export async function claudeCommand(host: AgentHost, signal: AbortSignal): Promi
   return file === undefined ? undefined : { file, env, cwd: host.neutralFolder }
 }
 
-export async function probeClaude(host: AgentHost, signal: AbortSignal): Promise<AgentState> {
-  const command = await claudeCommand(host, signal)
+export async function probeClaude(_host: AgentHost, command: AgentCommand, signal: AbortSignal): Promise<AgentState> {
   const row = { tool: AGENT.claudeCode }
-  if (!command) return { ...row, status: ROW_STATUS.missing }
-
   const version = VERSION.exec((await run({ ...command, args: ["--version"] }, signal)).stdout)?.[1]
   if (version === undefined) throw unreadable()
   const account = readAccount((await run({ ...command, args: ["auth", "status", "--json"] }, signal)).stdout)

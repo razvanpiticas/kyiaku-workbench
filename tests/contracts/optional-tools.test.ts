@@ -426,6 +426,29 @@ test("Treg's terminal is shown beside its row only while Claude Code asks", asyn
   expect(rows.map(({ terminal }: Row) => terminal)).toEqual([adapters.terminal.mock.calls[0]?.[0], undefined])
 })
 
+test("an update that takes Claude Code away for a moment doesn't make its tools look absent", async () => {
+  await computer.install("claude", { version: "1.0.0", signedIn: true, updates: "held", treg: "connected", tregAccess: "limited" })
+  await computer.provide({ python: PYTHON, git: true })
+  await computer.addSkill(".claude", { options: [...SCANNER_OPTIONS, "--preflight"], preflight: 0 })
+  const updating = adapters.tools.agents.find(({ tool }) => tool === "claude-code")?.update(new AbortController().signal)
+  await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
+  const answered = vi.fn()
+  const rows = Promise.all((["last30days", "treg"] as const).flatMap(tool => (["probe", "test"] as const).map(async action => {
+    const result = await adapters.adapter(tool).run(action)
+    answered()
+    return result
+  })))
+  // Another profile has nothing to wait for.
+  expect(await adapters.adapter("last30days").run("probe", { agent: "codex" })).toMatchObject({ value: { status: "missing" } })
+  expect(answered).not.toHaveBeenCalled()
+  await computer.release("claude")
+  expect(await rows).toMatchObject([
+    { ok: true, value: { status: "ready", version: "4.10.0" } }, { ok: true, value: { status: "ready", version: "4.10.0" } },
+    { ok: true, value: { status: "ready" } }, { ok: true, value: { status: "ready" } },
+  ])
+  await updating
+})
+
 test("a cancelled download of last30days leaves nothing in the profile of Claude Code, and takes nothing that was there", async () => {
   await computer.install("claude", { version: "1.0.0", stalls: true })
   await computer.provide({ python: PYTHON, git: true })
