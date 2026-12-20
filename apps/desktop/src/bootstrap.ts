@@ -9,7 +9,7 @@ import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
 import { PRODUCTS } from "@workbench/products"
-import { app, dialog, session as electronSession, shell } from "electron"
+import { app, dialog, shell } from "electron"
 
 import { Approval } from "./application/approval.ts"
 import { Closing } from "./application/closing.ts"
@@ -36,6 +36,7 @@ import { LOCAL_ORIGIN, serveLocalPage } from "./infrastructure/local-page.ts"
 import { manageLifetime } from "./infrastructure/lifetime.ts"
 import { createLoginRegistration } from "./infrastructure/login-registration.ts"
 import { createMainWindow, openLocalPage } from "./infrastructure/main-window.ts"
+import { ownSession } from "./infrastructure/own-session.ts"
 import { startProgram } from "./infrastructure/pty.ts"
 import { PlainError, safeCause } from "./infrastructure/safe-cause.ts"
 import { SessionLinks } from "./infrastructure/session/session-links.ts"
@@ -68,6 +69,8 @@ export async function startDesktop(): Promise<void> {
   }
   try {
     await app.whenReady()
+    // The window's session exists already, and it would ask for a dictionary before the window is there.
+    ownSession()
     await compose()
   } catch (error) {
     // The installed version is waiting to take over again, and a message would hold it back.
@@ -99,7 +102,7 @@ async function compose(): Promise<void> {
   followFullscreen(window, fullscreen => publish({ type: "window", fullscreen }))
 
   const terminals = new Terminals(startProgram, (terminal, data) => publish({ type: "output", terminal, data }))
-  const publishers = electronSession.fromPartition(PUBLISHER_PARTITION)
+  const publishers = ownSession(PUBLISHER_PARTITION)
   const host: AgentHost = {
     environment: signal => shellEnvironment(neutralFolder, signal),
     fetch: (url, { signal }) => publishers.fetch(url, { signal, credentials: "omit", cache: "no-store" }),
@@ -129,7 +132,7 @@ async function compose(): Promise<void> {
     now: () => new Date(),
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
-  const access = await createAgentAccess(join(data, "access"), electronSession.fromPartition(ACCESS_PARTITION), proven.promise)
+  const access = await createAgentAccess(join(data, "access"), ownSession(ACCESS_PARTITION), proven.promise)
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -313,7 +316,7 @@ async function createUpdates(host: AgentHost, publish: (event: HostEvent) => voi
 function createTracking(proven: Promise<unknown>): HttpTracking | undefined {
   try {
     const address = trackingAddress(process.env[TRACKING_VARIABLE])
-    const network = electronSession.fromPartition(TRACKING_PARTITION)
+    const network = ownSession(TRACKING_PARTITION)
     return address && new HttpTracking(address, async (url, init) => {
       await proven
       return network.fetch(url, { ...init, credentials: "omit", cache: "no-store" })

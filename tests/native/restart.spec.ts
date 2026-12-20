@@ -145,7 +145,7 @@ async function expectNoProductOnTrial(): Promise<void> {
   expect(asked.filter(({ at }) => at < mtimeMs - 50)).toEqual([])
 }
 
-/** Chromium fetches the dictionary of its spell checker from Google by itself. Everything else is a request of Workbench or a site. */
+/** Chromium fetches the dictionary for the spell checker of a product site from Google by itself. Everything else is a request of Workbench or a site. */
 const reached = () => host.asked.filter(({ address }) => !address.startsWith("https://redirector.gvt1.com/edgedl/chrome/dict/"))
 
 const deletes = () => mentat.calls.filter(({ tool }) => tool === "delete_entry").length
