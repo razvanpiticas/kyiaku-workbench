@@ -116,7 +116,9 @@ test("#10 four sessions of both agents work in four folders at once, through a s
   expect(textOf(await read("codex", "two"))).toContain("Solo developers")
   await marked(window, / in three, ended$/).click()
   await expect(tabs(window).locator("i.ended")).toHaveCount(0)
-  await window.keyboard.type("claude\r")
+  // A killed program leaves its terminal as it was, and the plain sh of Linux then knows only this key as Enter.
+  await window.keyboard.type("claude")
+  await window.keyboard.press(process.platform === "linux" ? "Control+J" : "Enter")
   await expect(marked(window, "Claude Code in three")).toBeVisible()
   await expect.poll(async () => (await computer.sessions("claude")).length).toBe(3)
   expect(textOf(await read("claude", "three"))).toContain("Solo developers")

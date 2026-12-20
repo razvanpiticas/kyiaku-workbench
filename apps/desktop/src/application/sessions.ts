@@ -99,17 +99,15 @@ export interface SessionsState {
   readonly active?: string
 }
 
-interface Run {
-  readonly pid: number
-  readonly ended: Promise<void>
-}
-
 interface Tab {
   session: Session
   readonly controller: AbortController
   /** True from the moment an agent asks to work here until it stopped. */
   taken: boolean
-  run: Run | undefined
+  /** The agent's process, until it ended by itself. */
+  pid: number | undefined
+  /** Ends with the tools of the agent that worked here last. */
+  worked: Promise<void>
   /** Ends once nobody waits to be connected here any more. */
   asked: Promise<unknown>
   ended: Promise<void>
@@ -228,7 +226,7 @@ export class Sessions {
   async #start(shell: Shell, folder: string, agent: Agent | undefined): Promise<Session> {
     const { doors, shells, terminals, listener } = this.#deps
     const session: Session = { id: crypto.randomUUID(), shell, folder }
-    const tab: Tab = { session, controller: new AbortController(), taken: false, run: undefined, asked: Promise.resolve(), ended: Promise.resolve() }
+    const tab: Tab = { session, controller: new AbortController(), taken: false, pid: undefined, worked: Promise.resolve(), asked: Promise.resolve(), ended: Promise.resolve() }
     const door = await doors.open(session.id, (typed, left) => {
       const joined = this.#join(tab, typed, left)
       tab.asked = Promise.allSettled([tab.asked, joined])
@@ -244,12 +242,10 @@ export class Sessions {
         return -1
       })
       .then(async exitCode => {
-        const last = tab.run
         tab.controller.abort()
         await tab.asked
-        const run = tab.run ?? last
-        await run?.ended
-        if (run) this.#deps.processes.end(run.pid)
+        await tab.worked
+        if (tab.pid !== undefined) this.#deps.processes.end(tab.pid)
         await door.close()
         // A shell that the member left takes its tab along, as in any terminal. Anything else stays readable.
         if (exitCode === 0) this.#remove(tab)
@@ -291,15 +287,16 @@ export class Sessions {
   #work(tab: Tab, { agent, pid, folder }: TypedAgent, tools: OpenSessionTools): void {
     const { processes, preferences, listener } = this.#deps
     const id = crypto.randomUUID()
-    const ended = processes.gone(pid, tab.controller.signal).then(async () => {
+    const { signal } = tab.controller
+    tab.pid = pid
+    tab.worked = processes.gone(pid, signal).then(async () => {
+      if (!signal.aborted) tab.pid = undefined
       await tools.close()
-      tab.run = undefined
       tab.taken = false
       const { agent: _agent, ...shell } = tab.session
       listener.stopped(id)
       this.#change(tab, shell)
     })
-    tab.run = { pid, ended }
     listener.began(tab.session.id, id)
     this.#change(tab, { ...tab.session, folder, agent: { tool: agent, run: id } })
     void preferences.opened({ folder })
