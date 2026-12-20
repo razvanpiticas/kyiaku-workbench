@@ -113,7 +113,8 @@ test("#31 #32 #33 the live Fuseki deletes only what the member approves, by tool
       const { code, title } = await create("approval by site")
       await ask("navigate", { webUrl: `https://fuseki.dev/dashboard/items/${code}` })
       const press = async (name: string) => {
-        const find = async () => new RegExp(`\\[(e\\d+-\\d+) [\\w ]+ "${name}"`).exec(dataOf<{ text: string }>(await ask("read_page")).text)?.[1]
+        // A page is read as it is drawn, and Fuseki draws some buttons in capitals.
+        const find = async () => new RegExp(`\\[(e\\d+-\\d+) [\\w ]+ "${name}"`, "i").exec(dataOf<{ text: string }>(await ask("read_page")).text)?.[1]
         await expect.poll(find, { timeout: 30_000, intervals: [1000] }).toBeDefined()
         return ask("click", { handle: await find() })
       }
