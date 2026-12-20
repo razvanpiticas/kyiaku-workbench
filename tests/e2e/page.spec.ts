@@ -417,10 +417,10 @@ test("#24 nothing of a page comes out while the member looks at something else o
   await refusedEverywhere()
 })
 
-/** Starts the program an agent starts, outside the agent. Whatever it prints would be an answer. */
+/** Starts the program an agent starts, outside the agent. Whatever it prints would be an answer. The last argument names the variable of the secret. */
 function relay(computer: Computer, args: readonly string[], secret: string | undefined, file?: string): Promise<{ code: number | null, output: string }> {
   const program = createRequire(import.meta.url)("electron") as unknown as string
-  const child = spawn(program, [...args], { env: { ...computer.env, ...(secret !== undefined && { WORKBENCH_SESSION: secret }), ...(file !== undefined && { WORKBENCH_SESSION_FILE: file }) }, stdio: ["pipe", "pipe", "ignore"] })
+  const child = spawn(program, [...args], { env: { ...computer.env, ...(secret !== undefined && { [args.at(-1) ?? ""]: secret }), ...(file !== undefined && { WORKBENCH_SESSION_FILE: file }) }, stdio: ["pipe", "pipe", "ignore"] })
   let output = ""
   child.stdout.on("data", data => { output += String(data) })
   child.stdin.on("error", () => undefined)
@@ -432,10 +432,10 @@ for (const agent of AGENTS) {
   test(`#10 #24 ${agent.name} keeps its tools when it starts itself again, and its secret stays out of reach meanwhile`, async ({ computer, products, start }) => {
     const { window, read } = await openVideos(computer, products, start, agent)
     const sessions = join(computer.data, "sessions")
-    const files = async () => readdir(join(sessions, (await readdir(sessions))[0] ?? ""))
+    const secrets = async () => (await readdir(join(sessions, (await readdir(sessions))[0] ?? ""))).filter(name => name.endsWith(".secret"))
     for (let round = 0; round < 3; round += 1) {
       expect((await read()).product).toBe("Benevox")
-      expect(await files()).not.toContain("secret")
+      await expect.poll(secrets).toEqual([])
       const before = await computer.session(agent.command)
       await window.getByRole("region", { name: `${agent.name} terminal` }).getByRole("textbox").focus()
       await window.keyboard.type("restart\r")
@@ -448,19 +448,23 @@ for (const agent of AGENTS) {
 test("#24 a program outside the session, a guess and an ended session get nothing", async ({ computer, products, start }) => {
   const { window, site, read } = await openVideos(computer, products, start, AGENTS[0])
   await read()
-  const link = await computer.link("claude")
-  const address = link.args.at(-1) ?? ""
-  expect(link.args.join(" ")).not.toContain(link.secret)
+  const { servers } = await computer.link("claude")
+  const [link, other] = servers
+  if (!link || !other) throw new Error("The session has too few tool servers")
+  const address = link.args.at(-2) ?? ""
+  expect(servers.map(({ id }) => id)).toEqual(["workbench", "mentat", "fuseki", "benevox"])
+  for (const { args } of servers) for (const { secret } of servers) expect(args.join(" ")).not.toContain(secret)
   // The agent has the secret by now, so it no longer stands in a file.
   const sessions = join(computer.data, "sessions")
   const [folder = ""] = await readdir(sessions)
-  expect(await readdir(join(sessions, folder))).not.toContain("secret")
+  await expect.poll(async () => (await readdir(join(sessions, folder))).filter(name => name.endsWith(".secret"))).toEqual([])
 
-  for (const secret of [undefined, "", "0".repeat(64)]) {
+  // The secret of another tool server opens this one just as little as a guess.
+  for (const secret of [undefined, "", "0".repeat(64), other.secret]) {
     expect(await relay(computer, link.args, secret)).toEqual({ code: 1, output: "" })
   }
   // While the agent is connected, its file isn't there for anybody else.
-  expect(await relay(computer, link.args, undefined, join(sessions, folder, "secret"))).toEqual({ code: 1, output: "" })
+  expect(await relay(computer, link.args, undefined, join(sessions, folder, "workbench.secret"))).toEqual({ code: 1, output: "" })
   // Without the program: a caller that skips the proof learns one random number and a proof that only fits it.
   const stranger = connect(address)
   let heard = ""
@@ -480,8 +484,9 @@ test("#24 a program outside the session, a guess and an ended session get nothin
   await window.getByRole("button", { name: "Start session" }).click()
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   // The new session has a secret of its own.
-  await expect.poll(async () => (await computer.link("claude")).secret).not.toBe(link.secret)
-  const fresh = await computer.link("claude")
+  const latest = async () => (await computer.link("claude")).servers[0] ?? link
+  await expect.poll(async () => (await latest()).secret).not.toBe(link.secret)
+  const fresh = await latest()
   expect(await relay(computer, fresh.args, link.secret)).toEqual({ code: 1, output: "" })
   expect((await read()).product).toBe("Benevox")
 })

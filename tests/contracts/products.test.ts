@@ -1,104 +1,147 @@
-import {
-  accountIn, callTool, checkAgentAccess, listTools, PRODUCTS, readProjects, readRoutines, renewGrant, requestGrant,
-} from "@workbench/products"
-import { expect, test } from "vitest"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 
-import { MEMBER_ID, ProductRealm } from "../fixtures/product-realm.ts"
+import { ConnectionLost, Forbidden, PRODUCTS, readToken, ServerError, SignInRefused, ToolServer } from "@workbench/products"
+import { expect, test, vi } from "vitest"
 
-const PRODUCTS_FOR_AGENTS = PRODUCTS.filter(({ agentAccess }) => agentAccess).map(({ id }) => id)
+import { MEMBER, ProductRealm, tokenOf } from "../fixtures/product-realm.ts"
 
-function realm(id: string) {
+const IDS = PRODUCTS.map(({ id }) => id)
+const signal = AbortSignal.timeout(60_000)
+
+function open(id: string, options: Partial<ConstructorParameters<typeof ToolServer>[0]> = {}) {
   const fake = new ProductRealm(id)
-  const access = fake.product.agentAccess
-  if (!access) throw new Error(`${id} gives agents no access`)
-  const check = (accessToken: string) =>
-    checkAgentAccess(access, { accessToken, version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
-  const routines = () => readRoutines(access, options())
-  const connect = async (answer: Record<string, string> = {}) => {
-    const request = await requestGrant(access, { again: false, fetch: fake.fetch })
-    return request.finish(new URLSearchParams({ code: "code", state: request.state, iss: access.issuer, ...answer }))
-  }
-  const options = () => ({ accessToken: "token", version: "1", fetch: fake.fetch, signal: AbortSignal.timeout(5000) })
-  return { fake, product: { agentAccess: access, agentActions: fake.product.agentActions }, access, check, connect, routines, options }
+  const refused = vi.fn()
+  const server = new ToolServer({
+    endpoint: fake.product.toolServer, version: "1", fetch: fake.fetch, token: () => Promise.resolve(tokenOf(MEMBER)), refused, ...options,
+  })
+  return { fake, refused, server, reads: fake.product.reads, call: server.caller(signal) }
 }
 
-test("agents get access to Mentat and Fuseki only", () => {
-  expect(PRODUCTS_FOR_AGENTS).toEqual(["mentat", "fuseki"])
-})
-
-test.each(PRODUCTS_FOR_AGENTS)("%s: the browser page names the registered client and address, and protects the answer", async id => {
-  const { fake, access } = realm(id)
-  const { url, state } = await requestGrant(access, { again: false, fetch: fake.fetch })
-  const page = new URL(url)
-  expect(`${page.origin}${page.pathname}`).toBe(`${access.issuer}/protocol/openid-connect/auth`)
-  expect(Object.fromEntries(page.searchParams)).toEqual({
-    response_type: "code",
-    client_id: access.clientId,
-    redirect_uri: access.callback,
-    code_challenge_method: "S256",
-    code_challenge: expect.stringMatching(/^[\w-]{43}$/),
-    scope: "openid offline_access",
-    state,
+test.each(IDS)("%s: an agent gets every tool that the product offers, in its own words", async id => {
+  const { fake, server } = open(id)
+  const { instructions, capabilities, tools } = await server.catalogue(signal)
+  expect(instructions).toBe(`The own words of ${fake.product.label}.`)
+  expect(capabilities).toHaveProperty("resources")
+  expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["server_info", "purge", "get_access_token", fake.change]))
+  expect(tools.find(({ name }) => name === "server_info")).toEqual({
+    name: "server_info", description: "server_info does what it says.", annotations: { readOnlyHint: true, destructiveHint: false }, inputSchema: { type: "object" },
   })
-  const again = await requestGrant(access, { again: true, fetch: fake.fetch })
-  expect(new URL(again.url).searchParams.get("prompt")).toBe("login")
-  expect(again.state).not.toBe(state)
+  expect(fake.calls.every(({ account }) => account === MEMBER.id)).toBe(true)
+  expect(fake.calls.flatMap(({ tool }) => tool ?? [])).toEqual([])
 })
 
-test.each(PRODUCTS_FOR_AGENTS)("%s: a grant is redeemed, renewed and checked with free reads", async id => {
-  const { fake, access, check, connect } = realm(id)
-  const first = await connect()
-  if (!first) throw new Error("No grant came back")
-  expect(first.grant).toEqual({ refreshToken: "refresh-1", account: "agent@example.test" })
-  const second = await renewGrant(access, first.grant, fake.fetch)
-  expect(second?.grant.refreshToken).toBe("refresh-2")
-  expect(await renewGrant(access, first.grant, fake.fetch)).toBeUndefined()
-  expect(await check(second?.accessToken ?? "")).toBe("ready")
-  expect(fake.calls.flatMap(({ tool }) => tool ?? [])).toEqual(["server_info", access.read.name])
+test.each(IDS)("%s: an answer and a refusal come back exactly as the product gave them", async id => {
+  const { server } = open(id)
+  const use = (name: string, request: object) => server.request("tools/call", { name, arguments: { request } }, signal)
+  expect(await use("get_insight", {})).toEqual({
+    content: [{ type: "text", text: "{\"records\":[\"A record of another project\"]}" }], structuredContent: { records: ["A record of another project"] }, isError: false,
+  })
+  expect(await use("list_work_items", { projectId: "NONE", projectKey: "NONE" })).toMatchObject({ isError: true, structuredContent: { code: "CONFLICT" } })
+  expect(await server.request("resources/read", { uri: "product://glossary" }, signal)).toMatchObject({ contents: [{ text: "One meaning each." }] })
+  await expect(server.request("prompts/list", {}, signal)).rejects.toMatchObject({ code: -32601, message: "Method not found" })
+  await expect(server.request("prompts/list", {}, signal)).rejects.toThrow(ServerError)
 })
 
-test.each(PRODUCTS_FOR_AGENTS)("%s: an answer from another issuer is never redeemed", async id => {
-  const { fake, connect } = realm(id)
-  await expect(connect({ iss: "https://keycloak.quantarcane.io/realms/other" })).rejects.toThrow()
-  expect(fake.calls.filter(({ url }) => url.endsWith("/token"))).toEqual([])
-})
-
-test("a refusal in the browser gives no grant", async () => {
-  const { fake, access } = realm("mentat")
-  const { finish } = await requestGrant(access, { again: false, fetch: fake.fetch })
-  expect(await finish(new URLSearchParams({ error: "access_denied" }))).toBeUndefined()
-})
-
-test.each(["noPermission", "noOrganisation", "forbidden"] as const)("access is denied only when the product says so: %s", async agent => {
-  const { fake, check } = realm("fuseki")
+test.each(["noOrganisation", "forbidden"] as const)("an account that the product doesn't let in is told apart: %s", async agent => {
+  const { fake, call } = open("fuseki")
   fake.agent = agent
-  expect(await check("token")).toBe("denied")
+  await expect(call("list_projects")).rejects.toThrow(Forbidden)
 })
 
-test("a site's token names its account, and one that can't be read names nobody", async () => {
-  const { fake } = realm("mentat")
-  fake.member = "member"
-  const { accessToken } = await (await fake.fetch(fake.product.session)).json() as { accessToken: string }
-  expect(accountIn(accessToken)?.id).toBe(MEMBER_ID)
-  for (const token of ["", "opaque", "header.%%%.signature", `header.${btoa("{}")}.signature`]) expect(accountIn(token)).toBeUndefined()
+test("a token that isn't accepted is replaced once, and nothing runs in between", async () => {
+  const tokens = [tokenOf(MEMBER, -10), tokenOf(MEMBER)]
+  const token = () => Promise.resolve(tokens.shift() ?? "")
+  const { fake, refused, call } = open("fuseki", { token })
+  const old = tokens[0]
+  expect(await call("list_projects")).toEqual({ result: [] })
+  expect(refused).toHaveBeenCalledExactlyOnceWith(old)
+  expect(fake.calls.filter(({ tool }) => tool === "list_projects")).toHaveLength(1)
+  await expect(call("list_projects")).rejects.toThrow(SignInRefused)
 })
 
-test("a lost connection isn't a refusal", async () => {
-  const { access } = realm("fuseki")
-  const lost = () => Promise.reject(new TypeError("offline"))
-  await expect(checkAgentAccess(access, { accessToken: "token", version: "1", fetch: lost, signal: AbortSignal.timeout(5000) })).rejects.toThrow()
+test("a request whose token can't be had isn't sent", async () => {
+  const { fake, call } = open("fuseki", { token: () => Promise.reject(new Error("another account")) })
+  await expect(call("create_work_item", { request: { projectKey: "KWB" } })).rejects.toThrow("another account")
+  expect(fake.calls).toEqual([])
+})
+
+/** A server whose answers a test writes byte by byte. */
+async function streaming(answer: (write: (text: string) => void, id: number) => Promise<void> | void, type = "text/event-stream") {
+  const http = createServer((request, response) => {
+    let body = ""
+    request.on("data", (data: Buffer) => { body += data.toString() })
+    request.on("end", () => {
+      const { id } = JSON.parse(body) as { id: number }
+      response.writeHead(200, { "content-type": type })
+      void Promise.resolve(answer(text => void response.write(text), id)).then(() => response.end())
+    })
+  })
+  await new Promise<void>(resolve => http.listen(0, "127.0.0.1", resolve))
+  const { server } = open("fuseki", { endpoint: `http://127.0.0.1:${(http.address() as AddressInfo).port}/`, fetch: globalThis.fetch })
+  return { server, close: () => http.close() }
+}
+const pause = () => new Promise(resolve => setTimeout(resolve, 20))
+
+test("an answer is read out of a stream in pieces, past other messages and without waiting for the end", async () => {
+  const held = Promise.withResolvers<undefined>()
+  const { server, close } = await streaming(async (write, id) => {
+    write("event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{}}\r\n\r\n: still there\n\n")
+    const text = `data: ${JSON.stringify({ jsonrpc: "2.0", id, result: { name: "Ștefan" } })}\n\n`
+    const bytes = Buffer.from(text)
+    write(bytes.subarray(0, 30).toString())
+    await pause()
+    write(bytes.subarray(30).toString())
+    await held.promise
+  })
+  expect(await server.request("tools/call", {}, signal)).toEqual({ name: "Ștefan" })
+  held.resolve(undefined)
+  close()
+})
+
+test.each([
+  ["ends", (write: (text: string) => void) => write("data: {\"json")],
+  ["is empty", () => undefined],
+  ["answers somebody else", (write: (text: string) => void, id: number) => write(`data: ${JSON.stringify({ id: id + 1, result: {} })}\n\n`)],
+] as const)("a stream that %s without the answer is a lost connection at once", async (_how, answer) => {
+  const { server, close } = await streaming(answer)
+  await expect(server.request("tools/call", {}, signal)).rejects.toThrow(ConnectionLost)
+  close()
+})
+
+test("a server that fails or can't be reached is a lost connection, and giving up is not", async () => {
+  const { fake, call } = open("fuseki")
+  fake.lost = "list_work_items"
+  await expect(call("list_work_items", { request: { projectKey: "KWB" } })).rejects.toThrow(ConnectionLost)
+  await expect(open("fuseki", { fetch: () => Promise.reject(new TypeError("offline")) }).call("list_projects")).rejects.toThrow(ConnectionLost)
+  const leaving = new AbortController()
+  const { server, close } = await streaming(() => new Promise(resolve => { setTimeout(resolve, 200) }))
+  const waiting = server.request("tools/call", {}, leaving.signal)
+  leaving.abort(new Error("left"))
+  await expect(waiting).rejects.not.toThrow(ConnectionLost)
+  close()
+})
+
+test("a token names its account and its end, and one that can't be read is refused", () => {
+  const issued = Date.parse("2026-12-20T12:00:00Z")
+  expect(readToken(tokenOf(MEMBER, 300, issued))).toEqual({ account: MEMBER, endsAt: issued + 300_000 })
+  for (const token of ["", "opaque", "header.%%%.signature", `header.${btoa("{}")}.signature`]) expect(() => readToken(token)).toThrow()
 })
 
 const NIGHTLY = { name: "Nightly", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
+const WITH_ROUTINES = PRODUCTS.filter(({ reads }) => reads.routines).map(({ id }) => id)
 
-test.each(PRODUCTS_FOR_AGENTS)("%s: routines come from every project, in order and with reads alone", async id => {
-  const { fake, routines } = realm(id)
-  expect(await routines()).toEqual([])
+test("Mentat and Fuseki have routines that Workbench shows", () => {
+  expect(WITH_ROUTINES).toEqual(["mentat", "fuseki"])
+})
+
+test.each(WITH_ROUTINES)("%s: routines come from every project, in order and with reads alone", async id => {
+  const { fake, reads, call } = open(id)
+  expect(await reads.routines?.(call)).toEqual([])
   // More projects than one page, and than are asked at once.
   fake.pageSize = 3
   fake.routines = Array.from({ length: 8 }, (_, index) => ({ ...NIGHTLY, project: `Project ${index}`, isEnabled: index !== 1 }))
-  const found = await routines()
-  if (found === "denied") throw new Error("Denied")
+  const found = await reads.routines?.(call) ?? []
   expect(found.map(({ project }) => project)).toEqual(fake.routines.map(({ project }) => project))
   expect(new Set(found.map(routine => routine.id)).size).toBe(8)
   expect(found[1]).toEqual({ ...NIGHTLY, project: "Project 1", isEnabled: false, id: expect.any(String) })
@@ -106,61 +149,25 @@ test.each(PRODUCTS_FOR_AGENTS)("%s: routines come from every project, in order a
 })
 
 test("fuseki: an archived project has no routines to run", async () => {
-  const { fake, routines } = realm("fuseki")
+  const { fake, reads, call } = open("fuseki")
   fake.routines = [{ ...NIGHTLY, project: "Old" }, { ...NIGHTLY, project: "Current" }]
   fake.archived = "Old"
-  expect(await routines()).toMatchObject([{ project: "Current" }])
+  expect(await reads.routines?.(call)).toMatchObject([{ project: "Current" }])
 })
 
-test.each(PRODUCTS_FOR_AGENTS)("%s: a project that nobody works in any more is listed as closed", async id => {
-  const { fake, access, options } = realm(id)
-  const [open, closed] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
-  fake.projects = [{ id: open, name: "Open", records: [] }, { id: closed, name: "Old", records: [], closed: true }]
-  expect(await readProjects(access, options())).toEqual([{ id: open, name: "Open" }, { id: closed, name: "Old", closed: true }])
+test.each(IDS)("%s: every project is listed, and one that nobody works in any more as closed", async id => {
+  const { fake, reads, call } = open(id)
+  const [first, second] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
+  fake.projects = [{ id: first, name: "Open", records: [] }, { id: second, name: "Old", records: [], closed: true }]
+  // Benevox has channels, and closes none.
+  expect(await reads.projects(call)).toEqual([{ id: first, name: "Open" }, { id: second, name: "Old", ...(id !== "benevox" && { closed: true }) }])
 })
 
-test.each(PRODUCTS_FOR_AGENTS)("%s: a refused or failed read never looks like an empty list", async id => {
-  const { fake, routines } = realm(id)
+test.each(WITH_ROUTINES)("%s: a refused or failed read never looks like an empty list", async id => {
+  const { fake, reads, call } = open(id)
   fake.routines = [{ ...NIGHTLY, project: "Project" }]
   fake.brokenTool = "list_routines"
-  await expect(routines()).rejects.toThrow("list_routines answered UPSTREAM_UNAVAILABLE")
+  await expect(reads.routines?.(call)).rejects.toThrow("list_routines answered UPSTREAM_UNAVAILABLE")
   fake.agent = "noOrganisation"
-  expect(await routines()).toBe("denied")
-})
-
-test.each(PRODUCTS_FOR_AGENTS)("%s: an agent is offered the reads and changes on the list, and no tool that the product added since", async id => {
-  const { fake, product, options } = realm(id)
-  const tools = await listTools(product, options())
-  if (tools === "denied") throw new Error("Denied")
-  const mentat = id === "mentat"
-  const deletion = mentat ? "delete_entry" : "delete_work_item"
-  expect(tools.filter(({ reads }) => !reads).map(({ name }) => name)).toEqual([...fake.changes, deletion])
-  expect(tools.filter(({ deletes }) => deletes).map(({ name }) => name)).toEqual([deletion])
-  fake.mayDelete = false
-  expect(await listTools(product, options())).toEqual(tools.filter(({ deletes }) => !deletes))
-  expect(tools.filter(({ reads }) => reads).map(({ name }) => name).sort()).toEqual([
-    ...mentat ? ["get_history"] : [], "get_insight", "get_work_item", ...mentat ? ["list_portfolios"] : [], "list_projects", "list_routines", "list_work_items", "server_info",
-  ])
-  for (const name of ["delete_goal", "retire_entry", "close_sprint", "create_routine", "purge", "get_access_token"]) {
-    const tool = { name, description: "", inputSchema: {}, reads: true }
-    expect(() => callTool(product, tool, {}, options())).toThrow("isn't for agents")
-  }
-  expect(fake.calls.flatMap(({ tool }) => tool ?? [])).toEqual([])
-})
-
-test.each(PRODUCTS_FOR_AGENTS)("%s: an answer, the product's own refusal and a denial stay apart", async id => {
-  const { fake, product, access, options } = realm(id)
-  fake.projects = [{ id: "ONE", name: "One", records: ["first"] }, { id: "TWO", name: "Two", records: ["hidden"], forbidden: true }]
-  const tool = { name: "list_work_items", description: "", inputSchema: {}, reads: true }
-  const read = (project: string) => callTool(product, tool, { request: { [access.projectField]: project } }, options())
-  expect(await read("ONE")).toEqual({ refused: false, answer: { records: ["first"] } })
-  expect(await read("NONE")).toMatchObject({ refused: true, answer: { code: "CONFLICT" } })
-  expect(await read("TWO")).toBe("denied")
-  for (const agent of ["noPermission", "forbidden", "noOrganisation"] as const) {
-    fake.agent = agent
-    expect(await read("ONE")).toBe("denied")
-    expect(await readProjects(access, options())).toBe("denied")
-  }
-  fake.agent = "noPermission"
-  expect(await listTools(product, options())).toBe("denied")
+  await expect(reads.routines?.(call)).rejects.toThrow(Forbidden)
 })

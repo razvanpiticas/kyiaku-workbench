@@ -1,14 +1,12 @@
 import type { Computer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
 import { acrossLine, areDrawn, changes, expectLine, expectNoLine, path } from "./line.ts"
-import { expect, hasKeyring, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
+import { expect, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
 const TITLE = "Solo developers launching their first SaaS"
 const [FIRST, SECOND] = ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"]
 const [CLAUDE] = AGENTS
-
-const NO_KEYRING = "An agent gets no access without a keyring"
 
 async function openVideos(
   { computer, products, start }: { computer: Computer, products: Products, start: Parameters<typeof connectAgent>[0]["start"] }, agent: TestAgent = CLAUDE,
@@ -23,7 +21,6 @@ async function openVideos(
 
 for (const agent of AGENTS) {
   test(`#25 ${agent.name} changes a segment and an item, and each is shown in place without a click`, async ({ computer, products, start }) => {
-    test.skip(!hasKeyring, NO_KEYRING)
     products.mentat.projects = [{ id: WORKBENCH, name: "Workbench", records: [] }]
     products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
     for (const entity of [FIRST, SECOND]) products.mentat.records.set(entity, { title: TITLE })
@@ -36,7 +33,7 @@ for (const agent of AGENTS) {
     const visible = async () => (await views(app)).find(({ visible }) => visible)?.url
 
     const answer = dataOf(await ask("mentat_update_entry", { projectId: WORKBENCH, entryId: SECOND, title: TITLE }))
-    expect(answer).toMatchObject({ product: "Mentat", project: "Workbench", outcome: "answered", webUrl: products.mentat.addressOf(SECOND) })
+    expect(answer).toMatchObject({ id: SECOND, webUrl: products.mentat.addressOf(SECOND) })
     await expect.poll(visible).toBe(products.mentat.addressOf(SECOND))
     await expect(changes(window)).toHaveText([`Updated Mentat / WorkbenchTitleSaved in Mentat.${TITLE}`])
     const mentat = siteOf(app, products.mentat)
@@ -59,7 +56,6 @@ for (const agent of AGENTS) {
 }
 
 test("#25 a record that can't be shown stays saved, says why, and is one press away", async ({ computer, products, start }) => {
-  test.skip(!hasKeyring, NO_KEYRING)
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   products.fuseki.page = "<h1>Draft</h1><input id=draft><script>addEventListener('beforeunload', event => { if (draft.value !== 'saved') event.preventDefault() })</script>"
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
@@ -81,7 +77,6 @@ test("#25 a record that can't be shown stays saved, says why, and is one press a
 })
 
 test("#25 a new change that can't be shown at once comes into view with its explanation", async ({ computer, products, start }) => {
-  test.skip(!hasKeyring, NO_KEYRING)
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
   await openSite(products, app, window, "benevox")

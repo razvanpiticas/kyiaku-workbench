@@ -37,10 +37,10 @@ function sessionWith(launches: Partial<Record<Agent, Launch>>) {
   const links = { open: 0, closed: 0 }
   const update = vi.fn<SessionAgent["update"]>().mockResolvedValue()
   const tools = {
-    open: vi.fn((_profile: Profile) => {
+    open: vi.fn(() => {
       links.open += 1
       return Promise.resolve({
-        link: { file: "workbench", args: [], variable: { name: "V", value: "v" }, folder: "/link", secretFile: () => Promise.resolve("/link/secret") },
+        link: { file: "workbench", folder: "/link", doors: [] },
         close: () => {
           links.closed += 1
           return Promise.resolve()
@@ -272,7 +272,7 @@ test("leaving closes the agent, and nothing starts afterwards", async () => {
 test("the session's tools open before the agent and are cut off when it ends, however it ends", async () => {
   const { session, links, tools, exit, events } = sessionWith({ "claude-code": ready("claude"), codex: ready("codex") })
   await session.start(claude)
-  expect(tools.open).toHaveBeenCalledExactlyOnceWith(claude)
+  expect(tools.open).toHaveBeenCalledOnce()
   expect(links).toEqual({ open: 1, closed: 0 })
   exit(0)
   await vi.waitFor(() => expect(events).toHaveLength(2))

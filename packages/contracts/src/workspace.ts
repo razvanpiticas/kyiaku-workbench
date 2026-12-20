@@ -5,7 +5,7 @@ import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
-import { failureSchema, profileSchema, rowSchema, setupActionSchema, toolSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
+import { failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
@@ -52,6 +52,8 @@ export const siteSchema = z.strictObject({
    * product refused the account that was there. Until somebody is known, the site shows only what anyone may read.
    */
   access: z.enum(["checking", "signedOut", "member", "denied"]),
+  /** Name of the account that is signed in. Missing while the product hasn't said it. */
+  account: z.string().min(1).optional(),
   load: z.enum(["loading", "ready", "failed"]),
   /** The HTTP error the product answered with in place of its page. A failed load without one lost its connection. */
   status: z.int().min(400).max(599).optional(),
@@ -112,13 +114,10 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("receipts"), receipts: z.array(receiptSchema), latest: latestOpeningSchema.optional() }),
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
-  /** Agents that the member never connected to a product. Nothing here says that a product refused one. */
-  z.strictObject({ type: z.literal("connections"), missing: z.array(z.strictObject({ profile: profileSchema, product: toolSchema })) }),
   updateEventSchema,
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
-export type ConnectionsEvent = Extract<HostEvent, { type: "connections" }>
 export type DeviceEvent = Extract<HostEvent, { type: "device" }>
 
 export const CHANNEL = {
@@ -136,6 +135,7 @@ export const CHANNEL = {
   instructions: "workbench:instructions",
   helper: "workbench:helper",
   open: "workbench:open",
+  signIn: "workbench:sign-in",
   reload: "workbench:reload",
   home: "workbench:home",
   browse: "workbench:browse",
@@ -172,6 +172,8 @@ export interface WorkbenchBridge {
   helper(action: DeviceAction): Promise<Result<Device>>
   /** Selects the tab of a product. Without a sign-in it shows the site's public landing page. */
   open(product: string): Promise<Result<Site>>
+  /** Selects the tab of a product, and opens the site's own sign-in there unless somebody is signed in. */
+  signIn(product: string): Promise<Result<Site>>
   reload(product: string): Promise<Result<Site>>
   /** Leaves the page for the product's first one. */
   home(product: string): Promise<Result<Site>>

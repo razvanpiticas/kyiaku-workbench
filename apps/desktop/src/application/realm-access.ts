@@ -44,9 +44,15 @@ export interface SiteViews {
 /** Refused means that the product itself said so. */
 export type Standing = "signedIn" | "signedOut" | "refused"
 
+/** Who is signed in to a product's site, and what the product thinks of them. */
+export interface Membership {
+  readonly standing: Standing
+  readonly account?: { readonly id: string, readonly name: string }
+}
+
 export interface Memberships {
   /** Rejects when the product can't be reached. */
-  read(product: string): Promise<Standing>
+  read(product: string): Promise<Membership>
 }
 
 /** Why a page stays although somebody wanted to open another one in its place. */
@@ -159,6 +165,25 @@ export class RealmAccess {
     else if (!this.#viewed.has(product)) void this.#begin(product)
     if (this.#unsaved !== undefined) void this.#save()
     return this.#select(product)
+  }
+
+  /** Selects a product's tab, with the site's own sign-in on it unless the member is signed in already. */
+  signIn(product: string): Result<Site> {
+    const site = this.#sites.get(product)
+    if (!site) return unknownProduct()
+    // Nothing of a refused account may meet the next one, so its page waits until everything is gone.
+    const isSignedIn = site.access === "member" && site.account !== undefined
+    if (isSignedIn || site.access === "checking" || this.#forgetting.has(product)) return this.open(product)
+    // The member's own first page sends a stranger to the sign-in, and comes back after it.
+    if (this.#viewed.has(product)) this.#deps.views.begin(product, "home")
+    else this.#openView(product, "home")
+    return this.#select(product)
+  }
+
+  /** Another account signed in on the product's site, or nobody is signed in there any more. Its page says the rest. */
+  identified(product: string, account: string | undefined): void {
+    const site = this.#sites.get(product)
+    if (site?.access === "member") this.#name(product, account)
   }
 
   reload(product: string): Result<Site> {
@@ -323,11 +348,22 @@ export class RealmAccess {
   /** Nothing comes back when a later check, or the end of the view, made the answer worthless. */
   async #ask(product: string): Promise<Standing | "unknown" | undefined> {
     const check = this.#startCheck(product)
-    const standing = await this.#deps.memberships.read(product).catch((error: unknown) => {
+    const { standing, account } = await this.#deps.memberships.read(product).catch((error: unknown) => {
       this.#deps.listener.failed(product, "checking", error)
-      return "unknown" as const
+      return { standing: "unknown" as const, account: undefined }
     })
-    return this.#checks.get(product) === check ? standing : undefined
+    if (this.#checks.get(product) !== check) return undefined
+    if (standing !== "unknown") this.#name(product, account?.name)
+    return standing
+  }
+
+  #name(product: string, account: string | undefined): void {
+    const site = this.#sites.get(product)
+    if (!site) throw new Error(`${product} was named without a tab`)
+    if (site.account === account) return
+    const { account: _account, ...rest } = site
+    this.#sites.set(product, { ...rest, ...(account !== undefined && { account }) })
+    this.#announce()
   }
 
   #startCheck(product: string): number {
@@ -344,7 +380,7 @@ export class RealmAccess {
     const problem = load === "failed" ? { ...(status !== undefined && { status }), ...(away && { away }) } : {}
     // A page may try to save while it is left, so what was held back then stays on record for the next page.
     const held = load !== "loading" && site.held
-    this.#sites.set(product, { product, access: site.access, load, ...(refused && { refused }), ...(held && { held }), ...problem })
+    this.#sites.set(product, { product, access: site.access, ...(site.account !== undefined && { account: site.account }), load, ...(refused && { refused }), ...(held && { held }), ...problem })
     if (landing) this.#land(product, site.access, landing, status)
     else this.#announce()
   }

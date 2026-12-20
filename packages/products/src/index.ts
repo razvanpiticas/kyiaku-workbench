@@ -3,16 +3,18 @@ import type { ProductDescriptor } from "./descriptor.ts"
 import { fuseki } from "./fuseki/descriptor.ts"
 import { mentat } from "./mentat/descriptor.ts"
 
-export type { AgentAccess, ProductProject } from "./access.ts"
-export { checkAgentAccess } from "./check.ts"
+export { readToken, type Account } from "./account.ts"
+export { isOrdinaryChange, isSigningIn, maySend, type AgentActions, type SiteRequest } from "./agent-actions.ts"
 export { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "./descriptor.ts"
 export { recordPage, type ChosenService, type FullAddress, type ProductRecord, type RecordFocus, type SavedRecord } from "./focus.ts"
-export { isOrdinaryChange, isSigningIn, maySend, mayUseTool, type AgentActions, type SiteRequest } from "./agent-actions.ts"
-export { agentPage, isOpenToAgents } from "./site-agent.ts"
 export { nextTime } from "./next-time.ts"
-export { callTool, listTools, readProjects, type AgentProduct, type ProductTool, type ToolAnswer } from "./proxy.ts"
-export { readRoutines, type ProductRoutine } from "./routines.ts"
-export { accountIn, accountOf, grantSchema, renewGrant, requestGrant, type Account, type Fetch, type Grant, type LiveGrant } from "./grant.ts"
+export type { ProductProject, ProductReads } from "./reads.ts"
+export type { ProductRoutine } from "./routines.ts"
+export { agentPage, isOpenToAgents } from "./site-agent.ts"
+export {
+  catalogueSchema, ConnectionLost, Forbidden, ServerError, SignInRefused, ToolRefusal, ToolServer,
+  type CallTool, type Catalogue, type Fetch, type ProductTool,
+} from "./tool-server.ts"
 
 /** Registered products in tab order. */
 export const PRODUCTS: readonly ProductDescriptor[] = [mentat, fuseki, benevox]

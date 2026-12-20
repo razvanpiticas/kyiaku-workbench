@@ -1,8 +1,8 @@
 import { z } from "zod"
 
-import type { ProductProject } from "../access.ts"
+import type { ProductProject } from "../reads.ts"
 import { fromEach, listOf, type ProductRoutine } from "../routines.ts"
-import type { CallTool } from "../tools.ts"
+import type { CallTool } from "../tool-server.ts"
 
 const projectsSchema = listOf(z.object({ key: z.string(), name: z.string(), archivedAtUtc: z.string().nullish() }))
 const routinesSchema = listOf(z.object({ routineId: z.uuid(), name: z.string(), schedule: z.string(), timeZone: z.string(), isEnabled: z.boolean() }))

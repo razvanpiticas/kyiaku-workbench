@@ -1,8 +1,5 @@
 import { z } from "zod"
 
-import type { AgentAccess } from "./access.ts"
-import { withTools, type ToolOptions } from "./tools.ts"
-
 /** A routine as its product keeps it. Nothing in it says on which computer it runs. */
 export interface ProductRoutine {
   readonly id: string
@@ -17,11 +14,6 @@ export interface ProductRoutine {
 
 /** Projects asked at the same time, so a large organisation doesn't flood its product. */
 const AT_ONCE = 6
-
-/** Every routine this account can see. It only reads. */
-export function readRoutines({ endpoint, routines }: AgentAccess, options: ToolOptions): Promise<ProductRoutine[] | "denied"> {
-  return withTools(endpoint, options, ({ call }) => routines(call))
-}
 
 /** An answer that is a bare list. Over older versions of the protocol, which allow only objects, the servers wrap it. */
 export function listOf<Row extends z.ZodType>(row: Row) {

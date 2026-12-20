@@ -14,6 +14,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.6.0
         version: 2.6.0
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
       '@playwright/cli':
         specifier: 0.1.27
         version: 0.1.27
@@ -141,9 +144,6 @@ importers:
 
   packages/products:
     dependencies:
-      '@modelcontextprotocol/client':
-        specifier: 2.6.0
-        version: 2.6.0
       zod:
         specifier: 4.6.7
         version: 4.6.7

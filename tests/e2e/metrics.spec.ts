@@ -8,11 +8,11 @@ import { pseudonym } from "../../apps/desktop/src/infrastructure/tracking.ts"
 import { COHORT, REPEATED, WEEK } from "../fixtures/cohort.ts"
 import { Collector } from "../fixtures/collector.ts"
 import type { Computer } from "../fixtures/computer.ts"
-import { MEMBER_ID } from "../fixtures/product-realm.ts"
+import { MEMBER } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { AGENTS, connectAgent, dataOf, signInFromLanding } from "./agent-session.ts"
 import { changes } from "./line.ts"
-import { expect, hasKeyring, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
+import { expect, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
 
 const REPORT = join(import.meta.dirname, "..", "..", "apps", "desktop", "src", "usage-report.ts")
 const shot = (name: string) => `artifacts/screens/metrics-${name}.png`
@@ -73,7 +73,7 @@ test("#40 setup exits and first sessions of two installations are measured, and 
   expect(collector.kinds()).toHaveLength(8)
   expect(new Set(collector.events.map(({ installation }) => installation)).size).toBe(2)
 
-  const memberKey = pseudonym(`mentat:${MEMBER_ID}`)
+  const memberKey = pseudonym(`mentat:${MEMBER.id}`)
   const atUtc = new Date().toISOString()
   expect((await report(computer, { events: collector.events, agentUses: [{ memberKey, atUtc }] })).split("\n").slice(1)).toEqual([
     "Weekly use of Workbench    100% (1 of 1 agent users)",
@@ -87,7 +87,7 @@ test("#40 setup exits and first sessions of two installations are measured, and 
   const settings = await computer.settings() as { deviceId: string }
   const sent = collector.received.flatMap(({ body, headers }) => [headers, JSON.parse(body) as object].flatMap(Object.values)).join("\n")
   for (const secret of [
-    "spenders", "robin", "example", "mentat", "codex", settings.deviceId, MEMBER_ID, hostname(), userInfo().username, computer.home,
+    "spenders", "robin", "example", "mentat", "codex", settings.deviceId, MEMBER.id, hostname(), userInfo().username, computer.home,
   ]) expect(sent.toLowerCase(), "An event or its request holds something personal").not.toContain(secret.toLowerCase())
   for (const { method, headers } of collector.received) {
     expect(method).toBe("POST")
@@ -96,38 +96,33 @@ test("#40 setup exits and first sessions of two installations are measured, and 
   }
 })
 
-test("#40 a session whose agent uses the products counts the agent's own account, and sends nothing it read", async ({ collector, computer, products, start }) => {
-  test.skip(!hasKeyring, "An agent gets no access without a keyring")
+test("#40 a session whose agent uses the products counts the member's account, and sends nothing it read", async ({ collector, computer, products, start }) => {
   const [, codex] = AGENTS
   const project = { id: "11111111-1111-4111-8111-111111111111", name: "Secret launch", records: ["Big spenders"] }
-  const agentAccount = "0a5d1c1e-8a0e-4b52-9d53-6f0f4a0c7b11"
   products.mentat.projects = [project]
-  products.mentat.account = agentAccount
   const { app, window } = await connectAgent({ computer, products, start: () => start(sendTo(collector)) }, codex, ["mentat"])
   const activeKeys = () => collector.events.flatMap(event => event.kind === "active" ? [event.memberKey] : [])
-  const [member, agent] = [MEMBER_ID, agentAccount].map(account => pseudonym(`mentat:${account}`))
-  await expect.poll(activeKeys).toContain(member)
+  const memberKey = pseudonym(`mentat:${MEMBER.id}`)
+  await expect.poll(activeKeys).toEqual([memberKey])
   for (let turn = 0; turn < 2; turn += 1) {
-    const answer = dataOf(await computer.ask(codex.command, "mentat_list_work_items", { request: { projectId: project.id } }))
-    expect(answer).toMatchObject({ outcome: "answered", answer: { records: project.records } })
+    expect(dataOf(await computer.ask(codex.command, "mentat_list_work_items", { request: { projectId: project.id } }))).toEqual({ records: project.records })
   }
-  await expect.poll(activeKeys).toEqual([member, agent])
   await window.keyboard.type("exit 0\r")
   await expect(window.getByRole("button", { name: "Start session" })).toBeVisible()
   await leave(app)
 
+  expect(activeKeys()).toEqual([memberKey])
   expect(collector.kinds().filter(kind => kind === "session")).toHaveLength(1)
-  const agentUses = [{ memberKey: agent, atUtc: new Date().toISOString() }]
+  const agentUses = [{ memberKey, atUtc: new Date().toISOString() }]
   expect(await report(computer, { events: collector.events, agentUses })).toContain("100% (1 of 1 agent users)")
-  const { secret } = await computer.link(codex.command)
+  const { servers } = await computer.link(codex.command)
   const sent = collector.received.map(({ body, headers }) => JSON.stringify(headers) + body).join("\n").toLowerCase()
-  for (const personal of [project.name, project.id, ...project.records, "list_work_items", "agent@example.test", agentAccount, secret]) {
+  for (const personal of [project.name, project.id, ...project.records, "list_work_items", MEMBER.name, MEMBER.id, ...servers.map(({ secret }) => secret)]) {
     expect(sent, "An event or its request holds something of the session").not.toContain(personal.toLowerCase())
   }
 })
 
 test("#40 a change counts as saved, as shown once its own record is outlined, and a delete counts as neither", async ({ collector, computer, products, start }) => {
-  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   const [claude] = AGENTS
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   products.fuseki.records.set("KWB-1", { title: "Big spenders", draws: "<h1>Nothing here is marked</h1>" })
@@ -149,7 +144,7 @@ test("#40 a change counts as saved, as shown once its own record is outlined, an
   await expect(changes(window).last()).toContainText("can’t be marked")
   // Looking at a record changes nothing, and a delete leaves nothing to show.
   expect((await ask("show", { webUrl: products.fuseki.addressOf("KWB-2") })).isError).toBeFalsy()
-  expect(dataOf(await ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } }))).toMatchObject({ outcome: "answered" })
+  expect(dataOf(await ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } }))).toMatchObject({ body: { referenceCode: "KWB-2" } })
   expect(products.fuseki.records.get("KWB-2")).toBeUndefined()
   await expect.poll(() => writes().map(({ kind }) => kind)).toEqual(["saved", "shown", "saved"])
   expect(new Set(writes().map(({ runId }) => runId)).size).toBe(1)

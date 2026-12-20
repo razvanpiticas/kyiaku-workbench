@@ -22,7 +22,7 @@ if (refused !== undefined) {
 } else if (sessionAt !== -1) {
   const { relaySession } = await import("./infrastructure/session/session-relay.ts")
   // Like the helper, it waits here and never opens a window or starts Chromium.
-  app.exit(await relaySession(process.argv[sessionAt + 1]).then(() => 0, (error: unknown) => {
+  app.exit(await relaySession(process.argv[sessionAt + 1], process.argv[sessionAt + 2]).then(() => 0, (error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error))
     return 1
   }))

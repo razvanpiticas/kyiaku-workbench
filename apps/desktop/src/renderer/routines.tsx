@@ -1,7 +1,6 @@
 import { DEVICE_ACTION, type Device, type DeviceAction, type DeviceEvent, type Failure, type Routine } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
 
-import { failureText, isAccessDenied } from "./failure.ts"
 import { Review } from "./review.tsx"
 
 interface RoutinesProps {
@@ -120,19 +119,19 @@ interface RoutineListProps {
   readonly unread: readonly Failure[]
 }
 
-/** A product that failed is named beside the others' rows. One the agent was never connected to is no failure. */
+/** A product that failed is named beside the others' rows. One that nobody is signed in to is no failure. */
 function RoutineList({ routines, reading, unread }: RoutineListProps) {
-  const failed = unread.filter(failure => failure.recovery !== "connect" || isAccessDenied(failure))
-  const unconnected = unread.filter(failure => !failed.includes(failure))
+  const failed = unread.filter(({ recovery }) => recovery !== "signIn")
+  const signedOut = unread.filter(({ recovery }) => recovery === "signIn")
   return <>
     {routines.length > 0 && <ul>{routines.map(routine => <RoutineRow key={routine.id} routine={routine} />)}</ul>}
     {reading && <p className="none">{WORKING.status}</p>}
     {!reading && routines.length === 0 && failed.length === 0 && <p className="none">No routines available</p>}
     {failed.length > 0 && <div className="problem unread" role="alert">
-      <div>{failed.map(failure => <p key={failure.reason}>{failureText(failure)}</p>)}</div>
+      <div>{failed.map(failure => <p key={failure.reason}>{failure.reason}</p>)}</div>
       {failed.some(({ recovery }) => recovery === "retry") && <button type="button" className="outlined" aria-disabled={reading} onClick={() => !reading && ask(DEVICE_ACTION.status)}>Retry</button>}
     </div>}
-    {!reading && unconnected.map(({ reason }) => <p className="none" key={reason}>{reason}</p>)}
+    {!reading && signedOut.map(({ reason }) => <p className="none" key={reason}>{reason}</p>)}
   </>
 }
 

@@ -11,9 +11,6 @@ export const TOOL = {
   last30days: "last30days",
   treg: "treg",
   routines: "background-routines",
-  /** The selected agent's own access to a product. The member's website sign-in is separate. */
-  mentat: "mentat",
-  fuseki: "fuseki",
 } as const
 export type Tool = (typeof TOOL)[keyof typeof TOOL]
 
@@ -23,8 +20,6 @@ export const TOOL_LABEL: Readonly<Record<Tool, string>> = {
   [TOOL.last30days]: "last30days",
   [TOOL.treg]: "Treg",
   [TOOL.routines]: "Background routines",
-  [TOOL.mentat]: "Mentat",
-  [TOOL.fuseki]: "Fuseki",
 }
 
 export const SETUP_ACTION = {
@@ -150,14 +145,9 @@ export function nextAction(row: Row): "install" | "signIn" | "enable" | "connect
     case ROW_STATUS.cancelled:
     case ROW_STATUS.failed:
       // A hosted tool has an account name only while its access is there.
-      if (connects(row.tool)) return row.accountLabel === undefined ? "connect" : "test"
+      if (row.tool === TOOL.treg) return row.accountLabel === undefined ? "connect" : "test"
       return row.version === undefined ? "install" : afterInstall(row.tool)
   }
-}
-
-/** Hosted tools have nothing to install. */
-function connects(tool: Tool): boolean {
-  return tool === TOOL.treg || tool === TOOL.mentat || tool === TOOL.fuseki
 }
 
 function afterInstall(tool: Tool) {
@@ -169,8 +159,6 @@ function afterInstall(tool: Tool) {
       return "enable"
     case TOOL.last30days:
     case TOOL.treg:
-    case TOOL.mentat:
-    case TOOL.fuseki:
       return "test"
   }
 }

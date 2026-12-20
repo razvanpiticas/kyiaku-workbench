@@ -13,7 +13,7 @@ export const PAGE_ACTION = {
 } as const
 export type PageAction = (typeof PAGE_ACTION)[keyof typeof PAGE_ACTION]
 
-/** What an agent can ask about the products it has its own access to. Their own tools stand beside these. */
+/** What an agent can ask about several products at once. Each product's own tools stand in a server of their own. */
 export const SOURCE_ACTION = {
   list: "list_sources",
   compare: "compare",
@@ -56,7 +56,7 @@ export const sourceInputSchema = {
     sources: z.array(z.strictObject({
       product: z.string().min(1).describe("The product, as list_sources names it."),
       project: z.string().min(1).describe("The project's id or its exact name, as list_sources answered them."),
-      tool: z.string().min(1).describe("One of the product's read-only tools that take a project, by its full name in this server."),
+      tool: z.string().min(1).describe("One of the product's own read-only tools that take a project, by the product's name for it, such as list_work_items."),
       request: z.record(z.string(), z.unknown()).default({}).describe("The tool's own request. Leave the project out of it."),
     })).min(1).max(MAX_SOURCES),
   }),

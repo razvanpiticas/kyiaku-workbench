@@ -1,13 +1,13 @@
+import { OTHER_MEMBER, type FakeAccount, type ProductRealm } from "../fixtures/product-realm.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "./agent-session.ts"
-import { expect, hasKeyring, leave, row, screen, test, views } from "./workbench.ts"
-
-test.skip(!hasKeyring, "An agent gets no access without a keyring")
+import { expect, openSettings, productRow, siteOf, test, views } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
+const CHANNEL = "44444444-4444-4444-8444-444444444444"
 const SEGMENTS = ["Solo developers launching their first SaaS", "Agencies"]
 const NOTES = ["First launch setup"]
 const SECRET_RECORD = "Figures nobody else may see"
-const NOT_CONNECTED = "The member hasn't connected Claude Code to Fuseki, or that access ended. Only the member can connect it, in Workbench under Settings, Products for Claude Code."
+const SIGNED_OUT = "Nobody is signed in to Fuseki. The member can sign in on its tab."
 
 interface Source {
   readonly product: string
@@ -28,25 +28,26 @@ for (const agent of AGENTS) {
       { id: "22222222-2222-4222-8222-222222222222", name: "Closed", records: [SECRET_RECORD], forbidden: true },
     ]
     products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: NOTES }]
+    products.benevox.projects = [{ id: CHANNEL, name: "Builders", records: ["From first build to first customer"] }]
     products.benevox.page = "<h1>Videos</h1><p>From first build to first customer</p>"
-    const { app, window } = await connectAgent({ computer, products, start }, agent, ["mentat", "fuseki"])
-    await openSite(products, app, window, "benevox")
+    const { app, window } = await connectAgent({ computer, products, start }, agent, ["mentat", "fuseki", "benevox"])
     const ask = (tool: string, input?: object) => computer.ask(agent.command, tool, input)
 
     expect(dataOf<Sources>(await ask("list_sources")).sources).toEqual([
       { product: "Mentat", outcome: "ready", projects: products.mentat.projects.map(({ id, name }) => ({ id, name })) },
       { product: "Fuseki", outcome: "ready", projects: [{ id: "KWB", name: "Workbench" }] },
+      { product: "Benevox", outcome: "ready", projects: [{ id: CHANNEL, name: "Builders" }] },
     ])
     const compared = await ask("compare", { sources: [
-      { product: "Mentat", project: "Workbench", tool: "mentat_list_work_items" },
-      { product: "Mentat", project: "Closed", tool: "mentat_list_work_items" },
-      { product: "Fuseki", project: "KWB", tool: "fuseki_list_work_items" },
-      { product: "Fuseki", project: "Nowhere", tool: "fuseki_list_work_items" },
-      { product: "Mentat", project: "Workbench", tool: "mentat_list_portfolios" },
+      { product: "Mentat", project: "Workbench", tool: "list_work_items" },
+      { product: "Mentat", project: "Closed", tool: "list_work_items" },
+      { product: "Fuseki", project: "KWB", tool: "list_work_items" },
+      { product: "Fuseki", project: "Nowhere", tool: "list_work_items" },
+      { product: "Mentat", project: "Workbench", tool: "list_portfolios" },
       // The tool ignores the project, so its record may belong to another one.
-      { product: "Fuseki", project: "KWB", tool: "fuseki_get_insight", request: { recordId: "1", projectKey: "KWB" } },
+      { product: "Fuseki", project: "KWB", tool: "get_insight", request: { recordId: "1", projectKey: "KWB" } },
       // This one takes the project and still answers for the record alone.
-      { product: "Mentat", project: "Workbench", tool: "mentat_get_history", request: { recordId: "1" } },
+      { product: "Mentat", project: "Workbench", tool: "get_history", request: { recordId: "1" } },
     ] })
     // The same project name in two products stays apart, and the refusal hides no other answer.
     expect(dataOf<Sources>(compared).sources).toEqual([
@@ -55,20 +56,16 @@ for (const agent of AGENTS) {
       { product: "Fuseki", project: "Workbench", outcome: "answered", answer: { records: NOTES } },
       // Fuseki doesn't tell a missing project from a hidden one, so Workbench doesn't either.
       { product: "Fuseki", project: "Nowhere", outcome: "missing", reason: "Fuseki shows this account no project called Nowhere." },
-      { product: "Mentat", project: "Workbench", outcome: "failed", reason: "mentat_list_portfolios doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
-      { product: "Fuseki", project: "Workbench", outcome: "failed", reason: "fuseki_get_insight doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
-      { product: "Mentat", project: "Workbench", outcome: "failed", reason: "mentat_get_history doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
+      { product: "Mentat", project: "Workbench", outcome: "failed", reason: "list_portfolios doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
+      { product: "Fuseki", project: "Workbench", outcome: "failed", reason: "get_insight doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
+      { product: "Mentat", project: "Workbench", outcome: "failed", reason: "get_history doesn't keep to one project, so its answer can't be put under one. Call it on its own instead." },
     ])
     expect(textOf(compared)).not.toContain(SECRET_RECORD)
 
-    // The products' own tools carry the same names on every answer.
-    expect(dataOf(await ask("mentat_list_work_items", { request: { projectId: WORKBENCH } })))
-      .toEqual({ product: "Mentat", project: "Workbench", outcome: "answered", answer: { records: SEGMENTS } })
-    expect(dataOf(await ask("fuseki_get_work_item", { request: { referenceCode: "KWB-5" } })))
-      .toEqual({ product: "Fuseki", project: "Workbench", outcome: "answered", answer: { records: NOTES } })
-
-    expect(dataOf(await ask("mentat_get_history", { request: { projectId: WORKBENCH, recordId: "1" } })))
-      .toEqual({ product: "Mentat", outcome: "answered", answer: { records: ["A record of another project"] } })
+    // The products' own tools answer as they do anywhere else.
+    expect(dataOf(await ask("mentat_list_work_items", { request: { projectId: WORKBENCH } }))).toEqual({ records: SEGMENTS })
+    expect(dataOf(await ask("fuseki_get_work_item", { request: { referenceCode: "KWB-5" } }))).toEqual({ records: NOTES })
+    expect(dataOf(await ask("benevox_get_channel", { request: { channelId: CHANNEL } }))).toEqual({ records: ["From first build to first customer"] })
 
     await window.getByRole("button", { name: "Mentat", exact: true }).click()
     expect(dataOf(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos" })))
@@ -96,66 +93,53 @@ test("#22 an organisation with thousands of projects gets a short list, and a se
   expect((await computer.ask("claude", "list_sources", { search: "" })).isError).toBe(true)
 })
 
-test("#22 an agent without access to one product still gets the other, and two projects with one name need a choice", async ({ computer, products, start }) => {
+test("#22 without a sign-in to one product the agent still has the others, and two projects with one name need a choice", async ({ computer, products, start }) => {
   products.mentat.projects = [{ id: "a1", name: "Launch", records: ["one"] }, { id: "b2", name: "launch", records: ["two"] }]
     .map((project, index) => ({ ...project, id: `${index + 1}`.repeat(8) + "-1111-4111-8111-111111111111" }))
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [SECRET_RECORD] }]
   const [claude] = AGENTS
-  const { window } = await connectAgent({ computer, products, start }, claude, ["mentat"])
+  const { app, window } = await connectAgent({ computer, products, start }, claude, ["mentat"])
   const ask = (tool: string, input?: object) => computer.ask("claude", tool, input)
   const names = async () => (await computer.ask("claude")).tools?.map(({ name }) => name) ?? []
 
   expect(dataOf<Sources>(await ask("list_sources")).sources).toMatchObject([
-    { product: "Mentat", outcome: "ready" }, { product: "Fuseki", outcome: "notConnected", reason: NOT_CONNECTED },
+    { product: "Mentat", outcome: "ready" }, { product: "Fuseki", outcome: "signedOut", reason: SIGNED_OUT }, { product: "Benevox", outcome: "signedOut" },
   ])
   expect((await names()).filter(name => name.startsWith("fuseki_"))).toEqual([])
   const { sources } = dataOf<Sources>(await ask("compare", { sources: [
-    { product: "Fuseki", project: "Workbench", tool: "fuseki_list_work_items" },
-    { product: "Mentat", project: "Launch", tool: "mentat_list_work_items" },
-    { product: "Mentat", project: products.mentat.projects[1]?.id, tool: "mentat_list_work_items" },
+    { product: "Fuseki", project: "Workbench", tool: "list_work_items" },
+    { product: "Mentat", project: "Launch", tool: "list_work_items" },
+    { product: "Mentat", project: products.mentat.projects[1]?.id, tool: "list_work_items" },
   ] }))
   expect(sources).toMatchObject([
-    { product: "Fuseki", project: "Workbench", outcome: "notConnected", reason: NOT_CONNECTED },
+    { product: "Fuseki", project: "Workbench", outcome: "signedOut", reason: SIGNED_OUT },
     { product: "Mentat", project: "Launch", outcome: "ambiguous", choices: [{ name: "Launch" }, { name: "launch" }] },
     { product: "Mentat", project: "launch", outcome: "answered", answer: { records: ["two"] } },
   ])
   const direct = await ask("fuseki_list_work_items", { request: { projectKey: "KWB" } })
-  expect(direct.isError).toBe(true)
-  expect(textOf(direct)).not.toContain(SECRET_RECORD)
-  expect(dataOf(direct)).toMatchObject({ product: "Fuseki", project: "KWB", outcome: "notConnected", reason: NOT_CONNECTED })
+  expect([direct.isError, textOf(direct)]).toEqual([true, SIGNED_OUT])
 
-  // The agent ends with the window, and its access to the product ends on the way. The tools of the other stay.
+  // The running session gets the tools as soon as the member is signed in.
+  await openSite(products, app, window, "fuseki")
+  await expect.poll(async () => (await computer.calls("claude")).filter(call => call === "claude fuseki tools changed").length).toBeGreaterThan(0)
+  expect(await names()).toContain("fuseki_create_work_item")
+  expect(dataOf(await ask("fuseki_list_work_items", { request: { projectKey: "KWB" } }))).toEqual({ records: [SECRET_RECORD] })
+
   products.mentat.agent = "forbidden"
-  expect(dataOf(await ask("mentat_list_work_items", { request: { projectId: products.mentat.projects[0]?.id } }))).toMatchObject({ outcome: "denied", reason: "Access denied" })
+  expect(textOf(await ask("mentat_list_work_items", { request: { projectId: products.mentat.projects[0]?.id } }))).toBe("Access denied. Mentat doesn't let this account use its tools.")
   await expect(window.locator(".status")).toContainText("Claude Code ready")
 })
 
-test("#22 no tool beside the reads and ordinary changes is offered or runs", async ({ computer, products, start }) => {
+test("#22 every tool of the product is offered, with its own name, words and marks", async ({ computer, products, start }) => {
   products.mentat.projects = [{ id: WORKBENCH, name: "Workbench", records: SEGMENTS }]
-  products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: NOTES }]
   const [, codex] = AGENTS
-  await connectAgent({ computer, products, start }, codex, ["mentat", "fuseki"])
-  const tools = (await computer.ask("codex")).tools?.map(({ name }) => name) ?? []
-  expect(tools).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_add_entry", "fuseki_list_projects"]))
-  expect(tools.filter(name => name.startsWith("benevox_"))).toEqual([])
-  const before = products.mentat.calls.length + products.fuseki.calls.length
-  for (const name of ["mentat_delete_goal", "mentat_retire_entry", "mentat_start_run", "mentat_create_routine", "mentat_purge", "mentat_get_access_token", "fuseki_start_change_set", "fuseki_close_sprint"]) {
-    expect(tools).not.toContain(name)
-    const answer = await computer.ask("codex", name, { request: { projectId: WORKBENCH, projectKey: "KWB" } })
-    expect(answer.isError).toBe(true)
-    expect(textOf(answer)).toContain(`An agent can't use ${name.replace(/^[a-z]+_/, "")} of`)
-  }
-  const sent = [...products.mentat.calls, ...products.fuseki.calls].slice(0)
-  expect(sent.length).toBeGreaterThanOrEqual(before)
-  expect(sent.flatMap(({ tool }) => tool ?? []).filter(tool => /delete|retire|purge|close|routine$|token|start_/.test(tool))).toEqual([])
-
-  // An ordinary change goes through once, with the name of its project.
-  expect(dataOf(await computer.ask("codex", "fuseki_create_work_item", { request: { projectKey: "KWB", title: "KWB-5 test" } })))
-    .toEqual({
-      product: "Fuseki", project: "Workbench", outcome: "answered", webUrl: "https://fuseki.dev/dashboard/items/KWB-1",
-      answer: { body: { referenceCode: "KWB-1", title: "KWB-5 test" }, version: 1 },
-    })
-  expect(products.fuseki.changed).toEqual(["KWB-5 test"])
+  await connectAgent({ computer, products, start }, codex, ["mentat"])
+  const { tools = [] } = await computer.ask("codex")
+  const names = tools.map(({ name }) => name)
+  expect(names).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_add_entry", "mentat_retire_entry", "mentat_create_routine", "mentat_delete_entry", "mentat_purge"]))
+  expect(tools.find(({ name }) => name === "mentat_list_work_items")?.description).toBe("list_work_items does what it says.")
+  // What the agent's own question to the member goes by.
+  expect(tools.filter(({ annotations }) => annotations?.destructiveHint).map(({ name }) => name)).toEqual(["click", "mentat_delete_entry"])
 })
 
 test("#22 a delete goes through at once, without a question of Workbench, and the console lists no record that is gone", async ({ computer, products, start }) => {
@@ -166,48 +150,65 @@ test("#22 a delete goes through at once, without a question of Workbench, and th
   products.fuseki.records.set("KWB-7", { title: "Old item" })
   const [claude] = AGENTS
   const { window } = await connectAgent({ computer, products, start }, claude, ["mentat", "fuseki"])
-  const { tools = [] } = await computer.ask(claude.command)
-  // What the agent's own question to the member goes by.
-  const marked = tools.filter(({ annotations }) => annotations?.destructiveHint).map(({ name }) => name)
-  expect(marked).toEqual(["click", "mentat_delete_entry", "fuseki_delete_work_item"])
-  expect(dataOf(await computer.ask(claude.command, "mentat_delete_entry", { request: { projectId: WORKBENCH, entryId: entry, canvasVersion: 12 } })))
-    .toEqual({ product: "Mentat", project: "Workbench", outcome: "answered", answer: { canvasVersion: 13 } })
-  expect(dataOf(await computer.ask(claude.command, "fuseki_delete_work_item", { request: { referenceCode: "KWB-7" } })))
-    .toMatchObject({ product: "Fuseki", project: "Workbench", outcome: "answered", answer: { body: { referenceCode: "KWB-7" } } })
+  expect(dataOf(await computer.ask(claude.command, "mentat_delete_entry", { request: { projectId: WORKBENCH, entryId: entry, canvasVersion: 12 } }))).toEqual({ canvasVersion: 13 })
+  expect(dataOf(await computer.ask(claude.command, "fuseki_delete_work_item", { request: { referenceCode: "KWB-7" } }))).toMatchObject({ body: { referenceCode: "KWB-7" } })
   expect([products.mentat.records.all, products.fuseki.records.all]).toEqual([[], []])
   await expect(window.getByRole("list", { name: "Changes" })).toHaveCount(0)
 })
 
-test("#22 access survives a session and a Workbench that end while it is renewed", async ({ computer, products, start }) => {
-  products.mentat.projects = [{ id: WORKBENCH, name: "Workbench", records: SEGMENTS }]
-  // Every use renews the access, and each renewal makes the one before it worthless.
-  products.mentat.expiresIn = 1
-  const [claude] = AGENTS
-  const { app, window } = await connectAgent({ computer, products, start }, claude, ["mentat"])
-  products.server.slow = { match: /mentat.*\/token$/, milliseconds: 3000 }
-  // A use that comes while a renewal is on its way waits for that one instead of asking again.
-  const renew = async () => {
-    void computer.ask("claude", "list_sources").catch(() => undefined)
-    await expect.poll(() => products.server.pending).toHaveLength(1)
-  }
-  await renew()
-  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
-  await window.keyboard.type("exit\r")
-  await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
-  await window.getByRole("button", { name: "Settings" }).click()
-  await row(window, "mentat").getByRole("button", { name: "Test" }).click()
-  await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
+/** The member chooses another account on the site, or signs out there. Like the real sites, its page then loads anew. */
+async function become(realm: ProductRealm, site: () => ReturnType<typeof siteOf>, account: FakeAccount | undefined): Promise<void> {
+  realm.member = account ? "member" : "signedOut"
+  if (account) realm.account = account
+  await site()?.evaluate(address => { location.href = address }, account ? realm.product.home : realm.product.landing)
+}
 
-  await window.getByRole("button", { name: "Workspace", exact: true }).click()
-  await window.getByRole("button", { name: "Start session" }).click()
-  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
-  await renew()
-  await leave(app)
-  products.server.slow = undefined
-  const again = await start()
-  await products.serveAgents(again.app)
-  await products.serve(again.app, "mentat")
-  await again.window.getByRole("button", { name: "Settings" }).click()
-  await row(again.window, "mentat").getByRole("button", { name: /Test|Retry/ }).click()
-  await expect(row(again.window, "mentat")).toContainText(/Ready.*Test/)
+test("#22 the running session follows the member to another account, through a sign-out and back, and tells its agent", async ({ computer, products, start }) => {
+  const { fuseki } = products
+  fuseki.projects = [{ id: "KWB", name: "Workbench", records: NOTES }]
+  const [claude] = AGENTS
+  const { app, window } = await connectAgent({ computer, products, start }, claude, ["fuseki"])
+  const list = () => computer.ask("claude", "fuseki_list_work_items", { request: { projectKey: "KWB" } })
+  const actedAs = () => fuseki.calls.flatMap(({ tool, account }) => tool === "list_work_items" ? [account] : [])
+  const process = await computer.session("claude")
+  const [first, second] = [fuseki.account, OTHER_MEMBER]
+  expect(dataOf(await list())).toEqual({ records: NOTES })
+
+  await become(fuseki, () => siteOf(app, fuseki), second)
+  const changed = await list()
+  expect(textOf(changed)).toContain("The member switched the Fuseki account in Workbench from member@example.test to other@example.test.")
+  expect(actedAs()).toEqual([first.id, second.id])
+  expect(dataOf(await list())).toEqual({ records: NOTES })
+
+  await become(fuseki, () => siteOf(app, fuseki), undefined)
+  await expect(window.getByRole("button", { name: "Fuseki", exact: true })).toHaveClass("out")
+  const refused = await list()
+  expect([refused.isError, textOf(refused)]).toEqual([true, SIGNED_OUT])
+  await openSettings(window)
+  await expect(productRow(window, "fuseki")).toContainText("Signed out")
+  await window.getByRole("button", { name: "Back to Workspace" }).click()
+
+  await become(fuseki, () => siteOf(app, fuseki), first)
+  await expect(window.getByRole("button", { name: "Fuseki", exact: true })).not.toHaveClass("out")
+  expect(textOf(await list())).toContain("from other@example.test to member@example.test")
+  expect(actedAs()).toEqual([first.id, second.id, second.id, first.id])
+  // The same agent all along, in the same terminal.
+  expect(await computer.session("claude")).toBe(process)
+  await expect(window.locator(".status")).toContainText("Claude Code ready")
+})
+
+test("#22 the tools go on while no site is on screen, however often its token ends", async ({ computer, products, start }) => {
+  products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: NOTES }]
+  products.fuseki.expiresIn = 3
+  const [claude] = AGENTS
+  const { app, window } = await connectAgent({ computer, products, start }, claude, ["fuseki"])
+  await openSettings(window)
+  await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(false)
+  const asked = () => products.fuseki.calls.filter(({ url }) => url === products.fuseki.product.session).length
+  const before = asked()
+  for (let turn = 0; turn < 3; turn += 1) {
+    expect(dataOf(await computer.ask("claude", "fuseki_list_work_items", { request: { projectKey: "KWB" } }))).toEqual({ records: NOTES })
+    await window.waitForTimeout(3500)
+  }
+  expect(asked()).toBeGreaterThanOrEqual(before + 2)
 })

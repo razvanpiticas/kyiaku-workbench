@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
-import { PRODUCTS, type ProductDescriptor } from "@workbench/products"
+import { PRODUCTS, readToken, type ProductDescriptor } from "@workbench/products"
 
 import { ProductRecords } from "./product-records.ts"
 
@@ -11,8 +11,14 @@ type Member =
   /** Removed from the organisation. The token still names it, so the site keeps opening its pages. */
   | "revoked"
 
-/** How the product treats an agent that comes with its own access. */
-type Agent = "ready" | "noPermission" | "noOrganisation" | "forbidden" | "ended"
+/** How the product's tool server treats the account that is signed in on its site. */
+type Agent = "ready" | "noPermission" | "noOrganisation" | "forbidden"
+
+/** An account that can sign in on the fake site. */
+export interface FakeAccount {
+  readonly id: string
+  readonly name: string
+}
 
 /** A routine as a person set it up in the product. */
 export interface FakeRoutine {
@@ -46,11 +52,14 @@ export interface Call {
   readonly url: string
   /** Name of the product tool an agent request called. */
   readonly tool?: string
+  /** The account whose token came with it. */
+  readonly account?: string
 }
 
 interface ToolRequest {
   readonly projectId?: string
   readonly projectKey?: string
+  readonly channelId?: string
   readonly referenceCode?: string
   readonly title?: string | null
   readonly entryId?: string
@@ -59,12 +68,22 @@ interface ToolRequest {
 }
 
 const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`
-const ACCOUNT = "agent@example.test"
 /** The signed-in member, by the identifier the product's sign-in realm gave the account. */
-export const MEMBER_ID = "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21"
+export const MEMBER: FakeAccount = { id: "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21", name: "member@example.test" }
+/** Another account that the member keeps on the same site. */
+export const OTHER_MEMBER: FakeAccount = { id: "0b8e7d52-6a1f-4c43-8f0a-3f1d2c9b4e75", name: "other@example.test" }
 /** Only the middle part says something. Nothing here checks a signature. */
-const tokenOf = (account: string, signature: string) =>
-  `header.${Buffer.from(JSON.stringify({ sub: account, preferred_username: ACCOUNT })).toString("base64url")}.${signature}`
+export const tokenOf = ({ id, name }: FakeAccount, seconds = 300, issued = Date.now()): string =>
+  `header.${Buffer.from(JSON.stringify({ sub: id, preferred_username: name, iat: Math.floor(issued / 1000), exp: Math.floor(issued / 1000) + seconds })).toString("base64url")}.signature`
+/** Nobody for a request without a token that still counts. */
+const accountOf = (authorization: string): string | undefined => {
+  try {
+    const { account, endsAt } = readToken(authorization.slice("Bearer ".length))
+    return endsAt > Date.now() ? account.id : undefined
+  } catch {
+    return undefined
+  }
+}
 const json = (value: unknown, status = 200): Answer => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(value) })
 const html = (body: string): Answer => ({ headers: { "content-type": "text/html; charset=utf-8" }, body: `<!doctype html><title>Product</title>${body}` })
 /** A tool the way both servers describe theirs. */
@@ -78,6 +97,7 @@ const described = (name: string, fields: readonly string[], annotations?: object
     }),
   },
 })
+const GLOSSARY = { uri: "product://glossary", name: "glossary", mimeType: "text/markdown" }
 const READS = { readOnlyHint: true, destructiveHint: false }
 const CHANGES = { readOnlyHint: false, destructiveHint: false }
 const redirect = (location: string): Answer => ({ status: 302, headers: { location } })
@@ -105,20 +125,18 @@ export class ProductRealm {
   readonly records: ProductRecords
   /** False for an account that isn't allowed to delete. */
   mayDelete = true
-  /** Who gave the agent its access. */
-  account = MEMBER_ID
+  /** The account that the site works as. The site keeps several, and the member switches between them. */
+  account = MEMBER
   /** Body of every page under /dashboard that isn't a record's own. */
   page = "<h1>Product page</h1>"
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
-  /** Seconds until an agent's token ends. */
+  /** Seconds until a token of the site ends. */
   expiresIn = 300
   readonly calls: Call[] = []
   /** The project that the member looked at last, as the site remembers it. */
   #chosen: string | undefined
-  /** Refresh tokens handed out so far. Only the latest one works. */
-  #tokens = 0
 
   constructor(id: string) {
     const product = PRODUCTS.find(candidate => candidate.id === id)
@@ -146,20 +164,28 @@ export class ProductRealm {
   /** Answers like the network would. */
   readonly fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
     init?.signal?.throwIfAborted()
-    const { status = 200, headers = {}, body } = await this.answer(init?.method ?? "GET", String(input), typeof init?.body === "string" ? init.body : String(init?.body ?? ""))
+    const { status = 200, headers = {}, body } = await this.answer(init?.method ?? "GET", String(input), typeof init?.body === "string" ? init.body : String(init?.body ?? ""), new Headers(init?.headers).get("authorization") ?? "")
     return new Response(status === 202 ? null : body ?? "", { status, headers })
   }
 
-  async answer(method: string, address: string, body: string): Promise<Answer> {
+  /**
+   * The cookie in which a browser keeps the sign-in of this moment. Nothing stands there while nobody is signed in, and
+   * another value for every account, as on the real sites.
+   */
+  get cookie(): string {
+    return this.member === "signedOut" ? "" : this.account.id
+  }
+
+  async answer(method: string, address: string, body: string, authorization = ""): Promise<Answer> {
     const url = new URL(address)
-    const { origin, identity, session, membership, agentAccess } = this.product
-    if (address === agentAccess?.endpoint) return this.#mcp(method, address, body)
+    const { origin, identity, session, membership, toolServer } = this.product
+    if (address === toolServer) return this.#mcp(method, address, body, authorization)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
-    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(MEMBER_ID, "site-token") })
+    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.account, this.expiresIn) })
     if (address === membership) return this.#membership()
     if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
-    if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url, body)
+    if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url)
     if (url.origin === origin) return this.#site(url)
     if (url.origin === new URL(membership).origin) return this.#record(decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1)), url)
     return { status: 404 }
@@ -220,9 +246,8 @@ export class ProductRealm {
     }
   }
 
-  #identity(url: URL, body: string): Answer {
+  #identity(url: URL): Answer {
     const { identity, home } = this.product
-    const issuer = `${identity.origin}${identity.path.slice(0, -1)}`
     switch (url.pathname.slice(identity.path.length)) {
       case "auth":
         return html(`<h1>Sign in</h1><a id="continue" href="${identity.origin}${identity.path}finish">Continue</a>
@@ -233,40 +258,18 @@ export class ProductRealm {
       case "finish":
         if (this.member === "signedOut") this.member = "member"
         return redirect(home)
-      case ".well-known/openid-configuration":
-        return json({
-          issuer,
-          authorization_endpoint: `${issuer}/protocol/openid-connect/auth`,
-          token_endpoint: `${issuer}/protocol/openid-connect/token`,
-          jwks_uri: `${issuer}/protocol/openid-connect/certs`,
-          response_types_supported: ["code"],
-          subject_types_supported: ["public"],
-          id_token_signing_alg_values_supported: ["RS256"],
-          code_challenge_methods_supported: ["S256"],
-          token_endpoint_auth_methods_supported: ["none"],
-          authorization_response_iss_parameter_supported: true,
-        })
-      case "protocol/openid-connect/token": return this.#token(new URLSearchParams(body))
       default: return { status: 404 }
     }
   }
 
-  #token(request: URLSearchParams): Answer {
-    const refreshed = request.get("grant_type") === "refresh_token"
-    if (refreshed && (this.agent === "ended" || request.get("refresh_token") !== `refresh-${this.#tokens}`)) {
-      return json({ error: "invalid_grant" }, 400)
-    }
-    this.#tokens += 1
-    return json({ access_token: tokenOf(this.account, "signature"), token_type: "Bearer", expires_in: this.expiresIn, refresh_token: `refresh-${this.#tokens}` })
-  }
-
-  /** Reads, ordinary changes and what an agent must never get, the last two because Workbench doesn't know them. */
+  /** Reads and changes of every kind. An agent gets all of them, as the product offers them. */
   #tools() {
     const mentat = this.product.id === "mentat"
     const project = mentat ? "projectId" : "projectKey"
     return [
       described("server_info", [], READS),
       ...mentat ? [described("list_portfolios", ["pageSize"], READS)] : [],
+      ...this.product.id === "benevox" ? [described("list_channels", [], READS), described("get_channel", ["channelId"], READS)] : [],
       described("list_projects", mentat ? ["portfolioId"] : [], READS),
       described("list_routines", [project], READS),
       described("list_work_items", [project], READS),
@@ -304,7 +307,7 @@ export class ProductRealm {
   }
 
   /** The shapes of the real servers. This one speaks an older version of the protocol, which wraps a bare list. */
-  #list(tool: string, { projectId, projectKey, pageNumber = 1 }: ToolRequest): unknown {
+  #list(tool: string, { projectId, projectKey, channelId, pageNumber = 1 }: ToolRequest): unknown {
     const projects = [...new Set(this.routines.map(({ project }) => project))]
     const page = <Item>(items: readonly Item[]) =>
       ({ items: items.slice((pageNumber - 1) * this.pageSize, pageNumber * this.pageSize), pageNumber, pageSize: this.pageSize, totalCount: items.length })
@@ -312,6 +315,8 @@ export class ProductRealm {
     const mentat = this.product.id === "mentat"
     switch (tool) {
       case "list_portfolios": return page([{ id: uuid(0), name: "Portfolio" }])
+      case "list_channels": return bare(this.projects.map(({ id, name }) => ({ id, title: name })))
+      case "get_channel": return { records: this.projects.find(({ id }) => id === channelId)?.records }
       case "list_projects":
         if (mentat) return page([...projects.map((name, index) => ({ id: uuid(index), name })), ...this.projects.map(({ id, name, closed }) => ({ id, name, status: closed ? "Killed" : "Active" }))])
         return bare([
@@ -327,21 +332,26 @@ export class ProductRealm {
     }
   }
 
-  #mcp(method: string, url: string, body: string): Answer {
+  #mcp(method: string, url: string, body: string, authorization: string): Answer {
     if (method !== "POST") {
       this.calls.push({ method, url })
       return { status: 405 }
     }
+    const account = accountOf(authorization)
+    if (account === undefined) return { status: 401 }
     if (this.agent === "noOrganisation") return { status: 403 }
     const message = JSON.parse(body) as { id?: number, method: string, params?: { name?: string, protocolVersion?: string, arguments?: { request?: ToolRequest } } }
     const tool = message.method === "tools/call" ? message.params?.name : undefined
-    this.calls.push({ method, url, ...(tool !== undefined && { tool }) })
+    this.calls.push({ method, url, account, ...(tool !== undefined && { tool }) })
     if (message.id === undefined) return { status: 202 }
     const answer = (result: unknown) => json({ jsonrpc: "2.0", id: message.id, result })
     const refuse = (code: number, text: string) => json({ jsonrpc: "2.0", id: message.id, error: { code, message: text } })
     const content = (value: unknown, isError = false) => answer({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError })
     if (message.method === "initialize") {
-      return answer({ protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "Product", version: "1" } })
+      return answer({
+        protocolVersion: message.params?.protocolVersion, capabilities: { logging: {}, tools: {}, resources: {} },
+        serverInfo: { name: "Product", version: "1" }, instructions: `The own words of ${this.product.label}.`,
+      })
     }
     if (message.method === "tools/list") return answer({ tools: this.agent === "noPermission" ? [] : this.#tools() })
     if ((this.agent === "forbidden" && tool !== undefined) || (this.agent === "noPermission" && tool !== undefined && tool !== "server_info")) return refuse(-32600, "Access forbidden: This tool requires authorization.")
@@ -359,6 +369,8 @@ export class ProductRealm {
     // The id alone decides, whatever else the request says.
     if (tool === "get_insight" || tool === "get_history") return content({ records: ["A record of another project"] })
     if (tool !== undefined) return content(this.#list(tool, message.params?.arguments?.request ?? {}))
+    if (message.method === "resources/list") return answer({ resources: [GLOSSARY] })
+    if (message.method === "resources/read") return answer({ contents: [{ ...GLOSSARY, text: "One meaning each." }] })
     return refuse(-32601, "Method not found")
   }
 }
@@ -386,7 +398,9 @@ export class RealmServer {
           this.unanswered.push(address)
           return
         }
-        const { status = 200, headers = {}, body: text } = await this.#answer(request.method ?? "GET", address, body)
+        const isPrimed = request.headers["x-prime"] !== undefined
+        const { status = 200, headers = {}, body: text }: Answer = isPrimed ? { status: 204 } : await this.#answer(request.method ?? "GET", address, body, request.headers.authorization)
+        const signedIn = this.#cookieOf(address, isPrimed)
         const wait = this.#held?.match.test(address) ? this.#held.released
           : this.slow?.match.test(address) ? new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds)) : undefined
         if (wait) {
@@ -394,7 +408,7 @@ export class RealmServer {
           await wait
           this.pending.splice(this.pending.indexOf(address), 1)
         }
-        response.writeHead(status, { ...headers }).end(text)
+        response.writeHead(status, { ...headers, ...(signedIn !== undefined && { "x-signed-in": signedIn }) }).end(text)
       })
     })
   }
@@ -424,15 +438,22 @@ export class RealmServer {
     this.#server.closeAllConnections()
   }
 
-  async #answer(method: string, address: string, body: string): Promise<Answer> {
-    return realmOf(this.#realms, address)?.answer(method, address, body) ?? { status: 404 }
+  async #answer(method: string, address: string, body: string, authorization: string | undefined): Promise<Answer> {
+    return realmOf(this.#realms, address)?.answer(method, address, body, authorization) ?? { status: 404 }
+  }
+
+  /** The sign-in that the browser keeps after a page of a site, unless the page leaves it alone. A public page only ends one. */
+  #cookieOf(address: string, isPrimed: boolean): string | undefined {
+    const realm = realmOf(this.#realms, address)
+    if (!realm || (!isPrimed && !address.startsWith(`${realm.product.origin}/dashboard`) && realm.cookie !== "")) return undefined
+    return address.startsWith(`${realm.product.origin}/`) && address !== realm.product.session ? realm.cookie : undefined
   }
 }
 
 /** The product that an address belongs to, whether it is its site, its sign-in realm, its services or its agent server. */
 export function realmOf(realms: readonly ProductRealm[], address: string): ProductRealm | undefined {
-  return realms.find(({ product: { origin, identity, membership, agentAccess } }) =>
-    [origin, `${identity.origin}${identity.path}`, new URL(membership).origin, agentAccess?.endpoint].some(prefix => prefix !== undefined && address.startsWith(prefix)))
+  return realms.find(({ product: { origin, identity, membership, toolServer } }) =>
+    [origin, `${identity.origin}${identity.path}`, new URL(membership).origin, toolServer].some(prefix => address.startsWith(prefix)))
 }
 
 /** The body of a request. */

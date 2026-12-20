@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test"
 
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "../e2e/agent-session.ts"
 import type { Computer, ToolReply } from "../fixtures/computer.ts"
+import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
 import { expect, screen, siteOf, test } from "../e2e/workbench.ts"
 
 /** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
@@ -21,7 +22,7 @@ async function linkOf(computer: Computer): Promise<string> {
   const sessions = join(computer.data, "sessions")
   const [folder = ""] = await readdir(sessions)
   const servers = JSON.parse(await readFile(join(sessions, folder, "servers.json"), "utf8")) as { mcpServers: { workbench: { args: string[] } } }
-  const address = servers.mcpServers.workbench.args.at(-1) ?? ""
+  const address = servers.mcpServers.workbench.args.at(-2) ?? ""
   const { stdout } = process.platform === "win32"
     ? await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${address}*' }).ProcessId`])
     : await promisify(execFile)("sh", ["-c", "grep -lzxF -- \"$1\" /proc/[0-9]*/cmdline 2>/dev/null | grep -v \"/$$/\"; true", "sh", address])
@@ -86,7 +87,7 @@ test("#22 the real Claude Code asks the member in its terminal before it deletes
     const answer = computer.ask("claude", "mentat_delete_entry", { request: { projectId: PROJECT, entryId: entry, canvasVersion: 3 } })
     void answer.catch(() => undefined)
     await typeTo(window, `Delete it, ${key}`)
-    await expect(terminal).toContainText("Mentat Delete Entry")
+    await expect(terminal).toContainText("mentat — Delete Entry")
     await expect(terminal).toContainText("Do you want to proceed?")
     await expect(terminal).toContainText("❯ 1. Yes")
     await window.screenshot({ path: `artifacts/screens/real-claude-asks-${key.toLowerCase()}.png` })
@@ -183,11 +184,11 @@ for (const agent of AGENTS) {
     const { tools = [], servers = [], shell = "" } = await computer.ask(agent.command)
     if (agent.command === "codex") {
       expect(shell).toContain("CODEX_HOME")
-      expect(shell).not.toContain((await computer.link("codex")).secret)
+      for (const { secret } of (await computer.link("codex")).servers) expect(shell).not.toContain(secret)
     }
     expect(tools.map(({ name }) => name)).toEqual(expect.arrayContaining(["read_page", "compare", "mentat_list_work_items"]))
     expect(tools.map(({ name }) => name)).toContain("mentat_delete_entry")
-    expect(tools.map(({ name }) => name)).not.toContain("mentat_retire_entry")
+    expect(tools.map(({ name }) => name)).toContain("mentat_retire_entry")
     for (const denied of ["my-fuseki", "bridge", "by-variable", "plugin:shop:inner", "io.github.example/bridge"]) {
       const server = servers.find(({ name }) => name === denied)
       // Claude Code leaves a denied server out. Codex still lists it, without starting it.
@@ -202,11 +203,11 @@ for (const agent of AGENTS) {
     expect(contacted.length).toBeGreaterThan(0)
 
     expect(dataOf(await ask("compare", { sources: [
-      { product: "Mentat", project: "Workbench", tool: "mentat_list_work_items" },
-      { product: "Fuseki", project: "Workbench", tool: "fuseki_list_work_items" },
+      { product: "Mentat", project: "Workbench", tool: "list_work_items" },
+      { product: "Fuseki", project: "Workbench", tool: "list_work_items" },
     ] }))).toMatchObject({ sources: [
       { product: "Mentat", project: "Workbench", outcome: "answered", answer: { records: ["Solo developers"] } },
-      { product: "Fuseki", project: "Workbench", outcome: "notConnected", reason: expect.stringContaining("hasn't connected") },
+      { product: "Fuseki", project: "Workbench", outcome: "signedOut", reason: expect.stringContaining("Nobody is signed in to Fuseki") },
     ] })
     expect(dataOf(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos" }))).toMatchObject({ product: "Benevox" })
     await ask("type", { handle: await handleOf("field \"Search\""), text: "launch" })
@@ -220,8 +221,26 @@ for (const agent of AGENTS) {
     expect(textOf(await ask("navigate", { webUrl: "https://elsewhere.test/" }))).toContain("Untrusted address")
     await window.screenshot({ path: `artifacts/screens/real-${agent.command}.png` })
 
-    expect(dataOf(await ask("mentat_delete_entry", { request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 3 } }))).toMatchObject({ outcome: "answered" })
+    expect(dataOf(await ask("mentat_delete_entry", { request: { projectId: PROJECT, entryId: ENTRY, canvasVersion: 3 } }))).toEqual({ canvasVersion: 4 })
     expect(products.mentat.records.all).toEqual([])
+
+    // The member signs in to another product and switches the account of the first, while the same agent goes on.
+    const { mentat, fuseki } = products
+    fuseki.projects = [{ id: "KWB", name: "Workbench", records: ["First launch setup"] }]
+    await openSite(products, app, window, "fuseki")
+    // Codex reads the list of a server once. It asks for a tool that it never heard of all the same when a test names it.
+    if (agent.command === "claude") await expect.poll(async () => (await computer.ask("claude")).tools?.map(({ name }) => name)).toContain("fuseki_create_work_item")
+    expect(textOf(await ask("fuseki_list_work_items", { request: { projectKey: "KWB" } }))).toContain("First launch setup")
+    mentat.account = OTHER_MEMBER
+    await siteOf(app, mentat)?.evaluate(() => { location.reload() })
+    const changed = textOf(await ask("mentat_list_work_items", { request: { projectId: PROJECT } }))
+    expect(changed).toContain("The member switched the Mentat account in Workbench from member@example.test to other@example.test.")
+    expect(changed).toContain("Solo developers")
+    mentat.member = "signedOut"
+    await siteOf(app, mentat)?.evaluate(address => { location.href = address }, mentat.product.landing)
+    await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveClass("out")
+    expect(textOf(await ask("mentat_list_work_items", { request: { projectId: PROJECT } }))).toContain("Nobody is signed in to Mentat.")
+    await expect(window.locator(".status")).toContainText(`${agent.name} ready`)
     other.close()
   })
 }

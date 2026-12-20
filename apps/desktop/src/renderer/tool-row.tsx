@@ -2,7 +2,6 @@ import { nextAction, ROW_STATUS, SETUP_ACTION, TOOL_LABEL, type Agent, type Plan
 import { Ellipsis } from "lucide-react"
 import { useRef, useState } from "react"
 
-import { failureText, isAccessDenied } from "./failure.ts"
 import { Menu } from "./menu.tsx"
 import { Review } from "./review.tsx"
 import { BackgroundConsent } from "./routines.tsx"
@@ -21,8 +20,6 @@ interface ToolRowProps {
   readonly act: (action: SetupAction, step?: Step) => void
   readonly cancel: (event: RowEvent) => void
   readonly dismiss: () => void
-  /** Present while the product's site must be signed in to first. */
-  readonly signIn?: (() => void) | undefined
 }
 
 type Next = NonNullable<ReturnType<typeof nextAction>>
@@ -75,17 +72,16 @@ export function statusText({ row, action, failure }: RowEvent): string {
     case ROW_STATUS.disconnected: return "Disconnected"
     case ROW_STATUS.ready: return "Ready"
     case ROW_STATUS.cancelled: return "Cancelled"
-    case ROW_STATUS.failed: return failure ? failureText(failure) : "Failed"
+    case ROW_STATUS.failed: return failure?.reason ?? "Failed"
   }
 }
 
 /** The row's own short state. The reason of a failure stands below it. */
 function stateText(event: RowEvent): string {
-  if (event.row.status !== ROW_STATUS.failed) return statusText(event)
-  return isAccessDenied(event.failure) ? "Access denied" : "Not finished"
+  return event.row.status === ROW_STATUS.failed ? "Not finished" : statusText(event)
 }
 
-export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }: ToolRowProps) {
+export function ToolRow({ tool, event, reviewing, act, cancel, dismiss }: ToolRowProps) {
   const action = useRef<HTMLButtonElement>(null)
   const [question, setQuestion] = useState<"consent" | "method" | "disconnect">()
   const close = () => {
@@ -114,7 +110,7 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss, signIn }
     <span className="detail">{detail}</span>
     <span className="state">{stateText(event)}</span>
     <span className="action">
-      <RowAction event={event} act={request} cancel={cancel} signIn={signIn} button={action} />
+      <RowAction event={event} act={request} cancel={cancel} button={action} />
       {removable && <Menu label={`More for ${TOOL_LABEL[tool]}`} trigger={<Ellipsis />} side="end">
         {/* The list opens below the last visible line when the row stands at the bottom. */}
         <button type="button" ref={showWhole} onClick={() => setQuestion("disconnect")}>Disconnect</button>
@@ -168,7 +164,6 @@ interface RowActionProps {
   readonly event: RowEvent
   readonly act: (action: SetupAction) => void
   readonly cancel: (event: RowEvent) => void
-  readonly signIn: (() => void) | undefined
   readonly button: React.RefObject<HTMLButtonElement | null>
 }
 
@@ -181,7 +176,7 @@ function RowAction({ cancel, ...step }: RowActionProps) {
   </>
 }
 
-function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel">) {
+function StepButton({ event, act, button }: Omit<RowActionProps, "cancel">) {
   const { row, action, supported, failure } = event
   if (row.status === ROW_STATUS.working) {
     const step = STEP[action]
@@ -195,7 +190,7 @@ function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel
     if (failure.recovery === "connect" || (failure.recovery === "signIn" && action !== SETUP_ACTION.signIn)) {
       const step = failure.recovery
       return <button type="button" className="outlined" ref={button} onClick={() => act(SETUP_ACTION[step])}>
-        {isAccessDenied(failure) ? "Reconnect" : NEXT_LABEL[step]}
+        {NEXT_LABEL[step]}
       </button>
     }
     const repeat = action === SETUP_ACTION.install ? SETUP_ACTION.preview : action
@@ -203,9 +198,6 @@ function StepButton({ event, act, signIn, button }: Omit<RowActionProps, "cancel
   }
   const next = nextAction(row)
   if (!next) return null
-  if (next === "connect" && signIn) {
-    return <button type="button" className="outlined" ref={button} onClick={signIn}>Sign in to {TOOL_LABEL[row.tool]}</button>
-  }
   const request = NEXT_REQUEST[next]
   // The row still names the next step when this version can't do it, but offers nothing to press.
   if (!request || !supported.includes(request)) return <span className="next">{NEXT_LABEL[next]}</span>

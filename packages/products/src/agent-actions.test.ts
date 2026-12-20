@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { isSigningIn, maySend, mayUseTool } from "./agent-actions.ts"
+import { isSigningIn, maySend } from "./agent-actions.ts"
 import { PRODUCTS } from "./index.ts"
 
 function product(id: string) {
@@ -11,15 +11,6 @@ function product(id: string) {
 const sends = (id: string, method: string, address: string) => maySend(product(id), { method, url: `https://${address}` })
 const MENTAT = "gateway.mentat.business/business-intelligence"
 const FUSEKI = "gateway.fuseki.dev/projectmanagement"
-
-test("a reading tool needs the product's mark and a place on the list, and a change only its place", () => {
-  const { agentActions } = product("fuseki")
-  expect(mayUseTool(agentActions, "get_work_item", true)).toBe(true)
-  expect(mayUseTool(agentActions, "get_work_item", false)).toBe(false)
-  expect(mayUseTool(agentActions, "update_work_item", false)).toBe(true)
-  // Whatever a product adds later, or says about a tool that takes something away.
-  for (const name of ["get_access_token", "delete_comment", "close_sprint", "toString", ""]) expect(mayUseTool(agentActions, name, true)).toBe(false)
-})
 
 test.each([
   ["mentat", "POST", `${MENTAT}/projects/8d1f0b1e-0000-4000-8000-000000000001/entries`],
@@ -62,6 +53,9 @@ test.each([
   ["fuseki", "POST", "fuseki.dev/api/auth/signout"],
   ["mentat", "POST", "mentat.business/api/auth/signin/keycloak"],
   ["mentat", "POST", "collector.example.test/anything"],
+  // Only the member chooses who they are on the site.
+  ["fuseki", "POST", "fuseki.dev/api/accounts/1/activate"],
+  ["fuseki", "DELETE", "fuseki.dev/api/accounts"],
   // The site opens it like a page, and the member's sign-in at the identity provider ends.
   ["mentat", "GET", "mentat.business/api/accounts/keycloak-session/end?then=add-account"],
   ["mentat", "GET", "mentat.business//api/%61ccounts/keycloak-session/end"],

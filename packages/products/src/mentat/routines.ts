@@ -1,8 +1,8 @@
 import { z } from "zod"
 
-import type { ProductProject } from "../access.ts"
+import type { ProductProject } from "../reads.ts"
 import { fromEach, listOf, type ProductRoutine } from "../routines.ts"
-import type { CallTool } from "../tools.ts"
+import type { CallTool } from "../tool-server.ts"
 
 /** The most rows Mentat puts on one page. */
 const PAGE_SIZE = 200

@@ -1,11 +1,12 @@
 import {
   AGENT, SETUP_ACTION, TOOL, TOOL_LABEL,
-  type Agent, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
+  type Agent, type Product, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
 import type { Restarting } from "./leaving.tsx"
+import { ProductRow } from "./product-row.tsx"
 import type { Starting } from "./start.ts"
 import { statusText, ToolRow, type Step } from "./tool-row.tsx"
 import { UpdateRow } from "./updates.tsx"
@@ -13,8 +14,6 @@ import { UpdateRow } from "./updates.tsx"
 interface AgentChecklistProps {
   /** First launch, before the member finished or postponed setup. */
   readonly first: boolean
-  /** The product whose connection was started from Workspace. */
-  readonly connecting: Tool | undefined
   readonly computer: string
   readonly profile: Profile
   readonly rows: ReadonlyMap<string, RowEvent>
@@ -22,10 +21,11 @@ interface AgentChecklistProps {
   readonly readyTools: ReadonlySet<string>
   readonly update: UpdateEvent | undefined
   readonly restarting: Restarting
+  readonly products: readonly Product[]
   readonly sites: readonly Site[]
   readonly session: Session | undefined
   readonly starting: Starting
-  /** Returns to Workspace after setup. */
+  /** Goes to Workspace. */
   readonly leave: () => void
 }
 
@@ -38,18 +38,12 @@ interface Unsaved {
 const AGENTS: readonly Agent[] = [AGENT.claudeCode, AGENT.codex]
 const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
-const PRODUCTS: readonly Tool[] = [TOOL.mentat, TOOL.fuseki]
 
-export function AgentChecklist({ first, connecting, computer, profile, rows, readyTools, update, restarting, sites, session, starting, leave }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, session, starting, leave }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
-  const [announced, setAnnounced] = useState(connecting)
-  const products = useRef<HTMLElement>(null)
+  const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
 
-  // Its row stands below the others.
-  useEffect(() => {
-    if (connecting) products.current?.scrollIntoView({ block: "center" })
-  }, [connecting])
   // The computer may have changed since the last visit, so every visit reads it again.
   const { agent, profileId } = profile
   useEffect(() => {
@@ -57,7 +51,7 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, rea
   }, [profileId])
   // Choosing the other agent changes nothing about the agents themselves, so an open install review stays.
   useEffect(() => {
-    for (const tool of [...OPTIONAL, ...PRODUCTS, ...COMPUTER]) check({ agent, profileId }, tool)
+    for (const tool of [...OPTIONAL, ...COMPUTER]) check({ agent, profileId }, tool)
   }, [agent, profileId])
 
   const save = async (choice: Unsaved["choice"], saving: Promise<Result<Settings>>) => {
@@ -82,14 +76,6 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, rea
     profile, tool: event.row.tool, action: SETUP_ACTION.cancel, operationId: event.operationId,
   })
 
-  // An agent gets its access only to a product whose site the member uses.
-  const needsSignIn = (tool: Tool) =>
-    PRODUCTS.includes(tool) && !sites.some(({ product, access }) => product === tool && access === "member")
-  const signIn = (product: string) => {
-    void window.workbench.open(product)
-    leave()
-  }
-
   const list = (tools: readonly Tool[], last?: React.ReactNode) => <ul>
     {tools.map(tool => <ToolRow
       key={rowKey(tool, profile.agent)}
@@ -99,7 +85,6 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, rea
       act={(action, step) => void act(tool, action, step)}
       cancel={cancel}
       dismiss={() => setReviewing(undefined)}
-      signIn={needsSignIn(tool) ? () => signIn(tool) : undefined}
     />)}
     {last}
   </ul>
@@ -131,10 +116,10 @@ export function AgentChecklist({ first, connecting, computer, profile, rows, rea
       {unsaved?.choice === "agent" && <p className="failure" role="alert">{unsaved.reason}</p>}
       <section aria-labelledby="agents"><h2 id="agents">Agents</h2>{list(AGENTS)}</section>
       <section aria-labelledby="optional"><h2 id="optional">Optional tools for {TOOL_LABEL[profile.agent]}</h2>{list(OPTIONAL)}</section>
-      {!first && <section aria-labelledby="products" ref={products}>
-        <h2 id="products">Products for {TOOL_LABEL[profile.agent]}</h2>
-        {list(PRODUCTS)}
-        <p className="needs">The agent’s access is separate from your sign-in on the site.</p>
+      {!first && <section aria-labelledby="products">
+        <h2 id="products">Products</h2>
+        <ul>{products.map(({ id, label }) => <ProductRow key={id} label={label} site={sites.find(({ product }) => product === id)} leave={leave} />)}</ul>
+        <p className="needs">Claude Code and Codex work as the account that is signed in on the product’s tab.</p>
       </section>}
       <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER, !first && update && <UpdateRow event={update} restarting={restarting} />)}</section>
       <footer>

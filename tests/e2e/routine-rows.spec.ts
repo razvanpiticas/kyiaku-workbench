@@ -1,32 +1,15 @@
-import type { Page } from "@playwright/test"
-
-import { answerFromBrowser, openSettings } from "./access.ts"
+import { openSite } from "./agent-session.ts"
 import { openRoutines } from "./routines.ts"
-import { expect, hasKeyring, leave, recordBrowser, resize, row, test, type Products, type Workbench } from "./workbench.ts"
+import { expect, resize, test } from "./workbench.ts"
 
 const NIGHTLY = { name: "Nightly distiller", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
 
-/** Opens Workbench for a member of Mentat whose Claude Code has its own access to it. */
-async function connectMentat(products: Products, start: () => Promise<Workbench>): Promise<Workbench> {
-  products.mentat.member = "member"
-  const { app, window } = await start()
-  await products.serve(app, "mentat")
-  await products.serveAgents(app)
-  const opened = await recordBrowser(app)
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Mentat", exact: true }).click()
-  await openSettings(window)
-  await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
-  await expect.poll(opened).toHaveLength(1)
-  await answerFromBrowser((await opened())[0] ?? "")
-  await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
-  return { app, window }
-}
-
 test("#34 a routine's name without any space stays in its column at every width", async ({ products, start }) => {
-  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.mentat.routines = [{ ...NIGHTLY, project: "Shop", name: `Averyverylong${"routinename".repeat(12)}` }]
-  const { app, window } = await connectMentat(products, start)
+  const { app, window } = await start()
+  await products.serveTools(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await openSite(products, app, window, "mentat")
   await openRoutines(window)
   const routine = window.getByRole("region", { name: "Routines on this computer" }).getByRole("listitem")
   for (const [width, height] of [[1440, 900], [1586, 992], [1920, 1080], [390, 844]] as const) {
@@ -45,73 +28,34 @@ test("#34 a routine's name without any space stays in its column at every width"
   }
 })
 
-for (const { where, use } of [
-  { where: "Settings checks it", use: async (window: Page) => { await row(window, "mentat").getByRole("button", { name: "Test" }).click() } },
-  { where: "Routines reads with it", use: openRoutines },
-]) {
-  test(`#13 #34 an agent's access survives closing Workbench while ${where}`, async ({ products, start }) => {
-    test.skip(!hasKeyring, "An agent gets no access without a keyring")
-    products.mentat.routines = [{ ...NIGHTLY, project: "Shop" }]
-    const { app, window } = await connectMentat(products, start)
-    const renewals = () => products.mentat.calls.filter(({ url }) => url.endsWith("/token")).length
-    const before = renewals()
-    // Mentat takes the old access back at once, and its answer with the new one is still on its way.
-    products.server.slow = { match: /mentat.*\/token$/, milliseconds: 1500 }
-    await use(window)
-    await expect.poll(renewals).toBe(before + 1)
-    await leave(app)
-    products.server.slow = undefined
-
-    const again = await start()
-    await products.serveAgents(again.app)
-    await openRoutines(again.window)
-    await expect(again.window.getByRole("region", { name: "Routines on this computer" }).getByRole("listitem")).toHaveText([/^Mentat · Shop · Nightly distiller/])
-  })
-}
-
-test("#34 #36 Routines lists what the products scheduled, read with the selected agent's own access", async ({ products, start }) => {
-  test.skip(!hasKeyring, "An agent gets no access without a keyring")
-  products.mentat.member = products.fuseki.member = "member"
+test("#34 #36 Routines lists what the products scheduled, read as the account on each product's tab", async ({ products, start }) => {
   products.mentat.routines = [{ ...NIGHTLY, project: "Shop" }, { ...NIGHTLY, project: "Club", isEnabled: false }]
   products.fuseki.routines = [{ ...NIGHTLY, project: "Launch", name: "Weekly linker", schedule: "0 3 * * 1" }]
   const { app, window } = await start()
-  await products.serve(app, "mentat", "fuseki")
-  await products.serveAgents(app)
-  const opened = await recordBrowser(app)
+  await products.serveTools(app)
   const list = window.getByRole("region", { name: "Routines on this computer" })
+  await window.getByRole("button", { name: "Set up later" }).click()
   await openRoutines(window)
   await expect(list).toContainText("No routines available")
-  await expect(list).toContainText("Connect Claude Code to Mentat in Settings to see its routines.")
-  await expect(list).toContainText("Connect Claude Code to Fuseki in Settings to see its routines.")
+  await expect(list).toContainText("Sign in to Mentat to see its routines.")
+  await expect(list).toContainText("Sign in to Fuseki to see its routines.")
   await expect(list.getByRole("alert")).toHaveCount(0)
-  await window.screenshot({ path: "artifacts/screens/routines-unconnected.png" })
+  await window.screenshot({ path: "artifacts/screens/routines-signed-out.png" })
 
-  await window.getByRole("button", { name: "Workspace", exact: true }).click()
-  await window.getByRole("button", { name: "Mentat", exact: true }).click()
-  await window.getByRole("button", { name: "Fuseki", exact: true }).click()
-  await expect(window.locator(".status .connected")).toHaveText("2 products connected")
-  // A website sign-in gives no agent anything.
-  await openRoutines(window)
-  await expect(list).toContainText("No routines available")
-
-  const connect = async (product: string, count: number) => {
-    await openSettings(window)
-    await row(window, product).getByRole("button", { name: "Connect" }).click()
-    await expect.poll(opened).toHaveLength(count)
-    await answerFromBrowser((await opened())[count - 1] ?? "")
-    await expect(row(window, product)).toContainText(/Ready.*Test/)
+  const signIn = async (product: "mentat" | "fuseki") => {
+    await window.getByRole("button", { name: "Workspace", exact: true }).click()
+    await openSite(products, app, window, product)
+    await openRoutines(window)
   }
-  await connect("mentat", 1)
-  await openRoutines(window)
+  await signIn("mentat")
   const rows = list.getByRole("listitem")
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toContainText(/^Mentat · Shop · Nightly distillerNext .*Off$/)
   await expect(rows.nth(1)).toHaveText("Mentat · Club · Nightly distillerOff")
-  await expect(list).toContainText("Connect Claude Code to Fuseki in Settings to see its routines.")
+  await expect(list).toContainText("Sign in to Fuseki to see its routines.")
   await expect(window.getByText("No routines available")).toBeHidden()
 
-  await connect("fuseki", 2)
-  await openRoutines(window)
+  await signIn("fuseki")
   await expect(rows).toHaveCount(3)
   await expect(rows.nth(2)).toContainText("Fuseki · Launch · Weekly linker")
   await window.screenshot({ path: "artifacts/screens/routines-rows.png" })
@@ -121,8 +65,8 @@ test("#34 #36 Routines lists what the products scheduled, read with the selected
   products.mentat.agent = "noOrganisation"
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openRoutines(window)
-  await expect(list.getByRole("alert")).toContainText("Access denied. Mentat doesn't let agent@example.test use its tools through an agent.")
-  await expect(list.getByRole("alert")).toContainText("The routines of Fuseki couldn't be read.")
+  await expect(list.getByRole("alert")).toContainText("Access denied. Mentat doesn't let this account use its tools.")
+  await expect(list.getByRole("alert")).toContainText("Fuseki couldn't be asked.")
   await expect(rows).toHaveCount(0)
   await expect(window.getByRole("region", { name: "Helper on this computer" })).toContainText(/Disabled.*Unavailable/)
   await window.screenshot({ path: "artifacts/screens/routines-unread.png" })
@@ -144,21 +88,6 @@ test("#34 #36 Routines lists what the products scheduled, read with the selected
   await list.getByRole("button", { name: "Retry" }).click()
   await expect(rows).toHaveCount(3)
 
-  // Settings and Routines check the same access at the same time, and it survives.
-  for (let visit = 0; visit < 4; visit += 1) {
-    await openSettings(window)
-    await window.getByRole("button", { name: "Routines", exact: true }).click()
-  }
-  await expect(rows).toHaveCount(3)
-  await openSettings(window)
-  for (const product of ["mentat", "fuseki"]) await expect(row(window, product)).toContainText(/Ready.*Test/)
-
-  // The other agent has its own access, which is none.
-  await window.getByRole("radio", { name: "Codex" }).click()
-  await openRoutines(window)
-  await expect(list).toContainText("Connect Codex to Mentat in Settings to see its routines.")
-  await expect(rows).toHaveCount(0)
-
   const asked = [products.mentat, products.fuseki].flatMap(({ calls }) => calls.flatMap(({ tool }) => tool ?? []))
-  expect(new Set(asked)).toEqual(new Set(["server_info", "list_portfolios", "list_projects", "list_routines"]))
+  expect(new Set(asked)).toEqual(new Set(["list_portfolios", "list_projects", "list_routines"]))
 })

@@ -16,6 +16,7 @@ const bridge: WorkbenchBridge = {
   instructions: tool => ipcRenderer.invoke(CHANNEL.instructions, tool),
   helper: action => ipcRenderer.invoke(CHANNEL.helper, action),
   open: product => ipcRenderer.invoke(CHANNEL.open, product),
+  signIn: product => ipcRenderer.invoke(CHANNEL.signIn, product),
   reload: product => ipcRenderer.invoke(CHANNEL.reload, product),
   home: product => ipcRenderer.invoke(CHANNEL.home, product),
   browse: product => ipcRenderer.invoke(CHANNEL.browse, product),

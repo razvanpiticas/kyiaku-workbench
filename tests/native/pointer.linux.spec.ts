@@ -4,9 +4,8 @@ import { promisify } from "node:util"
 import type { ElectronApplication, Locator, Page } from "@playwright/test"
 import type { RestartEffect } from "@workbench/contracts"
 
-import { answerFromBrowser } from "../e2e/access.ts"
 import { answerRestart, tell } from "../e2e/host-messages.ts"
-import { expect, recordBrowser, row, screen, siteOf, test, views } from "../e2e/workbench.ts"
+import { expect, screen, siteOf, test, views } from "../e2e/workbench.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -84,8 +83,7 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
   const { app, window } = await start()
   await products.serve(app, "mentat", "fuseki")
-  await products.serveAgents(app)
-  const opened = await recordBrowser(app)
+  await products.serveTools(app)
   const hands = new Hands(app)
   const press = (name: string) => hands.press(button(window, name))
   const current = (name: string) => expect(button(window, name)).toHaveAttribute("aria-current", "page")
@@ -118,13 +116,12 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
     await expect(site.locator("#out")).toHaveText("pressed")
   })
 
-  await test.step("the agent gets access in Settings and starts", async () => {
+  await test.step("Settings leads to a product's tab, and the agent starts", async () => {
     await press("Settings")
     await hands.press(window.getByRole("radio", { name: "Claude Code" }))
-    await hands.press(row(window, "mentat").getByRole("button", { name: "Connect" }))
-    await expect.poll(opened).toHaveLength(1)
-    await answerFromBrowser((await opened())[0] ?? "")
-    await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
+    await press("Open Mentat")
+    await expect(button(window, "Mentat")).toHaveAttribute("aria-pressed", "true")
+    await press("Settings")
     await press("Continue")
     await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   })

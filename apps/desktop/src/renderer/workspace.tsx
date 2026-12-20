@@ -1,4 +1,4 @@
-import { AGENT, TOOL_LABEL, type Agent, type ConnectionsEvent, type Failure, type LatestOpening, type Product, type Profile, type Receipt, type Session, type Settings, type Site, type Tool, type Trace } from "@workbench/contracts"
+import { AGENT, TOOL_LABEL, type Agent, type Failure, type LatestOpening, type Product, type Receipt, type Session, type Settings, type Site, type Trace } from "@workbench/contracts"
 import { Check, ChevronDown, Ellipsis, SquareTerminal } from "lucide-react"
 import { useRef, useState } from "react"
 
@@ -20,15 +20,11 @@ interface WorkspaceProps {
   readonly latest: LatestOpening | undefined
   readonly trace: Trace | undefined
   readonly starting: Starting
-  /** Agents that were never connected to a product, without those the member put away. */
-  readonly missing: ConnectionsEvent["missing"]
-  readonly connect: (profile: Profile, product: Tool) => void
-  readonly decline: (profile: Profile, product: Tool) => void
   readonly openTools: () => void
 }
 
 /** The console stays left and the website right at every width. */
-export function Workspace({ products, sites, active, unsaved, settings, session, receipts, latest, trace, starting, missing, connect, decline, openTools }: WorkspaceProps) {
+export function Workspace({ products, sites, active, unsaved, settings, session, receipts, latest, trace, starting, openTools }: WorkspaceProps) {
   const { selected, large } = settings
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -43,7 +39,6 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
   // What an agent printed before it ended stays readable until the next start.
   const shown = session && session.profile.agent === agent ? session : undefined
   const connected = sites.filter(({ access }) => access === "member").length
-  const unconnected = missing.find(({ profile, product }) => profile.agent === agent && product === active)
   return <main className="workspace">
     <section className="left" aria-label="Console">
       <div className="tools">
@@ -72,11 +67,7 @@ export function Workspace({ products, sites, active, unsaved, settings, session,
         <span className="connected">{connected === 1 ? "1 product" : `${connected === 0 ? "No" : connected} products`} connected</span>
       </div>
     </section>
-    <Website products={products} sites={sites} active={active} unsaved={unsaved} pane={pane} offer={unconnected && {
-      agent: TOOL_LABEL[unconnected.profile.agent],
-      connect: () => connect(unconnected.profile, unconnected.product),
-      decline: () => decline(unconnected.profile, unconnected.product),
-    }} />
+    <Website products={products} sites={sites} active={active} unsaved={unsaved} pane={pane} />
     {trace && trace.product === active && <Thread trace={trace} source={title} pane={pane} />}
   </main>
 }

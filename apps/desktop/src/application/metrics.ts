@@ -100,11 +100,6 @@ export class Metrics implements WriteMeasures {
     for (const memberKey of this.#members.values()) this.#active(memberKey)
   }
 
-  /** The running agent used a product with its own access. The site may be signed in to another account, or to none. */
-  used(product: string, accountId: string): void {
-    this.#active(this.#memberKey(product, accountId))
-  }
-
   saved(write: Write): void {
     this.#record(METRIC_KIND.saved, [write.runId, write.operationId], { runId: this.#runKey(write) })
   }

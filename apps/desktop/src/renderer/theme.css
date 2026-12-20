@@ -157,8 +157,6 @@ nav [aria-current] svg{color:var(--accent)}
 .slot h1{color:var(--text)}
 .slot div p{margin:.5em 0 1.3em}
 .slot .ways{display:flex;flex-wrap:wrap;gap:10px}
-.offer{padding-block:6px}
-.offer .ways{display:flex;gap:4px}
 @media(prefers-reduced-motion:no-preference){
   .popup{animation:appear .14s cubic-bezier(.16,1,.3,1)}
   @keyframes appear{from{transform:translateY(-3px);opacity:.6}to{transform:none;opacity:1}}

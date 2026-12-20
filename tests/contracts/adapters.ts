@@ -49,7 +49,7 @@ export class Adapters {
       neutralFolder: computer.home,
       downloadFolder: join(computer.data, "downloads"),
       version: "0.1.0",
-      productServers: ["https://mcp.mentat.business", "https://mcp.fuseki.dev"],
+      productServers: [{ id: "mentat", origin: "https://mcp.mentat.business" }, { id: "fuseki", origin: "https://mcp.fuseki.dev" }],
     }
   }
 

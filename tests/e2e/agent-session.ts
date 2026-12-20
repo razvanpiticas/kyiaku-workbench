@@ -3,8 +3,7 @@ import type { ElectronApplication, Page } from "@playwright/test"
 import type { Computer, FakeAgent, ToolReply } from "../fixtures/computer.ts"
 import type { ProductRealm } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
-import { answerFromBrowser } from "./access.ts"
-import { expect, recordBrowser, row, screen, siteOf, views, type Products, type Workbench } from "./workbench.ts"
+import { expect, openSettings, screen, siteOf, views, type Products, type Workbench } from "./workbench.ts"
 
 export const AGENTS = [
   { command: "claude", name: "Claude Code", version: CLAUDE_VERSION },
@@ -22,30 +21,19 @@ export function dataOf<T>({ content, failed }: ToolReply): T {
 
 export const textOf = ({ content, failed }: ToolReply): string => content?.map(({ text }) => text).join("\n") ?? failed ?? ""
 
-/** Installs an agent and lets the member connect it to the products a test names. `program` says what it is beside the fake one. */
+/** Installs an agent, signs the member in to the products a test names and opens a session. `program` says what the agent is beside the fake one. */
 export async function connectAgent(
   { computer, products, start }: { computer: Computer, products: Products, start: () => Promise<Workbench> },
-  agent: TestAgent, connected: readonly ("mentat" | "fuseki")[], program: Partial<FakeAgent> = {},
+  agent: TestAgent, signedIn: readonly ProductId[], program: Partial<FakeAgent> = {},
 ): Promise<Workbench> {
   await computer.install(agent.command, { version: agent.version, signedIn: true, ...program })
   const workbench = await start()
   const { app, window } = workbench
-  await products.serveAgents(app)
-  const opened = await recordBrowser(app)
+  await products.serveTools(app)
   await window.getByRole("radio", { name: agent.name }).click()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await window.getByRole("button", { name: "Settings" }).click()
-  for (const product of connected) {
-    // Only a product whose site the member uses offers Connect.
-    await window.getByRole("button", { name: "Workspace", exact: true }).click()
-    await openSite(products, app, window, product)
-    await window.getByRole("button", { name: "Settings" }).click()
-    const before = (await opened()).length
-    await row(window, product).getByRole("button", { name: "Connect" }).click()
-    await expect.poll(async () => (await opened()).length).toBe(before + 1)
-    await answerFromBrowser((await opened())[before] ?? "")
-    await expect(row(window, product)).toContainText(/Ready.*Test/)
-  }
+  for (const product of signedIn) await openSite(products, app, window, product)
+  await openSettings(window)
   await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, `${agent.name} terminal`)).toContainText(program.interactive ? "❯" : "> ")
@@ -58,7 +46,8 @@ export async function openSite(products: Products, app: ElectronApplication, win
   await products.serve(app, product)
   const { label } = products[product].product
   const tab = window.getByRole("button", { name: label, exact: true })
-  await tab.click()
+  // Its tab may show the public page already, or that nothing answered there. Like the button in Settings, this goes past both.
+  await window.evaluate(id => self.workbench.signIn(id), product)
   await expect(tab).toHaveAttribute("aria-pressed", "true")
   // It has its colours once the product confirmed the member.
   await expect(tab).not.toHaveClass("out")

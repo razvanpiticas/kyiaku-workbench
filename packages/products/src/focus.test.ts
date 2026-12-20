@@ -53,16 +53,20 @@ test.each([
 const saved = (id: string, tool: string, request: object, answer: unknown): SavedRecord | undefined =>
   product(id).focus.saved?.({ tool, request: request as Record<string, unknown>, answer })
 
-test("every change that leaves a record has a name in the console", () => {
-  for (const { id, agentActions } of PRODUCTS) {
-    for (const { tool, deletes } of agentActions.changes) {
-      const answer = {
-        mentat: { id: ENTRY, title: "Same title", webUrl: `${SEGMENT}?project=${PROJECT}` },
-        fuseki: tool === "add_comment" ? { commentId: ENTRY } : { body: { referenceCode: "KWB-7", title: "Same title" }, version: 7 },
-      }[id]
-      expect([tool, saved(id, tool, { referenceCode: "KWB-7" }, answer)?.verb]).toEqual([tool, deletes ? undefined : expect.any(String)])
-    }
-  }
+test.each([
+  ["mentat", "add_entry"], ["mentat", "update_entry"], ["fuseki", "create_work_item"], ["fuseki", "update_work_item"], ["fuseki", "add_comment"],
+  ["fuseki", "transition_work_item"], ["fuseki", "move_work_item"],
+])("%s: %s leaves a record with a name in the console", (id, tool) => {
+  const answer = {
+    mentat: { id: ENTRY, title: "Same title", webUrl: `${SEGMENT}?project=${PROJECT}` },
+    fuseki: tool === "add_comment" ? { commentId: ENTRY } : { body: { referenceCode: "KWB-7", title: "Same title" }, version: 7 },
+  }[id]
+  expect(saved(id, tool, { referenceCode: "KWB-7" }, answer)?.verb).toEqual(expect.any(String))
+})
+
+test("a delete leaves nothing to show", () => {
+  expect(saved("mentat", "delete_entry", { entryId: ENTRY }, { canvasVersion: 4 })).toBeUndefined()
+  expect(saved("fuseki", "delete_work_item", { referenceCode: "KWB-7" }, { body: { referenceCode: "KWB-7", title: "Gone" }, version: 4 })).toBeUndefined()
 })
 
 test("what was sent is named in plain words, without ids and what was left empty", () => {

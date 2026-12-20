@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 
 import { fakeTools } from "./fake-tools.mjs"
-import { runInteractive, runReal } from "./real-agent.mjs"
+import { addressOf, runInteractive, runReal } from "./real-agent.mjs"
 
 const [agent, stateFile, ...args] = process.argv.slice(2)
 /** The version after an update. */
@@ -47,7 +47,7 @@ function listed() {
 async function claude() {
   if (args[0] === "--mcp-config" && updates && JSON.parse(readFileSync(args[3], "utf8")).env?.DISABLE_AUTOUPDATER !== "1") setTimeout(replaceProgram, 500)
   if (args[0] === "--mcp-config" && interactive) return realSession()
-  if (args[0] === "--mcp-config") return session("Claude Code", process.env.CLAUDE_CONFIG_DIR, claudeServer())
+  if (args[0] === "--mcp-config") return session("Claude Code", process.env.CLAUDE_CONFIG_DIR, claudeServers())
   switch (command) {
     case "auth login --claudeai":
     case "auth login --console":
@@ -61,13 +61,20 @@ async function claude() {
 }
 
 async function codex() {
-  if (args[0] === "--no-daemon") return session("Codex", process.env.CODEX_HOME, codexServer())
+  if (args[0] === "--no-daemon") return session("Codex", process.env.CODEX_HOME, codexServers())
+  if (args[0] === "-c" && command.endsWith(" mcp list --json")) return mixed() ? { text: "Error: url is not supported for stdio", code: 1 } : tools.codex("mcp list --json")
   switch (command) {
     case "--version": return { text: `codex-cli ${version}` }
     case "login status": return { code: signedIn ? 0 : 1 }
     case "app-server": return hasAppServer ? appServer() : { code: 2 }
     default: return tools.codex(command) ?? { text: `unexpected: ${command}`, code: 64 }
   }
+}
+
+/** Like the real Codex, which refuses a program on the command line for a server whose address stands in its file. */
+function mixed() {
+  const { servers = [] } = state()
+  return servers.some(({ name, url, plugin }) => url && !plugin && command.includes(`mcp_servers.${name}.command=`))
 }
 
 async function appServer() {
@@ -119,8 +126,8 @@ async function replaceProgram() {
 }
 
 /** An interactive session that says where it runs and answers simple lines. */
-async function session(name, profile, server) {
-  const tools = connectTools(server)
+async function session(name, profile, servers) {
+  const tools = connectTools(servers)
   tools.catch(error => appendFileSync(`${stateFile}.calls`, `${agent} tools failed: ${error.message}\n`))
   const terminal = `${process.stdout.isTTY ? process.env.TERM : "no terminal"}`
   process.stdout.write(`${name} ${version}\r\naccount ${email}\r\nprofile ${profile}\r\nfolder ${process.cwd()}\r\nterminal ${terminal}\r\n`)
@@ -159,51 +166,77 @@ async function session(name, profile, server) {
 
 /** The real program itself in the member's terminal, with a scripted model. */
 async function realSession() {
-  const { tools, ended } = await runInteractive(real, args)
+  const { tools, ended } = await runInteractive(real, args, claudeServers())
   const asked = setInterval(() => void answerTest(tools), 50)
   const code = await ended
   clearInterval(asked)
   return { code }
 }
 
+/** The tool server behind a link: "workbench" or a product. The variable of its secret says which. */
+function idOf(serverArgs) {
+  return serverArgs.at(-1).toLowerCase().replace(/^workbench_session_?/, "") || "workbench"
+}
+
 /** Claude Code hands its whole environment to a tool server, and adds what the file says. */
-function claudeServer() {
-  const { command, args: serverArgs, env } = JSON.parse(readFileSync(args[1], "utf8")).mcpServers.workbench
+function claudeServers() {
   writeFileSync(`${stateFile}.settings`, readFileSync(args[3], "utf8"))
-  return { command, args: serverArgs, env: { ...process.env, ...env } }
+  return Object.entries(JSON.parse(readFileSync(args[1], "utf8")).mcpServers).map(([name, { command, args: serverArgs, env }]) =>
+    ({ id: idOf(serverArgs), name, command, args: serverArgs, env: { ...process.env, ...env } }))
 }
 
 /** Codex passes a short list of its own, and the variables it is told to. */
-function codexServer() {
+function codexServers() {
   const settings = Object.fromEntries(args.filter(arg => arg.startsWith("mcp_servers.")).map(arg => {
     const end = arg.indexOf("=")
     return [arg.slice("mcp_servers.".length, end), arg.slice(end + 1)]
   }))
   writeFileSync(`${stateFile}.settings`, JSON.stringify(settings))
   const texts = value => [...value.matchAll(/'''(.*?)'''/g)].map(([, text]) => text)
-  const names = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", ...texts(settings["workbench.env_vars"])]
-  return {
-    command: texts(settings["workbench.command"])[0],
-    args: texts(settings["workbench.args"]),
-    env: Object.fromEntries(names.flatMap(variable => process.env[variable] === undefined ? [] : [[variable, process.env[variable]]])),
-  }
+  return Object.keys(settings).flatMap(setting => setting.endsWith(".command") ? [setting.slice(0, -".command".length)] : []).map(name => {
+    const serverArgs = texts(settings[`${name}.args`])
+    const names = ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", ...texts(settings[`${name}.env_vars`])]
+    return {
+      id: idOf(serverArgs), name, command: texts(settings[`${name}.command`])[0], args: serverArgs,
+      env: Object.fromEntries(names.flatMap(variable => process.env[variable] === undefined ? [] : [[variable, process.env[variable]]])),
+    }
+  })
 }
 
 /** What the link is going to read. After a restart the file comes back a moment later. */
-async function secretOf({ WORKBENCH_SESSION, WORKBENCH_SESSION_FILE }) {
-  while (WORKBENCH_SESSION_FILE && !existsSync(WORKBENCH_SESSION_FILE)) await new Promise(resolve => setTimeout(resolve, 20))
-  return WORKBENCH_SESSION ?? readFileSync(WORKBENCH_SESSION_FILE, "utf8")
+async function secretOf({ args: serverArgs, env: { WORKBENCH_SESSION_FILE: file, ...env } }) {
+  while (file && !existsSync(file)) await new Promise(resolve => setTimeout(resolve, 20))
+  return file ? readFileSync(file, "utf8") : env[serverArgs.at(-1)]
 }
 
-async function connectTools(server) {
-  writeFileSync(`${stateFile}.server`, JSON.stringify({ args: server.args, secret: await secretOf(server.env) }))
-  if (real) return runReal(agent, real, args)
+/**
+ * Connects every tool server. A test names a product's tool with the product in front, such as mentat_add_entry, and one
+ * of Workbench's own by its name alone.
+ */
+async function connectTools(servers) {
+  const secrets = Object.fromEntries(await Promise.all(servers.map(async server => [server.id, await secretOf(server)])))
+  writeFileSync(`${stateFile}.server`, JSON.stringify({ servers: servers.map(({ id, name, args: serverArgs }) => ({ id, name, args: serverArgs, secret: secrets[id] })) }))
+  if (real) return runReal(agent, real, args, servers)
   // Only a session needs the client. Loading it takes several times as long as every other answer.
   const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/client"), import("@modelcontextprotocol/client/stdio")])
-  const client = new Client({ name: `fake-${agent}`, version: "1" }, { versionNegotiation: { mode: agent === "claude" ? "auto" : "legacy" } })
-  client.setNotificationHandler("notifications/tools/list_changed", () => appendFileSync(`${stateFile}.calls`, `${agent} tools changed\n`))
-  await client.connect(new StdioClientTransport({ ...server, stderr: "ignore" }))
-  return client
+  const clients = new Map(await Promise.all(servers.map(async ({ id, command, args: serverArgs, env }) => {
+    const changed = () => appendFileSync(`${stateFile}.calls`, `${agent} ${id} tools changed\n`)
+    const client = new Client({ name: `fake-${agent}`, version: "1" }, {
+      versionNegotiation: { mode: agent === "claude" ? "auto" : "legacy" }, listChanged: { tools: { autoRefresh: false, onChanged: changed } },
+    })
+    await client.connect(new StdioClientTransport({ command, args: serverArgs, env, stderr: "ignore" }))
+    return [id, client]
+  })))
+  return {
+    callTool: ({ name, arguments: input }, options) => {
+      const { server, tool } = addressOf(name, servers)
+      return clients.get(server.id).request({ method: "tools/call", params: { name: tool, arguments: input } }, options)
+    },
+    listTools: async () => ({
+      tools: (await Promise.all([...clients].map(async ([id, client]) => (await client.listTools()).tools.map(tool => ({ ...tool, name: id === "workbench" ? tool.name : `${id}_${tool.name}` }))))).flat(),
+    }),
+    close: () => Promise.all([...clients.values()].map(client => client.close())),
+  }
 }
 
 /** Plays the model: asks for exactly what a test wrote down, and writes the answer beside it. */

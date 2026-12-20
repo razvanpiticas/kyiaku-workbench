@@ -1,4 +1,4 @@
-import { ROW_STATUS, TOOL, type ConnectionsEvent, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Site, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -31,8 +31,6 @@ interface WorkbenchState {
   readonly trace: Trace | undefined
   /** Tools that were ready when their last check ended. A check that runs now may still say otherwise. */
   readonly ready: ReadonlySet<string>
-  /** Agents that were never connected to a product. */
-  readonly missing: ConnectionsEvent["missing"]
 }
 
 const INITIAL: WorkbenchState = {
@@ -51,7 +49,6 @@ const INITIAL: WorkbenchState = {
   latest: undefined,
   trace: undefined,
   ready: new Set(),
-  missing: [],
 }
 
 /** Mirrors the host's state. The window never decides what is installed or connected. */
@@ -93,8 +90,6 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, receipts: event.receipts, latest: event.latest }
     case "trace":
       return { ...state, trace: event.trace }
-    case "connections":
-      return { ...state, missing: event.missing }
   }
 }
 

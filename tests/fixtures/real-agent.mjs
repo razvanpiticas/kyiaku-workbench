@@ -4,14 +4,22 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { createInterface } from "node:readline"
 
-const SERVER = "workbench"
-
-/** Answers like an MCP client, with the real program in between. `args` are the ones Workbench started the agent with. */
-export function runReal(agent, file, args) {
-  return agent === "claude" ? claude(file, args) : codex(file, args)
+/** The tool server and the tool that a test means. It puts the product in front of a product's tool. */
+export function addressOf(name, servers) {
+  const server = servers.find(({ id }) => id !== "workbench" && name.startsWith(`${id}_`)) ?? servers.find(({ id }) => id === "workbench")
+  return { server, tool: server.id === "workbench" ? name : name.slice(server.id.length + 1) }
 }
 
-async function codex(file, args) {
+/** Every tool of the session's own servers, named as a test names it. `toolsOf` gives the tools of one server by its name in the agent. */
+const namedLikeTests = (servers, toolsOf) =>
+  servers.flatMap(({ id, name }) => toolsOf(name).map(tool => ({ ...tool, name: id === "workbench" ? tool.name : `${id}_${tool.name}` })))
+
+/** Answers like an MCP client, with the real program in between. `args` are the ones Workbench started the agent with. */
+export function runReal(agent, file, args, servers) {
+  return agent === "claude" ? claude(file, args, servers) : codex(file, args, servers)
+}
+
+async function codex(file, args, own) {
   const child = spawn(file, [...args.filter(arg => arg !== "--no-daemon"), "app-server"], { stdio: ["pipe", "pipe", "ignore"] })
   const waiting = new Map()
   let lastId = 0
@@ -28,21 +36,24 @@ async function codex(file, args) {
   child.stdin.write(`${JSON.stringify({ method: "initialized" })}\n`)
   const { thread } = await request("thread/start", { ephemeral: true })
   return {
-    callTool: ({ name, arguments: input }) => request("mcpServer/tool/call", { threadId: thread.id, server: SERVER, tool: name, arguments: input }),
+    callTool: ({ name, arguments: input }) => {
+      const { server, tool } = addressOf(name, own)
+      return request("mcpServer/tool/call", { threadId: thread.id, server: server.name, tool, arguments: input })
+    },
     listTools: async () => {
       const { data } = await request("mcpServerStatus/list", {})
       const { stdout: shell } = await request("command/exec", {
         command: process.platform === "win32" ? [process.env.ComSpec, "/d", "/c", "set"] : ["env"], sandboxPolicy: { type: "dangerFullAccess" },
       })
-      return { shell, tools: Object.values(data.find(({ name }) => name === SERVER)?.tools ?? {}), servers: data.map(({ name, runtimeStatus, tools }) => ({ name, runtimeStatus, tools: Object.keys(tools).length })) }
+      return { shell, tools: namedLikeTests(own, server => Object.values(data.find(({ name }) => name === server)?.tools ?? {})), servers: data.map(({ name, runtimeStatus, tools }) => ({ name, runtimeStatus, tools: Object.keys(tools).length })) }
     },
     close: async () => void child.kill(),
   }
 }
 
 /** Claude Code as the member sees it. It uses a tool that a test asked for once somebody types a message. */
-export async function runInteractive(file, args) {
-  const model = await playModel()
+export async function runInteractive(file, args, servers) {
+  const model = await playModel(servers)
   const child = spawn(file, args, { stdio: "inherit", env: model.env })
   return {
     tools: Promise.resolve({ callTool: ({ name, arguments: input }) => model.use({ name, input }) }),
@@ -54,7 +65,12 @@ export async function runInteractive(file, args) {
 }
 
 /** A server that asks for exactly the tool that a test named, and the variables that send Claude Code to it. */
-async function playModel() {
+async function playModel(servers) {
+  const prefixOf = ({ name }) => `mcp__${name}__`
+  const full = name => {
+    const { server, tool } = addressOf(name, servers)
+    return `${prefixOf(server)}${tool}`
+  }
   let asked
   let answered
   let offered = []
@@ -65,13 +81,13 @@ async function playModel() {
       const { messages = [], tools = [] } = body ? JSON.parse(body) : {}
       const last = messages.at(-1)?.content
       const result = Array.isArray(last) ? last.find(({ type }) => type === "tool_result") : undefined
-      if (tools.some(({ name }) => name.startsWith(`mcp__${SERVER}__`))) offered = tools.map(({ name }) => name)
+      if (tools.some(({ name }) => servers.some(server => name.startsWith(prefixOf(server))))) offered = tools.map(({ name }) => name)
       if (result) answered?.({ content: typeof result.content === "string" ? [{ type: "text", text: result.content }] : result.content, isError: result.is_error ?? false })
       // Claude Code also asks its model for titles and the like, without offering any tool.
       const call = asked && !result && offered.length > 0 && tools.length > 0 ? asked : undefined
       if (call) asked = undefined
       reply(response, call
-        ? { start: { type: "tool_use", id: `toolu_${Date.now()}`, name: `mcp__${SERVER}__${call.name}`, input: {} }, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) }, stop: "tool_use" }
+        ? { start: { type: "tool_use", id: `toolu_${Date.now()}`, name: full(call.name), input: {} }, delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) }, stop: "tool_use" }
         : { start: { type: "text", text: "" }, delta: { type: "text_delta", text: "Done." }, stop: "end_turn" })
     })
   })
@@ -94,9 +110,9 @@ async function playModel() {
   }
 }
 
-async function claude(file, args) {
-  const model = await playModel()
-  const child = spawn(file, [...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--allowedTools", `mcp__${SERVER}__*`], {
+async function claude(file, args, own) {
+  const model = await playModel(own)
+  const child = spawn(file, [...args, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--allowedTools", ...own.map(({ name }) => `mcp__${name}`)], {
     stdio: ["pipe", "pipe", "ignore"],
     env: model.env,
   })
@@ -119,7 +135,9 @@ async function claude(file, args) {
     callTool: ({ name, arguments: input }) => turn({ name, input }),
     listTools: async () => {
       await turn(undefined)
-      return { tools: model.offered().filter(name => name.startsWith(`mcp__${SERVER}__`)).map(name => ({ name: name.slice(`mcp__${SERVER}__`.length) })), servers }
+      const offered = model.offered()
+      const toolsOf = server => offered.flatMap(name => name.startsWith(`mcp__${server}__`) ? [{ name: name.slice(`mcp__${server}__`.length) }] : [])
+      return { tools: namedLikeTests(own, toolsOf), servers }
     },
     close: async () => {
       child.kill()

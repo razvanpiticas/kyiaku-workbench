@@ -1,7 +1,7 @@
 import type { WorkbenchBridge } from "@workbench/contracts"
 
 import { signInFromLanding } from "./agent-session.ts"
-import { expect, row, siteOf, test, views } from "./workbench.ts"
+import { expect, siteOf, test, views } from "./workbench.ts"
 
 const INTERRUPTED = "The connection was interrupted. Try loading the page again."
 
@@ -50,13 +50,13 @@ test("#29 a page that was interrupted on the way opens again at its own address"
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
   await products.serve(app, "fuseki")
   await window.getByRole("button", { name: "Reload", exact: true }).click()
-  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 
   // A page whose program ended is gone too.
   await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith("https://fuseki"))?.forcefullyCrashRenderer())
   await expect(window.getByText(INTERRUPTED)).toBeVisible()
   await window.getByRole("button", { name: "Reload", exact: true }).click()
-  await expect.poll(async () => (await views(app))[0]).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 })
 
 test("#29 a page that never answers counts as interrupted after half a minute", async ({ products, start }) => {
@@ -123,7 +123,7 @@ test("#12 #29 a site that answers with a server error signs nobody in, and comes
   await expect(window.locator(".status .connected")).toHaveText("No products connected")
   expect(await computer.settings()).toMatchObject({ products: [] })
   await window.getByRole("button", { name: "Settings" }).click()
-  await expect(row(window, "mentat").getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Sign in to Mentat" })).toBeVisible()
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
 
   products.mentat.broken = undefined

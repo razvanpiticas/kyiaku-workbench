@@ -18,14 +18,12 @@ import { PRODUCTS } from "@workbench/products"
 import { signRelease } from "../../packaging/release.ts"
 import { currentChannel } from "../../packaging/channel.ts"
 import { findOpenssl, loadSigning } from "../../packaging/signing.ts"
-import { read, realmOf, type ProductRealm } from "./product-realm.ts"
+import { read, realmOf, tokenOf, type ProductRealm } from "./product-realm.ts"
 
 const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
 const UPDATES = join(ARTIFACTS, "updates")
 /** More than any disk has. */
 const HUGE = 2 ** 52
-/** Names an account, and nothing here checks its signature. */
-const TOKEN = `header.${Buffer.from(JSON.stringify({ sub: "member" })).toString("base64url")}.signature`
 /** Electron names the program and its version in every request. */
 const VERSION_IN_AGENT = /workbench\S*\/(\d+\.\d+\.\d+)/i
 const MANIFEST = `workbench-test-${process.platform}-${process.arch}.json`
@@ -65,6 +63,8 @@ export class ReleaseHost {
   delayMs = 0
   /** Products with records and an agent server of their own. Every other one only has a site that remembers its member. */
   products: readonly ProductRealm[] = []
+  /** Answers a request in place of everything else here, and says whether it did. */
+  intercept: ((address: URL, request: IncomingMessage, response: ServerResponse) => Promise<boolean>) | undefined
   /** Every request, whichever host it was meant for. */
   readonly asked: Asked[] = []
 
@@ -111,10 +111,14 @@ export class ReleaseHost {
 
   async #answer(address: URL, request: IncomingMessage, response: ServerResponse): Promise<void> {
     this.asked.push({ address: `${address.origin}${address.pathname}`, version: VERSION_IN_AGENT.exec(request.headers["user-agent"] ?? "")?.[1], at: Date.now() })
+    if (await this.intercept?.(address, request, response)) return
     const realm = realmOf(this.products, address.href)
     if (realm) {
-      const { status = 200, headers, body } = await realm.answer(request.method ?? "GET", address.href, await read(request))
-      return void response.writeHead(status, { ...headers }).end(body)
+      const { status = 200, headers, body } = await realm.answer(request.method ?? "GET", address.href, await read(request), request.headers.authorization)
+      // Its pages leave the sign-in in the browser, as the real ones do.
+      const isPage = address.origin === realm.product.origin && address.href !== realm.product.session
+      const cookie = `session=${realm.cookie}; Max-Age=${realm.cookie ? 86400 : 0}; Secure; HttpOnly; Path=/`
+      return void response.writeHead(status, { ...headers, ...(isPage && { "set-cookie": cookie }) }).end(body)
     }
     // A sign-in realm has nothing beside its own addresses, and whoever looks for more has to hear so.
     if (this.products.some(({ product: { identity } }) => identity.origin === address.origin)) return void response.writeHead(404).end()
@@ -163,7 +167,7 @@ async function* contents(file: string, size: number, fault: Fault | undefined): 
 /** A product site that remembers its member with a cookie, and confirms every membership. */
 function product(address: string, cookie: string | undefined, response: ServerResponse): void {
   const known = cookie?.includes("session=member") ?? false
-  if (PRODUCTS.some(({ session }) => session === address)) return json(response, known ? { user: {}, accessToken: TOKEN } : null)
+  if (PRODUCTS.some(({ session }) => session === address)) return json(response, known ? { user: {}, accessToken: tokenOf({ id: "member", name: "member@example.test" }) } : null)
   if (PRODUCTS.some(({ membership }) => membership === address)) return json(response, { hasTenant: true })
   response.writeHead(200, { "content-type": "text/html", ...(!known && { "set-cookie": "session=member; Max-Age=86400; Secure; HttpOnly; Path=/" }) })
   response.end(`<title>Product</title><h1>${known ? "Welcome back" : "Signed in"}</h1>`)

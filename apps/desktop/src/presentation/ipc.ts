@@ -6,7 +6,6 @@ import {
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
-import type { Connections } from "../application/connections.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
@@ -34,7 +33,6 @@ interface IpcDependencies {
   readonly drawn: () => void
   readonly session: Session
   readonly terminals: Terminals
-  readonly connections: Connections
   /** False when the page that asks gets no input and is about to be replaced. */
   readonly getsInput: () => Promise<boolean>
   /** The member typed into a terminal. */
@@ -79,6 +77,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
   handle(CHANNEL.helper, deviceActionSchema, action => presence.run(action))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
+  handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
   handle(CHANNEL.home, productIdSchema, product => realms.home(product))
   handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
@@ -102,7 +101,6 @@ export function registerIpc(deps: IpcDependencies): void {
     if (session.latest) send({ type: "session", session: session.latest })
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })
-    send(deps.connections.state)
     send({ type: "sites", ...realms.state })
     send(reveals.state)
   })

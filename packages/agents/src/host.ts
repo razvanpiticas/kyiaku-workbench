@@ -2,6 +2,12 @@ import type { Command } from "./process.ts"
 
 export type Environment = Readonly<Record<string, string | undefined>>
 
+export interface ProductServer {
+  /** The product's id. The session has a tool server of this name. */
+  readonly id: string
+  readonly origin: string
+}
+
 /** What the adapters need from the program that runs them. */
 export interface AgentHost {
   /** Environment of the member's own shell. */
@@ -16,8 +22,8 @@ export interface AgentHost {
   /** Private folder for downloads. */
   readonly downloadFolder: string
   readonly version: string
-  /** Origins of the product tool servers. A session reaches them through Workbench, and through nothing in the profile. */
-  readonly productServers: readonly string[]
+  /** The products' own tool servers. A session reaches them through Workbench, and through nothing in the profile. */
+  readonly productServers: readonly ProductServer[]
 }
 
 export interface Platform {

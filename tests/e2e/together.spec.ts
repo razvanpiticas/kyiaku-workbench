@@ -6,9 +6,7 @@ import type { Page } from "@playwright/test"
 import { AGENTS, connectAgent } from "./agent-session.ts"
 import { answerRestart, send, tell } from "./host-messages.ts"
 import { changes, expectLine } from "./line.ts"
-import { expect, expectToFit, hasKeyring, leave, resize, siteOf, slotOf, test, views } from "./workbench.ts"
-
-test.skip(!hasKeyring, "An agent gets no access without a keyring")
+import { expect, expectToFit, leave, resize, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const SEGMENT = "22222222-2222-4222-8222-222222222222"

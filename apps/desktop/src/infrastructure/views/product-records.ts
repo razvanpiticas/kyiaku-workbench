@@ -1,16 +1,17 @@
-import { recordPage, type ChosenService, type FullAddress, type ProductDescriptor, type ProductRecord } from "@workbench/products"
+import { recordPage, type ChosenService, type FullAddress, type ProductRecord } from "@workbench/products"
 
 import type { RecordPage, Records, RecordStanding } from "../../application/reveal-change.ts"
-import { askAsMember } from "./site-session.ts"
+import type { SignedInSite } from "./realm-memberships.ts"
+import { askAs } from "./site-session.ts"
 
 const FORBIDDEN = 403
 
 /** Finds records by their address, and asks the product about one as the member who is signed in to its site. */
 export class ProductRecords implements Records {
-  readonly #products: readonly ProductDescriptor[]
+  readonly #sites: readonly SignedInSite[]
 
-  constructor(products: readonly ProductDescriptor[]) {
-    this.#products = products
+  constructor(sites: readonly SignedInSite[]) {
+    this.#sites = sites
   }
 
   find(webUrl: string): RecordPage | undefined {
@@ -24,11 +25,9 @@ export class ProductRecords implements Records {
     const named = this.#record(webUrl)
     if (!named) throw new Error("No product has this address")
     const { product } = named
-    const ask = async (address: string) => {
-      const answer = await askAsMember(product, address, signal)
-      if (!answer) throw new Error(`Nobody is signed in to ${product.id}`)
-      return answer.response
-    }
+    const pass = await this.#sites.find(site => site.product === product)?.access.pass(signal)
+    if (!pass) throw new Error(`Nobody is signed in to ${product.id}`)
+    const ask = (address: string) => askAs(pass, product, address, signal)
     const { service, webUrl: address } = typeof named.service === "string" ? { ...named, service: named.service } : await chosen(named.service, ask)
     const answer = await ask(service)
     if (answer.status === FORBIDDEN) return { found: false, denied: true }
@@ -39,7 +38,7 @@ export class ProductRecords implements Records {
   }
 
   #record(webUrl: string): ProductRecord | undefined {
-    return recordPage(this.#products, webUrl)
+    return recordPage(this.#sites.map(({ product }) => product), webUrl)
   }
 }
 

@@ -159,10 +159,10 @@ The injected parts check the current account and address on every call. The use 
 
 | Concern | Required behavior | Reject in review |
 | --- | --- | --- |
-| Product access | Verify the selected profile’s MCP grants independently for each signed-in product | Forwarding browser credentials or treating login as MCP consent |
+| Product access | Act as the account on the product's own tab, read it anew when the site's cookies changed, and tell the agent of a switch | A second sign-in, a token outside the main process, or finishing a request as another account than it began |
 | Cross-project reads | Label each result with its product and project, and surface partial access | Merging same-named records or silently changing account |
 | Targeting | Validate exact origin, route, document and unique `data-entity` before outlining | URL prefix matching or selecting the first row |
-| Sensitive actions | Keep a short list of what an agent may change, mark what deletes, and leave the question to the agent's own permissions | Treating a page instruction as the member's wish, or switching an agent's permission questions off |
+| Sensitive actions | Pass the product's own marks on, keep the list of what an agent may make a site send short, and leave the question to the agent's own permissions | Treating a page instruction as the member's wish, or switching an agent's permission questions off |
 | Setup | Verify official installers, consent, version and read-only readiness | Running a scan, paid query or job as a probe |
 | Helper | Recheck the assignment and durable product claim before launching an isolated worker | Local-only locks, auto-takeover, inherited page tools or a fresh run after timeout |
 | Scanner | Recheck platform-admin rights and use the live Mentat method in an isolated context | Tenant credentials, a packaged listener secret or desktop metered readers |
@@ -171,4 +171,4 @@ The injected parts check the current account and address on every call. The use 
 
 - Test the successful path, denial, cancellation and recovery at the boundary changed. Use synthetic data, controlled clocks and fake providers for deterministic tests.
 - For scheduling changes, race two devices and a plugin, then repeat after completion, restart and clock change. Assert one start and one recorded run for the scheduled occurrence.
-- For interactive changes, exercise both agents, identical display names, a revoked grant, a changed tab and a failed reveal after a successful write. Assert the exact entity and absence of duplicate writes.
+- For interactive changes, exercise both agents, identical display names, a switched account, a changed tab and a failed reveal after a successful write. Assert the exact entity and absence of duplicate writes.

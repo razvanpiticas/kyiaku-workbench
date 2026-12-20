@@ -41,8 +41,8 @@ export interface FakeAgent {
   readonly real?: string
   /** The real program runs as the member sees it, so a test types into it. Only for Claude Code. */
   readonly interactive?: boolean
-  /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. */
-  readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>> }[]
+  /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. `plugin` says that one isn't in Codex's own file. */
+  readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>>, readonly plugin?: boolean }[]
   /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does, or until `release`. */
   readonly updates?: boolean | "held"
   /** Requests `codex app-server` never answers. */
@@ -63,6 +63,15 @@ export interface FakeEngine {
 }
 
 type Command = "claude" | "codex"
+
+/** One tool server of a session as its agent knows it. */
+interface SessionServer {
+  /** "workbench" or the product. */
+  readonly id: string
+  readonly name: string
+  readonly args: readonly string[]
+  readonly secret: string
+}
 
 /** An answer as the agent got it. */
 export interface ToolReply {
@@ -205,7 +214,10 @@ export class Computer {
     return Number(await readFile(`${this.#state(command)}.session`, "utf8"))
   }
 
-  /** Lets the running agent use one of its session's tools, the way a model would. Without a tool it lists them. */
+  /**
+   * Lets the running agent use one of its session's tools, the way a model would. Without a tool it lists them. A
+   * product's own tool has the product in front here, such as mentat_add_entry.
+   */
   async ask(command: Command, tool?: string, input: object = {}): Promise<ToolReply> {
     const id = randomUUID()
     const answer = `${this.#state(command)}.answer-${id}`
@@ -220,10 +232,10 @@ export class Computer {
     return JSON.parse(await readFile(answer, "utf8")) as ToolReply
   }
 
-  /** How the running agent was told to reach its session's tools, and what else the session turned off. */
-  async link(command: Command): Promise<{ args: string[], secret: string, settings: Record<string, unknown> }> {
-    const server = JSON.parse(await readFile(`${this.#state(command)}.server`, "utf8")) as { args: string[], secret: string }
-    return { ...server, settings: JSON.parse(await readFile(`${this.#state(command)}.settings`, "utf8")) as Record<string, unknown> }
+  /** How the running agent was told to reach its session's tool servers, and what else the session turned off. */
+  async link(command: Command): Promise<{ servers: SessionServer[], settings: Record<string, unknown> }> {
+    const { servers } = JSON.parse(await readFile(`${this.#state(command)}.server`, "utf8")) as { servers: SessionServer[] }
+    return { servers, settings: JSON.parse(await readFile(`${this.#state(command)}.settings`, "utf8")) as Record<string, unknown> }
   }
 
   async calls(command: Command): Promise<string[]> {

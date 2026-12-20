@@ -99,21 +99,6 @@ test("a member counts as active once a week, and only while an agent runs", asyn
   expect(events).toHaveLength(4)
 })
 
-test("an account that only the agent uses counts too, as one with the same account on the site", async () => {
-  const { metrics, events, said } = metricsWith()
-  metrics.used("mentat", ACCOUNT)
-  metrics.session(SESSION)
-  metrics.used("mentat", ACCOUNT)
-  metrics.used("mentat", ACCOUNT)
-  metrics.member("mentat", ACCOUNT)
-  metrics.used("fuseki", ACCOUNT)
-  metrics.session({ ...SESSION, exitCode: 0 })
-  metrics.used("mentat", "another account")
-  await settle()
-  expect(said()).toEqual(["session", "active", "active"])
-  expect(events.slice(1).map(event => event.kind === "active" && event.memberKey)).toEqual([pseudonym(`mentat:${ACCOUNT}`), pseudonym(`fuseki:${ACCOUNT}`)])
-})
-
 test("the end of an older session leaves the running one active", async () => {
   const { metrics, said } = metricsWith()
   metrics.session({ ...SESSION, id: "9b3a1f7e-7a52-4c39-8a55-1f4c8c0f2b10" })

@@ -1,21 +1,12 @@
 import { landingOf, type ProductDescriptor } from "./descriptor.ts"
 import { plainAddress } from "./plain-address.ts"
 
-/** Everything an agent may do at one product, with a tool or by using the site. Whatever isn't named here is refused. */
+/** Everything an agent may make a product's site do. Whatever isn't named here is refused. A request is written as "METHOD host/path", with * for one name or id. */
 export interface AgentActions {
-  /** Tools that were looked through and return no secret. The product has to mark them as read-only too. */
-  readonly reads: readonly string[]
-  /** The ordinary changes of content: the tool that makes one, and what the site sends when somebody makes it by hand. */
-  readonly changes: readonly ContentChange[]
-  /** What the site sends by itself to go on working. A request is written as "METHOD host/path", with * for one name or id. */
+  /** What the site sends for an ordinary change of content. */
+  readonly changes: readonly string[]
+  /** What the site sends by itself to go on working. */
   readonly background: readonly string[]
-}
-
-interface ContentChange {
-  readonly tool: string
-  readonly requests: readonly string[]
-  /** Set for a change that takes a record away. An agent asks the member more carefully before it uses such a tool. */
-  readonly deletes?: true
 }
 
 export interface SiteRequest {
@@ -27,21 +18,16 @@ const READS = new Set(["GET", "HEAD", "OPTIONS"])
 /** Signs the member out of the product's identity provider, although the site opens it like a page. */
 const ENDS_SIGN_IN = /^\/api\/accounts\/keycloak-session\/end$/i
 
-/** True for a tool that an agent gets. `marked` says that the product itself calls the tool read-only. */
-export function mayUseTool({ reads, changes }: AgentActions, name: string, marked: boolean): boolean {
-  return changes.some(({ tool }) => tool === name) || (marked && reads.includes(name))
-}
-
 /** True for a request that an agent may cause by using the site. */
 export function maySend({ origin, agentActions: { changes, background } }: ProductDescriptor, { method, url }: SiteRequest): boolean {
   const address = new URL(url)
   if (READS.has(method)) return address.origin !== origin || !ENDS_SIGN_IN.test(plainAddress(address)?.pathname ?? "")
-  return matches({ method, url }, [...background, ...changes.flatMap(({ requests }) => requests)])
+  return matches({ method, url }, [...background, ...changes])
 }
 
 /** True for a request that changes ordinary content, whoever causes it. */
 export function isOrdinaryChange({ agentActions: { changes } }: ProductDescriptor, request: SiteRequest): boolean {
-  return matches(request, changes.flatMap(({ requests }) => requests))
+  return matches(request, changes)
 }
 
 function matches({ method, url }: SiteRequest, requests: readonly string[]): boolean {

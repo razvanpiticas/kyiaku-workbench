@@ -2,10 +2,9 @@ import type { ElectronApplication, Page } from "@playwright/test"
 import type { RestartEffect } from "@workbench/contracts"
 
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
-import { answerFromBrowser } from "./access.ts"
 import { answerRestart, tell } from "./host-messages.ts"
 import { expectEveryControl, HIT, WindowsPointer } from "./pointer.ts"
-import { expect, recordBrowser, resize, row, screen, siteOf, test } from "./workbench.ts"
+import { expect, resize, screen, siteOf, test } from "./workbench.ts"
 
 test.skip(process.platform !== "win32", "The container uses a real mouse in tests/native/pointer.linux.spec.ts")
 
@@ -55,8 +54,7 @@ for (const scale of [1, 1.5]) {
       await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
       const { app, window } = await start()
       await products.serve(app, "mentat", "fuseki")
-      await products.serveAgents(app)
-      const opened = await recordBrowser(app)
+      await products.serveTools(app)
       expect(await window.evaluate(() => devicePixelRatio)).toBe(scale)
       const pointer = await WindowsPointer.over({ app, window })
       const press = (name: string) => pointer.press(button(window, name))
@@ -92,7 +90,7 @@ for (const scale of [1, 1.5]) {
         await expectScreen(`Routines ${when}`, ["Workspace", "Settings"])
         await press("Settings")
         await expect(window.getByRole("heading", { name: "Agents and tools" })).toBeVisible()
-        await expectScreen(`Settings ${when}`, ["Back to Workspace", "Continue"])
+        await expectScreen(`Settings ${when}`, ["Back to Workspace", "Continue", "Sign in to Benevox"])
         await press("Workspace")
         await expect(window.getByRole("region", { name: "Console" })).toBeVisible()
         await expectScreen(`Workspace ${when}`, ["Routines", "Settings", "Full screen", "Choose agent", "Console options", ...workspace])
@@ -125,16 +123,11 @@ for (const scale of [1, 1.5]) {
         await expect(site.locator("#out")).toHaveText("pressed")
 
         await press("Settings")
-        await pointer.press(row(window, "mentat").getByRole("button", { name: "Connect" }))
-        await expect.poll(opened).toHaveLength(1)
-        await answerFromBrowser((await opened())[0] ?? "")
-        await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
-        await press("Workspace")
-        await press("Fuseki")
+        await press("Open Mentat")
+        await expect(button(window, "Mentat")).toHaveAttribute("aria-pressed", "true")
+        await press("Settings")
+        await press("Sign in to Fuseki")
         await expect(window.locator(".status .connected")).toHaveText("2 products connected")
-        await expectScreen("Workspace with an offer to connect", ["Connect", "Not now"])
-        await press("Not now")
-        await expect(button(window, "Not now")).toHaveCount(0)
 
         await computer.ask("claude", "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
         await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Benevox", "Reload website", "Solo"])

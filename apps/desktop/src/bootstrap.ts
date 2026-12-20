@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
-import { mkdir, readFile } from "node:fs/promises"
+import { mkdir, readFile, rm } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
@@ -21,7 +21,7 @@ import { Session } from "./application/session.ts"
 import { Setup } from "./application/setup.ts"
 import { Terminals } from "./application/terminals.ts"
 import { Updates } from "./application/updates.ts"
-import { createAccessTools, createAgentAccess, createConnections } from "./composition/agent-access.ts"
+import { createProductSites } from "./composition/product-lines.ts"
 import { serveSession } from "./composition/session-server.ts"
 import { ProductRoutines } from "./infrastructure/access/product-routines.ts"
 import { installApplicationMenu } from "./infrastructure/application-menu.ts"
@@ -51,8 +51,6 @@ import { registerIpc, sendEvent } from "./presentation/ipc.ts"
 
 /** Publisher metadata and downloads stay apart from every product's browser storage. */
 const PUBLISHER_PARTITION = "publishers"
-/** Requests for an agent's access to a product stay apart from the member's sign-in on its site. */
-const ACCESS_PARTITION = "agent-access"
 /** Usage events carry nothing of any sign-in. */
 const TRACKING_PARTITION = "tracking"
 
@@ -108,7 +106,7 @@ async function compose(): Promise<void> {
     neutralFolder,
     downloadFolder: join(data, "downloads"),
     version: app.getVersion(),
-    productServers: PRODUCTS.map(({ toolServer }) => toolServer),
+    productServers: PRODUCTS.map(({ id, toolServer }) => ({ id, origin: new URL(toolServer).origin })),
   }
   await removeLeftDownloads(host.downloadFolder).catch((error: unknown) => {
     // An installer that outlived Workbench may still hold its file. The next start tries again.
@@ -129,8 +127,11 @@ async function compose(): Promise<void> {
     now: () => new Date(),
     failed: error => console.error(`reporting usage failed: ${safeCause(error)}`),
   })
-  const access = await createAgentAccess(join(data, "access"), ownSession(ACCESS_PARTITION), proven.promise)
-  const connections = createConnections(access, publish)
+  // An earlier version kept an access of its own for each agent here. Nothing reads it any more.
+  await rm(join(data, "access"), { recursive: true, force: true }).catch((error: unknown) => {
+    console.error(`removing an earlier access failed: ${safeCause(error)}`)
+  })
+  const sites = createProductSites(join(data, "tools"), proven.promise)
   const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
@@ -146,9 +147,7 @@ async function compose(): Promise<void> {
       folder: data,
     }),
     link: new LocalHelperLink(new HelperFolder(data)),
-    routines: PRODUCTS.flatMap(({ id, label, agentAccess }) => agentAccess ? [new ProductRoutines({ id, label, agentAccess }, {
-      ...access,
-      profile: () => preferences.current.selected ?? FIRST_PROFILE,
+    routines: sites.flatMap(({ product: { reads }, line }) => reads.routines ? [new ProductRoutines(line, reads.routines, {
       now: () => new Date(),
       failed: (product, error) => console.error(`reading the routines of ${product} failed: ${safeCause(error)}`),
     })] : []),
@@ -163,7 +162,6 @@ async function compose(): Promise<void> {
       ...agents,
       ...profileTools,
       new HelperTool({ ...program, version: app.getVersion(), cwd: neutralFolder }, presence),
-      ...createAccessTools(access),
     ],
     publish: event => {
       metrics.observed(event.row)
@@ -175,7 +173,7 @@ async function compose(): Promise<void> {
     },
   })
   const views = new RealmViews(window, PRODUCTS)
-  const memberships = new RealmMemberships(PRODUCTS, (product, account) => metrics.member(product, account))
+  const memberships = new RealmMemberships(sites, (product, account) => metrics.member(product, account))
   const realms = new RealmAccess({
     products: PRODUCTS.map(({ id, label }) => ({ id, label })),
     views,
@@ -187,9 +185,10 @@ async function compose(): Promise<void> {
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
   })
+  for (const { product, access } of sites) access.watch(account => realms.identified(product.id, account?.name))
   const reveals = new RevealChange({
     realms,
-    records: new ProductRecords(PRODUCTS),
+    records: new ProductRecords(sites),
     marks: new RecordOverlay(views, error => console.error(`outlining a record failed: ${safeCause(error)}`)),
     measures: metrics,
     publish,
@@ -199,7 +198,7 @@ async function compose(): Promise<void> {
   const links = new SessionLinks({
     folder: join(data, "sessions"),
     program,
-    server: profile => serveSession(profile, { access, realms, reveals, views, metrics }),
+    desks: () => serveSession({ lines: sites.map(({ line }) => line), realms, reveals, views }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
@@ -238,7 +237,6 @@ async function compose(): Promise<void> {
     session,
     terminals,
     worked: () => metrics.worked(),
-    connections,
     getsInput: () => input.passes(),
     openLink: url => shell.openExternal(url),
     openInstructions: async tool => {
@@ -260,7 +258,6 @@ async function compose(): Promise<void> {
   manageLifetime(window, async () => {
     metrics.dispose()
     await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), updates?.dispose()])
-    await access.grants.settled()
   })
   presence.watch()
   const helper = presence.restore()

@@ -29,7 +29,7 @@ The numbers refer to the order in each source, checked on 18 December 2026 throu
 
 Ask one agent in the terminal to compare Mentat customer research with two accessible Fuseki projects, then open a corresponding Benevox item. Repeat with Claude Code and Codex. The agent should name the product and project behind each result, use the right account and bring the correct page into view. Change a record and follow the focus address back to it.
 
-Repeat with one MCP grant missing, one inaccessible project and two records with the same display name. Check that the session reports the gap, reveals no inaccessible content and never silently switches accounts or substitutes a similarly named record. Verify that a member with only one product can still work. These are story-planning scenarios for the clarified scope, separate from the source register.
+Repeat without a sign-in to one product, with another account chosen on its site, one inaccessible project and two records with the same display name. Check that the session reports the gap, reveals no inaccessible content, names every switch of the account and never substitutes a similarly named record. Verify that a member with only one product can still work. These are story-planning scenarios for the clarified scope, separate from the source register.
 
 ## Dependencies to resolve with the owners
 
@@ -59,7 +59,7 @@ The signed Electron application hosts the member’s shell through xterm.js and 
 | Treg | Disconnected | Connect |
 | Background routines | Installed, off | Enable |
 
-Show publisher, source, prerequisites and requested system changes before consent. Verify the unmodified installation and version. Keep provider sign-in, product sign-in and the agent’s MCP access independent. Use provider credential storage and keep secrets out of prompts, logs and installer arguments. Verify each connection with read-only checks. A failed optional connection leaves the workspace usable.
+Show publisher, source, prerequisites and requested system changes before consent. Verify the unmodified installation and version. Keep the provider’s sign-in and the product’s independent. The agent’s tools use the product sign-in of the website. Use provider credential storage and keep secrets out of prompts, logs and installer arguments. Verify each connection with read-only checks. A failed optional connection leaves the workspace usable.
 
 Check last30days for the selected profile, including runtime and existing copies. Report general research readiness and scanner compatibility separately. Treg uses hosted MCP with an optional CLI. Show costs and limits before use. Setup cannot authorize spending, issue a paid query or run a routine or scan.
 

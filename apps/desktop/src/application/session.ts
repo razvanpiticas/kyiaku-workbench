@@ -14,7 +14,7 @@ export interface SessionAgent {
 
 /** The tools that only one session's agent can use. */
 export interface SessionTools {
-  open(profile: Profile): Promise<OpenSessionTools>
+  open(): Promise<OpenSessionTools>
 }
 
 export interface OpenSessionTools {
@@ -137,7 +137,7 @@ export class Session {
     const limit = AbortSignal.any([deadline, cancelled])
     let tools: OpenSessionTools | undefined
     try {
-      tools = await this.#deps.tools.open(profile)
+      tools = await this.#deps.tools.open()
       limit.throwIfAborted()
       const command = await agent.launch(tools.link, limit, row => this.#deps.observed(profile, row))
       if (command.ok) return { ok: true, value: { command: command.value, tools } }

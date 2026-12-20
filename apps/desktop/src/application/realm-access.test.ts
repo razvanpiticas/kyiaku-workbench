@@ -1,7 +1,7 @@
 import type { Result, Site } from "@workbench/contracts"
 import { expect, test, vi } from "vitest"
 
-import { RealmAccess, type Memberships, type SiteViews, type Standing, type ViewChange } from "./realm-access.ts"
+import { RealmAccess, type Membership, type Memberships, type SiteViews, type Standing, type ViewChange } from "./realm-access.ts"
 
 const PRODUCTS = [{ id: "mentat", label: "Mentat" }, { id: "fuseki", label: "Fuseki" }]
 
@@ -22,16 +22,18 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
   }
+  const names: Record<string, string> = {}
   const read = vi.fn<Memberships["read"]>(product => {
     const standing = standings[product] ?? "signedIn"
-    return standing instanceof Error ? Promise.reject(standing) : Promise.resolve(standing)
+    if (standing instanceof Error) return Promise.reject(standing)
+    return Promise.resolve({ standing, ...(standing === "signedIn" && { account: { id: product, name: names[product] ?? "member@example.test" } }) })
   })
   const keep = vi.fn((_products: string[]): Promise<Result<unknown>> => Promise.resolve({ ok: true, value: undefined }))
   const listener = { publish: vi.fn(), left: vi.fn(), keep, failed: vi.fn() }
   const access = new RealmAccess({ products: PRODUCTS, views, memberships: { read }, listener })
   const change = (product: string, next: ViewChange) => listeners.get(product)?.(next)
   return {
-    access, views, listener, read, standings, change,
+    access, views, listener, read, standings, names, change,
     /** Chooses the tab of a product whose site knows the member, and waits for its page. */
     enter: async (product: string) => {
       access.open(product)
@@ -319,15 +321,15 @@ test("content that outlives the sign-in makes room for the landing page", async 
 })
 
 test("a late answer about an earlier page doesn't count", async () => {
-  const answers: ((standing: Standing) => void)[] = []
+  const answers: ((membership: Membership) => void)[] = []
   const { access, read, change, site } = realms()
   access.open("mentat")
   await settled()
   read.mockImplementation(() => new Promise(resolve => answers.push(resolve)))
   change("mentat", { load: "ready", landing: "content" })
   change("mentat", { load: "ready", landing: "content" })
-  answers[1]?.("signedIn")
-  answers[0]?.("refused")
+  answers[1]?.({ standing: "signedIn" })
+  answers[0]?.({ standing: "refused" })
   await settled()
   expect(site("mentat")).toMatchObject({ access: "member" })
 })
@@ -355,11 +357,11 @@ test("a page that keeps failing can be left for the product's first one", async 
   const { access, views, change, enter, site } = realms({ fuseki: "signedOut" })
   await enter("mentat")
   change("mentat", { load: "failed", status: 500, away: true })
-  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "failed", status: 500, away: true })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", account: "member@example.test", load: "failed", status: 500, away: true })
   expect(access.home("mentat")).toMatchObject({ ok: true })
   expect(views.begin).toHaveBeenCalledExactlyOnceWith("mentat", "home")
   change("mentat", { load: "loading" })
-  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "loading" })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", account: "member@example.test", load: "loading" })
   access.open("fuseki")
   await settled()
   access.home("fuseki")
@@ -475,7 +477,7 @@ test("the member can put the message about a stopped change away", async () => {
   await enter("mentat")
   hold("mentat", true)
   access.dismissHeld("mentat")
-  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "ready" })
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", account: "member@example.test", load: "ready" })
 })
 
 test("whoever measures use hears of every way out of an account, and of none while it stays", async () => {
@@ -515,4 +517,51 @@ test("a page with unsaved changes stays open and usable, and the visit says why"
   expect(access.takeStayed("mentat")).toBe(false)
   change("mentat", { load: "ready", stayed: true })
   expect([access.takeStayed("mentat"), access.takeStayed("mentat")]).toEqual([true, false])
+})
+
+test("a tab names the account that is signed in, and follows a switch on the site", async () => {
+  const { access, enter, change, names, site } = realms()
+  await enter("mentat")
+  expect(site("mentat")).toMatchObject({ access: "member", account: "member@example.test" })
+  // The site's cookies tell of it first, and its next page confirms it.
+  access.identified("mentat", "other@example.test")
+  expect(site("mentat")).toMatchObject({ access: "member", account: "other@example.test" })
+  names["mentat"] = "other@example.test"
+  change("mentat", { load: "ready", landing: "content" })
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "member", account: "other@example.test" })
+  // Until the site's own page says so, nothing on screen is taken away.
+  access.identified("mentat", undefined)
+  expect(site("mentat")).not.toHaveProperty("account")
+  expect(site("mentat")).toMatchObject({ access: "member", load: "ready" })
+})
+
+test("an account on a site that nobody confirmed names no tab", () => {
+  const { access, site } = realms()
+  access.identified("fuseki", "member@example.test")
+  expect(site("fuseki")).toEqual({ product: "fuseki", access: "signedOut", load: "loading" })
+})
+
+test("signing in opens the member's first page, which leads a stranger to the site's own sign-in", async () => {
+  const { access, standings, starts, views, enter, change, site } = realms()
+  standings["fuseki"] = "signedOut"
+  access.signIn("fuseki")
+  expect(starts()).toEqual([["fuseki", "home"]])
+  expect(access.state.active).toBe("fuseki")
+  change("fuseki", { load: "ready", landing: "signIn" })
+  expect(site("fuseki")).toMatchObject({ access: "signedOut", load: "ready" })
+  // A tab that shows the landing page goes on from there.
+  access.signIn("fuseki")
+  expect(views.begin).toHaveBeenCalledExactlyOnceWith("fuseki", "home")
+  // Whoever is signed in keeps the page.
+  await enter("mentat")
+  views.begin.mockClear()
+  access.signIn("mentat")
+  expect(views.begin).not.toHaveBeenCalled()
+  expect(access.state.active).toBe("mentat")
+  // The site's cookies say already that nobody is, and its page doesn't know yet.
+  access.identified("mentat", undefined)
+  access.signIn("mentat")
+  expect(views.begin).toHaveBeenCalledExactlyOnceWith("mentat", "home")
+  expect(access.signIn("other")).toMatchObject({ ok: false })
 })

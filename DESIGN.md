@@ -223,7 +223,7 @@ Place Workspace, Routines and Settings beside the red K and wordmark. Give Works
 
 Place each product mark and label in the right toolbar. All products are always there, with no button to add one. A product without a sign-in has a gray mark and label (`faint`) and opens its own public page. It takes its colors as soon as the member is signed in there. The selected tab takes the shell’s active surface and a vermilion top edge. Keep accessible names when space hides labels. Website actions such as Review video sit at the far right of this same toolbar.
 
-When the agent was never connected to the product on screen, one slim row under the tabs says so, with an outlined **Connect** and a plain **Not now**. The website starts below it.
+In Settings each product has one row, the same for both agents: the account on its tab, **Signed in** with the green dot or **Signed out**, and an outlined **Open** or **Sign in**.
 
 ### Console result and line
 

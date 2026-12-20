@@ -7,13 +7,6 @@ import { ProductRealm, RealmServer } from "../fixtures/product-realm.ts"
 import type { Routes } from "../fixtures/publishers.ts"
 
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
-const KEYRING = join(import.meta.dirname, "..", "fixtures", "keyring.mjs")
-
-/** "open" or "locked" in the container, which says so in tests/native/linux/keyring.sh. Undefined where none runs. */
-const linuxKeyring = process.platform === "linux" ? process.env["WORKBENCH_KEYRING"] : undefined
-/** Linux keeps a secret only where an open keyring runs. Windows and macOS always have protected storage. */
-export const hasKeyring = process.platform !== "linux" || linuxKeyring === "open"
-export const hasLockedKeyring = linuxKeyring === "locked"
 
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
@@ -31,8 +24,8 @@ interface Fixtures {
   readonly before: string | undefined
   /** How many of the screen's pixels one pixel of a page takes. Undefined leaves it to the screen. */
   readonly scale: number | undefined
-  /** Starts the app, with other variables for this start if the test names some. */
-  readonly start: (env?: Readonly<Record<string, string>>) => Promise<Workbench>
+  /** Starts the app, with other variables and Chromium switches for this start if the test names some. */
+  readonly start: (env?: Readonly<Record<string, string>>, switches?: readonly string[]) => Promise<Workbench>
   readonly products: Products
 }
 
@@ -45,8 +38,8 @@ export interface Products {
   /** Sends the app's requests for one product's site to its fake, until `cut` ends the connection. */
   serve(app: ElectronApplication, ...ids: ProductId[]): Promise<void>
   cut(app: ElectronApplication, id: ProductId): Promise<void>
-  /** Sends the app's requests for agent access to the fakes. */
-  serveAgents(app: ElectronApplication): Promise<void>
+  /** Sends the app's requests to the products' tool servers to the fakes. */
+  serveTools(app: ElectronApplication): Promise<void>
 }
 
 type ProductId = "mentat" | "fuseki" | "benevox"
@@ -54,7 +47,7 @@ type ProductId = "mentat" | "fuseki" | "benevox"
 /** Starts the built app as a separate member. Every app and folder a test opened is gone afterwards. */
 export const test = base.extend<Fixtures>({
   network: [false, { option: true }],
-  before: [linuxKeyring === undefined ? undefined : KEYRING, { option: true }],
+  before: [undefined, { option: true }],
   scale: [undefined, { option: true }],
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
   computer: async ({}, use) => {
@@ -64,8 +57,8 @@ export const test = base.extend<Fixtures>({
   },
   start: async ({ computer, network, before, scale }, use) => {
     const running: ElectronApplication[] = []
-    await use(async env => {
-      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : [])], env: { ...computer.env, ...env }, chromiumSandbox: true })
+    await use(async (env, switches = []) => {
+      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })
@@ -79,33 +72,60 @@ export const test = base.extend<Fixtures>({
       ...realms,
       server,
       serve: async (app, ...ids) => {
-        for (const id of ids) await connect(app, `persist:${id}`, server.address)
+        for (const id of ids) await connect(app, `persist:${id}`, server.address, realms[id].product.landing)
       },
       cut: (app, id) => connect(app, `persist:${id}`, null),
-      serveAgents: app => connect(app, "agent-access", server.address),
+      serveTools: async app => {
+        for (const partition of ["product-tools", "product-lists"]) await connect(app, partition, server.address)
+      },
     })
     server.stop()
   },
 })
 
-/** Answers a partition's requests from a local server in place of the network. Without one every request fails to connect. */
-async function connect(app: ElectronApplication, partition: string, server: string | null): Promise<void> {
-  await app.evaluate(({ session }, [name, address]) => {
-    const { protocol } = session.fromPartition(name)
+/**
+ * Answers a partition's requests from a local server in place of the network. Without one every request fails to connect.
+ * A fake page can't set a cookie, so the sign-in of the fake site is put where a real one keeps it.
+ */
+async function connect(app: ElectronApplication, partition: string, server: string | null, landing?: string): Promise<void> {
+  await app.evaluate(async ({ session }, [name, address, first]) => {
+    const realm = session.fromPartition(name)
+    const { protocol, cookies } = realm
+    const keep = async (url: string, answer: Response) => {
+      const value = answer.headers.get("x-signed-in")
+      const [known] = await cookies.get({ url, name: "session" })
+      if (value === null || value === (known?.value ?? "")) return
+      if (value === "") await cookies.remove(new URL("/", url).href, "session")
+      else await cookies.set({ url: new URL("/", url).href, name: "session", value, httpOnly: true, secure: true, path: "/", expirationDate: Date.now() / 1000 + 86_400 })
+    }
     if (protocol.isProtocolHandled("https")) protocol.unhandle("https")
     protocol.handle("https", async request => {
       if (address === null) return Response.error()
       const body = request.method === "GET" ? undefined : await request.text()
-      const headers: Record<string, string> = { "x-address": request.url }
-      return fetch(address, { method: request.method, headers, redirect: "manual", signal: request.signal, ...(body !== undefined && { body }) })
+      const authorization = request.headers.get("authorization")
+      const headers: Record<string, string> = { "x-address": request.url, ...(authorization !== null && { authorization }) }
+      const answer = await fetch(address, { method: request.method, headers, redirect: "manual", signal: request.signal, ...(body !== undefined && { body }) })
+      await keep(request.url, answer)
+      return answer
     })
-  }, [partition, server] as const)
+    if (address !== null && first !== null) await keep(first, await fetch(address, { headers: { "x-address": first, "x-prime": "1" } }))
+  }, [partition, server, landing ?? null] as const)
 }
 
 export { expect } from "@playwright/test"
 
 export function row(window: Page, tool: string) {
   return window.locator(`[data-tool="${tool}"]`)
+}
+
+/** The row in Settings that says who is signed in on a product's site. */
+export function productRow(window: Page, product: string) {
+  return window.locator(`[data-product="${product}"]`)
+}
+
+export async function openSettings(window: Page): Promise<void> {
+  await window.getByRole("button", { name: "Settings" }).click()
+  await base.expect(window.getByRole("heading", { name: "Agents and tools" })).toBeVisible()
 }
 
 /** Two clicks on the same spot, as fast as a hand does them, whatever is there by then. */

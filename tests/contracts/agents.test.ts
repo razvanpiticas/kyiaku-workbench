@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { chmod, copyFile, mkdir, readdir, readFile, rename, symlink, writeFile } from "node:fs/promises"
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 import { promisify } from "node:util"
 
@@ -48,20 +48,22 @@ async function launch(tool: Agent, report: (row: Row) => void = () => undefined)
   return agent(tool).launch(await link(), signal(), report)
 }
 
-/** Where an agent finds the secret that it isn't told. */
-const SECRET_FILE = "/private/secret"
-
-/** Where a session listens, as each system names it. */
-const ADDRESS = process.platform === "win32" ? "\\\\.\\pipe\\one" : "/tmp/one/tools.sock"
+/** Where a session listens for one tool server, as each system names it. */
+const addressOf = (server: string) => process.platform === "win32" ? `\\\\.\\pipe\\${server}` : `/tmp/one/${server}.sock`
+const DOORS = [["workbench", "WORKBENCH_SESSION"], ["mentat", "WORKBENCH_SESSION_MENTAT"], ["fuseki", "WORKBENCH_SESSION_FUSEKI"]] as const
+/** The secrets as Codex gets them. */
+const SECRETS = Object.fromEntries(DOORS.map(([server, variable]) => [variable, `${SECRET} for ${server}`]))
 
 /** What a session gives an agent to reach its tools. The path holds what real folders can hold. */
 async function link(): Promise<SessionLink> {
   const folder = join(computer.home, "O'Brien & sons")
   await mkdir(folder, { recursive: true })
   return {
-    file: join(folder, "Workbench.exe"), args: ["--session", ADDRESS],
-    variable: { name: "WORKBENCH_SESSION", value: SECRET }, folder,
-    secretFile: () => Promise.resolve(SECRET_FILE),
+    file: join(folder, "Workbench.exe"), folder,
+    doors: DOORS.map(([server, name]) => ({
+      server, args: ["--session", addressOf(server), name], variable: { name, value: SECRETS[name] ?? "" },
+      secretFile: () => Promise.resolve(`/private/${server}.secret`),
+    })),
   }
 }
 
@@ -102,7 +104,7 @@ describe.each([
     const started = await launch(tool)
     expect(started).toMatchObject({ ok: true, value: { file: expect.stringContaining(command) } })
     // The session gets the profile that was checked. Only Codex is told the secret there, and passes it on by name.
-    expect(started.ok && started.value.env).toEqual({ ...computer.env, ...(tool === "codex" && { WORKBENCH_SESSION: SECRET }) })
+    expect(started.ok && started.value.env).toEqual({ ...computer.env, ...(tool === "codex" && SECRETS) })
     expect(JSON.stringify(started.ok && started.value.args)).not.toContain(SECRET)
   })
 
@@ -340,9 +342,10 @@ test("Claude Code gets its session's tools from a file without the secret, and n
   const text = await readFile(servers, "utf8")
   // This file stays, because Claude Code reads it again when it starts itself again.
   expect(text).not.toContain(SECRET)
-  expect(JSON.parse(text)).toEqual({
-    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", ADDRESS], env: { WORKBENCH_SESSION_FILE: SECRET_FILE } } },
-  })
+  expect(JSON.parse(text)).toEqual({ mcpServers: Object.fromEntries(DOORS.map(([server, variable]) => [server, {
+    type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", addressOf(server), variable],
+    env: { WORKBENCH_SESSION_FILE: `/private/${server}.secret` },
+  }])) })
   expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
     deniedMcpServers: [{ serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
     env: { DISABLE_AUTOUPDATER: "1" },
@@ -429,12 +432,48 @@ test("Codex gets its session's tools on the command line, and the product server
       `'by-variable'={command='''${process.platform === "win32" ? "C:/tools/node.exe" : "C:\\tools\\node.exe"}''',enabled=false}`,
       "'io.github.example/fuseki'={url='''https://mcp.fuseki.dev/mcp''',enabled=false}",
     ].join()}}`,
-    `mcp_servers.workbench.command='''${file}'''`,
-    `mcp_servers.workbench.args=['''--session''','''${ADDRESS.replaceAll("\\", "/")}''']`,
-    "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
-    "shell_environment_policy.set.WORKBENCH_SESSION=''''''",
+    ...DOORS.flatMap(([server, variable]) => [
+      `mcp_servers.${server}.command='''${file}'''`,
+      `mcp_servers.${server}.args=['''--session''','''${addressOf(server).replaceAll("\\", "/")}''','''${variable}''']`,
+      `mcp_servers.${server}.env_vars=['''${variable}''']`,
+      `mcp_servers.${server}.enabled=true`,
+    ]),
+    ...DOORS.map(([, variable]) => `shell_environment_policy.set.${variable}=''''''`),
   ].flatMap(setting => ["-c", setting])])
   expect(await readdir(join(computer.home, ".codex"))).toEqual([])
+})
+
+test("each product's server takes the name of the connection that Codex loses, where Codex allows that", async () => {
+  const url = "https://mcp.fuseki.dev/mcp"
+  const namesWith = async (...servers: { name: string, url: string, plugin?: boolean }[]) => {
+    await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers })
+    const started = await launch("codex")
+    if (!started.ok) throw new Error(started.error.reason)
+    const settings = started.value.args.filter(arg => arg.startsWith("mcp_servers"))
+    return { on: settings.flatMap(arg => /^mcp_servers\.([^.]+)\.command=/.exec(arg)?.[1] ?? []), off: settings.find(arg => arg.startsWith("mcp_servers={")) }
+  }
+  // A plugin's server isn't in Codex's own file, so a program can stand in its place.
+  expect(await namesWith({ name: "fuseki", url, plugin: true })).toEqual({ on: ["workbench", "mentat", "fuseki"], off: undefined })
+  expect(await namesWith({ name: "planning", url, plugin: true }, { name: "fuseki", url: "https://example.test/mcp" })).toEqual({ on: ["workbench", "mentat", "planning"], off: undefined })
+  expect(await namesWith({ name: "fuseki", url })).toEqual({ on: ["workbench", "mentat", "workbench_fuseki"], off: `mcp_servers={'fuseki'={url='''${url}''',enabled=false}}` })
+})
+
+test("each product's server takes the name of the connection that Claude Code loses, a plugin's before any other", async () => {
+  const url = "https://mcp.fuseki.dev/mcp"
+  const namesWith = async (own: object, plugins: { name: string, url: string }[] = []) => {
+    await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, servers: plugins })
+    await writeFile(join(computer.home, ".claude", ".claude.json"), JSON.stringify({ mcpServers: own }))
+    const started = await launch("claude-code")
+    if (!started.ok) throw new Error(started.error.reason)
+    const names = Object.keys((JSON.parse(await readFile(started.value.args[1] ?? "", "utf8")) as { mcpServers: object }).mcpServers)
+    for (const file of [started.value.args[1], started.value.args[3]]) await rm(file ?? "")
+    return names
+  }
+  expect(await namesWith({})).toEqual(["workbench", "mentat", "fuseki"])
+  // The tools are then called mcp__plugin_planner_planner__…, like the plugin's own.
+  expect(await namesWith({ other: { type: "http", url } }, [{ name: "planner", url }])).toEqual(["workbench", "mentat", "plugin_planner_planner"])
+  expect(await namesWith({ "my fuseki": { type: "http", url } })).toEqual(["workbench", "mentat", "my_fuseki"])
+  expect(await namesWith({ fuseki: { command: "node", args: ["notes.js"] } })).toEqual(["workbench", "mentat", "workbench_fuseki"])
 })
 
 test.each(["my.server", "io.github.example/notes", "a:b@c", "my server", "it's"])("Codex starts with a tool server called %s in its profile", async name => {

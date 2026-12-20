@@ -4,16 +4,15 @@ import { join } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { PRODUCTS } from "@workbench/products"
 
-import { answerFromBrowser } from "../e2e/access.ts"
 import { turnOn } from "../e2e/routines.ts"
-import { hasKeyring, leave, recordBrowser, row, screen } from "../e2e/workbench.ts"
+import { screen } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { ProductRealm } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
 import { appLog, connectTo, inUse, notice, openProgram, programOf, versionsOf, type Opened } from "./opened.ts"
-import { endPrograms, install, openInstalled, removeSilently } from "./windows.ts"
+import { endPrograms, install, removeSilently } from "./windows.ts"
 
 const windows = process.platform === "win32"
 const PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -21,7 +20,6 @@ const SEGMENT = "22222222-2222-4222-8222-222222222222"
 const shot = (name: string) => `artifacts/screens/${windows ? "win" : "linux"}-restart-${name}.png`
 
 test.skip(process.platform === "darwin", "Needs a Mac")
-test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
 let computer: Computer
 let startup: Startup
@@ -102,8 +100,8 @@ test("#37 a restart for an update names the session, its changes and an agent's 
 
   await expectNoProductOnTrial()
   // Nothing but the products and the release host ever heard of this computer.
-  const known = ["https://release.test", ...PRODUCTS.flatMap(({ origin, identity, membership, agentAccess }) =>
-    [origin, identity.origin, new URL(membership).origin, ...agentAccess ? [new URL(agentAccess.endpoint).origin] : []])]
+  const known = ["https://release.test", ...PRODUCTS.flatMap(({ origin, identity, membership, toolServer }) =>
+    [origin, identity.origin, new URL(membership).origin, new URL(toolServer).origin])]
   expect(reached().map(({ address }) => new URL(address).origin).filter(origin => !known.includes(origin))).toEqual([])
   expect(await readable(computer.data, join(versionsOf(computer), "bundles.json"), appLog())).toEqual([])
 })
@@ -123,7 +121,7 @@ test("#37 a version on trial reaches no product, not even to check an access tha
   await inUse(versionsOf(computer), "0.2.0")
   await expect(second.window.getByRole("heading", { name: "Set up your workspace" })).toBeVisible()
   // The check went on as soon as the version was proven.
-  await expect.poll(() => host.asked.some(({ version, address }) => version === "0.2.0" && address.endsWith("/protocol/openid-connect/token"))).toBe(true)
+  await expect.poll(() => host.asked.some(({ version, address }) => version === "0.2.0" && address === mentat.product.session)).toBe(true)
   await expectNoProductOnTrial()
 })
 
@@ -139,40 +137,31 @@ async function expectNoProductOnTrial(): Promise<void> {
 /** Chromium fetches the dictionary for the spell checker of a product site from Google by itself. Everything else is a request of Workbench or a site. */
 const reached = () => host.asked.filter(({ address }) => !address.startsWith("https://redirector.gvt1.com/edgedl/chrome/dict/"))
 
-/** Gives Claude Code its access to Mentat. Nothing may open in the browser of whoever runs the tests, so the page's address is only written down. */
+/** Signs the member in to Mentat and leaves Workbench with that. */
 async function connectMentat(): Promise<void> {
-  const connect = async (window: Page, opened: () => Promise<string[]>) => {
+  const connect = async (window: Page) => {
     await window.getByRole("radio", { name: "Claude Code" }).click()
     await window.getByRole("button", { name: "Set up later" }).click()
-    await window.getByRole("button", { name: "Mentat", exact: true }).click()
-    await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
+    const tab = window.getByRole("button", { name: "Mentat", exact: true })
+    await tab.click()
+    // The public page has put the sign-in of the fake site into the browser by now, and the next one belongs to the member.
+    await expect(window.getByRole("button", { name: "Reload website" })).toBeEnabled()
     await window.getByRole("button", { name: "Settings" }).click()
-    await row(window, "mentat").getByRole("button", { name: "Connect" }).click()
-    await expect.poll(async () => (await opened()).length).toBe(1)
-    await answerFromBrowser((await opened())[0] ?? "")
-    await expect(row(window, "mentat")).toContainText(/Ready.*Test/)
+    await window.getByRole("button", { name: /^(Sign in to|Open) Mentat$/ }).click()
+    await expect(tab).not.toHaveClass("out")
   }
-  if (windows) {
-    const { app, window } = await openInstalled(computer, host.switches)
-    await connect(window, await recordBrowser(app))
-    await leave(app)
-    return
-  }
-  // Playwright keeps every program it starts away from the keyring, so this one starts like any other.
-  const pages = join(computer.temp, "pages")
-  await writeFile(join(computer.env["PATH"]?.split(":")[0] ?? "", "xdg-open"), `#!/bin/sh\necho "$1" >> "${pages}"\n`, { mode: 0o755 })
   const { window, leave: close } = await openWorkbench()
-  await connect(window, async () => (await readFile(pages, "utf8").catch(() => "")).split("\n").filter(Boolean))
+  await connect(window)
   await close()
 }
 
-/** Files that hold a token of the agent's access, of its renewal or of the member's site, as the fake product writes them. */
+/** Files that hold a token of the member's site, as the fake product writes them. */
 async function readable(...places: readonly string[]): Promise<string[]> {
   const files = await Promise.all(places.map(async place => (await stat(place)).isFile()
     ? [place]
     : (await readdir(place, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(({ parentPath, name }) => join(parentPath, name))))
   const found: string[] = []
-  for (const file of files.flat()) if (/refresh-\d|\.signature|\.site-token/.test(await readFile(file, "latin1"))) found.push(file)
+  for (const file of files.flat()) if (/header\.\w+\.signature/.test(await readFile(file, "latin1"))) found.push(file)
   return found
 }
 

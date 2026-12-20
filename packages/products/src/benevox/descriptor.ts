@@ -1,5 +1,6 @@
 import type { ProductDescriptor } from "../descriptor.ts"
 import { benevoxFocus } from "./focus.ts"
+import { benevoxReads } from "./reads.ts"
 
 export const benevox: ProductDescriptor = {
   id: "benevox",
@@ -10,10 +11,10 @@ export const benevox: ProductDescriptor = {
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/benevox/" },
   session: "https://benevox.dev/api/auth/session",
   membership: "https://gateway.benevox.dev/tenancy/me",
-  toolServer: "https://mcp.benevox.dev",
-  // Benevox has no ordinary change, so an agent can look around there and save nothing.
+  toolServer: "https://mcp.benevox.dev/mcp",
+  reads: benevoxReads,
+  // Benevox has no ordinary change, so an agent can look around on its site and save nothing there.
   agentActions: {
-    reads: [],
     changes: [],
     background: [
       // Renews the member's session.

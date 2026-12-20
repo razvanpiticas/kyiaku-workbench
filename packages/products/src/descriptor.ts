@@ -1,6 +1,6 @@
-import type { AgentAccess } from "./access.ts"
 import type { AgentActions } from "./agent-actions.ts"
 import type { RecordFocus } from "./focus.ts"
+import type { ProductReads } from "./reads.ts"
 
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
@@ -17,11 +17,11 @@ export interface ProductDescriptor {
   readonly session: string
   /** Tells whether the account still belongs to an organisation, even before its token is renewed. */
   readonly membership: string
-  /** Origin of the product's own tool server. An agent may have another connection to it in its profile. */
+  /** Address of the product's own tool server. An agent may have another connection to it in its profile. */
   readonly toolServer: string
-  /** Missing when agents get no access to the product. */
-  readonly agentAccess?: AgentAccess
-  /** What an agent may do there, with the product's tools and on its site. */
+  /** What Workbench reads there itself. */
+  readonly reads: ProductReads
+  /** What an agent may do by using the product's site. */
   readonly agentActions: AgentActions
   /** How a record of the product is addressed and found on its pages. */
   readonly focus: RecordFocus
