@@ -157,6 +157,48 @@ test("#4 the second press of a double click on Install reaches nothing that move
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
 })
 
+test("quick presses on different controls all count, and only a double click is held back", async ({ start }) => {
+  const { window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.evaluate(() => {
+    // Two buttons that take turns in one place, beside the controls of the window itself.
+    const place = "position:fixed;left:300px;bottom:100px;width:80px;height:40px;z-index:99"
+    document.body.insertAdjacentHTML("beforeend", `<button id="one" style="${place}">One</button><button id="two" style="${place};display:none">Two</button>`)
+    const [one, two] = ["one", "two"].map(id => document.getElementById(id))
+    one?.addEventListener("click", () => {
+      one.style.display = "none"
+      if (two) two.style.display = ""
+    })
+    Object.assign(globalThis, { pressed: [] })
+    document.addEventListener("click", ({ target }) => {
+      (globalThis as unknown as { pressed: string[] }).pressed.push((target as Element).closest("button")?.textContent ?? "nothing")
+    })
+  })
+  const pressed = () => window.evaluate(() => (globalThis as unknown as { pressed: string[] }).pressed.splice(0))
+  const centre = async (name: string) => {
+    const box = await window.getByRole("button", { name, exact: true }).boundingBox()
+    if (!box) throw new Error(`${name} isn't on the screen`)
+    return [box.x + box.width / 2, box.y + box.height / 2] as const
+  }
+  const spots = [await centre("Routines"), await centre("Settings"), await centre("Workspace"), await centre("Routines")]
+  for (const spot of spots) await window.mouse.click(...spot)
+  expect(await pressed()).toEqual(["Routines", "Settings", "Workspace", "Routines"])
+
+  // A press that just missed a button did nothing, so the next one isn't its second half.
+  const [x, y] = await centre("One")
+  await window.mouse.click(x, y - 22)
+  await window.mouse.click(x, y - 18)
+  expect(await pressed()).toEqual(["nothing", "One"])
+  // The second half of that double click, and then one that somebody meant, with no more than a third of a second between.
+  await window.mouse.click(x, y - 18)
+  expect(await pressed()).toEqual([])
+  for (let press = 0; press < 2; press += 1) {
+    await window.waitForTimeout(300)
+    await window.mouse.click(x, y - 18)
+  }
+  expect(await pressed()).toEqual(["Two"])
+})
+
 test("#6 and #8 Claude Code signs in with its own command, and leaving or cancelling keeps setup whole", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION })
   const { app, window } = await start()
