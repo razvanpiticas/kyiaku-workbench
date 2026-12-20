@@ -3,14 +3,14 @@ import { dirname } from "node:path"
 
 import { currentChannel } from "@workbench/packaging/channel"
 import { removeFromMac } from "@workbench/packaging/remove"
-import { app, dialog, Menu, shell } from "electron"
+import { app, dialog, Menu, shell, type BrowserWindow } from "electron"
 import { promises as originalFs } from "original-fs"
 
 import { unloadMacAgent } from "./login-registration.ts"
 import { installedProgram } from "./updater.ts"
 
 /** Windows and Linux have no menu bar and remove Workbench through the system. macOS needs both here. */
-export function installApplicationMenu(stopHelper: () => Promise<void>): void {
+export function installApplicationMenu(window: BrowserWindow, stopHelper: () => Promise<void>): void {
   if (process.platform !== "darwin") {
     Menu.setApplicationMenu(null)
     return
@@ -24,7 +24,8 @@ export function installApplicationMenu(stopHelper: () => Promise<void>): void {
         { label: `Uninstall ${currentChannel.productName}…`, click: () => void uninstall(stopHelper) },
         { type: "separator" },
         { role: "hide" },
-        { role: "quit" },
+        // The role would end the program without asking the window, which may still have something to say.
+        { label: `Quit ${currentChannel.productName}`, accelerator: "Command+Q", click: () => window.close() },
       ],
     },
     { role: "editMenu" },

@@ -5,7 +5,7 @@ import {
 import { useEffect, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
-import type { Restarting } from "./restart.tsx"
+import type { Restarting } from "./leaving.tsx"
 import type { Starting } from "./start.ts"
 import { statusText, ToolRow, type Step } from "./tool-row.tsx"
 import { UpdateRow } from "./updates.tsx"

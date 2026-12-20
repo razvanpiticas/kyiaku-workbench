@@ -82,6 +82,17 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
+test("only saved changes count for the list that a restart takes away, and a new session starts at none", async () => {
+  expect(reveals.saved).toBe(0)
+  reveals.save(change("A-1"))
+  reveals.save(change("A-1"))
+  await reveals.showAddress(page("A-2").webUrl, signal)
+  expect(receipts).toHaveLength(3)
+  expect(reveals.saved).toBe(2)
+  reveals.begin(RUN)
+  expect(reveals.saved).toBe(0)
+})
+
 test("a saved change is listed, opened as the agent's page, outlined and traced", async () => {
   const id = reveals.save(change("A-1"))
   expect(receipts).toEqual([{ runId: RUN, operationId: id, product: "fuseki", label: "Fuseki", project: "Workbench", title: "Same title", saved: { verb: "Updated", fields: ["title"] } }])

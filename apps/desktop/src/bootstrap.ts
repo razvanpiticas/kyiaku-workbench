@@ -12,6 +12,7 @@ import { PRODUCTS } from "@workbench/products"
 import { app, dialog, session as electronSession, shell } from "electron"
 
 import { Approval } from "./application/approval.ts"
+import { Closing } from "./application/closing.ts"
 import { Metrics } from "./application/metrics.ts"
 import { Preferences } from "./application/preferences.ts"
 import { Presence } from "./application/presence.ts"
@@ -189,11 +190,15 @@ async function compose(): Promise<void> {
     failed: (product, error) => console.error(`asking ${product} about a record failed: ${safeCause(error)}`),
   })
 
-  const approval = new Approval({
-    publish: current => publish({ type: "approval", ...(current && { approval: current }) }),
+  const approval: Approval = new Approval({
+    publish: current => {
+      publish({ type: "approval", ...(current && { approval: current }) })
+      closing.follow()
+    },
     now: () => Date.now(),
     log: { failure: error => console.error(`an approved delete failed: ${safeCause(error)}`) },
   })
+  const closing = new Closing({ approval, now: () => Date.now(), publish })
   const sent = await SentDeletes.load(join(data, "sent-deletes.json"), new Date(), error => console.error(`keeping an approved delete failed: ${safeCause(error)}`))
   const links = new SessionLinks({
     folder: join(data, "sessions"),
@@ -231,7 +236,8 @@ async function compose(): Promise<void> {
     reveals,
     version: app.getVersion(),
     updates,
-    restart: new Restart({ session, approval, setup, presence, restart: restartWorkbench }),
+    closing,
+    restart: new Restart({ session, reveals, approval, setup, presence, restart: restartWorkbench }),
     drawn: () => drawn.resolve(true),
     session,
     terminals,
@@ -249,15 +255,19 @@ async function compose(): Promise<void> {
       await shell.openExternal(product.home)
     },
   })
-  installApplicationMenu(async () => {
+  installApplicationMenu(window, async () => {
     const stopped = await presence.stop()
     if (!stopped.ok) throw new Error(stopped.error.reason)
   })
 
-  manageLifetime(window, async () => {
-    metrics.dispose()
-    await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose(), updates?.dispose()])
-    await access.grants.settled()
+  manageLifetime(window, {
+    mayClose: () => closing.request(),
+    dispose: async () => {
+      metrics.dispose()
+      sent.leave()
+      await Promise.all([setup.dispose(), session.dispose(), presence.dispose(), approval.dispose(), updates?.dispose()])
+      await access.grants.settled()
+    },
   })
   presence.watch()
   const helper = presence.restore()

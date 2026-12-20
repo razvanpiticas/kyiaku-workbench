@@ -7,6 +7,7 @@ import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
 import type { Approval } from "../application/approval.ts"
+import type { Closing } from "../application/closing.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
@@ -30,6 +31,7 @@ interface IpcDependencies {
   /** Missing in a copy that can't update itself. */
   readonly updates: Updates | undefined
   readonly restart: Restart
+  readonly closing: Closing
   /** Called once the window shows the state it was sent. */
   readonly drawn: () => void
   readonly session: Session
@@ -90,6 +92,8 @@ export function registerIpc(deps: IpcDependencies): void {
     supported(updates)
     return deps.restart.request(accepted)
   })
+  handle(CHANNEL.close, nothing, () => window.close())
+  handle(CHANNEL.stay, nothing, () => deps.closing.stay())
   handle(CHANNEL.drawn, nothing, () => deps.drawn())
   handle(CHANNEL.decide, decisionSchema, decision => {
     approval.decide(decision)
@@ -102,6 +106,7 @@ export function registerIpc(deps: IpcDependencies): void {
     for (const row of setup.replay()) send(row)
     if (session.latest) send({ type: "session", session: session.latest })
     if (approval.current) send({ type: "approval", approval: approval.current })
+    send(deps.closing.state)
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })
     send({ type: "sites", ...realms.state })

@@ -4,9 +4,9 @@ import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useWorkbench } from "./bridge.ts"
+import { CloseNotice, RestartNotice, useRestart } from "./leaving.tsx"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
-import { RestartNotice, useRestart } from "./restart.tsx"
 import { useStarting } from "./start.ts"
 import { UpdateNotice } from "./updates.tsx"
 import { Workspace } from "./workspace.tsx"
@@ -71,7 +71,7 @@ export function App() {
         <p>An agent asks to delete a record and waits for your answer.</p>
         <button type="button" className="outlined" onClick={() => show("workspace")}>Go to Workspace</button>
       </div>}
-      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
+      {state.closing ? <CloseNotice decision={state.closing} /> : restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}

@@ -28,6 +28,8 @@ export class SentDeletes {
   readonly #failed: (error: unknown) => void
   #all: readonly SentDelete[]
   #saving: Promise<void> = Promise.resolve()
+  /** Nobody sees an outcome any more. */
+  #leaving = false
 
   private constructor(file: string, failed: (error: unknown) => void, all: readonly SentDelete[]) {
     this.#file = file
@@ -62,9 +64,14 @@ export class SentDeletes {
     }
   }
 
+  /** Workbench closes. What ends from now on stays noted, so that the next start looks it up again and shows it. */
+  leave(): void {
+    this.#leaving = true
+  }
+
   /** Its outcome is known. One that stays in the file is only looked up once more. */
   async remove(key: string): Promise<void> {
-    if (!this.#all.some(sent => sent.key === key)) return
+    if (this.#leaving || !this.#all.some(sent => sent.key === key)) return
     this.#all = this.#all.filter(sent => sent.key !== key)
     await this.#save().catch(this.#failed)
   }

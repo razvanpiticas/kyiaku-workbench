@@ -171,7 +171,7 @@ test("a product that stays away leaves the outcome open, and the member can ask 
   conclude.mockReset().mockResolvedValue({ outcome: "kept" })
   approval.decide({ id, choice: "reconcile" })
   await settle()
-  expect(approval.current).toMatchObject({ state: "failed", reason: "The request to delete KWB-7 never reached Fuseki." })
+  expect(approval.current).toMatchObject({ state: "failed", reason: "KWB-7 wasn’t deleted in Fuseki." })
   expect(commit).toHaveBeenCalledOnce()
 })
 
@@ -253,7 +253,7 @@ test("deletes that left before the last close are looked up one after the other,
   conclude.mockReset().mockResolvedValue({ outcome: "kept" })
   approval.decide({ id: approval.current?.id ?? "", choice: "reconcile" })
   await settle()
-  expect(approval.current).toMatchObject({ state: "failed", reason: "The request to delete KWB-8 never reached Fuseki." })
+  expect(approval.current).toMatchObject({ state: "failed", reason: "KWB-8 wasn’t deleted in Fuseki." })
   approval.decide({ id: approval.current?.id ?? "", choice: "close" })
   expect(approval.current).toBeUndefined()
   expect(commit).not.toHaveBeenCalled()

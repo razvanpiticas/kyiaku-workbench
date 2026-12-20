@@ -1,16 +1,10 @@
 import type { Approval, RestartEffect, UpdateEvent } from "@workbench/contracts"
-import type { ElectronApplication } from "@playwright/test"
 
 import { openSite } from "./agent-session.ts"
+import { answerRestart, send, tell } from "./host-messages.ts"
 import { expect, expectToFit, resize, row, slotOf, test, views } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/update-${name}.png`
-
-/** Only a packaged Workbench updates itself, so these tests send the host's messages. tests/native/update.spec.ts has the real ones. */
-async function tell(app: ElectronApplication, update: UpdateEvent["update"]): Promise<void> {
-  const event: UpdateEvent = { type: "update", version: "0.1.0", ...(update && { update }) }
-  await app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
-}
 
 test("#37 a copy that can't update itself shows its version and offers nothing", async ({ start }) => {
   const { window } = await start()
@@ -83,31 +77,13 @@ const QUESTION: Approval = {
   consequence: "It can't be undone.", changedAtUtc: "2026-12-20T00:00:00Z",
 }
 
-/** Answers the window's wish to restart in place of the host, and records what the member accepted. */
-async function answerRestart(app: ElectronApplication, effects: readonly RestartEffect[]): Promise<() => Promise<RestartEffect[][]>> {
-  await app.evaluate(({ ipcMain }, open) => {
-    const accepted: unknown[] = []
-    Object.assign(globalThis, { accepted })
-    ipcMain.removeHandler("workbench:restart")
-    ipcMain.handle("workbench:restart", (_event, agreed: unknown[]) => {
-      accepted.push(agreed)
-      return agreed.length === open.length && !open.some(({ kind }) => kind === "deleting") ? [] : open
-    })
-  }, effects)
-  return () => app.evaluate(() => (globalThis as unknown as { accepted: RestartEffect[][] }).accepted)
-}
-
 test("#37 a restart names what it would end, beside a waiting delete and a stopped change, at every width", async ({ products, start }) => {
   const { app, window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
   await openSite(products, app, window, "fuseki")
   await tell(app, { status: "ready", version: "0.2.0" })
-  await app.evaluate(({ BrowserWindow }, [sites, approval]) => {
-    for (const event of [sites, approval]) BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", event)
-  }, [
-    { type: "sites", open: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" },
-    { type: "approval", approval: QUESTION },
-  ] as const)
+  await send(app, { type: "sites", open: [{ product: "fuseki", access: "member", load: "ready", held: true }], active: "fuseki" })
+  await send(app, { type: "approval", approval: QUESTION })
   const effects: RestartEffect[] = [
     { kind: "session", id: QUESTION.id, agent: "claude-code" },
     { kind: "question", id: QUESTION.id, code: "KWB-9" },

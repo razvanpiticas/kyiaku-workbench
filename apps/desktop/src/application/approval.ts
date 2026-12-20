@@ -269,7 +269,7 @@ export class Approval {
             this.#end(entry, "deleted")
             return
           case "kept":
-            this.#end(entry, "failed", `The request to delete ${review.record.code} never reached ${source.label}.`)
+            this.#end(entry, "failed", `${review.record.code} wasn’t deleted in ${source.label}.`)
             return
           case "hidden":
             this.#end(entry, "unconfirmed", concluded.reason)

@@ -123,6 +123,11 @@ export class RevealChange {
     return { type: "receipts", receipts: this.#entries.map(({ receipt }) => receipt), ...(this.#latest && { latest: this.#latest }) }
   }
 
+  /** How many changes the console lists. Nothing keeps the list once Workbench closed. */
+  get saved(): number {
+    return this.#entries.filter(({ receipt }) => receipt.saved !== undefined).length
+  }
+
   /** A new session starts without the records of the last one. Its id is the run that every change counts under. */
   begin(run: string): void {
     this.#running.abort()

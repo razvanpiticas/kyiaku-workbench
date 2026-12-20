@@ -26,6 +26,8 @@ const bridge: WorkbenchBridge = {
   join: visible => ipcRenderer.invoke(CHANNEL.join, visible),
   retryUpdate: () => ipcRenderer.invoke(CHANNEL.retryUpdate),
   restart: accepted => ipcRenderer.invoke(CHANNEL.restart, accepted),
+  close: () => ipcRenderer.invoke(CHANNEL.close),
+  stay: () => ipcRenderer.invoke(CHANNEL.stay),
   decide: decision => ipcRenderer.invoke(CHANNEL.decide, decision),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))

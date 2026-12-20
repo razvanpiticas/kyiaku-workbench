@@ -68,8 +68,9 @@ nav [aria-current] svg{color:var(--accent)}
 .larger{--text-scale:1.2}
 /* The row between them belongs to the messages for every screen, and is empty without one. */
 #workbench>main{grid-row:3;min-height:0}
-.messages>.notice{justify-content:center;color:var(--text)}
-.messages .ways{display:flex;flex-wrap:wrap;gap:10px}
+.messages>.notice{justify-content:center;flex-wrap:nowrap;color:var(--text)}
+.messages>.notice>button,.messages .ways{flex:none}
+.messages .ways{display:flex;gap:10px}
 .workspace{display:grid;grid-template:minmax(0,1fr)/var(--left) minmax(0,1fr);min-height:0}
 .workspace>section{min-width:0;display:grid;grid-template-rows:var(--toolbar) minmax(0,1fr)}
 .workspace>.left{border-right:1px solid var(--split);grid-template-rows:var(--toolbar) auto minmax(0,1fr) auto;background:radial-gradient(ellipse at 68% 28%,#fff5ed04,transparent 70%),var(--base)}
@@ -91,8 +92,8 @@ nav [aria-current] svg{color:var(--accent)}
 .console{container:console/size;display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
 .console h1,.choice h1,.slot h1{font-size:1.46em;line-height:1.3;letter-spacing:-.035em;font-weight:500}
 .console p{margin:.65em 0 1.5em;color:var(--dim)}
-/* At least four rows, for which the list of changes gives way first. Only a question that needs the room itself takes it. */
-.terminal-pane{flex:1 1 6.1em;align-self:stretch;min-height:0;min-width:0;overflow:hidden}
+/* At least four rows, also after both are rounded to whole pixels, for which the list of changes gives way first. Only a question that needs the room itself takes it. */
+.terminal-pane{flex:1 1 6.3em;align-self:stretch;min-height:0;min-width:0;overflow:hidden}
 .sign-in .terminal-pane{height:100%}
 /* The terminal sets every letter on a grid, so the console's own spacing would push the last column out of view. */
 .terminal{position:relative;height:100%;font-size:calc(var(--terminal)*var(--text-scale));letter-spacing:0;text-shadow:none}
@@ -211,6 +212,7 @@ nav [aria-current] svg{color:var(--accent)}
 }
 @media(max-width:745px){
   :root{--left:46vw;--edge:10px}
+  .messages>.notice{flex-wrap:wrap}
   .tabs span,nav span,.status i,.status .connected{display:none}
   .approval{margin-right:0;padding:1em}
   .question>svg{display:none}

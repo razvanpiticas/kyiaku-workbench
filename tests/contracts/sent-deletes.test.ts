@@ -100,6 +100,20 @@ test("a delete whose outcome is known leaves nothing behind", async () => {
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual([])
 })
 
+test("a delete that ends while Workbench closes is looked up at the next start, because nobody saw how it ended", async () => {
+  const sent = await load()
+  const source = deletions(sent)
+  const review = await reviewed(source)
+  sent.leave()
+  expect(await source.commit(review, "approval-1")).toEqual({ outcome: "deleted" })
+  const later = await load()
+  const key = later.all[0]?.key ?? ""
+  // The key was closed already, and it still says what was written under it.
+  expect(await deletions(later).conclude(review, key)).toEqual({ outcome: "deleted" })
+  expect(sentToProduct()).toBe(1)
+  expect((await load()).all).toEqual([])
+})
+
 test("nothing is deleted when its key can't be kept", async () => {
   const sent = await load()
   const source = deletions(sent)

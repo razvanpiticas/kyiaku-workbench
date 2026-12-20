@@ -1,7 +1,7 @@
 import type { Update, UpdateEvent } from "@workbench/contracts"
 import { RotateCw } from "lucide-react"
 
-import type { Restarting } from "./restart.tsx"
+import type { Restarting } from "./leaving.tsx"
 
 function statusText(update: Update): string {
   switch (update.status) {

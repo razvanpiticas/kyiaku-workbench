@@ -14,12 +14,13 @@ function workbench() {
   const now = {
     latest: undefined as Session | undefined,
     updating: [] as Agent[],
+    saved: 0,
     current: undefined as Approval | undefined,
     steps: [] as { tool: Tool, action: SetupAction }[],
     state: { type: "device", action: "status", working: false, reading: false, unread: [] } as DeviceEvent,
   }
   const leave = vi.fn()
-  return { now, leave, restart: new Restart({ session: now, approval: now, setup: now, presence: now, restart: leave }) }
+  return { now, leave, restart: new Restart({ session: now, reveals: now, approval: now, setup: now, presence: now, restart: leave }) }
 }
 
 test("a restart that ends nothing begins at once, and only once", () => {
@@ -36,12 +37,14 @@ test("a restart that ends nothing begins at once, and only once", () => {
 test("whatever a restart would end is named first, and the member accepts exactly that", () => {
   const { now, leave, restart } = workbench()
   now.latest = SESSION
+  now.saved = 2
   now.updating = ["claude-code"]
   now.steps = [{ tool: "codex", action: "install" }]
   now.state = { ...now.state, action: "enable", working: true }
   const effects = restart.request([])
   expect(effects).toEqual([
     { kind: "session", id: SESSION.id, agent: "claude-code" },
+    { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
     { kind: "step", tool: "codex", action: "install" },
     { kind: "step", tool: "background-routines", action: "enable" },
@@ -56,6 +59,12 @@ test("whatever a restart would end is named first, and the member accepts exactl
   now.latest = { ...SESSION, id: "11111111-5f0e-4a53-9a39-3f2a4f0f6a11" }
   expect(restart.request(more)).not.toEqual([])
   expect(leave).not.toHaveBeenCalled()
+
+  // Nor one more change in the list that goes away.
+  now.latest = SESSION
+  now.saved = 3
+  expect(restart.request(more)).toContainEqual({ kind: "changes", count: 3 })
+  now.saved = 2
 
   // What ended by itself in the meantime asks nothing again.
   now.latest = undefined

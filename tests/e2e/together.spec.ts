@@ -1,10 +1,13 @@
 import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import type { Page } from "@playwright/test"
+
 import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
+import { answerRestart, send, tell } from "./host-messages.ts"
 import { changes, expectLine, path } from "./line.ts"
 import { expectWholeQuestion } from "./question.ts"
-import { expect, hasKeyring, leave, resize, siteOf, test } from "./workbench.ts"
+import { expect, expectToFit, hasKeyring, leave, resize, siteOf, slotOf, test, views } from "./workbench.ts"
 
 test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
@@ -15,6 +18,26 @@ const TITLE = "Solo developers launching their first SaaS"
 /** The least of the terminal that is still of use: a prompt with its frame, and a line above it. */
 const ROWS = 4
 const SIZES = [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const
+
+/** How the list of changes and the question share the console. */
+const boxesOf = (window: Page) => window.evaluate(() => {
+  const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
+  const area = document.querySelector(".console")
+  const lines = [...document.querySelectorAll(".receipts button span")].at(-1)?.getClientRects() ?? []
+  const isInView = ({ top, bottom }: DOMRect) => top >= receipts.top - 1 && bottom <= receipts.bottom + 1
+  const [receipts, approval] = [box(".receipts"), box(".approval")]
+  return {
+    below: approval.top >= receipts.bottom, above: receipts.bottom >= receipts.top,
+    scrolls: area !== null && (area.scrollHeight > area.clientHeight || area.scrollWidth > area.clientWidth),
+    result: [...lines].every(isInView), end: [...lines].slice(-1).some(isInView),
+  }
+})
+
+/** Whole rows of the terminal on screen. */
+const rowsOf = (window: Page) => window.getByRole("region", { name: "Claude Code terminal" }).evaluate(pane => {
+  const { top, bottom } = pane.getBoundingClientRect()
+  return [...pane.querySelectorAll(".xterm-rows > div")].map(row => row.getBoundingClientRect()).filter(row => row.height > 0 && row.top >= top - 1 && row.bottom <= bottom + 1).length
+})
 
 test("#25 #31 a list of changes and a question fit together at every size, and the question loses nothing", async ({ computer, products, start }) => {
   const { mentat } = products
@@ -35,23 +58,8 @@ test("#25 #31 a list of changes and a question fit together at every size, and t
   await expect(panel).toBeVisible()
   // The list moved up to make room, and the line goes with it.
   await expectLine(app, window, site, TITLE, "main")
-  const boxes = () => window.evaluate(() => {
-    const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect() ?? new DOMRect()
-    const area = document.querySelector(".console")
-    const lines = [...document.querySelectorAll(".receipts button span")].at(-1)?.getClientRects() ?? []
-    const isInView = ({ top, bottom }: DOMRect) => top >= receipts.top - 1 && bottom <= receipts.bottom + 1
-    const [receipts, approval] = [box(".receipts"), box(".approval")]
-    return {
-      below: approval.top >= receipts.bottom, above: receipts.bottom >= receipts.top,
-      scrolls: area !== null && (area.scrollHeight > area.clientHeight || area.scrollWidth > area.clientWidth),
-      result: [...lines].every(isInView), end: [...lines].slice(-1).some(isInView),
-    }
-  })
-  /** Whole rows of the terminal on screen. */
-  const rows = () => window.getByRole("region", { name: "Claude Code terminal" }).evaluate(pane => {
-    const { top, bottom } = pane.getBoundingClientRect()
-    return [...pane.querySelectorAll(".xterm-rows > div")].map(row => row.getBoundingClientRect()).filter(row => row.height > 0 && row.top >= top - 1 && row.bottom <= bottom + 1).length
-  })
+  const boxes = () => boxesOf(window)
+  const rows = () => rowsOf(window)
   for (const size of ["standard", "larger"]) {
     if (size === "larger") {
       await window.getByRole("button", { name: "Console options" }).click()
@@ -96,6 +104,86 @@ test("#25 #31 a list of changes and a question fit together at every size, and t
   await expect(list.getByRole("listitem")).toHaveCount(5)
   await expect.poll(() => path(window)).toMatch(/^M/)
   await expectLine(app, window, site, "Agencies", "main")
+})
+
+test("#19 #25 #31 #37 an update, a waiting delete, a stopped change, the list of changes and the agent picker share the window at every size", async ({ computer, products, start }) => {
+  const { mentat } = products
+  mentat.projects = [{ id: PROJECT, name: "Workbench", records: [] }]
+  mentat.records.set(OLD, { title: "KWB-5 test Agencies that resell to their own customers", code: "CS-02", revision: 12 })
+  mentat.records.set(SEGMENT, { title: "Solo developers" })
+  const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["mentat"])
+  const site = siteOf(app, mentat)
+  if (!site) throw new Error("Mentat has no view")
+  const ask = (tool: string, request: object) => computer.ask(CLAUDE.command, tool, { request })
+  await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title: TITLE })
+  await expectLine(app, window, site, TITLE, "main")
+  const panel = window.locator(".approval")
+  await tell(app, { status: "ready", version: "0.2.0" })
+  await send(app, { type: "sites", open: [{ product: "mentat", access: "member", load: "ready", held: true }], active: "mentat" })
+  const stopped = window.locator(".right .notice")
+  await expect(stopped).toContainText("Workbench stopped a change on this page")
+  await answerRestart(app, [
+    { kind: "session", id: PROJECT, agent: "claude-code" }, { kind: "changes", count: 1 }, { kind: "question", id: PROJECT, code: "CS-02" },
+  ])
+  const update = window.locator(".update").getByRole("button", { name: "Restart" })
+  const restart = window.locator(".restart")
+  const picker = window.getByRole("button", { name: "Choose agent" })
+
+  for (const size of ["standard", "larger"]) {
+    if (size === "larger") {
+      await window.getByRole("button", { name: "Console options" }).click()
+      await window.getByRole("button", { name: "Larger terminal text" }).click()
+    }
+    for (const [width, height] of SIZES) {
+      await resize(app, window, width, height)
+      const shot = (name: string) => window.screenshot({ path: `artifacts/screens/window-${name}-${size}-${width}.png` })
+      /** The question loses nothing, and no message covers the website or another one. */
+      const expectRoom = async (whole = true) => {
+        await expectToFit(window)
+        if (whole) await expectWholeQuestion(panel, ["Mentat", "CS-02", "Revision 12", "agent@example.test", "This can’t be undone.", "experiments left testing nothing."])
+        await expect.poll(async () => (await boxesOf(window)).scrolls).toBe(false)
+        for (const button of [update, picker, stopped.getByRole("button", { name: "Close" })]) await expect(button).toBeInViewport({ ratio: 1 })
+        await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
+      }
+      await test.step(`${size} text at ${width}`, async () => {
+        // A question for each size, because the agent gives its request up after a minute.
+        const waiting = ask("mentat_delete_entry", { projectId: PROJECT, entryId: OLD, canvasVersion: 12 })
+        await expect(panel).toBeVisible()
+        await expectRoom()
+        await expect.poll(() => boxesOf(window)).toMatchObject({ below: true, above: true, end: true })
+        await expect.poll(() => rowsOf(window)).toBeGreaterThanOrEqual(ROWS)
+        await expectLine(app, window, site, TITLE, "main")
+        await shot("all")
+
+        // Every choice of the menu is in front of whatever lies below it.
+        await picker.click()
+        for (const name of ["Claude Code", "Codex"]) {
+          const choice = window.locator(".popup").getByRole("button", { name, exact: true })
+          await expect(choice).toBeInViewport({ ratio: 1 })
+          expect(await choice.evaluate(element => {
+            const { left, top, width, height, right } = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(left + width / 2, top + height / 2)) && right <= (document.querySelector(".left")?.getBoundingClientRect().right ?? 0)
+          })).toBe(true)
+        }
+        await shot("picker")
+        await window.keyboard.press("Escape")
+
+        await update.click()
+        await expect(restart).toContainText("Restarting ends the Claude Code session and whatever it is doing. The console’s list of one change goes away. The change stays saved. The question about deleting CS-02 goes away, and nothing is deleted.")
+        await shot("restart")
+        // In the narrowest window with larger text the question scrolls while this message is open, and keeps its choices in view.
+        await expectRoom(size === "standard" || width > 390)
+        for (const name of ["Cancel", "Delete"]) await expect(panel.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 })
+        for (const name of ["Restart now", "Not now"]) await expect(restart.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
+        await restart.getByRole("button", { name: "Not now" }).click()
+        await expect(restart).toHaveCount(0)
+        await panel.getByRole("button", { name: "Cancel" }).click()
+        expect((await waiting).isError).toBe(true)
+        await panel.getByRole("button", { name: "Close" }).click()
+        await expect(panel).toHaveCount(0)
+      })
+    }
+  }
 })
 
 test("#27 #31 the line follows a result that a question moves without changing its size", async ({ computer, products, start }) => {
