@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import { answerFromBrowser, openSettings } from "./access.ts"
 import { openRoutines } from "./routines.ts"
-import { expect, leave, recordBrowser, row, test, type Products, type Workbench } from "./workbench.ts"
+import { expect, hasKeyring, leave, recordBrowser, resize, row, test, type Products, type Workbench } from "./workbench.ts"
 
 const NIGHTLY = { name: "Nightly distiller", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
 
@@ -24,14 +24,13 @@ async function connectMentat(products: Products, start: () => Promise<Workbench>
 }
 
 test("#34 a routine's name without any space stays in its column at every width", async ({ products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.mentat.routines = [{ ...NIGHTLY, project: "Shop", name: `Averyverylong${"routinename".repeat(12)}` }]
   const { app, window } = await connectMentat(products, start)
   await openRoutines(window)
   const routine = window.getByRole("region", { name: "Routines on this computer" }).getByRole("listitem")
   for (const [width, height] of [[1440, 900], [1586, 992], [1920, 1080], [390, 844]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+    await resize(app, window, width, height)
     const fits = await routine.evaluate(element => {
       const name = element.querySelector("strong")
       const state = element.querySelector(".state")?.getBoundingClientRect()
@@ -51,7 +50,7 @@ for (const { where, use } of [
   { where: "Routines reads with it", use: openRoutines },
 ]) {
   test(`#13 #34 an agent's access survives closing Workbench while ${where}`, async ({ products, start }) => {
-    test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")
+    test.skip(!hasKeyring, "An agent gets no access without a keyring")
     products.mentat.routines = [{ ...NIGHTLY, project: "Shop" }]
     const { app, window } = await connectMentat(products, start)
     const renewals = () => products.mentat.calls.filter(({ url }) => url.endsWith("/token")).length
@@ -71,7 +70,7 @@ for (const { where, use } of [
 }
 
 test("#34 #36 Routines lists what the products scheduled, read with the selected agent's own access", async ({ products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring, so no agent has access there.")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.mentat.member = products.fuseki.member = "member"
   products.mentat.routines = [{ ...NIGHTLY, project: "Shop" }, { ...NIGHTLY, project: "Club", isEnabled: false }]
   products.fuseki.routines = [{ ...NIGHTLY, project: "Launch", name: "Weekly linker", schedule: "0 3 * * 1" }]
@@ -139,7 +138,7 @@ test("#34 #36 Routines lists what the products scheduled, read with the selected
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openRoutines(window)
   await expect(list).toContainText("Checking…")
-  await expect(list.getByRole("alert")).toContainText("Mentat didn't answer in time.", { timeout: 20_000 })
+  await expect(list.getByRole("alert")).toContainText("Mentat didn't answer in time.")
   await expect(list.getByRole("alert")).toContainText("Fuseki didn't answer in time.")
   await window.screenshot({ path: "artifacts/screens/routines-timeout.png" })
   products.server.silent = undefined

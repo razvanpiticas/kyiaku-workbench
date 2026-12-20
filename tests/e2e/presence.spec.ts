@@ -7,7 +7,7 @@ import type { DeviceEvent } from "@workbench/contracts"
 
 import { Startup } from "../fixtures/startup.ts"
 import { CHECK_IN, consent, helper, openRoutines, turnOn } from "./routines.ts"
-import { expect, leave, row, test as base } from "./workbench.ts"
+import { expect, expectToFit, leave, resize, row, test as base } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/routines-${name}.png`
 
@@ -120,7 +120,6 @@ test("#34 cancelling the start in Settings takes it back", async ({ computer, st
 })
 
 test("#35 one helper stays after the window closes, and the startup command brings it back", async ({ computer, start, startup }) => {
-  test.setTimeout(150_000)
   const first = await start()
   await turnOn(first.window)
   const before = await startup.helpers()
@@ -129,10 +128,10 @@ test("#35 one helper stays after the window closes, and the startup command brin
   expect(await startup.helpers()).toEqual(before)
   // Nothing of the window that started it is left in it, such as its files and connections.
   if (process.platform === "linux") expect((await readdir(`/proc/${before[0]}/fd`)).length).toBeLessThan(40)
-  // It keeps checking in with nobody there.
+  // It keeps checking in with nobody there, every half minute.
   const seen = () => stat(join(computer.data, "helper", "check-in")).then(({ mtimeMs }) => mtimeMs)
   const left = await seen()
-  await expect.poll(seen, { timeout: 45_000 }).toBeGreaterThan(left)
+  await expect.poll(seen, { timeout: 90_000 }).toBeGreaterThan(left)
 
   const second = await start()
   await openRoutines(second.window)
@@ -143,16 +142,17 @@ test("#35 one helper stays after the window closes, and the startup command brin
 
   // Signing out ends the helper, and signing in runs the registered command.
   await startup.signOut()
-  await expect.poll(() => startup.helpers()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
+  const signedOut = await seen()
   await startup.signIn()
+  // Only a helper that holds the lock checks in, so from then on no other one can take its place.
+  await expect.poll(seen).toBeGreaterThan(signedOut)
   await expect.poll(() => startup.helpers()).toHaveLength(1)
   const after = await startup.helpers()
   expect(after).not.toEqual(before)
-  await expect.poll(seen).toBeGreaterThan(left)
 
-  // Running it once more leaves the one that is there.
-  await startup.signIn()
-  await new Promise(resolve => setTimeout(resolve, 3000))
+  // Running it once more ends at once and leaves the one that is there.
+  expect(await startup.runAgain()).toEqual([0])
   expect(await startup.helpers()).toEqual(after)
 
   const third = await start()
@@ -280,9 +280,8 @@ test("Routines works from the keyboard at every width, and shows what a product 
   await expect(routines.getByRole("listitem").nth(1)).toHaveText("Fuseki · Weekly linkerOff")
   await expect(window.getByText("No routines available")).toBeHidden()
   for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width + 2)
-    expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await resize(app, window, width, height)
+    await expectToFit(window)
     await window.screenshot({ path: shot(`fixture-${width}`) })
   }
 })

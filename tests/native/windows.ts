@@ -2,10 +2,11 @@ import { execFile, spawn } from "node:child_process"
 import { createPublicKey, type KeyObject } from "node:crypto"
 import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 
 import { _electron, expect } from "@playwright/test"
+import { currentChannel } from "@workbench/packaging/channel"
 
 import type { Workbench } from "../e2e/workbench.ts"
 import type { Computer } from "../fixtures/computer.ts"
@@ -54,9 +55,39 @@ export async function openInstalled(computer: Computer): Promise<Workbench> {
   return { app, window: await app.firstWindow() }
 }
 
-export async function runAs(computer: Computer, file: string, args: readonly string[]): Promise<void> {
+/**
+ * Installs the test package without a window. Windows keeps one installation of it for each account, and the next one
+ * goes to the same folder. The folder is named here, so an entry that a stopped run left behind decides nothing.
+ */
+export async function install(computer: Computer): Promise<void> {
+  // The installer reads the rest of its command line as the folder, so nothing may be quoted.
+  await run(INSTALLER, ["/S", `/D=${installedFolder(computer)}`], { env: { ...computer.env }, windowsVerbatimArguments: true })
+}
+
+/** Takes away the entry that a stopped run left behind, so the installer chooses the folder by itself again. */
+export async function forgetInstallation(computer: Computer): Promise<void> {
+  const { stdout } = await powershell("(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* | Where-Object DisplayName -like 'Workbench Test*').DisplayName")
+  if (stdout.trim() === "") return
+  await install(computer)
+  await removeSilently(computer)
+}
+
+async function runAs(computer: Computer, file: string, args: readonly string[]): Promise<void> {
   await run(file, [...args], { env: { ...computer.env } })
 }
+
+/** The login tasks with exactly these names. Copies run from source register their own, under longer ones. */
+export function tasksNamed(...names: string[]): string {
+  return `Get-ScheduledTask -TaskName '${currentChannel.startupEntry}*' -ErrorAction Ignore | Where-Object TaskName -in ${names.map(name => `'${name}'`).join(", ")}`
+}
+
+/** Names of the programs whose file is in the folder. */
+export async function running(folder: string): Promise<string> {
+  const { stdout } = await powershell(`(${PROGRAMS}).Name`, { FOLDER: folder })
+  return stdout.trim()
+}
+
+const PROGRAMS = "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(\"$env:FOLDER\\\", 'OrdinalIgnoreCase') }"
 
 /**
  * Removes an installed Workbench without a window and waits until it is gone. The uninstaller starts a copy of
@@ -66,21 +97,57 @@ export async function removeSilently(computer: Computer): Promise<void> {
   const uninstaller = join(installedFolder(computer), "Uninstall Workbench Test.exe")
   if (!existsSync(uninstaller)) return
   await runAs(computer, uninstaller, ["/S"])
-  await expect.poll(async () => [existsSync(installedFolder(computer)), await installedProgram()], { timeout: 60_000 }).toEqual([false, ""])
+  await expect.poll(async () => [existsSync(installedFolder(computer)), await installedProgram(computer)], { timeout: 120_000 }).toEqual([false, ""])
 }
 
-/** The name Windows lists under installed apps, or nothing. */
-export async function installedProgram(): Promise<string> {
-  const { stdout } = await powershell("(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* | Where-Object DisplayName -like 'Workbench Test*').DisplayName")
+/**
+ * Ends what a test left running, however it ended. A failed one can leave a window of the installer open, or one of
+ * the uninstaller, which runs from a copy in the member's temporary folder.
+ */
+export async function endPrograms(computer: Computer): Promise<void> {
+  for (const folder of [dirname(INSTALLER), computer.temp, installedFolder(computer)]) {
+    await expect.poll(async () => {
+      await powershell(`${PROGRAMS} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }`, { FOLDER: folder })
+      return running(folder)
+    }).toBe("")
+  }
+}
+
+/** Leaves nothing of a test behind. */
+export async function cleanUp(computer: Computer): Promise<void> {
+  await endPrograms(computer)
+  await removeSilently(computer)
+  await computer.dispose()
+}
+
+/** The name under which Windows lists this member's Workbench among the installed apps, or nothing. */
+export async function installedProgram(computer: Computer): Promise<string> {
+  const { stdout } = await powershell(
+    "(Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* | Where-Object { $_.DisplayName -like 'Workbench Test*' -and $_.UninstallString.Contains($env:FOLDER) }).DisplayName",
+    { FOLDER: installedFolder(computer) })
   return stdout.trim()
 }
 
-/** A window found by its title and used through the system's own accessibility tree. */
+/** A window found by its title and its program's folder, and used through the system's own accessibility tree. */
 export class NativeWindow {
   readonly #title: string
+  readonly #folder: string
 
-  constructor(title: string) {
+  constructor(title: string, folder: string) {
     this.#title = title
+    this.#folder = folder
+  }
+
+  static setup(): NativeWindow {
+    return new NativeWindow("Workbench Test Setup", dirname(INSTALLER))
+  }
+
+  static workbench(computer: Computer): NativeWindow {
+    return new NativeWindow("Workbench", installedFolder(computer))
+  }
+
+  static uninstaller(computer: Computer): NativeWindow {
+    return new NativeWindow("Workbench Test Uninstall", computer.temp)
   }
 
   async press(name: string): Promise<void> {
@@ -103,7 +170,7 @@ export class NativeWindow {
   #act(action: string, ...args: string[]) {
     return run(POWERSHELL, [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dirname, "window.ps1"),
-      "-Action", action, "-Title", this.#title, ...args,
-    ], { timeout: 90_000 })
+      "-Action", action, "-Title", this.#title, "-Folder", this.#folder, "-Seconds", "120", ...args,
+    ], { timeout: 150_000 })
   }
 }

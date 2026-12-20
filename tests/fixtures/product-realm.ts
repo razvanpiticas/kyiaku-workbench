@@ -376,6 +376,8 @@ export class RealmServer {
   silent: RegExp | undefined
   /** Requests whose address matches take effect at once, and their answers take this long. */
   slow: { readonly match: RegExp, readonly milliseconds: number } | undefined
+  /** Addresses of the requests whose answers are held back by `slow` at this moment. */
+  readonly pending: string[] = []
   /** Addresses of the requests that stayed unanswered. */
   readonly unanswered: string[] = []
 
@@ -389,7 +391,11 @@ export class RealmServer {
           return
         }
         const { status = 200, headers = {}, body: text } = await this.#answer(request.method ?? "GET", address, body)
-        if (this.slow?.match.test(address)) await new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds))
+        if (this.slow?.match.test(address)) {
+          this.pending.push(address)
+          await new Promise(resolve => setTimeout(resolve, this.slow?.milliseconds))
+          this.pending.splice(this.pending.indexOf(address), 1)
+        }
         response.writeHead(status, { ...headers }).end(text)
       })
     })

@@ -32,7 +32,7 @@ test("#34 to #36 the installed helper stays, comes back through the desktop's au
   expect(await startup.helpers()).toEqual(before)
 
   await startup.signOut()
-  await expect.poll(() => startup.helpers()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
   // Reads every autostart entry and runs its command, without a display or a shell profile.
   const session = spawn("dex", ["--autostart", "--environment", "GNOME"], { env: { HOME: homedir(), PATH: "/usr/bin:/bin" }, stdio: "ignore" })
   expect(await once(session, "exit")).toEqual([0, null])

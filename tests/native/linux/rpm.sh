@@ -14,7 +14,10 @@ runuser -u member -- mkdir -p "$data/helper"
 printf '{"deviceId":"8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11","secret":"%064d"}' 0 | runuser -u member -- tee "$data/helper/enrolment.json" > /dev/null
 runuser -u member -- env HOME=/home/member "/opt/Workbench Test/workbench-test" --helper run "--user-data-dir=$data" &
 helper=$!
-sleep 3
+for attempt in $(seq 60); do
+  [ -S "$data/helper/control.sock" ] && break
+  sleep 1
+done
 kill -0 "$helper"
 test -S "$data/helper/control.sock"
 

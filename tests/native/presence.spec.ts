@@ -8,7 +8,7 @@ import { CHECK_IN, helper, openRoutines, turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { INSTALLER, installedFolder, openInstalled, powershell, removeSilently, runAs } from "./windows.ts"
+import { cleanUp, install, installedFolder, openInstalled, powershell } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 
@@ -20,12 +20,11 @@ test.beforeEach(async () => {
   await mkdir(SCREENS, { recursive: true })
   computer = await Computer.create()
   startup = new Startup(computer)
-  await runAs(computer, INSTALLER, ["/S"])
+  await install(computer)
 })
 test.afterEach(async () => {
   await startup.clear()
-  await removeSilently(computer)
-  await computer.dispose()
+  await cleanUp(computer)
 })
 
 test("#34 to #36 the installed helper stays, comes back through its login task and stops", async () => {
@@ -46,7 +45,7 @@ test("#34 to #36 the installed helper stays, comes back through its login task a
   expect(await startup.helpers()).toEqual(before)
 
   await startup.signOut()
-  await expect.poll(() => startup.helpers()).toEqual([])
+  expect(await startup.helpers()).toEqual([])
   await startup.signIn()
   await expect.poll(() => startup.helpers()).toHaveLength(1)
 

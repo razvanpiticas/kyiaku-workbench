@@ -1,7 +1,7 @@
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
-import { expect, screen, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
+import { columnsOf, expect, resize, screen, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 /** Small controls like the ones the sites have. Each writes its result into the page or the address. */
 const CONTROLS = `<h1>Videos</h1>
@@ -24,8 +24,6 @@ async function openVideos(products: Products, app: ElectronApplication, window: 
   return site
 }
 
-const resize = (app: ElectronApplication, width: number, height: number) =>
-  app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
 const fullscreen = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFullScreen())
 const pressInSite = (app: ElectronApplication, keyCode: string) => app.evaluate(({ webContents }, key) => {
   const site = webContents.getAllWebContents().find(contents => contents.getURL().startsWith("https://benevox.dev"))
@@ -39,9 +37,7 @@ test("#19 the site opens at the right of the console, which names the agent, its
   await openVideos(products, app, window)
   // The width the approved design gives the console, from clamp(436px, 36vw, 740px).
   for (const [width, height, left] of [[1440, 900, 518.4], [1586, 992, 570.96], [1280, 720, 460.8], [1920, 1080, 691.2], [1000, 700, 400], [390, 844, 183.3]] as const) {
-    await resize(app, width, height)
-    // A scaled display can round the smallest window up by a pixel or two.
-    await expect.poll(async () => Math.abs(await window.evaluate(() => innerWidth) - width)).toBeLessThanOrEqual(2)
+    await resize(app, window, width, height)
     const console = await window.getByRole("region", { name: "Console" }).boundingBox()
     expect(console?.x).toBe(0)
     expect(Math.abs((console?.width ?? 0) - left)).toBeLessThan(1.5)
@@ -51,7 +47,7 @@ test("#19 the site opens at the right of the console, which names the agent, its
     await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(slot)
     await window.screenshot({ path: `artifacts/screens/layout-${width}.png` })
   }
-  await resize(app, 1440, 900)
+  await resize(app, window, 1440, 900)
   await expect(window.locator(".left .tools")).toContainText("No agent")
   await expect(window.locator(".status")).toHaveText("No agent running1 product connected")
   await window.getByRole("button", { name: "Settings" }).click()
@@ -109,7 +105,7 @@ test("#20 text size, full screen and window size change the console only, and on
   await window.evaluate(() => dispatchEvent(new Event("blur")))
   await expect(options).toHaveAttribute("aria-expanded", "false")
 
-  await resize(app, 700, 800)
+  await resize(app, window, 700, 800)
   await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
   const [left, right] = [await window.getByRole("region", { name: "Console" }).boundingBox(), await window.getByRole("region", { name: "Website" }).boundingBox()]
   expect(left?.x).toBe(0)
@@ -132,7 +128,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   await window.keyboard.type("flood 3000\r")
   await site.getByRole("button", { name: "Light" }).click()
   await site.getByLabel("Search").fill("launch")
-  await expect(terminal).toContainText("line 2999", { timeout: 20_000 })
+  await expect(terminal).toContainText("line 2999")
   await expect(site.locator("#out")).toHaveText("matches launch")
   products.fuseki.member = "member"
   await products.serve(app, "fuseki")
@@ -173,9 +169,7 @@ test("#20 Escape reaches the agent, leaves full screen first, and larger text ke
 
   const columns = async () => {
     await region.getByRole("textbox").focus()
-    await window.keyboard.type("columns\r")
-    await expect(terminal).toContainText(/columns \d+\s*>\s*$/)
-    return Number(/columns (\d+)\s*>\s*$/.exec(await terminal.innerText())?.[1])
+    return columnsOf(window, terminal)
   }
   const standard = await columns()
   const pid = await computer.session("claude")

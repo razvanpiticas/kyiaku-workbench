@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { ElectronApplication, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 
 import type { Computer, ToolReply } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, textOf, type TestAgent } from "./agent-session.ts"
 import { expectWholeQuestion } from "./question.ts"
-import { expect, leave, pressTwice, screen, siteOf, test, views, type Products, type Workbench } from "./workbench.ts"
+import { expect, expectToFit, hasKeyring, leave, pressTwice, resize, screen, siteOf, test, views, type Products, type Workbench } from "./workbench.ts"
 
-test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to delete with.")
+test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const ENTRY = "22222222-2222-4222-8222-222222222222"
@@ -69,13 +69,10 @@ async function approve(panel: ReturnType<Page["locator"]>): Promise<void> {
   await panel.getByRole("button", { name: "Delete", exact: true }).click()
 }
 
-const resize = (app: ElectronApplication, width: number, height: number) =>
-  app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
-
 for (const [agent, product] of [[CLAUDE, "mentat"], [CODEX, "fuseki"]] as const) {
   test(`#31 #32 ${agent.name} asks to delete with a tool of ${product}: declined it stays, approved it is gone once`, async ({ computer, products, start }) => {
     const { app, window, panel, realm, code, remove, left, used, decided } = await openSession({ computer, products, start }, agent, product)
-    await resize(app, 1440, 900)
+    await resize(app, window, 1440, 900)
     const { label } = realm.product
     const tools = (await computer.ask(agent.command)).tools?.map(({ name }) => name) ?? []
     expect(tools).toContain(`${product}_${DELETES[product].tool}`)
@@ -275,7 +272,7 @@ test("#32 while the product stays away the outcome stays unknown, and the member
   realm.brokenTool = "get_change_set"
   const waiting = remove()
   await approve(panel)
-  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown", { timeout: 15_000 })
+  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown")
   await window.screenshot({ path: "artifacts/screens/approval-unknown.png" })
   expect(await decided(waiting)).toMatchObject({ outcome: "refused", answer: { state: "unconfirmed" } })
   realm.brokenTool = undefined
@@ -316,8 +313,7 @@ test("#31 everything an approval is bound to is in view at every size, however l
   const waiting = remove()
   await expect(panel).toBeVisible()
   for (const [width, height] of [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const) {
-    await resize(app, width, height)
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+    await resize(app, window, width, height)
     await expectWholeQuestion(panel, FACTS)
     await window.screenshot({ path: `artifacts/screens/approval-long-${width}.png` })
   }
@@ -330,8 +326,7 @@ test("#31 in the smallest window Delete waits until the member read to the end",
   for (const record of realm.records.all) record.title = "a very long title that has to wrap ".repeat(14)
   await window.getByRole("button", { name: "Console options" }).click()
   await window.getByRole("button", { name: "Larger terminal text" }).click()
-  await resize(app, 390, 480)
-  await expect.poll(() => window.evaluate(() => innerHeight)).toBeLessThanOrEqual(482)
+  await resize(app, window, 390, 480)
   const waiting = remove()
   const confirm = panel.getByRole("button", { name: "Delete", exact: true })
   await expect(confirm).toBeInViewport({ ratio: 1 })
@@ -359,10 +354,9 @@ test("#31 a question that comes while another screen is open is announced there,
     await window.getByRole("button", { name: screen, exact: true }).click()
     await expect(window.getByRole("heading", { name: heading })).toBeVisible()
     for (const [width, height] of [[1440, 900], [390, 844]] as const) {
-      await resize(app, width, height)
-      await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width)
+      await resize(app, window, width, height)
       await expect(notice.getByRole("button", { name: "Go to Workspace" })).toBeInViewport({ ratio: 1 })
-      expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true)
+      await expectToFit(window)
       await window.screenshot({ path: `artifacts/screens/approval-waits-${screen.toLowerCase()}-${width}.png` })
     }
   }
@@ -398,7 +392,7 @@ test("#32 a delete without an answer is looked up after Workbench closed and sta
   realm.brokenTool = "get_history"
   void remove().catch(() => undefined)
   await approve(panel)
-  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown", { timeout: 15_000 })
+  await expect(panel.getByRole("heading")).toHaveText("Outcome unknown")
   // Putting the message away doesn't make the outcome known.
   await panel.getByRole("button", { name: "Close" }).click()
   await leave(app)
@@ -411,7 +405,7 @@ test("#32 a delete without an answer is looked up after Workbench closed and sta
   const again = await start()
   await products.serveAgents(again.app)
   const outcome = again.window.locator(".approval")
-  await expect(outcome.getByRole("heading")).toHaveText("Deleted", { timeout: 15_000 })
+  await expect(outcome.getByRole("heading")).toHaveText("Deleted")
   await expect(outcome).toContainText("Mentat confirmed that “CS-02” is deleted.")
   await again.window.screenshot({ path: "artifacts/screens/approval-after-restart.png" })
   expect([left(), used("delete_entry")]).toEqual([["OTHER-1"], 1])

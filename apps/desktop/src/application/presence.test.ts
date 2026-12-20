@@ -96,6 +96,21 @@ test.each([
   expect(last()?.failure).toBeUndefined()
 })
 
+test("a check that nobody asked for leaves a failed change explained, and the member's own one clears it", async () => {
+  const { pc, presence, last } = computer()
+  pc.breaks.add("start")
+  await presence.enable()
+  const explained = last()
+  expect(explained).toMatchObject({ action: "enable", failure: { recovery: "retry" } })
+  // Settings looks at the helper once its slow check of the program is done.
+  pc.events.length = 0
+  expect(await presence.refresh()).toMatchObject({ ok: true, value: { enabled: false } })
+  for (const event of pc.events) expect(event).toEqual(explained)
+  expect(await presence.run("status")).toMatchObject({ ok: true })
+  expect(last()).toMatchObject({ action: "status", working: false })
+  expect(last()?.failure).toBeUndefined()
+})
+
 test("a helper that never answers is taken back when its time is up", async () => {
   const { pc, presence } = computer()
   pc.breaks.add("answer")

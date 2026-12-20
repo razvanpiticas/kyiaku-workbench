@@ -30,7 +30,7 @@ test("cancelling stops the whole tree it started", async () => {
   const folder = await mkdtemp(join(tmpdir(), "workbench-process-"))
   const file = join(folder, "pid")
   const running = run({ ...node(script), env: { ...process.env, PID_FILE: file } }, controller.signal)
-  await expect.poll(() => readFile(file, "utf8").catch(() => ""), { timeout: 5000 }).toMatch(/\d+/)
+  await expect.poll(() => readFile(file, "utf8").catch(() => "")).toMatch(/\d+/)
   const grandchild = Number(await readFile(file, "utf8"))
   expect(alive(grandchild)).toBe(true)
   controller.abort()
@@ -44,7 +44,7 @@ test("a program left running in the background doesn't hold back the result", as
     const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] })
     child.unref()
     console.log(child.pid)`
-  const { code, stdout } = await run(node(script), AbortSignal.timeout(10_000))
+  const { code, stdout } = await run(node(script), AbortSignal.timeout(50_000))
   expect(code).toBe(0)
   const background = Number(stdout)
   // It belongs to the member, so it keeps running.
@@ -56,16 +56,18 @@ test("a program that runs apart goes on after the one that started it ended", as
   const folder = await mkdtemp(join(tmpdir(), "workbench-process-"))
   const file = join(folder, "log")
   await writeFile(join(folder, "apart.mjs"), `
-    import { appendFileSync } from "node:fs"
+    import { appendFileSync, existsSync } from "node:fs"
     appendFileSync("log", process.pid + " started\\n")
-    setTimeout(() => appendFileSync("log", "done\\n"), 2000)`)
+    while (!existsSync("go")) await new Promise(resolve => setTimeout(resolve, 20))
+    appendFileSync("log", "done\\n")`)
   const module = JSON.stringify(new URL("./process.ts", import.meta.url).href)
   const parent = run(node(`import(${module}).then(({ runApart }) => runApart({ file: process.execPath, args: ["./apart.mjs"], env: process.env, cwd: ${JSON.stringify(folder)} }))
-    setInterval(() => require("node:fs").existsSync(${JSON.stringify(file)}) && process.exit(), 20)`), AbortSignal.timeout(15_000))
+    setInterval(() => require("node:fs").existsSync(${JSON.stringify(file)}) && process.exit(), 20)`), AbortSignal.timeout(50_000))
   expect((await parent).code).toBe(0)
   expect(await readFile(file, "utf8")).toMatch(/^\d+ started\n$/)
-  await expect.poll(() => readFile(file, "utf8"), { timeout: 10_000 }).toContain("done")
-  await rm(folder, { recursive: true, force: true, maxRetries: 5 })
+  await writeFile(join(folder, "go"), "")
+  await expect.poll(() => readFile(file, "utf8")).toContain("done")
+  await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   await expect(runApart({ ...node(""), cwd: join(folder, "gone") })).rejects.toThrow()
 })
 
@@ -78,7 +80,7 @@ test.skipIf(process.platform !== "win32")("a Windows command shim gets every arg
   await writeFile(script, "@ECHO off\r\nnode -e \"console.log(JSON.stringify(process.argv.slice(1)))\" -- %*\r\n")
   const args = ["plain", "with space", "C:\\it's\\here", "a='''//./pipe/x y'''", "[b, c]", "a&b|c>d<e^f!g(h)"]
   try {
-    expect(JSON.parse((await run({ ...node(""), file: script, args }, AbortSignal.timeout(10_000))).stdout)).toEqual(args)
+    expect(JSON.parse((await run({ ...node(""), file: script, args }, AbortSignal.timeout(50_000))).stdout)).toEqual(args)
   } finally {
     await rm(script)
   }

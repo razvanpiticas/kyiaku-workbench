@@ -314,7 +314,7 @@ test("Claude Code updates itself outside its sessions, and only when the member'
   const claude = agent("claude-code")
   const before = (await computer.calls("claude")).length
   const updating = claude.update(signal())
-  await expect.poll(() => computer.has("claude"), { timeout: 10_000, interval: 20 }).toBe(false)
+  await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
   // The program is away for a moment, and that isn't a missing agent.
   expect(await claude.run({ profile: { agent: "claude-code", profileId: "default" }, tool: "claude-code", action: "probe", operationId: crypto.randomUUID() }, signal(), () => undefined)).toMatchObject({ ok: true, value: { status: "ready", version: "2.2.0" } })
   await updating
@@ -330,7 +330,7 @@ test("an update that began isn't ended with the question about it, and Codex has
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
   const leaving = new AbortController()
   const updating = agent("claude-code").update(leaving.signal)
-  await expect.poll(() => computer.has("claude"), { timeout: 10_000, interval: 20 }).toBe(false)
+  await expect.poll(() => computer.has("claude"), { interval: 20 }).toBe(false)
   leaving.abort()
   await updating
   expect(computer.has("claude")).toBe(true)

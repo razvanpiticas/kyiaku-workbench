@@ -92,15 +92,15 @@ export class Presence {
     switch (action) {
       case DEVICE_ACTION.status:
         this.#reading = this.#readRoutines().catch((error: unknown) => this.#deps.failed(action, error))
-        return this.refresh()
+        return this.#next(action, this.#leaving.signal, signal => this.#read(signal))
       case DEVICE_ACTION.enable: return this.enable()
       case DEVICE_ACTION.stop: return this.stop()
     }
   }
 
-  /** Looks at the helper alone. */
+  /** Looks at the helper alone. The member didn't ask, so why their last change failed stays where they read it. */
   refresh(): Promise<Result<Device>> {
-    return this.#next(DEVICE_ACTION.status, this.#leaving.signal, signal => this.#read(signal))
+    return this.#next(DEVICE_ACTION.status, this.#leaving.signal, signal => this.#read(signal), true)
   }
 
   /** Repeating it joins the running one, and whoever asked can cancel it. */
@@ -148,23 +148,25 @@ export class Presence {
   }
 
   /** One step at a time, so a stop never overtakes the start before it. */
-  #next(action: DeviceAction, signal: AbortSignal, step: Step): Promise<Result<Device>> {
-    const result = this.#queue.then(() => this.#attempt(action, signal, step))
+  #next(action: DeviceAction, signal: AbortSignal, step: Step, unasked = false): Promise<Result<Device>> {
+    const result = this.#queue.then(() => this.#attempt(action, signal, step, unasked))
     this.#queue = result
     return result
   }
 
-  async #attempt(action: DeviceAction, signal: AbortSignal, step: Step): Promise<Result<Device>> {
-    this.#publish({ ...this.#event, failure: undefined, action, working: true })
+  async #attempt(action: DeviceAction, signal: AbortSignal, step: Step, unasked: boolean): Promise<Result<Device>> {
+    const { action: last, failure: unsolved } = this.#event
+    const kept = unasked && unsolved && last !== DEVICE_ACTION.status ? { action: last, failure: unsolved, working: false } : {}
+    this.#publish({ ...this.#event, failure: undefined, action, working: true, ...kept })
     try {
       signal.throwIfAborted()
       const device = await step(signal)
-      this.#publish({ ...this.#event, action, working: false, device })
+      this.#publish({ ...this.#event, action, working: false, device, ...kept })
       return { ok: true, value: device }
     } catch (error) {
       const failure = this.#explain(action, signal, error)
       const actual = await this.#read(this.#leaving.signal).catch(() => undefined)
-      this.#publish({ ...this.#event, ...(actual && { device: actual }), action, working: false, failure })
+      this.#publish({ ...this.#event, ...(actual && { device: actual }), action, working: false, failure, ...kept })
       return { ok: false, error: failure }
     }
   }

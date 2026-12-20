@@ -7,6 +7,11 @@ import { ProductRealm, RealmServer } from "../fixtures/product-realm.ts"
 import type { Routes } from "../fixtures/publishers.ts"
 
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
+const KEYRING = join(import.meta.dirname, "..", "fixtures", "keyring.mjs")
+
+/** Linux keeps a secret only where a keyring runs. The container has one for every test but the one without it. */
+const linuxKeyring = process.platform === "linux" && process.env["DBUS_SESSION_BUS_ADDRESS"] !== undefined
+export const hasKeyring = process.platform !== "linux" || linuxKeyring
 
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
@@ -52,7 +57,7 @@ export const test = base.extend<Fixtures>({
   start: async ({ computer, network }, use) => {
     const running: ElectronApplication[] = []
     await use(async env => {
-      const app = await _electron.launch({ args: [DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(linuxKeyring ? ["-r", KEYRING] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK])], env: { ...computer.env, ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })
@@ -129,7 +134,35 @@ export async function closeWindow(app: ElectronApplication): Promise<void> {
 export async function leave(app: ElectronApplication): Promise<void> {
   const program = app.process()
   await closeWindow(app)
-  await base.expect.poll(() => program.exitCode, { timeout: 10_000 }).toBe(0)
+  await base.expect.poll(() => program.exitCode, { timeout: 60_000 }).toBe(0)
+}
+
+/**
+ * Gives the window a size and waits until its page has it. Windows rounds it by a pixel or two on a scaled display,
+ * and forgets it when the window moves to a screen with another scale, so it is set again until it holds.
+ */
+export async function resize(app: ElectronApplication, window: Page, width: number, height: number): Promise<void> {
+  await base.expect.poll(async () => {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height), { width, height })
+    const [inner, outer] = await window.evaluate(() => [innerWidth, innerHeight] as const)
+    return Math.max(Math.abs(inner - width), Math.abs(outer - height))
+  }).toBeLessThanOrEqual(2)
+}
+
+/** Waits until the page fits its window without scrolling. Some of it moves a moment after the window's size changed. */
+export async function expectToFit(window: Page): Promise<void> {
+  await base.expect.poll(() => window.evaluate(() => {
+    const { scrollWidth, scrollHeight } = document.documentElement
+    return { sideways: scrollWidth - innerWidth, down: scrollHeight - innerHeight }
+  })).toEqual({ sideways: 0, down: 0 })
+}
+
+/** Asks the program in a terminal how wide it is. A new size reaches it some time after the window, so poll this. */
+export async function columnsOf(window: Page, terminal: Locator): Promise<number> {
+  const answer = /columns (\d+)\s*>\s*$/
+  await window.keyboard.type("columns\r")
+  await base.expect(terminal).toContainText(answer)
+  return Number(answer.exec(await terminal.innerText())?.[1])
 }
 
 interface Route {

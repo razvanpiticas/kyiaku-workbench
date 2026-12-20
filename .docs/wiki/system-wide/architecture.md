@@ -133,13 +133,13 @@ flowchart LR
 - On macOS and Linux `apps/desktop/src/infrastructure/shell-environment.ts` asks the member's login shell for its whole environment. bash also reads `.bashrc` there. A `.bashrc` that ends bash or starts another shell in its place is ignored. When the login profile itself reads such a file, what both said up to that line counts. Checks and sessions use the same result, so an agent starts in the profile that was checked.
 - Publisher requests use their own in-memory Electron session, and so do requests for agent access. Product sites each use a persistent one.
 - The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. Test builds keep the inspector for Playwright.
-- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper and delete the one login entry named in `packaging/channel.ts`. macOS has an uninstall command in the app menu because deleting an app runs no code.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper and delete the one login entry named in `packaging/channel.ts`. The Windows hook also ends a last program that electron-builder's own check misses. macOS has an uninstall command in the app menu because deleting an app runs no code.
 
 ### Background helper
 
 The helper only waits and checks in. `apps/helper` has no code that starts an agent, a schedule or a job.
 
-- **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back.
+- **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back. Why it failed stays on the page until the member asks again, also when Settings checks the helper in the meantime.
 - **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
 - **Startup entry** — `apps/desktop/src/infrastructure/login-registration.ts` uses a Task Scheduler logon task on Windows, a LaunchAgent on macOS and XDG autostart on Linux. A copy run from source gets its own entry name.
 - **Launch** — Windows and macOS start the helper themselves. On Linux a plain child would keep the desktop's open files, so the program starts itself again through Electron's `app.relaunch`, which closes them.

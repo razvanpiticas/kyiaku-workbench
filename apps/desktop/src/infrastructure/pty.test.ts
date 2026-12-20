@@ -40,7 +40,7 @@ test("a program gets a real terminal of the given size, and its exit code comes 
   const { program, ended, text } = await start(`
     console.log([process.stdout.isTTY, process.stdout.columns, process.env.TERM].join(" "))
     process.stdin.once("data", data => { console.log("got " + data.toString().trim()); process.exit(5) })`)
-  await expect.poll(text, { timeout: 8000 }).toContain("true 50 xterm-256color")
+  await expect.poll(text).toContain("true 50 xterm-256color")
   program.write("héllo\r")
   expect(await ended).toBe(5)
   expect(text()).toContain("got héllo")
@@ -54,13 +54,13 @@ test("closing the terminal ends the program and what it started", async () => {
     writeFileSync("pids", process.pid + " " + child.pid)
     setInterval(() => {}, 1000)`)
   const file = join(folder, "pids")
-  await expect.poll(() => readFile(file, "utf8").catch(() => ""), { timeout: 8000 }).toMatch(/\d+ \d+/)
+  await expect.poll(() => readFile(file, "utf8").catch(() => "")).toMatch(/\d+ \d+/)
   const pids = (await readFile(file, "utf8")).split(" ").map(Number)
   expect(pids.every(alive)).toBe(true)
   program.stop()
   program.stop()
   await ended
-  await expect.poll(() => pids.some(alive), { timeout: 8000 }).toBe(false)
+  await expect.poll(() => pids.some(alive)).toBe(false)
   // A resize that was already on its way finds nothing to resize.
   program.resize({ columns: 10, rows: 10 })
 })
@@ -73,12 +73,12 @@ test("a program that left the terminal keeps running when it closes", async () =
     writeFileSync("pids", process.pid + " " + child.pid)
     setInterval(() => {}, 1000)`)
   const file = join(folder, "pids")
-  await expect.poll(() => readFile(file, "utf8").catch(() => ""), { timeout: 8000 }).toMatch(/\d+ \d+/)
+  await expect.poll(() => readFile(file, "utf8").catch(() => "")).toMatch(/\d+ \d+/)
   const [agent = 0, left = 0] = (await readFile(file, "utf8")).split(" ").map(Number)
   try {
     program.stop()
     await ended
-    await expect.poll(() => alive(agent), { timeout: 8000 }).toBe(false)
+    await expect.poll(() => alive(agent)).toBe(false)
     expect(alive(left)).toBe(true)
   } finally {
     process.kill(left)
@@ -88,7 +88,7 @@ test("a program that left the terminal keeps running when it closes", async () =
 
 test("a program that ignores a closed terminal is ended anyway", async () => {
   const { program, ended, text } = await start("process.on('SIGHUP', () => {}); console.log('waiting'); setInterval(() => {}, 1000)")
-  await expect.poll(text, { timeout: 8000 }).toContain("waiting")
+  await expect.poll(text).toContain("waiting")
   program.stop()
   await ended
-}, 15_000)
+})

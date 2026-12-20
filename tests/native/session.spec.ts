@@ -1,22 +1,18 @@
-import { execFile } from "node:child_process"
-import { join } from "node:path"
-import { promisify } from "node:util"
+import { test } from "@playwright/test"
 
-import { _electron } from "@playwright/test"
-
-import { expect, leave, screen, test } from "../e2e/workbench.ts"
+import { expect, leave, screen } from "../e2e/workbench.ts"
+import { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
-import { INSTALLER, installedFolder, removeSilently, runAs } from "./windows.ts"
+import { cleanUp, install, openInstalled, powershell } from "./windows.ts"
 
 test.skip(process.platform !== "win32", "Windows package")
 
-test("#10 the installed Workbench brings its own terminal and closes it cleanly", async ({ computer }) => {
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  await runAs(computer, INSTALLER, ["/S"])
+test("#10 the installed Workbench brings its own terminal and closes it cleanly", async () => {
+  const computer = await Computer.create()
   try {
-    const program = join(installedFolder(computer), "Workbench Test.exe")
-    const app = await _electron.launch({ executablePath: program, args: [`--user-data-dir=${computer.data}`], env: { ...computer.env } })
-    const window = await app.firstWindow()
+    await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+    await install(computer)
+    const { app, window } = await openInstalled(computer)
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, "Claude Code terminal")).toContainText(`Claude Code ${CLAUDE_VERSION}`)
     await window.keyboard.type("hello\r")
@@ -30,12 +26,12 @@ test("#10 the installed Workbench brings its own terminal and closes it cleanly"
     await leave(app)
     await expect.poll(() => running(session)).toBe(false)
   } finally {
-    await removeSilently(computer)
+    await cleanUp(computer)
   }
 })
 
 async function children(pid: number): Promise<string> {
-  const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}").Name`])
+  const { stdout } = await powershell(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${pid}").Name`)
   return stdout
 }
 

@@ -1,14 +1,18 @@
 import { execFile, spawn } from "node:child_process"
+import { once } from "node:events"
+import { existsSync } from "node:fs"
 import { chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { takeLock } from "../../apps/helper/src/infrastructure/lock.ts"
 import type { Computer } from "./computer.ts"
 
 const run = promisify(execFile)
 const windows = process.platform === "win32"
+const END_TIMEOUT_MS = 30_000
 const system32 = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")
 
 export interface StartupEntry {
@@ -36,9 +40,7 @@ export class Startup {
         name, command: /^Exec=(.+)$/m.exec(await readFile(join(this.#autostart, name), "utf8"))?.[1] ?? "",
       })))
     }
-    return this.#powershell(`@(Get-ScheduledTask -TaskName '${currentChannel.startupEntry}*' -ErrorAction Ignore |
-      Where-Object { $_.Actions.Arguments -and $_.Actions.Arguments.Contains($env:DATA) } |
-      ForEach-Object { @{ name = $_.TaskName; command = "$($_.Actions.Execute) $($_.Actions.Arguments)" } })`)
+    return this.#powershell(`@(${this.#ownTasks} | ForEach-Object { @{ name = $_.TaskName; command = "$($_.Actions.Execute) $($_.Actions.Arguments)" } })`)
   }
 
   /** Process numbers of this member's running helpers. */
@@ -61,13 +63,32 @@ export class Startup {
   async signIn(): Promise<void> {
     for (const { name, command } of await this.entries()) {
       if (windows) await run(join(system32, "schtasks.exe"), ["/Run", "/TN", name])
-      else spawn("/bin/sh", ["-c", `exec ${command}`], { env: { ...this.#computer.env }, detached: true, stdio: "ignore" }).unref()
+      else this.#launch(command).unref()
     }
   }
 
-  /** Ends the helper the way signing out does, without asking it. */
+  /** Runs the registered command beside a helper that is there already, and gives back its exit code once it ended. */
+  async runAgain(): Promise<number[]> {
+    if (windows) {
+      return this.#powershell(`@(${this.#ownTasks} | ForEach-Object {
+        (Start-Process -FilePath $_.Actions.Execute -ArgumentList $_.Actions.Arguments -WindowStyle Hidden -Wait -PassThru).ExitCode
+      })`)
+    }
+    return Promise.all((await this.entries()).map(async ({ command }) => {
+      const [code] = await once(this.#launch(command), "exit") as [number]
+      return code
+    }))
+  }
+
+  /** Ends the helper the way signing out does, without asking it. Nothing of it is left afterwards, its lock included. */
   async signOut(): Promise<void> {
     for (const pid of await this.helpers()) process.kill(pid, "SIGKILL")
+    // The system takes back a program's files only some time after the signal.
+    const until = Date.now() + END_TIMEOUT_MS
+    while (this.#isLocked() || (await this.helpers()).length > 0) {
+      if (Date.now() > until) throw new Error("The helper still runs after the sign-out")
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
   }
 
   /** Switches the entry off with the system's own setting instead of Workbench. */
@@ -96,6 +117,23 @@ export class Startup {
       else await rm(join(this.#autostart, name))
     }
     await this.signOut()
+  }
+
+  #launch(command: string) {
+    return spawn("/bin/sh", ["-c", `exec ${command}`], { env: { ...this.#computer.env }, detached: true, stdio: "ignore" })
+  }
+
+  #isLocked(): boolean {
+    const file = join(this.#computer.data, "helper", "lock")
+    if (!existsSync(file)) return false
+    const lock = takeLock(file)
+    lock?.release()
+    return !lock
+  }
+
+  get #ownTasks(): string {
+    return `Get-ScheduledTask -TaskName '${currentChannel.startupEntry}*' -ErrorAction Ignore |
+      Where-Object { $_.Actions.Arguments -and $_.Actions.Arguments.Contains($env:DATA) }`
   }
 
   get #autostart(): string {

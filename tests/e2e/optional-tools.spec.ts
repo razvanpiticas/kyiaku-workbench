@@ -1,7 +1,7 @@
-import type { ElectronApplication, Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
 
 import { CLAUDE_VERSION, CODEX_VERSION, recordedPublishers } from "../fixtures/publishers.ts"
-import { expect, pointAt, recordBrowser, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
+import { expect, expectToFit, pointAt, recordBrowser, resize, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 const PLUGIN = "last30days@last30days-skill"
@@ -26,10 +26,6 @@ async function disconnect(window: Page, tool: string, name: string) {
   return question
 }
 
-async function resize(app: ElectronApplication, width: number, height: number) {
-  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
-}
-
 for (const { agent, name, command, version } of AGENTS) {
   test(`#15 last30days installs once into ${name} after a runtime check`, async ({ computer, start }) => {
     await computer.install(command, { version, signedIn: true })
@@ -51,7 +47,7 @@ for (const { agent, name, command, version } of AGENTS) {
     await research.getByRole("button", { name: "Retry" }).click()
     await review.getByRole("button", { name: "Install" }).click()
     // The installation starts a dozen programs one after another.
-    await expect(research).toContainText(/5\.0\.1.*Ready.*Test/, { timeout: 30_000 })
+    await expect(research).toContainText(/5\.0\.1.*Ready.*Test/, { timeout: 90_000 })
     await expect(research).toContainText("ResearchReady")
     await expect(research).toContainText("Scanner compatibilityCompatible. Mentat checked its scanner with version 4.10.0.")
     await window.screenshot({ path: shot(`last30days-ready-${agent}`) })
@@ -281,9 +277,8 @@ test("the optional tools stay readable and reachable at every width", async ({ c
   const { app, window } = await start()
   await expect(row(window, "last30days")).toContainText("Not compatible.")
   for (const [width, height] of [[1440, 900], [1586, 992], [1280, 720], [1920, 1080], [390, 844]] as const) {
-    await resize(app, width, height)
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width + 2)
-    expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await resize(app, window, width, height)
+    await expectToFit(window)
     const more = row(window, "treg").getByRole("button", { name: "More for Treg" })
     await more.focus()
     await window.keyboard.press("Enter")

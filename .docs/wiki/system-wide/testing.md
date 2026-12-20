@@ -15,7 +15,7 @@ The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md)
 
 ## Test File Organization
 
-- `*.test.ts` beside the source covers one module. A test gets 30 seconds, because many start real programs.
+- `*.test.ts` beside the source covers one module. Many start real programs.
 - `tests/contracts/` runs the same suite against every adapter.
 - `tests/e2e/` uses the built app. Test names start with the scenario number from [KWB-5](https://fuseki.dev/dashboard/items/KWB-5).
 - `tests/live/` signs in to the real sites and agent servers. `sites.spec.ts` and `agents.spec.ts` only read. `focus.spec.ts` creates and edits two Fuseki items titled "KWB-5 test" in a test project for each agent, and names them in its annotations. `approval.spec.ts` creates items titled "KWB-5 test …" in Fuseki and deletes them through approvals.
@@ -29,6 +29,8 @@ Real publisher downloads and installations run only in the container. It also ru
 docker build -t workbench-linux -f tests/native/linux/Dockerfile .
 docker run --rm --security-opt seccomp=unconfined --shm-size=1g workbench-linux sh tests/native/linux/run.sh
 ```
+
+The end-to-end tests run there with an unlocked keyring, which `tests/native/linux/keyring.sh` provides. One test runs before that, to prove that nothing is connected without one. A failed end-to-end test doesn't stop the later stages.
 
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
@@ -56,7 +58,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - `Startup` in `tests/fixtures/startup.ts` reads the real startup entries and helper processes of one test. It finds them by the test's own data folder and removes them afterwards.
 - `tests/fixtures/fake-agent.mjs` stands in for the agent commands, their sign-in and their interactive session, and records every call. It starts the session's tool server with the settings it was given, like the real agent. `ask` of `Computer` uses a tool through it.
 - `tests/fixtures/real-agent.mjs` runs a real agent without an account. Codex calls tools without its model. A local server plays the model of Claude Code and asks for the tool that the test names. The lists of tool servers and plugins come from the real program too.
-- `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: slow, silent or missing `app-server`, and a background program that holds the output. With `updates` its command is gone for three seconds while it replaces itself, like the real Claude Code.
+- `FakeAgent` in `tests/fixtures/computer.ts` lists its faults: silent or missing `app-server`, and a background program that holds the output. With `updates` its command is gone for three seconds while it replaces itself, like the real Claude Code. With `holds`, or `updates` set to `held`, the agent waits until the test calls `release` of `Computer`.
 - `tests/fixtures/fake-tools.mjs` keeps the fake agents' plugins and tool servers, Treg included, and `tests/fixtures/fake-runtime.mjs` stands in for Python and Git.
 - `tests/native/linux/treg.mjs` stands in for treg.to in the container, where the real agents reach it at its real address. Never finish an authorization on the real Treg.
 
@@ -73,7 +75,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - The live test proves that a real sign-in of each product gives an `active` event under the account of its own token.
 - Saved and shown events are proven with `ProductRealm`. No live test names a collector while it changes a record.
 - Copy and paste in the terminal run only in the container. Anywhere else the clipboard belongs to whoever runs the tests.
-- The container has no keyring, so agent access is proven on Windows. The container proves that nothing is connected without one.
+- Agent access is proven on Windows and in the container, where `tests/fixtures/keyring.mjs` undoes Playwright's order to leave the keyring alone.
 - Closing Workbench during an update of Claude Code is proven end to end with the fake agent. The native test proves that a real copy reads its updates as off with a session's settings. The real update was watched once by hand in a container, with the npm installation.
 - A completed provider sign-in and a conversation with a real model have never run, because no test account exists. The container opens real sessions with a token and a key that were never tried.
 - No test connects to the real Treg account. The app reads its real public metadata only when someone runs it by hand.
@@ -85,10 +87,17 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 
 ## Test Types
 
-Windows native tests read and press real windows through `tests/native/window.ps1`. They need a signed-in desktop.
+Windows native tests read and press real windows through `tests/native/window.ps1`. They need a signed-in desktop. Windows keeps one installation of the test package for each account, so only one checkout can run them at a time. `install` in `tests/native/windows.ts` names the folder, because an entry that a stopped run left behind would otherwise decide it.
 
 ## Common Patterns
 
+- Wait for the state a test needs, never for a time. The limits in `playwright.config.ts` and `vitest.config.ts` only say when a test gives up, so they are long. Name a longer one where the product itself takes its time, and a shorter one never. No test is repeated after it failed.
+- To test something that has to happen while something else still runs, hold that with `holds`, `stopClock` in `page.spec.ts` or a fake that doesn't answer, and then let it go. A delay is too short on a busy computer.
+- A fixed wait is right only to show that nothing happens. Better wait for the end of what could still cause it, such as the program that was cancelled, or for Workbench to be gone.
+- Resize with `resize` in `tests/e2e/workbench.ts`. Windows rounds the size on a scaled display, and forgets it when the window moves to a screen with another scale. A window outside of every screen stays 14 pixels too large.
+- A process number counts only once the process did something that no other one can do. A helper that checks in holds the lock.
+- Find a native window by the folder of its program, as `NativeWindow` does. Other copies of Workbench have windows with the same title. Press its buttons with the command their dialog expects, because Windows drops a click while another window is active.
+- End a native test with `cleanUp`, whatever happened in it. It ends the installer, uninstaller and Workbench of that test first.
 - `expectWholeQuestion` in `tests/e2e/question.ts` proves that nothing of an open approval is cut off.
 - A word after `playwright test` filters by the whole path, the folder of the checkout too. Name the file with its ending, for example `focus.spec`.
 - `expectLine` in `tests/e2e/line.ts` compares both halves of the line with the record and reads their colour from the page itself.

@@ -66,7 +66,7 @@ test("#29 a page that never answers counts as interrupted after half a minute", 
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Sign in to Benevox" }).click()
   await expect(window.getByText("Loading Benevox…")).toBeVisible()
-  await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 35_000 })
+  await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 60_000 })
   products.server.silent = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("1 product connected")

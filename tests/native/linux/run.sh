@@ -3,11 +3,13 @@
 set -eu
 cd /workbench
 TESTS="node node_modules/@playwright/test/cli.js test"
+KEYRING=""
+failed=0
 as_member() {
   install -d artifacts/screens
   chown -R member test-results artifacts/screens
   runuser -u member -- env -i HOME=/home/member USER=member LOGNAME=member SHELL=/bin/bash PATH="$PATH" LANG=C.UTF-8 CI=1 \
-    xvfb-run -a -s "-screen 0 1600x1000x24" $TESTS "$@"
+    $KEYRING xvfb-run -a -s "-screen 0 1600x1000x24" $TESTS "$@"
 }
 
 $TESTS --project=native install.linux --grep @package
@@ -16,7 +18,12 @@ apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb
 as_member --project=native install.linux --grep @clean
 # The built app needs the libraries the package brought, and OpenAI's installer needs curl.
 apt-get install -y -qq curl > /dev/null
-as_member --project=e2e
+# Nothing after these two depends on them, so a failure is told at the end.
+as_member --project=e2e realm --grep "without a keyring" || failed=1
+apt-get install -y -qq --no-install-recommends gnome-keyring > /dev/null
+KEYRING="sh tests/native/linux/keyring.sh"
+as_member --project=e2e || failed=1
+KEYRING=""
 as_member --project=native install.linux --grep @publishers
 apt-get install -y -qq git python3 openssl > /dev/null
 # Both agents reach a stand-in for Treg at its real address. Only this container trusts it.
@@ -29,3 +36,4 @@ as_member --project=native presence.linux
 $TESTS --project=native remove.linux
 apt-get install -y -qq zsh fish tcsh > /dev/null
 as_member --project=native shells.linux
+exit $failed

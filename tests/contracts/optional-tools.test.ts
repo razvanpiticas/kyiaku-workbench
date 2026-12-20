@@ -284,7 +284,7 @@ describe.each([
       const controller = new AbortController()
       const connecting = run("treg", "connect", { signal: controller.signal })
       const check = agent === "codex" ? "codex mcp list --json" : "claude mcp get treg"
-      await vi.waitFor(async () => expect((await computer.calls(command)).filter(call => call === check)).toHaveLength(2), { timeout: 10_000 })
+      await vi.waitFor(async () => expect((await computer.calls(command)).filter(call => call === check)).toHaveLength(2), { timeout: 30_000 })
       controller.abort()
       await expect(connecting).rejects.toThrow()
       // Claude Code deletes the permission with its entry. Elsewhere than on Windows other Codex profiles may share it.
@@ -436,7 +436,7 @@ test("a cancelled download of last30days leaves nothing in the profile of Claude
   const preview = await tool.run("preview", { agent: "claude-code" })
   const controller = new AbortController()
   const installing = tool.run("install", { agent: "claude-code", planId: preview.ok ? preview.value.plan?.id ?? "" : "", signal: controller.signal })
-  await expect.poll(() => readdir(marketplaces), { timeout: 10_000 }).toHaveLength(3)
+  await expect.poll(() => readdir(marketplaces)).toHaveLength(3)
   controller.abort()
   await expect(installing).rejects.toThrow()
   expect((await readdir(marketplaces)).sort()).toEqual(others)

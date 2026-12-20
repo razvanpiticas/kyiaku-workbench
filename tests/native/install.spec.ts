@@ -3,10 +3,11 @@ import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 
 import { expect, test } from "@playwright/test"
+import { currentChannel } from "@workbench/packaging/channel"
 import { verifyRelease } from "@workbench/packaging/release"
 
 import { Computer } from "../fixtures/computer.ts"
-import { authenticode, INSTALLER, installedFolder, NativeWindow, powershell, removeSilently, signerThumbprint, startAs, trustRoot } from "./windows.ts"
+import { authenticode, cleanUp, forgetInstallation, INSTALLER, installedFolder, NativeWindow, powershell, signerThumbprint, startAs, tasksNamed, trustRoot } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 
@@ -17,10 +18,7 @@ test.beforeEach(async () => {
   await mkdir(SCREENS, { recursive: true })
   computer = await Computer.create()
 })
-test.afterEach(async () => {
-  await removeSilently(computer)
-  await computer.dispose()
-})
+test.afterEach(() => cleanUp(computer))
 
 test("the test installer is signed, and one changed byte is noticed", async () => {
   const manifest: unknown = JSON.parse(await readFile(`${INSTALLER}.release.json`, "utf8"))
@@ -38,16 +36,17 @@ test("the test installer is signed, and one changed byte is noticed", async () =
 })
 
 test("#1 the signed installer opens setup when it finishes", async () => {
+  await forgetInstallation(computer)
   const tasksBefore = await startupEntries()
   startAs(computer, INSTALLER)
-  const setup = new NativeWindow("Workbench Test Setup")
+  const setup = NativeWindow.setup()
   expect(await setup.read("Run Workbench Test")).toContain("Workbench Test has been installed")
   await setup.save(join(SCREENS, "win-installer-finish.png"))
   await setup.press("Finish")
 
-  const workbench = new NativeWindow("Workbench")
+  const workbench = NativeWindow.workbench(computer)
   await workbench.read("Set up your workspace")
-  await expect.poll(() => workbench.read("Set up later"), { timeout: 30_000 }).toContain("InstalledEnable")
+  await expect.poll(() => workbench.read("Set up later"), { timeout: 120_000 }).toContain("InstalledEnable")
   const screen = await workbench.read("Set up later")
   for (const text of [hostname(), "Claude CodeMissingInstall", "CodexMissingInstall", "last30daysMissingInstall", "TregDisconnectedConnect", "Background routines0.1.0InstalledEnable", "4 GB of memory", "Python 3.12 or later", "a Treg account"]) {
     expect(screen).toContain(text)
@@ -61,6 +60,6 @@ test("#1 the signed installer opens setup when it finishes", async () => {
 
 async function startupEntries(): Promise<string> {
   const { stdout } = await powershell(
-    "(Get-ScheduledTask | Where-Object TaskName -like '*workbench*').TaskName; (Get-Item HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).Property -like '*workbench*'")
+    `(${tasksNamed(currentChannel.startupEntry)}).TaskName; (Get-Item HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).Property -like '*workbench*'`)
   return stdout
 }

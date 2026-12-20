@@ -1,7 +1,7 @@
 import { AGENTS, connectAgent, dataOf, openSite, textOf } from "./agent-session.ts"
-import { expect, leave, row, screen, test, views } from "./workbench.ts"
+import { expect, hasKeyring, leave, row, screen, test, views } from "./workbench.ts"
 
-test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to compare with.")
+test.skip(!hasKeyring, "An agent gets no access without a keyring")
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
 const SEGMENTS = ["Solo developers launching their first SaaS", "Agencies"]
@@ -163,12 +163,11 @@ test("#22 access survives a session and a Workbench that end while it is renewed
   products.mentat.expiresIn = 1
   const [claude] = AGENTS
   const { app, window } = await connectAgent({ computer, products, start }, claude, ["mentat"])
-  const renewals = () => products.mentat.calls.filter(({ url }) => url.endsWith("/token")).length
   products.server.slow = { match: /mentat.*\/token$/, milliseconds: 3000 }
+  // A use that comes while a renewal is on its way waits for that one instead of asking again.
   const renew = async () => {
-    const before = renewals()
     void computer.ask("claude", "list_sources").catch(() => undefined)
-    await expect.poll(renewals).toBe(before + 1)
+    await expect.poll(() => products.server.pending).toHaveLength(1)
   }
   await renew()
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()

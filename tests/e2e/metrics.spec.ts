@@ -12,7 +12,7 @@ import { MEMBER_ID } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { AGENTS, connectAgent, dataOf } from "./agent-session.ts"
 import { changes } from "./line.ts"
-import { expect, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
+import { expect, hasKeyring, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
 
 const REPORT = join(import.meta.dirname, "..", "..", "apps", "desktop", "src", "usage-report.ts")
 const shot = (name: string) => `artifacts/screens/metrics-${name}.png`
@@ -98,7 +98,7 @@ test("#40 setup exits and first sessions of two installations are measured, and 
 })
 
 test("#40 a session whose agent uses the products counts the agent's own account, and sends nothing it read", async ({ collector, computer, products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to count")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   const [, codex] = AGENTS
   const project = { id: "11111111-1111-4111-8111-111111111111", name: "Secret launch", records: ["Big spenders"] }
   const agentAccount = "0a5d1c1e-8a0e-4b52-9d53-6f0f4a0c7b11"
@@ -128,7 +128,7 @@ test("#40 a session whose agent uses the products counts the agent's own account
 })
 
 test("#40 a change counts as saved, as shown once its own record is outlined, and an approved delete counts as neither", async ({ collector, computer, products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring, so an agent has no access to change anything with")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   const [claude] = AGENTS
   products.fuseki.projects = [{ id: "KWB", name: "Workbench", records: [] }]
   products.fuseki.records.set("KWB-1", { title: "Big spenders", draws: "<h1>Nothing here is marked</h1>" })
@@ -147,7 +147,7 @@ test("#40 a change counts as saved, as shown once its own record is outlined, an
   // Its page opens, and nothing on it can be outlined.
   const rename = { request: { referenceCode: "KWB-1", title: "Bigger spenders" } }
   await ask("fuseki_update_work_item", rename)
-  await expect(changes(window).last()).toContainText("can’t be marked", { timeout: 30_000 })
+  await expect(changes(window).last()).toContainText("can’t be marked")
   // Looking at a record changes nothing, and neither does a delete that the member approves.
   expect((await ask("show", { webUrl: products.fuseki.addressOf("KWB-2") })).isError).toBeFalsy()
   const removal = ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } })
@@ -207,9 +207,8 @@ test("#40 a destination that fails or says nothing never disturbs the member, an
   await expect(terminal).toContainText("> ")
   await window.keyboard.type("hello\r")
   await expect(terminal).toContainText("you said hello")
-  // Three tries of two seconds later the app has given up for now, and says nothing about it.
-  await expect.poll(() => collector.received.length, { timeout: 15_000 }).toBe(3)
-  await window.waitForTimeout(2500)
+  // After the third try the app has given up for now, and says nothing about it.
+  await expect.poll(() => [collector.received.length, collector.waiting]).toEqual([3, 0])
   expect(await window.getByRole("alert").count()).toBe(0)
   await window.screenshot({ path: shot("destination-silent") })
 
@@ -218,15 +217,14 @@ test("#40 a destination that fails or says nothing never disturbs the member, an
   await window.getByRole("button", { name: "Start session" }).click()
   await expect.poll(() => collector.kinds()).toEqual(["installed", "step", "step", "session", "session"])
 
-  // Leaving doesn't wait for an answer either.
+  // Leaving doesn't wait for an answer either, not even for one that would never be given up.
   collector.status = 0
+  await app.evaluate(() => { AbortSignal.timeout = () => new AbortController().signal })
   const before = collector.received.length
   await window.keyboard.type("exit 0\r")
   await window.getByRole("button", { name: "Start session" }).click()
   await expect.poll(() => collector.received.length).toBe(before + 1)
-  const started = Date.now()
   await leave(app)
-  expect(Date.now() - started).toBeLessThan(5000)
 })
 
 test("#40 without a destination, or with a wrong one, the app works and sends nothing", async ({ collector, computer, start }) => {

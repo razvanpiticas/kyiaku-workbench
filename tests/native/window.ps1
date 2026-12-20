@@ -1,7 +1,8 @@
-# Reads and presses controls of one named window, the way a screen reader does.
+# Reads and presses controls of one program's window, the way a screen reader does.
 param(
   [Parameter(Mandatory)][ValidateSet("press", "read", "save", "close")][string]$Action,
   [Parameter(Mandatory)][string]$Title,
+  [Parameter(Mandatory)][string]$Folder,
   [string]$Name,
   [string]$File,
   [int]$Seconds = 60
@@ -12,6 +13,8 @@ Add-Type -Namespace Native -Name Window -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PrintWindow(System.IntPtr window, System.IntPtr device, uint flags);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr first, System.IntPtr second);
+[DllImport("user32.dll")] public static extern System.IntPtr GetParent(System.IntPtr window);
+[DllImport("user32.dll")] public static extern int GetDlgCtrlID(System.IntPtr control);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr window, out Rectangle bounds);
 public struct Rectangle { public int Left, Top, Right, Bottom; }
 '@
@@ -20,42 +23,42 @@ $scope = [System.Windows.Automation.TreeScope]
 $element = [System.Windows.Automation.AutomationElement]
 $until = (Get-Date).AddSeconds($Seconds)
 
-function Wait-For([scriptblock]$Find, [string]$What) {
-  while ((Get-Date) -lt $until) {
-    $found = & $Find
-    if ($found) { return $found }
-    Start-Sleep -Milliseconds 250
-  }
-  throw "No $What"
-}
+. (Join-Path $PSScriptRoot "wait-for.ps1")
 
-# The installer's title ends with a space, so names are compared without the space around them.
-$window = Wait-For {
-  $element::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition) |
-    Where-Object { $_.Current.Name.Trim() -eq $Title } | Select-Object -First 1
-} "window named $Title"
+# Another copy of Workbench can have a window with the same title, so the program's own folder decides. The installer's
+# title ends with a space, so names are compared without the space around them. A window that closed since the list was
+# made has no name at all.
+$window = Wait-For $until "window named $Title" {
+  $element::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object {
+    "$($_.Current.Name)".Trim() -eq $Title -and "$((Get-Process -Id $_.Current.ProcessId).Path)".StartsWith("$Folder\", "OrdinalIgnoreCase")
+  } | Select-Object -First 1
+}
 
 switch ($Action) {
   "press" {
-    $byName = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $Name)
-    $control = Wait-For {
-      $found = $window.FindFirst($scope::Descendants, $byName)
+    $button = New-Object System.Windows.Automation.AndCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $Name)),
+      (New-Object System.Windows.Automation.PropertyCondition($element::ClassNameProperty, "Button")))
+    $control = Wait-For $until "button named $Name" {
+      $found = $window.FindFirst($scope::Descendants, $button)
       if ($found -and $found.Current.IsEnabled) { $found }
-    } "control named $Name"
-    # Installer buttons are plain Windows controls, which take a click as a message.
-    [void][Native.Window]::PostMessage([IntPtr]$control.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+    }
+    # A button tells its dialog that it was pressed. The message for a click is lost while another window is the active one.
+    $handle = [IntPtr]$control.Current.NativeWindowHandle
+    [void][Native.Window]::PostMessage([Native.Window]::GetParent($handle), 0x0111, [IntPtr][Native.Window]::GetDlgCtrlID($handle), $handle)
   }
   "read" {
-    if ($Name) {
-      $byName = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $Name)
-      [void](Wait-For { $window.FindFirst($scope::Descendants, $byName) } "text $Name")
+    $byName = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $Name)
+    $said = Wait-For $until "text $Name" {
+      if (-not $window.FindFirst($scope::Descendants, $byName)) { return }
+      $lines = foreach ($item in $window.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $toggle = $null
+        $state = if ($item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { " [$($toggle.Current.ToggleState)]" }
+        if ($item.Current.Name) { "$($item.Current.Name)$state" }
+      }
+      @{ Lines = $lines }
     }
-    $all = $window.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-    foreach ($item in $all) {
-      $toggle = $null
-      $state = if ($item.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern, [ref]$toggle)) { " [$($toggle.Current.ToggleState)]" }
-      if ($item.Current.Name) { "$($item.Current.Name)$state" }
-    }
+    $said.Lines
   }
   "save" {
     # A window can hold its text before it has drawn it.

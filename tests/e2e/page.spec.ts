@@ -52,6 +52,19 @@ async function openVideos(
   return { app, window, ask, read, handleOf, site }
 }
 
+/**
+ * Stops the clock of Workbench. What somebody does right after an agent may take a busy computer longer than that
+ * lasts. The returned function moves the clock on.
+ */
+async function stopClock(app: ElectronApplication): Promise<(milliseconds: number) => Promise<void>> {
+  const turn = (milliseconds: number) => app.evaluate((_electron, by) => {
+    const at = Date.now() + by
+    Date.now = () => at
+  }, milliseconds)
+  await turn(0)
+  return turn
+}
+
 /** A click of the member, which doesn't come from Workbench. */
 const memberClicks = (app: ElectronApplication, site: Page, id: string) => site.evaluate(name => {
   const { x, y, width, height } = document.getElementById(name)?.getBoundingClientRect() ?? new DOMRect()
@@ -199,6 +212,7 @@ test("#23 a page that an agent opens changes nothing by itself, and the page bef
     if (location.pathname.endsWith("/invitation")) fetch("https://${accept}", { method: "POST" })
     addEventListener("pagehide", () => { if (edited) fetch("https://${draft}", { method: "PUT", keepalive: true }) })</script>` })
   const changes = () => products.benevox.calls.filter(({ method }) => method === "POST" || method === "PUT").map(({ method, url }) => `${method} ${url.replace("https://", "")}`).filter(change => !change.includes("/api/auth/"))
+  const later = await stopClock(app)
   await read()
   await memberClicks(app, site, "edit")
   await ask("navigate", { webUrl: "https://benevox.dev/dashboard/invitation" })
@@ -207,7 +221,7 @@ test("#23 a page that an agent opens changes nothing by itself, and the page bef
   expect(stopped ?? dataOf<{ stopped?: string }>(await ask("current_view")).stopped).toContain(`POST ${accept}`)
   expect(changes()).toEqual([`PUT ${draft}`])
   // The same page, loaded by the member, belongs to the member.
-  await site.waitForTimeout(2100)
+  await later(2100)
   await window.getByRole("button", { name: "Reload website" }).click()
   await expect.poll(changes).toEqual([`PUT ${draft}`, `POST ${accept}`])
 })
@@ -270,6 +284,7 @@ test("#23 a page with unsaved changes stays open, and the agent hears why and ca
 
 test("#23 an agent saves and deletes nothing in Benevox, and the member still does", async ({ computer, products, start }) => {
   const { app, window, site, ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0])
+  const later = await stopClock(app)
   const changes = () => products.benevox.calls.filter(({ method }) => method === "DELETE" || method === "PUT").map(({ method }) => method)
   for (const [button, outcome, request] of [["Delete", "not deleted", "DELETE gateway.benevox.dev/studio/videos/1"], ["Save", "saved", "PUT gateway.benevox.dev/studio/videos/1/title"]] as const) {
     const stopped = await ask("click", await handleOf(`button "${button}"`))
@@ -291,7 +306,7 @@ test("#23 an agent saves and deletes nothing in Benevox, and the member still do
   await expect.poll(async () => (await views(app))[0]?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/page-stopped.png" })
   expect(changes()).toEqual([])
-  await site.waitForTimeout(2100)
+  await later(2100)
   await memberClicks(app, site, "delete")
   await expect.poll(changes).toEqual(["DELETE"])
   await expect(notice).toHaveCount(0)
@@ -308,6 +323,7 @@ test("#23 the message about a stopped change goes when the member moves on, save
     <button id="filter" onclick="history.replaceState({}, '', '?filter=mine')">Filter</button>
     <button id="save" onclick="fetch('${item}', { method: 'PATCH' }).catch(() => {})">Save</button>` })
   const notice = window.getByText("Workbench stopped a change on this page")
+  await stopClock(app)
   const stopped = async () => {
     await ask("click", await handleOf("button \"Harmless\""))
     await memberClicks(app, site, "delete")

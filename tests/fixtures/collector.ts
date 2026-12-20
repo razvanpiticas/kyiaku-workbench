@@ -18,6 +18,8 @@ export class Collector {
   /** Sends every request on to this address. */
   redirect: string | undefined
   readonly received: Received[] = []
+  /** How many senders still wait for an answer. */
+  waiting = 0
   readonly address: string
   readonly #server: Server
 
@@ -36,7 +38,11 @@ export class Collector {
       request.on("end", () => {
         const status = collector.redirect === undefined ? collector.status : 307
         collector.received.push({ method: request.method ?? "", headers: request.headers, body: Buffer.concat(parts).toString("utf8"), status })
-        if (status === 0) return
+        if (status === 0) {
+          collector.waiting += 1
+          response.once("close", () => { collector.waiting -= 1 })
+          return
+        }
         response.writeHead(status, { ...(collector.redirect !== undefined && { location: collector.redirect }) }).end()
       })
     })

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
@@ -5,17 +6,17 @@ import { join, resolve } from "node:path"
 import { expect, test } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import { turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { INSTALLER, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, removeSilently, runAs, startAs } from "./windows.ts"
+import { cleanUp, endPrograms, install, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, removeSilently, running, startAs, tasksNamed } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 const ENTRY = currentChannel.startupEntry
 const INDEPENDENT = `${ENTRY}.independent`
-/** Exact names, so another checkout's tests on this computer keep their own tasks. */
-const TASKS = `Get-ScheduledTask | Where-Object TaskName -in '${ENTRY}', '${INDEPENDENT}'`
+const TASKS = tasksNamed(ENTRY, INDEPENDENT)
 
 test.skip(process.platform !== "win32", "Windows uninstaller")
 
@@ -23,13 +24,12 @@ let computer: Computer
 test.beforeEach(async () => {
   await mkdir(SCREENS, { recursive: true })
   computer = await Computer.create()
-  await runAs(computer, INSTALLER, ["/S"])
+  await install(computer)
 })
 test.afterEach(async () => {
   await new Startup(computer).clear()
   await powershell(`${TASKS} | Unregister-ScheduledTask -Confirm:$false`)
-  await removeSilently(computer)
-  await computer.dispose()
+  await cleanUp(computer)
 })
 
 test("#39 removing Workbench takes its helper and startup entry, and nothing else", async () => {
@@ -46,16 +46,16 @@ test("#39 removing Workbench takes its helper and startup entry, and nothing els
   expect(await registered()).toEqual([ENTRY, INDEPENDENT])
 
   startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
-  const uninstall = new NativeWindow("Workbench Test Uninstall")
+  const uninstall = NativeWindow.uninstaller(computer)
   expect(await uninstall.read("Uninstall Workbench Test")).toContain("background helper")
   await uninstall.save(join(SCREENS, "win-uninstall.png"))
   await uninstall.press("Uninstall")
   await uninstall.read("Finish")
   await uninstall.press("Finish")
 
-  await expect.poll(() => existsSync(installedFolder(computer)), { timeout: 30_000 }).toBe(false)
+  await expect.poll(() => existsSync(installedFolder(computer))).toBe(false)
   expect(await registered()).toEqual([INDEPENDENT])
-  expect(await installedProgram()).toBe("")
+  expect(await installedProgram(computer)).toBe("")
   expect(await shortcuts()).toEqual([])
   expect(existsSync(credentials)).toBe(true)
   expect(existsSync(plugin)).toBe(true)
@@ -70,7 +70,7 @@ test("#39 removing Workbench ends a running helper without asking to close anyth
   expect(await startup.helpers()).toHaveLength(1)
 
   startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
-  const uninstall = new NativeWindow("Workbench Test Uninstall")
+  const uninstall = NativeWindow.uninstaller(computer)
   await uninstall.read("Uninstall Workbench Test")
   // Until the member confirms, the helper stays.
   expect(await startup.helpers()).toHaveLength(1)
@@ -78,41 +78,52 @@ test("#39 removing Workbench ends a running helper without asking to close anyth
   await uninstall.read("Finish")
   await uninstall.save(join(SCREENS, "win-uninstalled-with-helper.png"))
   await uninstall.press("Finish")
-  await expect.poll(() => existsSync(installedFolder(computer)), { timeout: 30_000 }).toBe(false)
+  await expect.poll(() => existsSync(installedFolder(computer))).toBe(false)
   expect(await startup.helpers()).toEqual([])
-  expect(await running()).toBe("")
+  expect(await running(installedFolder(computer))).toBe("")
   expect(await registered()).toEqual([])
 })
 
 test("#39 cancelling the removal keeps everything", async () => {
   await registerAtLogin(ENTRY)
   startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
-  const uninstall = new NativeWindow("Workbench Test Uninstall")
+  const uninstall = NativeWindow.uninstaller(computer)
   await uninstall.read("Uninstall Workbench Test")
   await uninstall.press("Cancel")
   await expect.poll(() => readdir(installedFolder(computer))).toContain("Workbench Test.exe")
   expect(await registered()).toEqual([ENTRY])
 })
 
+test("#39 a removal leaves no files of a program that runs alone", async () => {
+  // Neither its window nor the login task leads to this helper.
+  await new HelperFolder(computer.data).enrol(randomUUID())
+  startAs(computer, join(installedFolder(computer), "Workbench Test.exe"), ["--helper", "run", `--user-data-dir=${computer.data}`])
+  await expect.poll(() => new Startup(computer).helpers()).toHaveLength(1)
+  await removeSilently(computer)
+  expect(await running(installedFolder(computer))).toBe("")
+})
+
+test("cleaning up ends an uninstaller that waits on its last page", async () => {
+  startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
+  const uninstall = NativeWindow.uninstaller(computer)
+  await uninstall.press("Uninstall")
+  await uninstall.read("Finish")
+  expect(await running(computer.temp)).not.toBe("")
+  await endPrograms(computer)
+  expect(await running(computer.temp)).toBe("")
+})
+
 test("#39 a silent removal closes an open Workbench first", async () => {
   await registerAtLogin(ENTRY)
   startAs(computer, join(installedFolder(computer), "Workbench Test.exe"))
-  await new NativeWindow("Workbench").read("Set up later")
-  expect(await running()).not.toBe("")
+  await NativeWindow.workbench(computer).read("Set up later")
+  expect(await running(installedFolder(computer))).not.toBe("")
 
   await removeSilently(computer)
-  expect(await running()).toBe("")
+  expect(await running(installedFolder(computer))).toBe("")
   expect(await registered()).toEqual([])
   expect(await shortcuts()).toEqual([])
 })
-
-/** Programs started from the installed folder. */
-async function running(): Promise<string> {
-  const { stdout } = await powershell(
-    "(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:FOLDER) }).Name",
-    { FOLDER: installedFolder(computer) })
-  return stdout.trim()
-}
 
 async function registerAtLogin(name: string): Promise<void> {
   await powershell(`

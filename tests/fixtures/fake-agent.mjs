@@ -16,9 +16,12 @@ const taking = new Set()
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
-const { version, signedIn = false, email = "member@example.test", delayMs = 0, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real } = state()
+const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real } = state()
 
-await new Promise(resolve => setTimeout(resolve, delayMs))
+if (holds) {
+  appendFileSync(`${stateFile}.held`, `${process.pid}\n`)
+  await released()
+}
 if (background && command === "--version") {
   // Lives on after this command ended and still holds its output.
   const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"] })
@@ -31,6 +34,10 @@ const LISTS = ["plugin list --json", "mcp list --json"]
 const answer = real && LISTS.includes(command) ? listed() : agent === "claude" ? await claude() : await codex()
 if (answer.text) process.stdout.write(`${answer.text}\n`)
 process.exitCode = answer.code ?? 0
+
+async function released() {
+  while (!existsSync(`${stateFile}.released`)) await new Promise(resolve => setTimeout(resolve, 50))
+}
 
 function listed() {
   const { status, stdout } = spawnSync(real, args, { encoding: "utf8", windowsHide: true })
@@ -103,7 +110,8 @@ async function signIn() {
 async function replaceProgram() {
   const program = join(dirname(stateFile), "bin", process.platform === "win32" ? `${agent}.cmd` : agent)
   await rename(program, `${program}.old`)
-  await new Promise(resolve => setTimeout(resolve, 3000))
+  if (updates === "held") await released()
+  else await new Promise(resolve => setTimeout(resolve, 3000))
   writeFileSync(stateFile, JSON.stringify({ ...state(), version: UPDATED, updates: false }))
   await rename(`${program}.old`, program)
   return { text: `Successfully updated from ${version} to version ${UPDATED}` }

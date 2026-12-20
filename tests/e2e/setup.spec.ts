@@ -4,7 +4,7 @@ import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { CLAUDE_MANIFEST, CLAUDE_VERSION, claudeBinary, CODEX_MIRROR, CODEX_VERSION, codexInstaller, recordedPublishers, replace } from "../fixtures/publishers.ts"
-import { expect, leave, pointAt, pressTwice, recordBrowser, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
+import { expect, expectToFit, leave, pointAt, pressTwice, recordBrowser, resize, row, screen, servePublishers, siteOf, test } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 
@@ -101,7 +101,7 @@ for (const { tool, name, download, progress, other } of [
     const agent = row(window, tool)
     await agent.getByRole("button", { name: "Install" }).click()
     await window.getByRole("region", { name: `Install ${name}` }).getByRole("button", { name: "Install" }).click()
-    await expect(agent).toContainText(progress, { timeout: 20_000 })
+    await expect(agent).toContainText(progress)
     await expect(window.getByRole("progressbar")).toHaveCount(1)
     await expect.poll(() => readdir(join(computer.data, "downloads")).catch(() => [])).toHaveLength(1)
 
@@ -342,9 +342,9 @@ test("#7 an unsupported platform leads to the publisher's instructions", async (
 })
 
 test("#7 a command that never answers times out with Retry", async ({ computer, start }) => {
-  await computer.install("codex", { version: CODEX_VERSION, delayMs: 60_000 })
+  await computer.install("codex", { version: CODEX_VERSION, holds: true })
   const { window } = await start()
-  await expect(row(window, "codex")).toContainText("Check timed out", { timeout: 25_000 })
+  await expect(row(window, "codex")).toContainText("Check timed out")
   await computer.install("codex", { version: CODEX_VERSION })
   await row(window, "codex").getByRole("button", { name: "Retry" }).click()
   await expect(row(window, "codex")).toContainText(/Installed.*Sign in/)
@@ -354,8 +354,8 @@ test("#7 agents that don't answer everything still show what is known", async ({
   await computer.install("claude", { version: CLAUDE_VERSION, background: true })
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true, ignores: ["initialize"] })
   const { app, window } = await start()
-  await expect(row(window, "claude-code")).toContainText(/2\.1\.352.*Installed.*Sign in/, { timeout: 12_000 })
-  await expect(row(window, "codex")).toContainText(/0\.179\.0.*Ready.*Test/, { timeout: 12_000 })
+  await expect(row(window, "claude-code")).toContainText(/2\.1\.352.*Installed.*Sign in/)
+  await expect(row(window, "codex")).toContainText(/0\.179\.0.*Ready.*Test/)
 
   // The background program still runs and holds its output, and Workbench leaves without it.
   await leave(app)
@@ -390,9 +390,8 @@ test("setup works from the keyboard at every width", async ({ start }) => {
   await expect(review).toBeHidden()
   await mkdir("artifacts/screens", { recursive: true })
   for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
-    await expect.poll(() => window.evaluate(() => innerWidth)).toBeLessThanOrEqual(width + 2)
-    expect(await window.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await resize(app, window, width, height)
+    await expectToFit(window)
     await window.screenshot({ path: shot(`setup-${width}`) })
   }
 })

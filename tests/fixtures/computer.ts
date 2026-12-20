@@ -31,7 +31,8 @@ export interface FakeAgent {
   readonly sends?: string
   /** GitHub never finishes sending. */
   readonly stalls?: boolean
-  readonly delayMs?: number
+  /** Every command of the agent waits until the test calls `release`. */
+  readonly holds?: boolean
   /** Leaves a program running that holds the output of the version check. */
   readonly background?: boolean
   /** False for a Codex without `codex app-server`. */
@@ -40,8 +41,8 @@ export interface FakeAgent {
   readonly real?: string
   /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. */
   readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>> }[]
-  /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does. */
-  readonly updates?: boolean
+  /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does, or until `release`. */
+  readonly updates?: boolean | "held"
   /** Requests `codex app-server` never answers. */
   readonly ignores?: readonly string[]
 }
@@ -75,13 +76,14 @@ export interface ToolReply {
 const windows = process.platform === "win32"
 const FAKE = join(import.meta.dirname, "fake-agent.mjs")
 const FAKE_RUNTIME = join(import.meta.dirname, "fake-runtime.mjs")
-/** Variables a program needs to start at all. Nothing about the real member's agents is passed on. */
-const SYSTEM = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "windir", "ProgramFiles", "ProgramData", "NUMBER_OF_PROCESSORS", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "LANG"]
+/** Variables a program needs to start at all, or to reach the keyring. Nothing about the real member's agents is passed on. */
+const SYSTEM = ["SystemRoot", "SystemDrive", "ComSpec", "PATHEXT", "windir", "ProgramFiles", "ProgramData", "NUMBER_OF_PROCESSORS", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS", "LANG"]
 
 /** A throwaway member account: its own home, profiles, app data and PATH. */
 export class Computer {
   readonly home: string
   readonly data: string
+  readonly temp: string
   readonly env: Readonly<Record<string, string>>
   readonly #root: string
   readonly #bin: string
@@ -91,6 +93,7 @@ export class Computer {
     this.#bin = join(root, "bin")
     this.home = join(root, "home")
     this.data = join(root, "data")
+    this.temp = join(root, "temp")
     const system = windows
       ? [join(process.env["SystemRoot"] ?? "C:\\Windows", "System32"), join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0")]
       : ["/usr/bin", "/bin"]
@@ -101,8 +104,8 @@ export class Computer {
       USERPROFILE: this.home,
       APPDATA: join(this.home, "AppData", "Roaming"),
       LOCALAPPDATA: join(this.home, "AppData", "Local"),
-      TEMP: join(root, "temp"),
-      TMP: join(root, "temp"),
+      TEMP: this.temp,
+      TMP: this.temp,
       CLAUDE_CONFIG_DIR: join(this.home, ".claude"),
       CODEX_HOME: join(this.home, ".codex"),
       ...(!windows && { SHELL: "/bin/sh" }),
@@ -111,7 +114,7 @@ export class Computer {
 
   static async create(): Promise<Computer> {
     const computer = new Computer(await mkdtemp(join(tmpdir(), "workbench-")))
-    for (const folder of [computer.#bin, computer.data, join(computer.#root, "temp"), computer.home, join(computer.home, ".codex"), join(computer.home, ".claude")]) {
+    for (const folder of [computer.#bin, computer.data, computer.temp, computer.home, join(computer.home, ".codex"), join(computer.home, ".claude")]) {
       await mkdir(folder, { recursive: true })
     }
     // A login shell starts from the system's PATH, so the profile adds the member's folder like a real one does.
@@ -121,8 +124,20 @@ export class Computer {
 
   /** Puts an agent on PATH, or changes the state of one that is there. */
   async install(command: Command, agent: FakeAgent): Promise<void> {
+    await rm(`${this.#state(command)}.released`, { force: true })
     await writeFile(this.#state(command), JSON.stringify(agent))
     await this.#put(command, `"${FAKE}" ${command} "${this.#state(command)}"`)
+  }
+
+  /** Lets go of everything the agent holds. */
+  async release(command: Command): Promise<void> {
+    await writeFile(`${this.#state(command)}.released`, "")
+  }
+
+  /** Processes of the commands that waited for `release`, whether or not they still run. */
+  async held(command: Command): Promise<number[]> {
+    const pids = await readFile(`${this.#state(command)}.held`, "utf8").catch(() => "")
+    return pids.split("\n").filter(Boolean).map(Number)
   }
 
   /** False while nobody could start the agent. */
@@ -233,6 +248,8 @@ export class Computer {
   }
 
   async dispose(): Promise<void> {
+    // A test that failed may have left one waiting.
+    for (const command of ["claude", "codex"] as const) await this.release(command)
     await rm(this.#root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 

@@ -3,7 +3,7 @@ import { createServer } from "node:net"
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import { answerFromBrowser, openSettings } from "./access.ts"
-import { expect, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
+import { expect, hasKeyring, pressTwice, recordBrowser, row, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const CONNECTED = ".status .connected"
 
@@ -58,7 +58,7 @@ test("#12 the product offers its own sign-in, and only admitted products count a
 })
 
 test("#13 one agent gets its own access to one product, and keeps it after a restart", async ({ products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring. The next test covers that.")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.fuseki.member = "member"
   const first = await start()
   await products.serve(first.app, "fuseki")
@@ -97,7 +97,7 @@ test("#13 one agent gets its own access to one product, and keeps it after a res
 })
 
 test("#13 a refusal, a cancelled browser and a busy port each explain themselves", async ({ products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring. The next test covers that.")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.mentat.member = "member"
   products.mentat.agent = "noPermission"
   const { app, window } = await start()
@@ -145,7 +145,7 @@ test("#13 a refusal, a cancelled browser and a busy port each explain themselves
 })
 
 test("#5 #13 pressing Connect twice opens one browser page, and cancelling a test keeps the access", async ({ products, start }) => {
-  test.skip(process.platform === "linux", "The container has no keyring, so nothing connects there.")
+  test.skip(!hasKeyring, "An agent gets no access without a keyring")
   products.fuseki.member = "member"
   const { app, window } = await start()
   await products.serve(app, "fuseki")
@@ -176,7 +176,7 @@ test("#5 #13 pressing Connect twice opens one browser page, and cancelling a tes
 })
 
 test("#13 without a keyring nothing is connected", async ({ products, start }) => {
-  test.skip(process.platform !== "linux", "Windows and macOS always have protected storage.")
+  test.skip(hasKeyring, "Windows and macOS always have protected storage, and the container has it in its other run")
   products.mentat.member = "member"
   const { app, window } = await start()
   await products.serve(app, "mentat")

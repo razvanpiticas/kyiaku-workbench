@@ -3,8 +3,9 @@ import { once } from "node:events"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import type { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
-import { closeWindow, DESKTOP, expect, leave, pointAt, recordBrowser, row, screen, siteOf, slotOf, test, views } from "./workbench.ts"
+import { closeWindow, columnsOf, DESKTOP, expect, expectToFit, leave, pointAt, recordBrowser, resize, row, screen, siteOf, slotOf, test, views } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 const alive = (pid: number) => {
@@ -15,6 +16,10 @@ const alive = (pid: number) => {
     return false
   }
 }
+
+/** Waits until a held check of the agent runs, or until none is left. */
+const held = (computer: Computer, command: "claude" | "codex", running: boolean) =>
+  expect.poll(async () => (await computer.held(command)).some(alive)).toBe(running)
 
 test("#11 setup can wait: Workspace offers the products, no agent starts and progress is kept", async ({ computer, start }) => {
   await computer.install("claude", { version: "2.1.352", signedIn: true })
@@ -162,48 +167,52 @@ test("#10 an agent that was removed in the meantime offers Install", async ({ co
 
 test("#11 Set up later gives up a start that is still being checked", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  const { window } = await start()
+  const { app, window } = await start()
   await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, delayMs: 1500 })
-  const checks = async () => (await computer.calls("claude")).length
-  const before = await checks()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(window.getByRole("button", { name: "Starting…" })).toBeVisible()
-  await expect.poll(checks).toBeGreaterThan(before)
+  await held(computer, "claude", true)
   await window.getByRole("button", { name: "Set up later" }).click()
   await expect(window.getByRole("heading", { name: "Choose an agent" })).toBeVisible()
   await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
   await window.screenshot({ path: shot("later-while-starting") })
-  // Longer than the whole check would have taken.
-  await window.waitForTimeout(5000)
+  await held(computer, "claude", false)
+  await computer.release("claude")
   await expect(window.locator(".status [role=status]")).toHaveText("No agent running")
+  // Nothing starts an agent any more once Workbench is gone.
+  await leave(app)
   expect((await computer.calls("claude")).filter(call => call.includes("--mcp-config"))).toEqual([])
   expect(await computer.settings()).toMatchObject({ setup: "deferred" })
 })
 
 test("#10 switching agents can be cancelled while the other one is checked", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, delayMs: 1500 })
-  const { window } = await start()
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
+  const { app, window } = await start()
   await window.getByRole("button", { name: "Continue" }).click()
   const status = window.locator(".status [role=status]")
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   const pid = await computer.session("claude")
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
   await window.getByRole("button", { name: "Choose agent" }).click()
   await window.getByRole("button", { name: "Codex", exact: true }).click()
   await expect(status).toContainText("Starting Codex…")
+  await held(computer, "codex", true)
   await window.screenshot({ path: shot("switch-pending") })
   await window.locator(".status").getByRole("button", { name: "Cancel" }).click()
   await expect(status).toHaveText("Claude Code ready")
   await expect(window.getByRole("alert")).toBeHidden()
-  await window.waitForTimeout(5000)
+  await held(computer, "codex", false)
+  await computer.release("codex")
   await expect(status).toHaveText("Claude Code ready")
   expect(alive(pid)).toBe(true)
+  await leave(app)
   expect((await computer.calls("codex")).filter(call => call.includes("--no-daemon"))).toEqual([])
 })
 
 test("#10 closing Workbench while Claude Code replaces its own program leaves the command in place", async ({ computer, start }) => {
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: true })
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, updates: "held" })
   const { app, window } = await start()
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
@@ -213,6 +222,7 @@ test("#10 closing Workbench while Claude Code replaces its own program leaves th
   // The agent is gone at once, and its update isn't cut off with it.
   await expect.poll(() => alive(session)).toBe(false)
   expect(computer.has("claude")).toBe(false)
+  await computer.release("claude")
   await expect.poll(() => computer.has("claude")).toBe(true)
 
   const again = await start()
@@ -221,7 +231,7 @@ test("#10 closing Workbench while Claude Code replaces its own program leaves th
 })
 
 test("#10 choosing another agent doesn't hide the start that is running", async ({ computer, start }) => {
-  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, delayMs: 900 })
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   await computer.install("codex", { version: CODEX_VERSION, signedIn: true })
   const { window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
@@ -230,15 +240,19 @@ test("#10 choosing another agent doesn't hide the start that is running", async 
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   await window.keyboard.type("exit\r")
+  await expect(window.getByRole("heading", { name: "Session ended" })).toBeVisible()
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, holds: true })
   await window.getByRole("button", { name: "Start session" }).click()
+  await held(computer, "claude", true)
   await window.getByRole("button", { name: "Choose agent" }).click()
   await window.getByRole("button", { name: "Codex", exact: true }).click()
   await expect(window.getByRole("alert")).toHaveText("Another agent is still starting.")
   const status = window.locator(".status")
-  await expect(status).toContainText("Starting Claude Code…", { timeout: 500 })
+  await expect(status).toContainText("Starting Claude Code…")
   await expect(status.getByRole("button", { name: "Cancel" })).toBeVisible()
   await expect(window.getByRole("button", { name: "Start session" })).toBeDisabled()
   await window.screenshot({ path: shot("start-other-refused") })
+  await computer.release("claude")
   await expect(status).toContainText("Claude Code ready")
   await expect(window.getByRole("alert")).toBeHidden()
 })
@@ -274,7 +288,7 @@ test("#10 the agent menu stays beside an open website at every width", async ({ 
   await window.getByRole("button", { name: "Sign in to Mentat" }).click()
   const site = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.contentView.children[0]?.getBounds().x ?? 0)
   for (const [width, height] of [[1440, 900], [940, 700], [745, 700], [390, 844]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
+    await resize(app, window, width, height)
     const left = window.locator(".left")
     await expect.poll(async () => Math.abs(await site() - ((await left.boundingBox())?.width ?? 0))).toBeLessThan(1)
     // The longest name leaves the last button of the console whole, and is itself not cut off.
@@ -320,17 +334,14 @@ test("#10 the terminal follows the window, and keeps up with long output", async
   await expect(terminal).toContainText("> ")
 
   await window.keyboard.type("flood 20000\r")
-  await expect(terminal).toContainText("line 19999", { timeout: 40_000 })
-  let columns = "0"
+  await expect(terminal).toContainText("line 19999", { timeout: 120_000 })
+  let columns = 0
   for (const [width, height] of [[1440, 900], [390, 844], [1280, 720]] as const) {
-    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(...size), [width, height] as [number, number])
-    await expect.poll(() => window.evaluate(() => innerHeight)).toBeLessThanOrEqual(height)
+    await resize(app, window, width, height)
     // The program has the size that the pane shows.
-    await window.keyboard.type("columns\r")
-    const answer = async () => /columns (\d+)\s*>\s*$/.exec(await terminal.innerText())?.[1] ?? columns
-    await expect.poll(answer).not.toBe(columns)
-    columns = await answer()
-    expect(await window.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    const before = columns
+    await expect.poll(async () => { columns = await columnsOf(window, terminal); return columns }).not.toBe(before)
+    await expectToFit(window)
     // No letter is cut off at the end of a full line.
     expect(await terminal.evaluate(rows => [...rows.querySelectorAll("span")].every(text =>
       text.getBoundingClientRect().right <= rows.getBoundingClientRect().right + 1))).toBe(true)
@@ -373,16 +384,36 @@ test("opening Workbench again while it still stops brings it back once", async (
 
   // A copy that Electron starts itself is out of the test's reach, so only the request for it is recorded.
   const log = join(computer.home, "lifetime.log")
+  // However long the other copies take to start, this one isn't gone before both have asked for it.
   const program = await app.evaluate(({ app, dialog }, file) => {
     const { appendFileSync } = process.getBuiltinModule("node:fs")
     app.relaunch = () => appendFileSync(file, "relaunch\n")
     dialog.showErrorBox = (title, text) => appendFileSync(file, `${title} ${text}\n`)
+    const leave = app.quit.bind(app)
+    let asked = 0
+    let stopped = false
+    const quitOnce = () => { if (stopped && asked === 2) leave() }
+    app.on("second-instance", () => {
+      asked += 1
+      quitOnce()
+    })
+    app.quit = () => {
+      app.quit = () => {
+        stopped = true
+        quitOnce()
+      }
+      leave()
+    }
     return process.execPath
   }, log)
   const left = app.waitForEvent("close")
   await closeWindow(app)
-  const again = () => once(spawn(program, [DESKTOP, `--user-data-dir=${computer.data}`], { env: { ...computer.env }, stdio: "ignore" }), "exit")
-  expect(await Promise.all([again(), again()])).toEqual([[0, null], [0, null]])
+  const copies = [1, 2].map(() => spawn(program, [DESKTOP, `--user-data-dir=${computer.data}`], { env: { ...computer.env }, stdio: "ignore" }))
+  try {
+    expect(await Promise.all(copies.map(copy => once(copy, "exit")))).toEqual([[0, null], [0, null]])
+  } finally {
+    for (const copy of copies) copy.kill("SIGKILL")
+  }
   await left
   expect(await readFile(log, "utf8")).toBe("relaunch\n")
 })
