@@ -48,13 +48,16 @@ async function launch(tool: Agent, report: (row: Row) => void = () => undefined)
   return agent(tool).launch(await link(), signal(), report)
 }
 
+/** Where a session listens, as each system names it. */
+const ADDRESS = process.platform === "win32" ? "\\\\.\\pipe\\one" : "/tmp/one/tools.sock"
+
 /** What a session gives an agent to reach its tools. The path holds what real folders can hold. */
 async function link(): Promise<SessionLink> {
   const folder = join(computer.home, "O'Brien & sons")
   const secretFolder = join(folder, "secret")
   await mkdir(secretFolder, { recursive: true })
   return {
-    file: join(folder, "Workbench.exe"), args: ["--session", "\\\\.\\pipe\\one"],
+    file: join(folder, "Workbench.exe"), args: ["--session", ADDRESS],
     variable: { name: "WORKBENCH_SESSION", value: SECRET }, folder, secretFolder,
   }
 }
@@ -333,7 +336,7 @@ test("Claude Code gets its session's tools from a private file, and no product s
   expect([first, second, more]).toEqual(["--mcp-config", "--settings", []])
   expect(servers).toContain(join("secret", "servers.json"))
   expect(JSON.parse(await readFile(servers, "utf8"))).toEqual({
-    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", "\\\\.\\pipe\\one"], env: { WORKBENCH_SESSION: SECRET } } },
+    mcpServers: { workbench: { type: "stdio", command: join(computer.home, "O'Brien & sons", "Workbench.exe"), args: ["--session", ADDRESS], env: { WORKBENCH_SESSION: SECRET } } },
   })
   expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({
     deniedMcpServers: [{ serverUrl: "https://mcp.mentat.business/*" }, { serverUrl: "https://mcp.fuseki.dev/*" }],
@@ -422,7 +425,7 @@ test("Codex gets its session's tools on the command line, and the product server
       "'io.github.example/fuseki'={url='''https://mcp.fuseki.dev/mcp''',enabled=false}",
     ].join()}}`,
     `mcp_servers.workbench.command='''${file}'''`,
-    "mcp_servers.workbench.args=['''--session''','''//./pipe/one''']",
+    `mcp_servers.workbench.args=['''--session''','''${ADDRESS.replaceAll("\\", "/")}''']`,
     "mcp_servers.workbench.env_vars=['''WORKBENCH_SESSION''']",
     "mcp_servers.workbench.tool_timeout_sec=720",
   ].flatMap(setting => ["-c", setting])])
