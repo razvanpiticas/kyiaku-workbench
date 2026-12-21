@@ -15,6 +15,8 @@
 | `packages/agents/src/` | Detection, verified installation, sign-in and the connection of a session for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects and routines that Workbench reads, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
+| `packaging/bundles.ts` | How the page, the main process, the preload and the launcher are built, for `packaging/build.ts` and for the dev runner |
+| `packaging/dev.ts`, `packaging/dev-hook.mjs`, `packaging/dev-e2e.ts` | `pnpm dev`: the page from Vite's server with hot reload, the main process and preload rebuilt on change, Electron restarted by itself, and e2e specs against that build. See [The Development Loop](testing.md#the-development-loop) |
 | `packaging/csharp.ts` | Compiles Workbench's C# programs with the compiler that every Windows has, for the build and for their tests |
 | `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
@@ -26,6 +28,7 @@ No subsystem has its own guide yet.
 ## Shared Directories
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
+- `.dev/` is ignored. `pnpm dev` keeps its own profile, the fake world of `--fake` and the address of its running server there.
 - `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys and test screenshots.
 
 ## Root Configuration

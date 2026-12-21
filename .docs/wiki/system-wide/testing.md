@@ -5,13 +5,30 @@
 | Command | Runs |
 | --- | --- |
 | `pnpm type-check`, `pnpm lint` | Strict TypeScript, style and import boundaries |
+| `pnpm dev`, `pnpm dev --fake` | The app with hot reload, see [The Development Loop](#the-development-loop) |
 | `pnpm test` | Vitest: unit tests and the shared agent adapter suite |
+| `pnpm test:watch` | Vitest in watch mode: runs the tests of what changed on every save |
 | `pnpm test:e2e` | Builds, then drives the app with Playwright |
+| `pnpm test:e2e:dev <spec>` | Runs e2e specs against the program that a running `pnpm dev` keeps built, without a build |
 | `pnpm test:native agents`, `pnpm test:native native.tabs` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
 | `pnpm package`, `pnpm package:updates`, then `pnpm test:native` | Installs, updates and removes the signed Windows test package, and runs its helper |
 
 The [Focus mock](../../../.impeccable/mocks/approved/workbench/source/README.md) has its own checks.
+
+## The Development Loop
+
+Change a file, see it in the dev window at once, check it with Playwright attached to that window, then run the tests of what changed. No build, package or container is needed for that.
+
+1. `pnpm dev --fake` starts Workbench with the fakes of the e2e tests (`tests/fixtures/dev-world.ts`): Claude Code and Codex installed and signed in, Mentat, Fuseki and Benevox signed in with projects, records and routines, the publishers' recorded answers, and a proxy that lets no request reach the network. The member's home, profiles and app data are a throwaway `Computer` under `.dev/`. `pnpm dev` alone uses the real computer, agents and sites, with a profile of its own in `.dev/profile`, apart from an installed Workbench. Both folders are ignored by git. An agent working on this repository uses `--fake` only: plain `pnpm dev` runs the installed agents for their checks.
+2. A change in `apps/desktop/src/renderer/` appears in the open window at once through Vite's hot module replacement. React Fast Refresh keeps the state of a component whose module exports only components. Other modules load the page again.
+3. A change of the main process or of anything it imports is built again in watch mode. The old copy starts to leave as soon as the change is seen: Workbench ends its agents, shells and checks as on a member's close, the sites' storage is written, and the runner ends the rest of Chromium. The new copy starts as soon as the build is done. A change of the preload loads the window again.
+4. The dev window keeps a debugging port open, 9333 or `WORKBENCH_DEBUG_PORT`. Attach with `pnpm exec playwright-cli attach --cdp=http://127.0.0.1:9333`, or with `chromium.connectOverCDP` in a script. The window's page is the one at `app://workbench/`. Each site is a page of its own.
+5. `pnpm test:watch` runs the affected unit tests on every save. `pnpm test:e2e:dev tests/e2e/<name>.spec.ts` runs e2e specs against the program `pnpm dev` built and the page its server serves. Each test still starts its own copy, with its own fakes and data. Run the whole `pnpm test:e2e` before a commit that changes how the app starts.
+
+The runner is `packaging/dev.ts`. It writes the server's address to `.dev/dev.json`, and loads `packaging/dev-hook.mjs` into Electron, which takes the runner's orders over a local connection, and `tests/fixtures/dev-world.mjs` under `--fake`. Closing the window ends the loop.
+
+Only a program built by `pnpm dev` reads `WORKBENCH_DEV_SERVER`, and only then serves its page from the server, under the same `app://workbench` origin and with a policy that allows the server's inline start and its change notices. `packaging/build.ts` replaces that variable with nothing, so the branch and `infrastructure/dev-page.ts` drop out of the program. `packaging/dev-mode.test.ts` builds both and proves that the released program and page hold none of the dev mode. The debugging port works because a test channel build accepts it. A released Workbench still refuses every remote debugging switch (`domain/remote-control.test.ts`). Don't run `pnpm build` while `pnpm dev` runs: it replaces the dev program in `dist/` until the next change.
 
 ## Test File Organization
 
