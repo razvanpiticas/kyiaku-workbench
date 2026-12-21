@@ -93,6 +93,7 @@ export function App() {
       questions={state.questions}
       shells={state.shells}
       home={state.home}
+      start={state.start}
       tabs={tabs}
       trace={state.trace}
       starting={starting}

@@ -144,6 +144,30 @@ test("#10 four sessions of both agents work in four folders at once, through a s
   expect(await readdir(join(computer.data, "sessions"))).toEqual([])
 })
 
+test("#10 a folder picked with Other folder… stays chosen, although the system's window took the focus from the list", async ({ computer, start }) => {
+  await bothAgents(computer)
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await openIn(app, window, await computer.folder("one"), "Claude Code")
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  const picked = await computer.folder("picked")
+  // The system's folder window takes the focus from Workbench while it is open, as on Windows.
+  await app.evaluate(({ BrowserWindow, dialog }, chosen) => {
+    dialog.showOpenDialog = async () => {
+      await BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript("window.dispatchEvent(new Event('blur'))")
+      await new Promise(resolve => setTimeout(resolve, 200))
+      return { canceled: false, filePaths: [chosen] }
+    }
+  }, picked)
+  await window.getByRole("button", { name: "New tab" }).click()
+  await window.locator(".popup .new-tab").getByRole("button", { name: "Other folder…" }).click()
+  const list = window.locator(".popup .new-tab")
+  await expect(list.getByRole("radio", { name: /^picked\b/ })).toBeChecked()
+  await list.getByRole("button", { name: "Codex", exact: true }).click()
+  await expect(marked(window, /^Codex in picked/)).toBeVisible()
+  await expect.poll(async () => (await computer.sessions("codex")).map(({ folder }) => folder)).toContain(picked)
+})
+
 test("#10 closing a tab asks only while its agent works, and ends only that tab", async ({ computer, start }) => {
   await bothAgents(computer)
   const { app, window } = await start()
@@ -228,7 +252,8 @@ test("#10 the keys of Windows Terminal open, change and close tabs, also while a
   await openSettings(window)
   await pressTabKey(app, "Tab")
   await expect.poll(active).toMatch(/^Codex/)
-  expect((await views(app)).some(({ visible }) => visible)).toBe(true)
+  // The site's view comes back a moment after the console.
+  await expect.poll(async () => (await views(app)).some(({ visible }) => visible)).toBe(true)
 })
 
 test("#10 tabs that don't fit a narrow console are announced at the side where they are, and one press brings each into view", async ({ computer, start }) => {
@@ -269,7 +294,7 @@ test("#10 every tab in view shows enough of its folder to tell it from the other
   await bothAgents(computer)
   const { app, window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
-  const plan = [["Claude Code", "Home"], ["Codex", "two"], ["Claude Code", "three"], ["Codex", "four"], ["Claude Code", "five"], ["Codex", "six"], ["Claude Code", "seven"]] as const
+  const plan = [["Claude Code", "Workbench"], ["Codex", "two"], ["Claude Code", "three"], ["Codex", "four"], ["Claude Code", "five"], ["Codex", "six"], ["Claude Code", "seven"]] as const
   for (const [index, [what, folder]] of plan.entries()) {
     await openIn(app, window, await computer.folder(folder), what)
     await expect(tabs(window).locator(".session")).toHaveCount(index + 1)
@@ -307,7 +332,7 @@ test("#10 the list for a new tab says in a narrow window too that a shell's agen
   const { app, window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
   await resize(app, window, 390, 844)
-  await send(app, { type: "shells", home: computer.home, shells: [
+  await send(app, { type: "shells", home: computer.home, start: join(computer.home, "Workbench"), shells: [
     { id: "powershell", label: "PowerShell", connects: true },
     { id: "wsl:Ubuntu", label: "Ubuntu (WSL)", connects: false },
     { id: "wsl:Ubuntu-22.04", label: "Ubuntu-22.04 (WSL)", connects: false },
@@ -336,11 +361,12 @@ test("#10 a shell tab is the member's own terminal, and an agent typed there is 
   const shells = process.platform === "win32"
     ? [{ name: "PowerShell", variable: "$env:" }, { name: "Command Prompt", variable: "%" }, ...existsSync("C:\\Program Files\\Git\\bin\\bash.exe") ? [{ name: "Git Bash", variable: "$" }] : []]
     : [{ name: "sh", variable: "$" }]
-  await computer.folder("deeper")
+  // A tab of a member who chose no folder starts in Workbench's own.
+  await computer.folder(join("Workbench", "deeper"))
   let opened = 0
   for (const { name, variable } of shells) {
     await test.step(name, async () => {
-      await openTab(window, name, "Home")
+      await openTab(window, name, "Workbench")
       const shell = screen(window, `${name} terminal`)
       await expect(shell).toContainText(/[>$#]\s*$/)
       await expect(window.locator(".status [role=status]")).toHaveText(name)
@@ -352,7 +378,7 @@ test("#10 a shell tab is the member's own terminal, and an agent typed there is 
       opened += 1
       await expect.poll(async () => (await computer.sessions("codex")).length).toBe(opened)
       const { folder, args } = (await computer.sessions("codex")).at(-1) ?? { folder: "", args: [] }
-      expect(folder).toBe(join(computer.home, "deeper"))
+      expect(folder).toBe(join(computer.home, "Workbench", "deeper"))
       expect(args.slice(-3)).toEqual(["--model", "best", "two words & more"])
       expect(textOf(await computer.ask("codex", "mentat_list_work_items", { request: { projectId: PROJECT.id } }))).toContain("Solo developers")
 
@@ -385,7 +411,7 @@ test("#10 a second agent in the same tab runs without Workbench and says so", as
   await bothAgents(computer)
   const { window } = await start()
   await window.getByRole("button", { name: "Set up later" }).click()
-  await openTab(window, "bash", "Home")
+  await openTab(window, "bash", "Workbench")
   await expect(screen(window, "bash terminal")).toContainText(/[$#]\s*$/)
   await window.keyboard.type("codex &\r")
   await expect(marked(window, /^Codex/)).toBeVisible()

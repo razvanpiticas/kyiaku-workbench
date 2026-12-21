@@ -69,7 +69,7 @@ test("#37 a restart for an update names the session, its changes and an agent's 
   const restart = notice(first.window).getByRole("button", { name: "Restart" })
   const effects = first.window.locator(".restart")
   await restart.click()
-  await expect(effects).toContainText("Restarting ends Claude Code in Home")
+  await expect(effects).toContainText("Restarting ends Claude Code in Workbench")
   await expect(effects).toContainText("The console’s list of one change goes away. The change stays saved.")
   await first.window.screenshot({ path: shot("names-session") })
   await effects.getByRole("button", { name: "Not now" }).click()

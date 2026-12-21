@@ -65,7 +65,7 @@ function consoleWith(checks: Partial<Record<Agent, SessionAgent["ready"]>> = { "
       end: pid => order.push(`end ${pid}`),
     },
     preferences: { current: settings, opened },
-    home: "/home",
+    start: "/home",
     isFolder: folder => Promise.resolve(!missing.has(folder)),
     listener: {
       publish: next => { state = next },

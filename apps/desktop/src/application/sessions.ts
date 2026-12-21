@@ -78,7 +78,7 @@ interface SessionsDependencies {
     opened(tab: { readonly folder: string, readonly shell?: string, readonly profile?: Profile }): Promise<Result<Settings>>
   }
   /** Where a tab starts as long as the member used no folder. */
-  readonly home: string
+  readonly start: string
   readonly isFolder: (folder: string) => Promise<boolean>
   readonly listener: {
     publish(state: SessionsState): void
@@ -147,8 +147,8 @@ export class Sessions {
   }
 
   async open({ folder, shell, agent }: OpenTab): Promise<Result<Session>> {
-    const { preferences, shells, home } = this.#deps
-    const place = await this.#firstFolder(folder === undefined ? [...preferences.current.folders, home] : [folder])
+    const { preferences, shells, start } = this.#deps
+    const place = await this.#firstFolder(folder === undefined ? [...preferences.current.folders, start] : [folder])
     if (place === undefined) return refusal("invalid", "That folder isn’t there any more.", "review")
     const chosen = shells.all.find(({ id, connects }) => id === (shell ?? preferences.current.shell) && (agent === undefined || connects))
     const kind = chosen ?? shells.all.find(({ connects }) => connects)

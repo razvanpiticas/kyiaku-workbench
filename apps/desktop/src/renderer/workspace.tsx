@@ -28,6 +28,7 @@ interface WorkspaceProps {
   readonly questions: ReadonlyMap<string, readonly ConsoleQuestion[]>
   readonly shells: readonly Shell[]
   readonly home: string
+  readonly start: string
   readonly tabs: Tabs
   readonly trace: Trace | undefined
   readonly starting: Opening
@@ -36,7 +37,7 @@ interface WorkspaceProps {
 
 /** The console stays left and the website right at every width. */
 export function Workspace({
-  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, home, tabs, trace, starting, openTools,
+  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, home, start, tabs, trace, starting, openTools,
 }: WorkspaceProps) {
   const { large } = settings
   const title = useRef<HTMLSpanElement>(null)
@@ -59,7 +60,9 @@ export function Workspace({
     setAdding(false)
     starting.open(tab)
   }
-  const list = { settings, shells, home, open }
+  // Picking another folder closes the list, because the system's window takes the focus. It opens again then.
+  const reopen = useCallback(() => setAdding(true), [setAdding])
+  const list = { settings, shells, home, start, open, reopen }
   return <main className="workspace">
     <section className="left" aria-label="Console">
       <div className="tools">

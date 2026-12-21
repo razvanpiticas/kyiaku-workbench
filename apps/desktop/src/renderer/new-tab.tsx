@@ -8,15 +8,19 @@ interface NewTabProps {
   readonly settings: Settings
   readonly shells: readonly Shell[]
   readonly home: string
+  /** Where a tab starts while the member has used no folder. */
+  readonly start: string
   readonly open: (tab: OpenTab) => void
   /** The member asked for the list, so the keyboard goes there. */
   readonly focused: boolean
   readonly onFocus?: () => void
+  /** Opens the list again after the member picked a folder, because the system's window closed it. */
+  readonly reopen?: () => void
 }
 
 /** Where the new tab starts, the last folder first, and with what. Choosing an agent or a shell opens it at once. */
-export function NewTab({ settings, shells, home, open, focused, onFocus }: NewTabProps) {
-  const known = settings.folders.length > 0 ? settings.folders : [home]
+export function NewTab({ settings, shells, home, start: workbenchFolder, open, focused, onFocus, reopen }: NewTabProps) {
+  const known = settings.folders.length > 0 ? settings.folders : [workbenchFolder]
   const [chosen, setChosen] = useState<string>()
   const folder = chosen ?? known[0]
   const folders = folder === undefined || known.includes(folder) ? known : [folder, ...known]
@@ -28,7 +32,10 @@ export function NewTab({ settings, shells, home, open, focused, onFocus }: NewTa
   }, [focused, onFocus])
   const choose = async () => {
     const other = await window.workbench.chooseFolder()
-    if (other !== undefined) setChosen(other)
+    if (other === undefined) return
+    // Workbench saved it first in the list, so a list opened again chooses it too.
+    setChosen(other)
+    reopen?.()
   }
   const start = (what: Pick<OpenTab, "agent" | "shell">) => open({ ...what, ...(folder !== undefined && { folder }) })
   const last = settings.selected?.agent ?? AGENT.claudeCode

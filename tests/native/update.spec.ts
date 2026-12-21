@@ -132,7 +132,7 @@ test("#37 a restart names the session and the agent's own update it meets, and t
   const restart = notice(first.window).getByRole("button", { name: "Restart" })
   const question = first.window.locator(".restart")
   await restart.click()
-  await expect(question).toContainText("Restarting ends Claude Code in Home and whatever it is doing.")
+  await expect(question).toContainText("Restarting ends Claude Code in Workbench and whatever it is doing.")
   await expect(question).toContainText("Claude Code is updating itself.")
   await first.window.screenshot({ path: shot("restart-asks") })
   await question.getByRole("button", { name: "Not now" }).click()

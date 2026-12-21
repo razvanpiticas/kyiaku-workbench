@@ -77,3 +77,11 @@ test("the last folders come first, each once, and a shell counts until another o
   await preferences.opened({ folder: "/b" })
   expect(preferences.current).toMatchObject({ shell: "cmd", folders: ["/b", "/a", "/f", "/e", "/d"] })
 })
+
+test("a folder the member picked comes first at once, before any tab opened there", async () => {
+  const preferences = await Preferences.load(slowStore(), { publish: vi.fn(), failed: vi.fn() })
+  await preferences.opened({ folder: "/a" })
+  await preferences.opened({ folder: "/b" })
+  expect(await preferences.chose("/a")).toMatchObject({ ok: true, value: { folders: ["/a", "/b"], setup: "new" } })
+  expect(preferences.current.folders).toEqual(["/a", "/b"])
+})

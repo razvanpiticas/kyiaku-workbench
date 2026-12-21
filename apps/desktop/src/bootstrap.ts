@@ -95,6 +95,9 @@ async function compose(): Promise<void> {
   const neutralFolder = join(data, "checks")
   await mkdir(neutralFolder, { recursive: true })
   const home = homedir()
+  // Where a tab starts while the member has used no folder.
+  const start = join(home, "Workbench")
+  await mkdir(start, { recursive: true }).catch((error: unknown) => console.error("Workbench couldn't make its folder", error))
 
   serveLocalPage(join(import.meta.dirname, "..", "renderer"))
   const window = createMainWindow(join(import.meta.dirname, "..", "preload", "index.cjs"))
@@ -238,7 +241,7 @@ async function compose(): Promise<void> {
     processes,
     tools: links,
     preferences,
-    home,
+    start,
     isFolder: folder => stat(folder).then(found => found.isDirectory(), () => false),
     listener: {
       publish: state => publish({ type: "sessions", ...state, sessions: [...state.sessions] }),
@@ -278,8 +281,11 @@ async function compose(): Promise<void> {
     sessions,
     shells: shells.all,
     home,
+    start,
     chooseFolder: async () => {
-      const { filePaths: [folder] } = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"], defaultPath: preferences.current.folders[0] ?? home })
+      const { filePaths: [folder] } = await dialog.showOpenDialog(window, { properties: ["openDirectory", "createDirectory"], defaultPath: preferences.current.folders[0] ?? start })
+      // Saved at once: the system's window took the focus, so the list that asked has closed meanwhile.
+      if (folder !== undefined) await preferences.chose(folder)
       return folder
     },
     terminals,

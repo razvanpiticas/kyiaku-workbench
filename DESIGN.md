@@ -36,7 +36,7 @@ typography:
     letterSpacing: "-0.035em"
   body:
     fontFamily: "JetBrains, monospace"
-    fontSize: "clamp(0.895rem, 1.135vw, 1.14rem)"
+    fontSize: "clamp(0.82rem, 0.98vw, 1rem)"
     fontWeight: 400
     lineHeight: 1.48
     letterSpacing: "-0.013em"
@@ -185,7 +185,7 @@ Warm carbon and bone give the console its contrast. Use dim text for supporting 
 Barlow Semi Condensed, bundled as `BarlowSemi`, with Segoe UI and sans-serif fallbacks labels the window. JetBrains Mono, bundled as `JetBrains` with a monospace fallback, carries the transcript. The shell uses tabular numbers.
 
 - **Window labels** use medium weight. The wordmark, selected Workspace item, selected session and selected product use semibold.
-- **Terminal output** uses regular weight with medium commands and linked titles. At desktop widths of 1280px and up, the terminal size follows `clamp(.925rem, 1.135vw, 1.15rem)`. Operations use a 23px line height and source details use 21px.
+- **Terminal output** uses regular weight with medium commands and linked titles. At desktop widths of 1280px and up, the terminal size follows `clamp(.82rem, .98vw, 1rem)`, about 16px at most (the owner found 18px too big on a wide window). Operations use a 23px line height and source details use 21px.
 - **Larger terminal text** increases the terminal and everything in the console by 20%.
 
 ## Layout
@@ -231,7 +231,7 @@ Each session has a tab in the left toolbar, built like the product tabs: a mark,
 
 A small round mark after the name says what happens in a tab: a turning ring while the agent works, vermilion when it needs an answer, green when it changed something and hollow when it ended. The last two go as soon as the member looks at the tab. The name of the tab for a pointer or a screen reader says the same in words.
 
-The plus after the last tab opens a list with the last folders and **Other folder…** above, and the agents and shells below. Choosing an agent or a shell opens the tab at once. Without any tab the same list stands in the console under **Open a tab**.
+The plus after the last tab opens a list with the last folders and **Other folder…** above, and the agents and shells below. Choosing an agent or a shell opens the tab at once. A folder picked with **Other folder…** comes back chosen in the list, which opens again after the system's folder window. Before any folder was used, the list offers **Workbench**, a folder of that name in the member's home. Without any tab the same list stands in the console under **Open a tab**.
 
 Closing a tab whose agent is at work asks in a line above the console, with **Close tab** filled and **Keep it open** outlined.
 

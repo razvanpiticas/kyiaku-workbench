@@ -32,6 +32,8 @@ interface WorkbenchState {
   readonly shells: readonly Shell[]
   /** The member's own folder. */
   readonly home: string
+  /** Where a tab starts while the member has used no folder. */
+  readonly start: string
   /** The background helper on this computer. */
   readonly device: DeviceEvent | undefined
   readonly update: UpdateEvent | undefined
@@ -61,6 +63,7 @@ const INITIAL: WorkbenchState = {
   news: new Map(),
   shells: [],
   home: "",
+  start: "",
   device: undefined,
   update: undefined,
   sites: [],
@@ -105,7 +108,7 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
     case "sessions":
       return reduceSessions(state, event.sessions, event.active)
     case "shells":
-      return { ...state, shells: event.shells, home: event.home }
+      return { ...state, shells: event.shells, home: event.home, start: event.start }
     case "output":
       return state
     case "device":

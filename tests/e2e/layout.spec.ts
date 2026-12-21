@@ -122,7 +122,7 @@ test("#19 a running agent keeps its terminal while the member works on a site, s
   const terminal = screen(window, "Claude Code terminal")
   await expect(terminal).toContainText("> ")
   await expect(window.locator(".status")).toHaveText("Claude Code readySigned in to 1 of 3 sites")
-  await expect(window.getByRole("button", { name: "Claude Code in Home", exact: true })).toBeVisible()
+  await expect(window.getByRole("button", { name: "Claude Code in Workbench", exact: true })).toBeVisible()
   const pid = await computer.session("claude")
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
   // The program prints while the member uses the site, and the site stays as the member left it.

@@ -175,7 +175,7 @@ test("#11 typed in the member's own shell, the real Claude Code has its status l
   const env = await settle(computer)
   const { window } = await start(env)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await openTab(window, "PowerShell", "Home")
+  await openTab(window, "PowerShell", "Workbench")
   const shell = screen(window, "PowerShell terminal")
   await expect(shell).toContainText(/>\s*$/)
   await window.keyboard.type("cd one\r")

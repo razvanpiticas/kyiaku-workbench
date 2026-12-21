@@ -58,6 +58,11 @@ export class Preferences {
     }))
   }
 
+  /** Puts a folder the member picked first, so that the list for a new tab offers it even if it had to close meanwhile. */
+  chose(folder: string): Promise<Result<Settings>> {
+    return this.#change(settings => ({ ...settings, folders: [folder, ...settings.folders.filter(other => other !== folder)].slice(0, MAX_FOLDERS) }))
+  }
+
   enlarge(large: boolean): Promise<Result<Settings>> {
     return this.#change(settings => settings.large === large ? settings : { ...settings, large })
   }

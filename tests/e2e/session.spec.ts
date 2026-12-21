@@ -68,11 +68,11 @@ for (const { tool, command, name, version, profile } of [
     await expect(terminal).toContainText("terminal xterm-256color")
     // Lines wrap where the pane ends.
     await expect.poll(() => terminalText(window, name)).toContain(join(computer.home, profile))
-    // Nobody chose a folder yet, so it is the member's own.
-    await expect.poll(() => terminalText(window, name)).toContain(`folder ${computer.home}terminal`)
+    // Nobody chose a folder yet, so it is Workbench's own folder in the member's home.
+    await expect.poll(() => terminalText(window, name)).toContain(`folder ${join(computer.home, "Workbench")}terminal`)
     await expect(window.locator(".status [role=status]")).toHaveText(`${name} ready`)
     await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
-    expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool }, folders: [computer.home] })
+    expect(await computer.settings()).toMatchObject({ setup: "continued", selected: { agent: tool }, folders: [join(computer.home, "Workbench")] })
 
     // The terminal has the keyboard from the start.
     await window.keyboard.type("hello\r")
@@ -88,7 +88,7 @@ for (const { tool, command, name, version, profile } of [
 
     await window.keyboard.type("exit 3\r")
     // The tab goes on with the member's shell, where the same agent starts again.
-    const shell = tabs(window).getByRole("button", { name: process.platform === "win32" ? "PowerShell in Home" : "sh in Home", exact: true })
+    const shell = tabs(window).getByRole("button", { name: process.platform === "win32" ? "PowerShell in Workbench" : "sh in Workbench", exact: true })
     await expect(shell).toBeVisible()
     await expect(window.locator(".terminal .xterm-rows")).toContainText("you said hello")
     await window.screenshot({ path: shot(`session-ended-${tool}`) })
@@ -339,7 +339,7 @@ test("#10 nothing starts by itself after a restart, and one click does", async (
   expect(await computer.calls("codex")).toHaveLength(calls)
   await window.screenshot({ path: shot("session-not-running") })
   // The list begins with the folder and the agent of the last time.
-  await expect(window.getByRole("radio", { name: "Home" })).toBeChecked()
+  await expect(window.getByRole("radio", { name: "Workbench" })).toBeChecked()
   await openTab(window, "Codex")
   await expect(screen(window, "Codex terminal")).toContainText("Codex 0.179.0")
 })

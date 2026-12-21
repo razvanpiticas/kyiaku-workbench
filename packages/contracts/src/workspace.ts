@@ -121,7 +121,7 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   }),
   /** Every tab of the console, in order, and the one on screen. */
   z.strictObject({ type: z.literal("sessions"), sessions: z.array(sessionSchema), active: z.uuid().optional() }),
-  z.strictObject({ type: z.literal("shells"), shells: z.array(shellSchema).min(1), home: z.string().min(1) }),
+  z.strictObject({ type: z.literal("shells"), shells: z.array(shellSchema).min(1), home: z.string().min(1), start: z.string().min(1) }),
   z.strictObject({ type: z.literal("output"), terminal: z.uuid(), data: z.string() }),
   z.strictObject({ type: z.literal("window"), fullscreen: z.boolean() }),
   z.strictObject({

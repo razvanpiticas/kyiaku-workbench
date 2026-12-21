@@ -37,6 +37,8 @@ interface IpcDependencies {
   readonly shells: readonly Shell[]
   /** The member's own folder. */
   readonly home: string
+  /** Where a tab starts while the member has used no folder: Workbench's own folder in their home. */
+  readonly start: string
   /** Asks the member for a folder. */
   readonly chooseFolder: () => Promise<string | undefined>
   readonly terminals: Terminals
@@ -110,7 +112,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "window", fullscreen: window.isFullScreen() })
     send({ type: "settings", settings: preferences.current })
     for (const row of setup.replay()) send(row)
-    send({ type: "shells", shells: [...deps.shells], home: deps.home })
+    send({ type: "shells", shells: [...deps.shells], home: deps.home, start: deps.start })
     send({ type: "sessions", ...sessions.state, sessions: [...sessions.state.sessions] })
     send(presence.state)
     send(updates?.state ?? { type: "update", version: deps.version })

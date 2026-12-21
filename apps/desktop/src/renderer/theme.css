@@ -12,7 +12,7 @@
   --selection:#833a2e;--saved:#212e1f;
   --fuseki:#af99fd;--benevox:#ff9870;--claude:#e08a6d;--codex:#c8bdad;
   --left:clamp(436px,36vw,740px);--edge:clamp(17px,1.8vw,32px);
-  --terminal:clamp(.895rem,1.135vw,1.14rem);--toolbar:clamp(46px,3.2vw,54px);
+  --terminal:clamp(.82rem,.98vw,1rem);--toolbar:clamp(46px,3.2vw,54px);
   /* A website always lies above the window, so a menu of the console ends before the divider. */
   --popup-room:calc(var(--left) - var(--edge));
   --sans:BarlowSemi,"Segoe UI",sans-serif;--mono:JetBrains,monospace;
