@@ -14,7 +14,7 @@ const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
 const workersAt = args.indexOf("--workers")
 const workers = workersAt >= 0 ? args[workersAt + 1] : undefined
-const base = args.find((arg, index) => !arg.startsWith("--") && index !== workersAt + 1) ?? mergeBase()
+const base = args.find((arg, index) => !arg.startsWith("--") && !(workersAt >= 0 && index === workersAt + 1)) ?? mergeBase()
 
 function mergeBase(): string {
   for (const main of ["main", "origin/main"]) {
@@ -31,7 +31,8 @@ const changed = [...new Set([...lines(git("diff", "--name-only", base)), ...untr
 const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()))
 
 console.log(`Changed since ${base.slice(0, 12)}: ${changed.length} files`)
-for (const path of changed) console.log(`  ${path}`)
+for (const path of changed.slice(0, 40)) console.log(`  ${path}`)
+if (changed.length > 40) console.log(`  and ${changed.length - 40} more`)
 if (selection.ignored.length > 0) console.log(`Selects nothing: ${selection.ignored.join(", ")}`)
 if (selection.everything.length > 0) {
   console.log("\nEverything runs, because:")
