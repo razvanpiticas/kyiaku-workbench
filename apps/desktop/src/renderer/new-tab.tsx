@@ -47,7 +47,7 @@ export function NewTab({ settings, shells, home, open, focused, onFocus }: NewTa
       <hr />
       {shells.map(({ id, label, connects }) =>
         <button key={id} type="button" onClick={() => start({ shell: id })}>
-          <TabMark agent={undefined} />{label}{!connects && <small>Agents there aren’t connected</small>}
+          <TabMark agent={undefined} /><span>{label}</span>{!connects && <small>Agents there aren’t connected</small>}
         </button>)}
     </div>
   </div>

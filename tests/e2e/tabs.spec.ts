@@ -8,6 +8,7 @@ import type { Computer } from "../fixtures/computer.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { openSite, textOf } from "./agent-session.ts"
+import { send } from "./host-messages.ts"
 import { expect, leave, openSettings, openTab, pressTabKey, resize, screen, siteOf, tabs, terminalText, test, views } from "./workbench.ts"
 
 const PROJECT = { id: "11111111-1111-4111-8111-111111111111", name: "Workbench" }
@@ -299,6 +300,30 @@ test("#10 every tab in view shows enough of its folder to tell it from the other
   await tabs(window).locator(".session").first().getByRole("button").first().click()
   const hidden = (await after.getAttribute("aria-label"))?.split(" ")[0]
   await expect(after).toHaveText(hidden ?? "none")
+})
+
+test("#10 the list for a new tab says in a narrow window too that a shell's agents aren't connected", async ({ computer, start }) => {
+  await bothAgents(computer)
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await resize(app, window, 390, 844)
+  await send(app, { type: "shells", home: computer.home, shells: [
+    { id: "powershell", label: "PowerShell", connects: true },
+    { id: "wsl:Ubuntu", label: "Ubuntu (WSL)", connects: false },
+    { id: "wsl:Ubuntu-22.04", label: "Ubuntu-22.04 (WSL)", connects: false },
+  ] })
+  const list = window.locator(".console .new-tab")
+  await expect(list.getByRole("button", { name: /Ubuntu-22\.04/ })).toBeVisible()
+  await window.screenshot({ path: shot("new-tab-narrow") })
+  // A hint is whole. A folder's path that doesn't fit beside its name has a line of its own.
+  const cut = await list.locator("small").evaluateAll(hints => hints.flatMap(hint => {
+    const row = hint.parentElement as HTMLElement
+    if (hint.scrollWidth <= hint.clientWidth + 1) return []
+    if (row.closest("label") && hint.getBoundingClientRect().width >= row.clientWidth - 24) return []
+    return [`${hint.textContent} shows ${hint.clientWidth} of ${hint.scrollWidth} px`]
+  }))
+  expect(cut).toEqual([])
+  await expect(list.locator("small", { hasText: "Agents there aren’t connected" })).toHaveCount(2)
 })
 
 test("#10 a shell tab is the member's own terminal, and an agent typed there is connected like any other", async ({ computer, products, start }) => {

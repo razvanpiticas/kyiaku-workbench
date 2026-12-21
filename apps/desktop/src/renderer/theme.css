@@ -95,14 +95,16 @@ nav [aria-current] svg{color:var(--accent)}
 .new-tab legend{padding:5px 10px 3px;color:var(--quiet);font-size:.94em}
 .new-tab label{position:relative;display:block;cursor:pointer}
 .new-tab input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
-.new-tab label span{display:flex;align-items:baseline;gap:10px;min-height:32px;padding:5px 10px;border-radius:5px;color:var(--dim)}
+/* What stands beside a name takes a line of its own when the list is too narrow for both. */
+.new-tab label span{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;min-height:32px;padding:5px 10px;border-radius:5px;color:var(--dim)}
 .new-tab b{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
-.new-tab small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet);font-size:.88em;font-weight:400}
+.new-tab small{flex:1 1 8em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--quiet);font-size:.88em;font-weight:400}
 .new-tab input:hover+span{background:var(--hover);color:var(--text)}
 .new-tab input:checked+span{background:var(--selected);color:var(--text);box-shadow:inset 0 1px var(--lift)}
 .new-tab input:focus-visible+span{outline:2px solid var(--focus);outline-offset:-2px}
-.left .new-tab button{display:flex;justify-content:flex-start;gap:10px;width:100%;min-height:35px;padding:0 10px}
-.new-tab button small{margin-left:auto}
+.left .new-tab button{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:0 10px;width:100%;min-height:35px;padding:4px 10px}
+.new-tab button>span{flex:1 1 0;white-space:normal;text-align:left}
+.new-tab button small{flex-basis:auto;margin-left:auto;padding-left:28px;white-space:normal;text-align:right}
 .new-tab hr{margin:5px 10px;border:0;border-top:1px solid var(--rule)}
 .new-tab [role=group]{padding-top:5px;border-top:1px solid var(--rule)}
 .console{container:console/size;display:flex;flex-direction:column;align-items:flex-start;padding:1.35em var(--edge) 24px;min-height:0;overflow:auto;font:400 calc(var(--terminal)*var(--text-scale))/1.48 var(--mono);letter-spacing:-.013em}
