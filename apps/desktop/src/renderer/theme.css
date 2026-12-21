@@ -246,7 +246,7 @@ nav [aria-current] svg{color:var(--accent)}
   .sessions .session .close{right:1px;width:20px}
   .left button.more{min-width:16px;padding:0;font-size:.8em}
   .left .more svg{width:11px;height:11px}
-  .left .dropdown>button{padding:0 3px}
+  .left .dropdown>button{padding:0 1px}
   nav::before{display:none}
   nav{margin-left:0;gap:0}
   nav button{padding:0 7px}
