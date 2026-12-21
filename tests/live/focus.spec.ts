@@ -53,53 +53,59 @@ for (const agent of AGENTS) {
       const project = items?.projects?.find(({ name }) => name.startsWith(TEST_PROJECT))
       if (!project) throw new Error("The test organisation has no test project")
       await window.getByRole("button", { name: "Benevox", exact: true }).click()
-      const title = `KWB-5 test ${new Date().toISOString()}`
-      const create = async (name: string) => {
-        const created = await answerOf<Item>(ask("fuseki_create_work_item", { request: { projectKey: project.id, title: name } }))
-        note("created in Fuseki", `${created.body.referenceCode} in ${project.name}`)
-        return { ...created, webUrl: `https://fuseki.dev/dashboard/items/${created.body.referenceCode}` }
+      // Each item goes again, also when a check fails: the test organisation's plan holds 300 items in all.
+      const made: string[] = []
+      try {
+        const title = `KWB-5 test ${new Date().toISOString()}`
+        const create = async (name: string) => {
+          const created = await answerOf<Item>(ask("fuseki_create_work_item", { request: { projectKey: project.id, title: name } }))
+          made.push(created.body.referenceCode)
+          note("created in Fuseki", `${created.body.referenceCode} in ${project.name}`)
+          return { ...created, webUrl: `https://fuseki.dev/dashboard/items/${created.body.referenceCode}` }
+        }
+        const [first, second] = [await create(title), await create(`${title} (2)`)]
+        const { referenceCode } = first.body
+        // Fuseki takes a second item with the same title for a repeated request, so it gets its title afterwards.
+        await answerOf(ask("fuseki_update_work_item", { request: { referenceCode: second.body.referenceCode, expectedVersion: second.version, title } }))
+        await expect.poll(visible, { timeout: 30_000 }).toBe(second.webUrl)
+        await expectLine(app, window, fuseki, title, `[data-entity="${second.body.referenceCode}"]`)
+
+        await answerOf(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.version, descriptionMarkdown: "Changed by a Workbench test." } }))
+        await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
+        await expect(last).toHaveText(`${referenceCode}${title}Updated`)
+        await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
+        await expect(fuseki.locator(`[data-entity="${referenceCode}"]`)).toContainText("Changed by a Workbench test.")
+        await look(FUSEKI, fuseki, "25-fuseki-item")
+
+        // #26 A list with both rows, and then the underlined result from a page without either.
+        await fuseki.evaluate(address => location.assign(address), `/dashboard/projects/${project.id}/backlog`)
+        await expect(fuseki.locator(`[data-entity="${second.body.referenceCode}"]`)).toBeVisible({ timeout: 30_000 })
+        const own = fuseki.locator(`[data-entity="${referenceCode}"]`)
+        // Fuseki scrolls back to the top once its page is complete.
+        await expect(async () => {
+          await own.evaluate(element => element.scrollIntoView({ block: "center" }))
+          await fuseki.waitForTimeout(1500)
+          await expect(own).toBeInViewport({ timeout: 100 })
+        }).toPass()
+        await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
+        await look(FUSEKI, fuseki, "26-fuseki-backlog")
+        // An item opens over the list, which keeps its row behind the dialog.
+        await fuseki.locator(`[data-entity="${referenceCode}"] a`).first().click()
+        await expect(fuseki.getByRole("dialog")).toBeVisible()
+        await expectLine(app, window, fuseki, title, `[role=dialog] [data-entity="${referenceCode}"]`)
+        await look(FUSEKI, fuseki, "26-fuseki-dialog")
+        await fuseki.evaluate(() => location.assign("/dashboard/inbox"))
+        await expectNoLine(app, window)
+        await window.getByRole("button", { name: title }).last().click()
+        await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
+        await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
+
+        expect(textOf(await show(`https://fuseki.dev/dashboard/items/${project.id}-999999`))).toBe("This item is missing.")
+        await expectNoLine(app, window)
+        await look(FUSEKI, fuseki, "28-fuseki-missing")
+      } finally {
+        for (const code of made) await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode: code } }))
       }
-      const [first, second] = [await create(title), await create(`${title} (2)`)]
-      const { referenceCode } = first.body
-      // Fuseki takes a second item with the same title for a repeated request, so it gets its title afterwards.
-      await answerOf(ask("fuseki_update_work_item", { request: { referenceCode: second.body.referenceCode, expectedVersion: second.version, title } }))
-      await expect.poll(visible, { timeout: 30_000 }).toBe(second.webUrl)
-      await expectLine(app, window, fuseki, title, `[data-entity="${second.body.referenceCode}"]`)
-
-      await answerOf(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.version, descriptionMarkdown: "Changed by a Workbench test." } }))
-      await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
-      await expect(last).toHaveText(`${referenceCode}${title}Updated`)
-      await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
-      await expect(fuseki.locator(`[data-entity="${referenceCode}"]`)).toContainText("Changed by a Workbench test.")
-      await look(FUSEKI, fuseki, "25-fuseki-item")
-
-      // #26 A list with both rows, and then the underlined result from a page without either.
-      await fuseki.evaluate(address => location.assign(address), `/dashboard/projects/${project.id}/backlog`)
-      await expect(fuseki.locator(`[data-entity="${second.body.referenceCode}"]`)).toBeVisible({ timeout: 30_000 })
-      const own = fuseki.locator(`[data-entity="${referenceCode}"]`)
-      // Fuseki scrolls back to the top once its page is complete.
-      await expect(async () => {
-        await own.evaluate(element => element.scrollIntoView({ block: "center" }))
-        await fuseki.waitForTimeout(1500)
-        await expect(own).toBeInViewport({ timeout: 100 })
-      }).toPass()
-      await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
-      await look(FUSEKI, fuseki, "26-fuseki-backlog")
-      // An item opens over the list, which keeps its row behind the dialog.
-      await fuseki.locator(`[data-entity="${referenceCode}"] a`).first().click()
-      await expect(fuseki.getByRole("dialog")).toBeVisible()
-      await expectLine(app, window, fuseki, title, `[role=dialog] [data-entity="${referenceCode}"]`)
-      await look(FUSEKI, fuseki, "26-fuseki-dialog")
-      await fuseki.evaluate(() => location.assign("/dashboard/inbox"))
-      await expectNoLine(app, window)
-      await window.getByRole("button", { name: title }).last().click()
-      await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
-      await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
-
-      expect(textOf(await show(`https://fuseki.dev/dashboard/items/${project.id}-999999`))).toBe("This item is missing.")
-      await expectNoLine(app, window)
-      await look(FUSEKI, fuseki, "28-fuseki-missing")
-      for (const { body } of [first, second]) await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode: body.referenceCode } }))
     })
 
     await test.step("#26 #28 a Mentat entry opens at its own address, and one that isn't there marks nothing", async () => {

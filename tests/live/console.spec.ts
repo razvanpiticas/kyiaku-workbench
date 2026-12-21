@@ -63,10 +63,17 @@ for (const agent of AGENTS) {
       const created = await answerOf<Item>(ask("fuseki_create_work_item", { request: { projectKey, title, itemTypeName: "Epic" } }))
       const { referenceCode } = created.body
       note("created in Fuseki", `${referenceCode} ${title}`)
-      const renamed = await answerOf<Item>(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: created.version, title: `${title} (2)` } }))
-      expect(renamed.body.title).toBe(`${title} (2)`)
-      await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode } }))
-      expect((await answerOf<Read>(ask("fuseki_get_work_item", { request: { referenceCode } }))).workItem.deletedAtUtc).not.toBeNull()
+      let deleted = false
+      try {
+        const renamed = await answerOf<Item>(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: created.version, title: `${title} (2)` } }))
+        expect(renamed.body.title).toBe(`${title} (2)`)
+        await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode } }))
+        deleted = true
+        expect((await answerOf<Read>(ask("fuseki_get_work_item", { request: { referenceCode } }))).workItem.deletedAtUtc).not.toBeNull()
+      } finally {
+        // The item goes also when a check fails: the test organisation's plan holds 300 items in all.
+        if (!deleted) await answerOf(ask("fuseki_delete_work_item", { request: { referenceCode } }))
+      }
     })
 
     await test.step("goes on after the token ended, with every site out of sight", async () => {
