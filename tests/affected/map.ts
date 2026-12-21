@@ -30,7 +30,7 @@ export type Specs = readonly string[] | "all"
 export const EVERYTHING: readonly string[] = [
   "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "playwright.config.ts", "vitest.config.ts",
   "eslint.config.js", "eslint.boundaries.js", "eslint.config.test.ts", ".dockerignore", "apps/*/package.json", "packages/*/package.json",
-  "packaging/package.json", "packaging/build.ts", "packaging/csharp.ts", "packaging/channel.ts", "tests/native/linux/**",
+  "packaging/package.json", "packaging/{build,bundles,csharp,channel}.ts", "tests/native/linux/**",
   "tests/electron-ready.ts",
 ]
 
@@ -231,6 +231,11 @@ export const MAP: readonly Entry[] = [
       "packaging/{package,signing,layout,install,remove,release}.ts", "packaging/{windows,linux,macos}/**", "packaging/resources/**",
     ],
     e2e: ["update", "presence"], native: "all",
+  },
+  {
+    why: "pnpm dev and its fake world, which the build leaves out of the program the tests run",
+    sources: ["apps/desktop/src/infrastructure/dev-page.ts", "packaging/{dev,dev-e2e}.ts", "packaging/dev-hook.mjs", "tests/fixtures/dev-world.{ts,mjs}"],
+    unit: ["packaging/dev-mode.test.ts"],
   },
   {
     why: "What the publishers really served, which the fake publishers answer by version",

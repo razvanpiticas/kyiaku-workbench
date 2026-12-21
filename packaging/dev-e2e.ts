@@ -17,9 +17,15 @@ if (!answer?.ok) {
   console.error(`The dev server at ${running.server} doesn't answer. Start \`pnpm dev\` again.`)
   process.exit(1)
 }
-const child = spawn("pnpm", ["exec", "playwright", "test", "--project=e2e", ...process.argv.slice(2)], {
-  stdio: "inherit",
-  shell: process.platform === "win32",
-  env: { ...process.env, WORKBENCH_DEV_SERVER: running.server },
+/** Runs the specs of one project, and passes when none of them belongs to it. */
+const run = (project: string) => new Promise<number>(resolve => {
+  spawn("pnpm", ["exec", "playwright", "test", `--project=${project}`, "--pass-with-no-tests", ...process.argv.slice(2)], {
+    stdio: "inherit",
+    shell: process.platform === "win32",
+    env: { ...process.env, WORKBENCH_DEV_SERVER: running.server },
+  }).on("exit", code => resolve(code ?? 1))
 })
-child.on("exit", code => process.exit(code ?? 1))
+// The specs that need the desktop to themselves run after the others, never beside them.
+const together = await run("e2e")
+const alone = await run("e2e-alone")
+process.exit(together || alone)
