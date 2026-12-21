@@ -92,6 +92,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.home, productIdSchema, product => realms.home(product))
   handle(CHANNEL.browse, productIdSchema, product => deps.browse(product))
   handle(CHANNEL.dismissHeld, productIdSchema, product => realms.dismissHeld(product))
+  handle(CHANNEL.enterSite, productIdSchema, product => realms.enter(product))
   handle(CHANNEL.place, boundsSchema.nullable(), bounds => realms.place(bounds ?? undefined))
   handle(CHANNEL.show, z.uuid(), operationId => reveals.choose(operationId))
   handle(CHANNEL.answer, questionAnswerSchema, ({ question, option }) => questions.answer(question, option))

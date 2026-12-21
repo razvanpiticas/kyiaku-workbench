@@ -24,6 +24,7 @@ const bridge: WorkbenchBridge = {
   home: product => ipcRenderer.invoke(CHANNEL.home, product),
   browse: product => ipcRenderer.invoke(CHANNEL.browse, product),
   dismissHeld: product => ipcRenderer.invoke(CHANNEL.dismissHeld, product),
+  enterSite: product => ipcRenderer.invoke(CHANNEL.enterSite, product),
   place: bounds => ipcRenderer.invoke(CHANNEL.place, bounds),
   show: operationId => ipcRenderer.invoke(CHANNEL.show, operationId),
   answer: (question, option) => ipcRenderer.invoke(CHANNEL.answer, { question, option }),

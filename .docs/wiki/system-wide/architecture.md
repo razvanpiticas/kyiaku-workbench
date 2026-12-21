@@ -188,6 +188,7 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 ### Product sites and the account in use
 
 - `RealmAccess` in `apps/desktop/src/application/realm-access.ts` decides what a tab may show. `RealmViews` reports which page opened, and `landingOf` in `packages/products` reads the product's answer from its address: its content, its sign-in, or a page without access. Nothing in the page itself is read.
+- The keyboard reaches a page after its tabs and Reload. The slot under the page is the stop that hands the keyboard to the page through `enterSite`, and F6 in the page gives it back to the product's tab.
 - Every product has its tab from the start, also without a sign-in. Its mark and name are gray until the product confirmed the member, and gray again once nobody is signed in there. Such a tab shows the site's own public landing page, where the member signs in. Workbench has no sign-in screen of its own.
 - A tab that nobody looked at loads nothing. When one opens for the first time, `RealmMemberships` asks the product who is signed in. A member gets their own first page, and anybody else the landing page. The landing page counts as signed in too as soon as the product confirms the member there, because some sites come back to it after the sign-in.
 - `settings.json` names the products the member is signed in to. A start asks each of them before its page opens. A sign-in that ended leaves the landing page in its tab and is taken off that list. A lost connection takes nothing away, and Reload or the tab itself tries again.

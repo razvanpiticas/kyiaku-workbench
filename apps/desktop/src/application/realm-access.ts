@@ -43,6 +43,8 @@ export interface SiteViews {
   outdated(product: string): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
+  /** Gives the keyboard to the product's page. */
+  focus(product: string): void
   place(bounds: Bounds | undefined): void
 }
 
@@ -243,6 +245,11 @@ export class RealmAccess {
   /** Resolves once the member sees this product's page. */
   seen(product: string, signal: AbortSignal): Promise<void> {
     return this.#until(() => this.onScreen?.id === product, signal)
+  }
+
+  /** The member moved the keyboard into the product's page. */
+  enter(product: string): void {
+    if (this.#viewed.has(product)) this.#deps.views.focus(product)
   }
 
   /** The member read that a change was stopped. */

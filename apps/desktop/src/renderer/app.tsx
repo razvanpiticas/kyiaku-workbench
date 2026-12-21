@@ -1,4 +1,4 @@
-import { FIRST_PROFILE } from "@workbench/contracts"
+import { FIRST_PROFILE, TAB_KEY } from "@workbench/contracts"
 import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 
@@ -27,7 +27,7 @@ export function App() {
   const { tabs, hear } = useTabs(sessions, activeSession, () => show("workspace"))
   useTabKeys(key => {
     // Before the first agent there is no console.
-    if (settings && settings.setup !== "new") hear(key)
+    if (settings && settings.setup !== "new" && key !== TAB_KEY.leaveSite) hear(key)
   })
   const drawn = settings !== undefined
   // An effect runs only after the whole page was drawn without an error.

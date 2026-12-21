@@ -92,6 +92,47 @@ test("#12 every product has its tab from the start, gray until the member signs 
   for (const product of ["fuseki", "benevox"]) await expect(productRow(window, product)).toContainText("Signed outSign in")
 })
 
+test("#12 the keyboard goes into a site's page after its tabs, and F6 brings it back", async ({ products, start }) => {
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toBe("https://mentat.business/")
+  // Which page has the keyboard: the window's own, or the site's address.
+  const focused = () => app.evaluate(({ BrowserWindow, webContents }) => {
+    const contents = webContents.getFocusedWebContents()
+    return contents === BrowserWindow.getAllWindows()[0]?.webContents ? "window" : contents?.getURL()
+  })
+  const page = window.getByRole("group", { name: "Mentat page" })
+
+  await window.getByRole("button", { name: "Reload website" }).focus()
+  await window.keyboard.press("Tab")
+  await expect(page).toBeFocused()
+  await expect.poll(focused).toBe("https://mentat.business/")
+  // The site's own keys go to the site, as a member signs in there.
+  await keyInSite(app, "Tab")
+  await expect.poll(() => siteOf(app, products.mentat)?.evaluate(() => document.activeElement?.id)).toBe("signIn")
+  await keyInSite(app, "Enter")
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
+
+  await keyInSite(app, "F6")
+  await expect.poll(focused).toBe("window")
+  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeFocused()
+  await window.getByRole("button", { name: "Reload website" }).focus()
+  await window.keyboard.press("Tab")
+  await expect.poll(focused).not.toBe("window")
+})
+
+/** Presses a key the way the system hands it to the site's page. */
+async function keyInSite(app: ElectronApplication, keyCode: string): Promise<void> {
+  await app.evaluate(({ BrowserWindow, webContents }, key) => {
+    const site = webContents.getAllWebContents().find(contents => contents !== BrowserWindow.getAllWindows()[0]?.webContents)
+    for (const type of ["keyDown", "char", "keyUp"] as const) {
+      if (type === "char" && key !== "Enter") continue
+      site?.sendInputEvent({ type, keyCode: type === "char" ? "\r" : key })
+    }
+  }, keyCode)
+}
+
 test("#13 Settings says who is signed in on each product's tab, whichever agent is selected, and leads to that tab", async ({ products, start }) => {
   products.mentat.member = "member"
   const { app, window } = await start()

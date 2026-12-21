@@ -1,4 +1,4 @@
-import type { Bounds, TabKey } from "@workbench/contracts"
+import { TAB_KEY, type Bounds, type TabKey } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
@@ -60,7 +60,7 @@ export class RealmViews implements SiteViews {
   #shown: string | undefined
   #bounds: Bounds | undefined
 
-  /** `onKey` hears the keys of the console's tabs while a site has the keyboard. */
+  /** `onKey` hears the keys of the console's tabs while a site has the keyboard, and F6 there. */
   constructor(window: BrowserWindow, products: readonly ProductDescriptor[], onKey: (key: TabKey) => void) {
     this.#window = window
     this.#products = products
@@ -82,6 +82,7 @@ export class RealmViews implements SiteViews {
     denyPermissions(view.webContents.session)
     leaveFullscreenOnEscape(this.#window, view.webContents)
     onTabKey(view.webContents, this.#onKey)
+    giveBackOnF6(this.#window, view.webContents, () => this.#onKey(TAB_KEY.leaveSite))
     const hold = (held: boolean) => {
       // The site's own background work can outlive its view.
       if (this.#views.get(id)?.guard === guard) onHeld(held)
@@ -177,6 +178,10 @@ export class RealmViews implements SiteViews {
   page(id: string): SitePage | undefined {
     const entry = this.#views.get(id)
     return entry && { product: entry.product, contents: entry.view.webContents, guard: entry.guard, connection: entry.connection }
+  }
+
+  focus(id: string): void {
+    this.#views.get(id)?.view.webContents.focus()
   }
 
   show(id: string | undefined): void {
@@ -314,6 +319,17 @@ export class RealmViews implements SiteViews {
 }
 
 /** Runs when the site goes on to another page without loading one. A new query may only be a filter of the same page. */
+/** F6 moves the keyboard between the parts of a window, so in a site it goes back to the window's own controls. */
+function giveBackOnF6(window: BrowserWindow, site: WebContents, left: () => void): void {
+  site.on("before-input-event", (event, { type, key }) => {
+    if (key !== "F6") return
+    event.preventDefault()
+    if (type !== "keyDown") return
+    window.webContents.focus()
+    left()
+  })
+}
+
 function onMove(contents: WebContents, moved: () => void): void {
   let path = ""
   contents.on("did-navigate", (_event, address) => { path = new URL(address).pathname })

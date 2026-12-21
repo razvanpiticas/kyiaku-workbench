@@ -1,7 +1,8 @@
-import type { Product, Site } from "@workbench/contracts"
+import { TAB_KEY, type Product, type Site } from "@workbench/contracts"
 import { RotateCw } from "lucide-react"
-import { useEffect, type RefObject } from "react"
+import { useEffect, useRef, type RefObject } from "react"
 
+import { useTabKeys } from "./bridge.ts"
 import mentat from "./marks/mentat.svg"
 
 interface WebsiteProps {
@@ -15,9 +16,14 @@ interface WebsiteProps {
 export function Website({ products, sites, active, unsaved, pane }: WebsiteProps) {
   const site = sites.find(({ product }) => product === active)
   const isMember = (id: string) => sites.some(({ product, access }) => product === id && access === "member")
+  const tabs = useRef<HTMLDivElement>(null)
+  // The page covers its slot, so the keyboard that comes back from it goes to the product's tab.
+  useTabKeys(key => {
+    if (key === TAB_KEY.leaveSite) tabs.current?.querySelector<HTMLButtonElement>("[aria-pressed=true]")?.focus()
+  })
   return <section className="right" aria-label="Website">
     <div className="tools">
-      <div className="tabs" role="group" aria-label="Products">
+      <div className="tabs" role="group" aria-label="Products" ref={tabs}>
         {products.map(({ id, label }) =>
           <button
             key={id}
@@ -64,7 +70,7 @@ function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
         <button type="button" className="outlined" onClick={() => void window.workbench.dismissHeld(site.product)}>Close</button>
       </div>}
     </div>
-    <SiteSlot pane={pane}>
+    <SiteSlot pane={pane} product={site.product} label={label} hasPage={site.load === "ready"}>
       {loading && <p role="status">Loading {label}…</p>}
       {site.load === "failed" && !site.refused && <div role="alert">
         <h1>Couldn’t load {label}</h1>
@@ -86,8 +92,19 @@ function refusalText({ name, signingIn }: NonNullable<Site["refused"]>, label: s
   return `${name} isn’t part of ${label}, so it can’t open here.`
 }
 
-/** Keeps the host's website view exactly over this element, and hides it when the element goes away. */
-function SiteSlot({ pane, children }: { pane: RefObject<HTMLDivElement | null>, children: React.ReactNode }) {
+interface SiteSlotProps {
+  readonly pane: RefObject<HTMLDivElement | null>
+  readonly product: string
+  readonly label: string
+  readonly hasPage: boolean
+  readonly children: React.ReactNode
+}
+
+/**
+ * Keeps the host's website view exactly over this element, and hides it when the element goes away. It is the stop of
+ * the keyboard after the site's tabs, and arriving there hands the keyboard to the page. F6 in the page gives it back.
+ */
+function SiteSlot({ pane, product, label, hasPage, children }: SiteSlotProps) {
   useEffect(() => {
     const element = pane.current
     if (!element) return
@@ -106,7 +123,17 @@ function SiteSlot({ pane, children }: { pane: RefObject<HTMLDivElement | null>, 
       void window.workbench.place(null)
     }
   }, [pane])
-  return <div className="slot" ref={pane}>{children}</div>
+  return <div
+    className="slot"
+    ref={pane}
+    {...hasPage && {
+      role: "group",
+      "aria-label": `${label} page`,
+      "aria-description": "F6 in the page comes back to its tab.",
+      tabIndex: 0,
+      onFocus: (event: React.FocusEvent) => { if (event.target === event.currentTarget) void window.workbench.enterSite(product) },
+    }}
+  >{children}</div>
 }
 
 function Mark({ product }: { product: string }) {

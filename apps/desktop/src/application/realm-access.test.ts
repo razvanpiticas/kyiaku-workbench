@@ -22,6 +22,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     outdated: vi.fn<SiteViews["outdated"]>(),
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
+    focus: vi.fn<SiteViews["focus"]>(),
   }
   const names: Record<string, string> = {}
   const read = vi.fn<Memberships["read"]>(product => {

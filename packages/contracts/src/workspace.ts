@@ -58,7 +58,8 @@ export const openTabSchema = z.strictObject({
 export type OpenTab = z.infer<typeof openTabSchema>
 
 /** What a key does with the tabs of the console, wherever the keyboard is. */
-export const TAB_KEY = { new: "new", next: "next", previous: "previous", close: "close" } as const
+/** The keys of the console's tabs, and F6 in a site, which gives the keyboard back to the product's tab. */
+export const TAB_KEY = { new: "new", next: "next", previous: "previous", close: "close", leaveSite: "leaveSite" } as const
 export type TabKey = (typeof TAB_KEY)[keyof typeof TAB_KEY]
 export const tabKeySchema = z.enum(TAB_KEY)
 
@@ -180,6 +181,7 @@ export const CHANNEL = {
   home: "workbench:home",
   browse: "workbench:browse",
   dismissHeld: "workbench:dismiss-held",
+  enterSite: "workbench:enter-site",
   place: "workbench:place",
   show: "workbench:show",
   answer: "workbench:answer",
@@ -229,6 +231,8 @@ export interface WorkbenchBridge {
   browse(product: string): Promise<void>
   /** Puts away the message about a stopped change. */
   dismissHeld(product: string): Promise<void>
+  /** Gives the keyboard to the product's page. F6 there gives it back to the window. */
+  enterSite(product: string): Promise<void>
   place(bounds: Bounds | null): Promise<void>
   /** Opens the record of one receipt on its product's site and outlines it. The receipt says how it went. */
   show(operationId: string): Promise<void>
