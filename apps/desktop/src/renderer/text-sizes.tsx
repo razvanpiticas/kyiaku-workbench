@@ -21,7 +21,8 @@ export function TextSizes({ current, choose }: TextSizesProps) {
     group.current?.querySelectorAll<HTMLButtonElement>("button")[next ?? 0]?.focus()
     choose(size)
   }
-  return <div role="radiogroup" aria-label="Terminal text size" className="sizes" ref={group}>
+  return <div role="radiogroup" aria-labelledby="text-size-heading" className="sizes" ref={group}>
+    <p id="text-size-heading" className="heading">Text size</p>
     {TEXT_SIZES.map((size, index) => <button
       key={size} type="button" role="radio" aria-checked={size === current} aria-label={`${NAME[size]} terminal text`}
       tabIndex={size === current ? 0 : -1} onKeyDown={event => move(event, index)} onClick={() => choose(size)}

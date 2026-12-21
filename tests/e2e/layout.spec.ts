@@ -65,7 +65,8 @@ test("#20 text size, full screen and window size change the console only, and on
   const siteState = () => site.evaluate(() => [location.href, document.documentElement.dataset["theme"], devicePixelRatio, document.getElementById("out")?.textContent])
   const before = await siteState()
   const textSize = () => window.locator(".console p").evaluate(element => parseFloat(getComputedStyle(element).fontSize))
-  const standard = await textSize()
+  // Smallest, 0.85 of the standard size, is the default.
+  const standard = await textSize() / 0.85
 
   const options = window.getByRole("button", { name: "Console options" })
   await options.click()
@@ -209,7 +210,7 @@ test("#20 a text size that can't be saved says so, and works once it can be", as
   await enlarge()
   const alert = window.getByRole("region", { name: "Console" }).getByRole("alert")
   await expect(alert).toContainText("Your choice couldn't be saved.")
-  await expect(window.locator("#workbench")).toHaveAttribute("data-text-size", "standard")
+  await expect(window.locator("#workbench")).toHaveAttribute("data-text-size", "smallest")
   await window.screenshot({ path: "artifacts/screens/layout-not-saved.png" })
 
   await unlockSettings()
@@ -224,13 +225,14 @@ test("#20 each of the five text sizes sets the terminal's font size, by mouse an
   await window.getByRole("button", { name: "Continue" }).click()
   await expect(screen(window, "Claude Code terminal")).toContainText("> ")
   const size = () => window.locator(".terminal:not(.xterm)").evaluate(element => parseFloat(getComputedStyle(element).fontSize))
-  const standard = await size()
+  // Smallest, 0.85 of the standard size, is the default.
+  const standard = await size() / 0.85
   const options = window.getByRole("button", { name: "Console options" })
   const SIZES = [["Smallest", 0.85, "smallest"], ["Smaller", 0.92, "smaller"], ["Standard", 1, "standard"], ["Larger", 1.15, "larger"], ["Largest", 1.3, "largest"]] as const
 
   await options.click()
-  await expect(window.getByRole("radiogroup", { name: "Terminal text size" }).getByRole("radio")).toHaveCount(5)
-  await expect(window.getByRole("radio", { name: "Standard terminal text" })).toHaveAttribute("aria-checked", "true")
+  await expect(window.getByRole("radiogroup", { name: "Text size" }).getByRole("radio")).toHaveCount(5)
+  await expect(window.getByRole("radio", { name: "Smallest terminal text" })).toHaveAttribute("aria-checked", "true")
   await options.click()
 
   for (const [name, scale, id] of SIZES) {

@@ -17,7 +17,7 @@ const file = () => join(folder, "settings.json")
 
 test("the first start creates a device that has not finished setup", async () => {
   const settings = await new FileSettingsStore(file()).read()
-  expect(settings).toMatchObject({ schema: 1, setup: "new", enabled: false, textSize: "standard" })
+  expect(settings).toMatchObject({ schema: 1, setup: "new", enabled: false, textSize: "smallest" })
   expect(await new FileSettingsStore(file()).read()).toEqual(settings)
 })
 
@@ -54,7 +54,7 @@ test("settings written before products were kept still open", async () => {
 
 test("settings that say large true read as Larger, and large false as Standard", async () => {
   const { textSize: _, ...current } = await new FileSettingsStore(file()).read()
-  for (const [large, textSize] of [[true, "larger"], [false, "standard"]] as const) {
+  for (const [large, textSize] of [[true, "larger"], [false, "smallest"]] as const) {
     await writeFile(file(), JSON.stringify({ ...current, large }))
     expect(await new FileSettingsStore(file()).read()).toEqual({ ...current, textSize })
   }
@@ -70,12 +70,12 @@ test("an old file keeps its choice through the next change, which writes textSiz
   expect(written).not.toHaveProperty("large")
 })
 
-test("a file with both fields keeps textSize, a file with neither reads as Standard, and a wrong large is damage", async () => {
+test("a file with both fields keeps textSize, a file with neither reads as Smallest, and a wrong large is damage", async () => {
   const { textSize: _, ...current } = await new FileSettingsStore(file()).read()
-  await writeFile(file(), JSON.stringify({ ...current, large: true, textSize: "smallest" }))
-  expect(await new FileSettingsStore(file()).read()).toMatchObject({ textSize: "smallest" })
+  await writeFile(file(), JSON.stringify({ ...current, large: true, textSize: "largest" }))
+  expect(await new FileSettingsStore(file()).read()).toMatchObject({ textSize: "largest" })
   await writeFile(file(), JSON.stringify(current))
-  expect(await new FileSettingsStore(file()).read()).toMatchObject({ textSize: "standard" })
+  expect(await new FileSettingsStore(file()).read()).toMatchObject({ textSize: "smallest" })
   await writeFile(file(), JSON.stringify({ ...current, large: "yes" }))
   await expect(new FileSettingsStore(file()).read()).rejects.toThrow(/damaged/)
 })

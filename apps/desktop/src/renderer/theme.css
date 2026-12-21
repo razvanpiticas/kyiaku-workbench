@@ -87,6 +87,7 @@ nav [aria-current] svg{color:var(--accent)}
 .end .popup{right:0}
 .popup button{display:flex;justify-content:space-between;gap:14px;width:100%;min-height:35px}
 .sizes button[aria-checked=true]{color:var(--text);font-weight:600}
+.sizes .heading{margin:0;padding:6px 12px 4px;font:600 .72rem/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--quiet)}
 .popup button svg{width:16px}
 /* Where a new tab starts, and with what. In an empty console the same list stands on the page. */
 .popup:has(.new-tab){width:calc(var(--popup-room) - 2px);min-width:0;max-width:360px}

@@ -22,7 +22,7 @@ export const settingsSchema = z.strictObject({
   setup: z.enum(["new", "deferred", "continued"]),
   selected: profileSchema.optional(),
   /** Replaces the earlier on/off choice `large`, which the settings store still reads. */
-  textSize: textSizeSchema.default("standard"),
+  textSize: textSizeSchema.default("smallest"),
   /** The member agreed to background routines on this computer. */
   enabled: z.boolean(),
   /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */

@@ -186,7 +186,7 @@ Barlow Semi Condensed, bundled as `BarlowSemi`, with Segoe UI and sans-serif fal
 
 - **Window labels** use medium weight. The wordmark, selected Workspace item, selected session and selected product use semibold.
 - **Terminal output** uses regular weight with medium commands and linked titles. At desktop widths of 1280px and up, the terminal size follows `clamp(.82rem, .98vw, 1rem)`, about 16px at most (the owner found 18px too big on a wide window). Operations use a 23px line height and source details use 21px.
-- **Terminal text size** has five steps in Console options, shown as one choice with the current step marked (arrow keys, Home and End move it): Smallest 0.85, Smaller 0.92, Standard 1, Larger 1.15 and Largest 1.3 of the standard size. The step scales the terminal and everything in the console that followed the old Larger switch, through `--text-scale` on `#workbench` (`data-text-size`).
+- **Terminal text size** has five steps in Console options, under a **Text size** heading, shown as one choice with the current step marked; Smallest is the default (arrow keys, Home and End move it): Smallest 0.85, Smaller 0.92, Standard 1, Larger 1.15 and Largest 1.3 of the standard size. The step scales the terminal and everything in the console that followed the old Larger switch, through `--text-scale` on `#workbench` (`data-text-size`).
 
 ## Layout
 
