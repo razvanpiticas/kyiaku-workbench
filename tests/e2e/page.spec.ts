@@ -151,9 +151,10 @@ test("#23 a picture is refused for what an embedded page or a component shows, o
   for (const harmless of ["Plain", "Put away"]) expect((await pictureAfter(harmless)).content?.[1]).toMatchObject({ type: "image" })
   for (const secret of ["Card", "Component"]) expect(textOf(await pictureAfter(secret))).toBe("A field for a password, code or card is on screen. No picture was taken.")
   for (const closed of ["Elsewhere", "Answer"]) {
-    const refused = await pictureAfter(closed)
-    expect(refused).toMatchObject({ isError: true, content: [{ type: "text" }] })
-    expect(textOf(refused)).toContain("can't check for secrets")
+    expect((await ask("click", await handleOf(`button "${closed}"`))).isError).toBeFalsy()
+    // An embedded page starts empty, and a busy computer takes a moment to load the other one into it.
+    await expect.poll(async () => textOf(await ask("screenshot"))).toContain("can't check for secrets")
+    expect(await ask("screenshot")).toMatchObject({ isError: true, content: [{ type: "text" }] })
   }
 })
 
@@ -388,7 +389,7 @@ test("#24 a link to the member's token gives it to no tool", async ({ computer, 
     <a href="/api/auth/session">Session</a> <a href="//benevox.dev//api/auth/session">Doubled</a> <a href="/api/auth/session" target="_blank">New tab</a>` })
   for (const name of ["Session", "Doubled", "New tab"]) {
     expect(textOf(await ask("click", await handleOf(`link "${name}"`)))).toBe("That was done, but the page it led to isn't open to agents.")
-    expect(site.url()).toBe("https://benevox.dev/api/auth/session")
+    await expect.poll(() => site.url()).toBe("https://benevox.dev/api/auth/session")
     for (const [tool, input] of [["read_page"], ["current_view"], ["screenshot"], ["scroll", { deltaY: 10 }]] as const) {
       const answer = await ask(tool, input)
       expect(answer).toMatchObject({ isError: true, content: [{ text: "The page on screen isn't open to agents." }] })

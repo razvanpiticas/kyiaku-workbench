@@ -14,8 +14,9 @@
     "build": "node packaging/build.ts",
     "start": "pnpm build && electron apps/desktop",
     "dev": "node packaging/dev.ts",
-    "test:e2e": "pnpm build && playwright test --project=e2e",
+    "test:e2e": "pnpm build && playwright test --project=e2e && playwright test --project=e2e-alone",
     "test:e2e:dev": "node packaging/dev-e2e.ts",
+    "test:affected": "node tests/affected/cli.ts",
     "test:native": "playwright test --project=native",
     "package": "pnpm build && node packaging/package.ts",
     "package:updates": "node tests/fixtures/package-updates.ts"

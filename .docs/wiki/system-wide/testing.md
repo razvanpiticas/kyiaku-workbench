@@ -4,11 +4,12 @@
 
 | Command | Runs |
 | --- | --- |
+| `pnpm test:affected [base]` | The fix loop: only what the change since `base` can affect, see [Selection by change](#selection-by-change) |
 | `pnpm type-check`, `pnpm lint` | Strict TypeScript, style and import boundaries |
 | `pnpm dev`, `pnpm dev --fake` | The app with hot reload, see [The Development Loop](#the-development-loop) |
 | `pnpm test` | Vitest: unit tests and the shared agent adapter suite |
 | `pnpm test:watch` | Vitest in watch mode: runs the tests of what changed on every save |
-| `pnpm test:e2e` | Builds, then drives the app with Playwright |
+| `pnpm test:e2e` | Builds, then drives the app with Playwright: project `e2e` side by side, then `e2e-alone` one at a time |
 | `pnpm test:e2e:dev <spec>` | Runs e2e specs against the program that a running `pnpm dev` keeps built, without a build |
 | `pnpm test:native agents`, `pnpm test:native native.tabs` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
@@ -24,11 +25,23 @@ Change a file, see it in the dev window at once, check it with Playwright attach
 2. A change in `apps/desktop/src/renderer/` appears in the open window at once through Vite's hot module replacement. React Fast Refresh keeps the state of a component whose module exports only components. Other modules load the page again.
 3. A change of the main process or of anything it imports is built again in watch mode. The old copy starts to leave as soon as the change is seen: Workbench ends its agents, shells and checks as on a member's close, the sites' storage is written, and the runner ends the rest of Chromium. The new copy starts as soon as the build is done. A change of the preload loads the window again.
 4. The dev window keeps a debugging port open, 9333 or `WORKBENCH_DEBUG_PORT`. Attach with `pnpm exec playwright-cli attach --cdp=http://127.0.0.1:9333`, or with `chromium.connectOverCDP` in a script. The window's page is the one at `app://workbench/`. Each site is a page of its own.
-5. `pnpm test:watch` runs the affected unit tests on every save. `pnpm test:e2e:dev tests/e2e/<name>.spec.ts` runs e2e specs against the program `pnpm dev` built and the page its server serves. Each test still starts its own copy, with its own fakes and data. Run the whole `pnpm test:e2e` before a commit that changes how the app starts.
+5. `pnpm test:watch` runs the affected unit tests on every save. `pnpm test:e2e:dev tests/e2e/<name>.spec.ts` runs e2e specs against the program `pnpm dev` built and the page its server serves. Each test still starts its own copy, with its own fakes and data. Before a commit, `pnpm test:affected` runs what the change can affect, see [Selection by change](#selection-by-change).
 
 The runner is `packaging/dev.ts`. It writes the server's address to `.dev/dev.json`, and loads `packaging/dev-hook.mjs` into Electron, which takes the runner's orders over a local connection, and `tests/fixtures/dev-world.mjs` under `--fake`. Closing the window ends the loop.
 
 Only a program built by `pnpm dev` reads `WORKBENCH_DEV_SERVER`, and only then serves its page from the server, under the same `app://workbench` origin and with a policy that allows the server's inline start and its change notices. `packaging/build.ts` replaces that variable with nothing, so the branch and `infrastructure/dev-page.ts` drop out of the program. `packaging/dev-mode.test.ts` builds both and proves that the released program and page hold none of the dev mode. The debugging port works because a test channel build accepts it. A released Workbench still refuses every remote debugging switch (`domain/remote-control.test.ts`). Don't run `pnpm build` while `pnpm dev` runs: it replaces the dev program in `dist/` until the next change.
+
+## Selection by change
+
+Everything takes hours. A change runs only the tests it can affect, and everything runs only when the selection says so.
+
+- **The fix loop** is `pnpm test:affected`. It compares with the merge base with `main`, or with the commit it is given, and takes uncommitted and new files too. It prints each changed file, each selected test with the reason, and the specs for the Linux container. Then it runs the type check and ESLint on the changed files side by side, `vitest related` for the changed source and test files, the build, and the selected specs of `e2e`, `e2e-alone`, `native` and `live`, in that order. It stops at the first step that fails. `--list` only prints. `--workers <n>` sets the end-to-end workers. The native specs first make the packages and the signed releases, and the live specs read the test logins from `.fuseki/.env` or the file `WORKBENCH_LIVE_ENV` names.
+- **A release, and a CI if there ever is one,** runs `pnpm test:affected <last release tag>`, on Windows and with the container's list in the container, not every suite.
+- Run it on Windows under the hidden desktop like any test that opens a window.
+- `tests/affected/map.ts` maps source globs to the specs that exercise them. End-to-end, native and live specs start the whole app and import none of its source, so no import graph finds them. Each entry was checked against what its specs do: the screens they open, the tools they call and the helpers they import. Vitest finds its own tests through imports, so an entry names unit tests only for a file they read without importing it, such as `link.cs`.
+- The rules: a changed spec or unit test selects itself. A changed helper or fixture selects every test that imports it or names its file, also through other helpers. A change in `packages/contracts` or other shared code selects the entries of that file, and `vitest related` the unit tests that import it. A path the map doesn't know, a root config, a manifest, the lockfile, the build and the container's files select everything. Documents select nothing.
+- Files ending in `.linux.spec.ts` are selected on Linux only, and those in `WINDOWS_ONLY` of the map on Windows only. On Windows the command prints the container's specs, the end-to-end ones included, as arguments for `run.sh`.
+- `tests/affected/affected.test.ts` fails when a source file, a helper or a spec belongs to no entry, or when the map names a file that doesn't exist. A new file gets its entry in the same change.
 
 ## Test File Organization
 
@@ -44,10 +57,12 @@ Real publisher downloads and installations run only in the container. It also ru
 
 ```sh
 docker build -t workbench-linux -f tests/native/linux/Dockerfile .
-docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux sh tests/native/linux/run.sh
+docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux sh tests/native/linux/run.sh [spec ...]
 ```
 
-A failed end-to-end test doesn't stop the later stages.
+With spec files as arguments, as `pnpm test:affected` prints them, `run.sh` runs only their stages and the stages they need first: the real agents from their publishers before `tools.linux`, and `presence.linux` and `update.linux` before `remove.linux`. Without any it runs everything. A failed end-to-end test doesn't stop the later stages.
+
+The Dockerfile installs the packages from the manifests and the lockfile alone, and copies the source after that, so a change of the source reuses the installation and only builds and packages again. The image takes the installed packages in a layer of its own too. Only a change of a manifest or the lockfile installs again.
 
 The image also holds a package of the released channel, signed with a throwaway key. `released.linux.spec.ts` installs it last and proves that it can't be started with remote debugging.
 
@@ -124,6 +139,10 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - Real routines of both products are read by the live test. A row that is on comes only from a message the test sends, because nothing can choose a computer yet.
 - Failures found by the early check of 21 December and fixed with a test that failed first: the live `focus.spec.ts` outline of a Benevox list row (the test read the row's whole text, e5eb849), the width of the optional tools' "more" menu and Claude Code's Treg link click on Linux (unscoped console message styles, 768c9f8), the restart question's words in `update.spec.ts` (a9339e5) and a narrow tab strip on Linux (d22ee91). `update.spec.ts` on Windows was not run again after its fix.
 - The mock's `check.mjs` verifies the two panes, product tabs, connection to the matching record, sample states, review decisions and offline launch.
+
+## Parallel End-to-End Tests
+
+Each end-to-end test has its own member with home, app data, ports and fake products, so project `e2e` runs its tests side by side, also the tests of one file. Its workers are a quarter of the logical processors, four on a computer with eight cores. Each test starts Electron, agents and shells, and with eight workers the starts took longer than the app's own checks may: the whole project took 22 minutes with 14 failures, against 13 minutes and none with four. `tests/electron-ready.ts` unpacks Electron once before the workers start, because each would otherwise unpack it into the same folder at its first start. The specs in `ALONE` of `tests/affected/map.ts` form project `e2e-alone` with one worker, which runs after `e2e` and never at the same time: they read which window has the keyboard focus, send real window input or measure Workbench's own time. Run the two projects in separate commands, as `pnpm test:e2e` and `pnpm test:affected` do. A new spec that needs the focus of the desktop belongs into `ALONE`. The native and live projects run one test at a time.
 
 ## Test Types
 

@@ -1,0 +1,202 @@
+import { execFileSync } from "node:child_process"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, join, posix } from "node:path"
+
+import { ALONE, EVERYTHING, MAP, NOTHING, WINDOWS_ONLY, type Project, type Specs } from "./map.ts"
+
+export const PROJECTS: readonly Project[] = ["e2e", "native", "live"]
+
+/** What a change selects, and why. */
+export interface Selection {
+  /** The reasons that select everything. Empty when the selection is by change. */
+  readonly everything: readonly string[]
+  /** Each selected test, unit tests included, with the changed paths and reasons that selected it. */
+  readonly why: ReadonlyMap<string, readonly string[]>
+  /** Changed source files, for `vitest related`. */
+  readonly related: readonly string[]
+  /** Vitest files to run in any case. */
+  readonly units: readonly string[]
+  /** Changed files that ESLint reads. */
+  readonly lint: readonly string[]
+  /** Selected Playwright specs of each project that run on this platform. */
+  readonly specs: Readonly<Record<Project, readonly string[]>>
+  /** Selected specs that run only on another platform, by the platform. */
+  readonly elsewhere: Readonly<Record<"linux" | "win32", readonly string[]>>
+  /** Changed paths that select nothing, such as documents. */
+  readonly ignored: readonly string[]
+}
+
+/** Matches a path with `*`, `**`, `?` and `{a,b}`. Paths and patterns use forward slashes. */
+export function matches(pattern: string, path: string): boolean {
+  return globExpression(pattern).test(path)
+}
+
+const expressions = new Map<string, RegExp>()
+function globExpression(pattern: string): RegExp {
+  let known = expressions.get(pattern)
+  if (known) return known
+  let source = ""
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index] ?? ""
+    if (char === "*" && pattern[index + 1] === "*") {
+      // "a/**" takes everything below a, "**/b" any depth above b.
+      const slash = pattern[index + 2] === "/"
+      source += slash ? "(?:.*/)?" : ".*"
+      index += slash ? 2 : 1
+    } else if (char === "*") source += "[^/]*"
+    else if (char === "?") source += "[^/]"
+    else if (char === "{") source += "(?:"
+    else if (char === "}") source += ")"
+    else if (char === ",") source += "|"
+    else source += char.replace(/[.+^$()|[\]\\]/, "\\$&")
+  }
+  known = new RegExp(`^${source}$`)
+  expressions.set(pattern, known)
+  return known
+}
+
+const anyOf = (patterns: readonly string[], path: string) => patterns.some(pattern => matches(pattern, path))
+
+export const isSpec = (path: string) => /^tests\/(e2e|native|live)\/[^/]+\.spec\.ts$/.test(path)
+export const isUnit = (path: string) => path.endsWith(".test.ts")
+export const projectOf = (spec: string) => spec.split("/")[1] as Project
+const isTestSide = (path: string) => path.startsWith("tests/") || isUnit(path)
+const lintable = (path: string) => /\.(ts|tsx|js|mjs|cjs)$/.test(path)
+const specPath = (project: Project, name: string) => `tests/${project}/${name}.spec.ts`
+
+/**
+ * Which test files use which other files: by import, or by naming a file of the tests in a string, such as a fixture
+ * program that a helper starts. The tests' own helpers and fixtures are the only files read for it.
+ */
+export class TestGraph {
+  /** For each file, the test files that use it directly. */
+  readonly #users = new Map<string, Set<string>>()
+  readonly files: readonly string[]
+
+  constructor(files: readonly string[], read: (path: string) => string) {
+    this.files = files
+    const known = new Set(files)
+    const tests = files.filter(file => file.startsWith("tests/"))
+    // Specs and unit tests are run, never started by name from another test file.
+    const named = new Map(tests.filter(file => !isSpec(file) && !isUnit(file)).map(file => [posix.basename(file), file] as const))
+    for (const file of files.filter(isTestSide)) {
+      if (!/\.(ts|mjs|js|ps1|sh)$/.test(file)) continue
+      const text = read(file)
+      const used = new Set<string>()
+      for (const [, specifier] of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+        const target = posix.normalize(posix.join(posix.dirname(file), specifier ?? ""))
+        if (known.has(target)) used.add(target)
+      }
+      // The selection names files as data.
+      if (!file.startsWith("tests/affected/")) for (const [, name] of text.matchAll(/["'/\\]([\w.-]+\.(?:mjs|js|ps1|ts|json|sh))["']/g)) {
+        const target = named.get(name ?? "")
+        if (target !== undefined && target !== file) used.add(target)
+      }
+      for (const target of used) {
+        const users = this.#users.get(target) ?? new Set()
+        users.add(file)
+        this.#users.set(target, users)
+      }
+    }
+  }
+
+  static load(root: string, files: readonly string[]): TestGraph {
+    return new TestGraph(files, path => readFileSync(join(root, path), "utf8"))
+  }
+
+  /** Every test file that uses this file, also through other helpers. */
+  usersOf(path: string): string[] {
+    const found = new Set<string>()
+    const next = [path]
+    for (let file = next.pop(); file !== undefined; file = next.pop()) {
+      for (const user of this.#users.get(file) ?? []) {
+        if (found.has(user)) continue
+        found.add(user)
+        next.push(user)
+      }
+    }
+    return [...found]
+  }
+}
+
+/** Selects the tests that a change of these paths can affect, for this platform. */
+export function select(changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform): Selection {
+  const all = graph.files
+  const everything: string[] = []
+  const why = new Map<string, string[]>()
+  const related = new Set<string>()
+  const units = new Set<string>()
+  const lint = new Set<string>()
+  const chosen = new Set<string>()
+  const ignored: string[] = []
+  const add = (test: string, reason: string) => {
+    why.set(test, [...why.get(test) ?? [], reason])
+    if (isSpec(test)) chosen.add(test)
+    else if (isUnit(test)) units.add(test)
+  }
+  const addSpecs = (project: Project, specs: Specs | undefined, reason: string) => {
+    if (specs === undefined) return
+    const names = specs === "all" ? all.filter(file => isSpec(file) && projectOf(file) === project) : specs.map(name => specPath(project, name))
+    for (const spec of names) add(spec, reason)
+  }
+  for (const path of changed) {
+    if (lintable(path)) lint.add(path)
+    if (anyOf(NOTHING, path)) {
+      ignored.push(path)
+      continue
+    }
+    if (anyOf(EVERYTHING, path)) {
+      everything.push(`${path} is part of the build or the toolchain`)
+      continue
+    }
+    let selected = false
+    if (isSpec(path) || isUnit(path)) {
+      add(path, `${path} itself changed`)
+      selected = true
+    } else if (/\.(ts|tsx|mts|js|mjs)$/.test(path) && !path.startsWith("tests/")) related.add(path)
+    for (const entry of MAP) {
+      if (!anyOf(entry.sources, path)) continue
+      selected = true
+      const reason = `${path}: ${entry.why}`
+      for (const project of PROJECTS) addSpecs(project, entry[project], reason)
+      for (const unit of entry.unit ?? []) add(unit, reason)
+      for (const user of entry.usedLike === undefined ? [] : graph.usersOf(entry.usedLike)) add(user, reason)
+    }
+    for (const user of graph.usersOf(path)) {
+      if (!isSpec(user) && !isUnit(user)) continue
+      add(user, `${path} is used by it`)
+      selected = true
+    }
+    if (!selected) everything.push(`${path} is in no entry of tests/affected/map.ts`)
+  }
+  if (everything.length > 0) {
+    for (const file of all) if (isSpec(file) || isUnit(file)) chosen.add(file)
+  }
+  const linuxOnly = (spec: string) => spec.endsWith(".linux.spec.ts")
+  const windowsOnly = (spec: string) => WINDOWS_ONLY.includes(spec)
+  const runsHere = (spec: string) => (platform === "linux" || !linuxOnly(spec)) && (platform === "win32" || !windowsOnly(spec))
+  const specs = Object.fromEntries(PROJECTS.map(project => [project, [...chosen].filter(spec => projectOf(spec) === project && runsHere(spec)).sort()])) as Record<Project, string[]>
+  const elsewhere = {
+    // The container also runs the end-to-end specs on Linux.
+    linux: platform === "linux" ? [] : [...chosen].filter(spec => linuxOnly(spec) || projectOf(spec) === "e2e" && !windowsOnly(spec)).sort(),
+    win32: platform === "win32" ? [] : [...chosen].filter(windowsOnly).sort(),
+  }
+  return { everything, why, related: [...related].sort(), units: [...units].sort(), lint: [...lint].sort(), specs, elsewhere, ignored }
+}
+
+/** The end-to-end specs that run alone, after the others, with one worker. */
+export const aloneSpecs = (specs: readonly string[]) => specs.filter(spec => ALONE.some(name => spec === specPath("e2e", name)))
+
+export const ROOT = join(dirname(import.meta.filename), "..", "..")
+
+export function git(...command: string[]): string {
+  return execFileSync("git", command, { cwd: ROOT, encoding: "utf8" }).trim()
+}
+
+export const lines = (text: string) => text.split("\n").map(line => line.trim()).filter(line => line !== "")
+
+/** New files that Git doesn't ignore. */
+export const untracked = () => lines(git("ls-files", "--others", "--exclude-standard"))
+
+/** Every file of the checkout that Git doesn't ignore, new ones included. */
+export const repositoryFiles = () => [...lines(git("ls-files")), ...untracked()].filter(file => existsSync(join(ROOT, file)))

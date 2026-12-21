@@ -20,6 +20,7 @@
 | `packaging/csharp.ts` | Compiles Workbench's C# programs with the compiler that every Windows has, for the build and for their tests |
 | `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
+| `tests/affected/` | The map from source files to the Playwright specs that cover them, and `pnpm test:affected`, which runs only what a change can affect |
 
 ## Subsystem Index
 
@@ -48,3 +49,4 @@ No subsystem has its own guide yet.
 ## Special Directories
 
 - `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.
+- Every new source file and spec needs its place in `tests/affected/map.ts`. `tests/affected/affected.test.ts` fails until it has one.
