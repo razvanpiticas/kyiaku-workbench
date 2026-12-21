@@ -5,6 +5,12 @@ import { AGENT, agentSchema, type Agent } from "./setup.ts"
 /** Starts the bundled program as the link between an agent and the window that started it. */
 export const SESSION_SWITCH = "--session"
 
+/**
+ * On Windows a small program of its own is that link instead, in the folder of the launcher. It takes the same arguments
+ * and speaks the same conversation, in about a sixth of the memory.
+ */
+export const WINDOWS_LINK = "session-link.exe"
+
 /** Starts the bundled program to ask the window about an agent that somebody typed in a tab. Windows has a launcher for that. */
 export const JOIN_SWITCH = "--join"
 

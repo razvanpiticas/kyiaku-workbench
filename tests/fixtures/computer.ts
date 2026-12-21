@@ -65,10 +65,12 @@ export interface FakeEngine {
 type Command = "claude" | "codex"
 
 /** One tool server of a session as its agent knows it. */
-interface SessionServer {
+export interface SessionServer {
   /** "workbench" or the product. */
   readonly id: string
   readonly name: string
+  /** The link's program: Workbench's own on Linux and macOS, a small one of its own on Windows. */
+  readonly command: string
   readonly args: readonly string[]
   readonly secret: string
 }

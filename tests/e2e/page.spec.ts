@@ -1,12 +1,11 @@
 import { spawn } from "node:child_process"
 import { readdir } from "node:fs/promises"
-import { createRequire } from "node:module"
 import { connect } from "node:net"
 import { join } from "node:path"
 
 import type { ElectronApplication, Page } from "@playwright/test"
 
-import type { Computer } from "../fixtures/computer.ts"
+import type { Computer, SessionServer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
 import { expect, screen, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
@@ -431,9 +430,8 @@ test("#24 nothing of a page comes out while the member looks at something else o
 })
 
 /** Starts the program an agent starts, outside the agent. Whatever it prints would be an answer. The last argument names the variable of the secret. */
-function relay(computer: Computer, args: readonly string[], secret: string | undefined, file?: string): Promise<{ code: number | null, output: string }> {
-  const program = createRequire(import.meta.url)("electron") as unknown as string
-  const child = spawn(program, [...args], { env: { ...computer.env, ...(secret !== undefined && { [args.at(-1) ?? ""]: secret }), ...(file !== undefined && { WORKBENCH_SESSION_FILE: file }) }, stdio: ["pipe", "pipe", "ignore"] })
+function relay(computer: Computer, { command, args }: Pick<SessionServer, "command" | "args">, secret: string | undefined, file?: string): Promise<{ code: number | null, output: string }> {
+  const child = spawn(command, [...args], { env: { ...computer.env, ...(secret !== undefined && { [args.at(-1) ?? ""]: secret }), ...(file !== undefined && { WORKBENCH_SESSION_FILE: file }) }, stdio: ["pipe", "pipe", "ignore"] })
   let output = ""
   child.stdout.on("data", data => { output += String(data) })
   child.stdin.on("error", () => undefined)
@@ -474,10 +472,10 @@ test("#24 a program outside the session, a guess and an ended session get nothin
 
   // The secret of another tool server opens this one just as little as a guess.
   for (const secret of [undefined, "", "0".repeat(64), other.secret]) {
-    expect(await relay(computer, link.args, secret)).toEqual({ code: 1, output: "" })
+    expect(await relay(computer, link, secret)).toEqual({ code: 1, output: "" })
   }
   // While the agent is connected, its file isn't there for anybody else.
-  expect(await relay(computer, link.args, undefined, join(sessions, folder, "workbench.secret"))).toEqual({ code: 1, output: "" })
+  expect(await relay(computer, link, undefined, join(sessions, folder, "workbench.secret"))).toEqual({ code: 1, output: "" })
   // Without the program: a caller that skips the proof learns one random number and a proof that only fits it.
   const stranger = connect(address)
   let heard = ""
@@ -492,7 +490,7 @@ test("#24 a program outside the session, a guess and an ended session get nothin
   await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
   await window.keyboard.type("exit\r")
   await expect(window.locator(".status [role=status]")).not.toContainText("Claude Code")
-  expect(await relay(computer, link.args, link.secret)).toEqual({ code: 1, output: "" })
+  expect(await relay(computer, link, link.secret)).toEqual({ code: 1, output: "" })
   // Only the address of the tab is left on Linux and macOS, and that one opens nothing.
   expect((await readdir(sessions)).filter(name => !name.endsWith(".tab"))).toEqual([])
   await window.keyboard.type("claude\r")
@@ -501,6 +499,6 @@ test("#24 a program outside the session, a guess and an ended session get nothin
   const latest = async () => (await computer.link("claude")).servers[0] ?? link
   await expect.poll(async () => (await latest()).secret).not.toBe(link.secret)
   const fresh = await latest()
-  expect(await relay(computer, fresh.args, link.secret)).toEqual({ code: 1, output: "" })
+  expect(await relay(computer, fresh, link.secret)).toEqual({ code: 1, output: "" })
   expect((await read()).product).toBe("Benevox")
 })

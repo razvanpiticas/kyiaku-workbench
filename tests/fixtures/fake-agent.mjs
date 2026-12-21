@@ -225,7 +225,7 @@ async function secretOf({ args: serverArgs, env: { WORKBENCH_SESSION_FILE: file,
  */
 async function connectTools(servers) {
   const secrets = Object.fromEntries(await Promise.all(servers.map(async server => [server.id, await secretOf(server)])))
-  writeFileSync(`${stateFile}.server`, JSON.stringify({ servers: servers.map(({ id, name, args: serverArgs }) => ({ id, name, args: serverArgs, secret: secrets[id] })) }))
+  writeFileSync(`${stateFile}.server`, JSON.stringify({ servers: servers.map(({ id, name, command, args: serverArgs }) => ({ id, name, command, args: serverArgs, secret: secrets[id] })) }))
   if (real) return runReal(agent, real, args, servers)
   // Only a session needs the client. Loading it takes several times as long as every other answer.
   const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/client"), import("@modelcontextprotocol/client/stdio")])

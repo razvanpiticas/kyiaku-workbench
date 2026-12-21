@@ -4,7 +4,7 @@ import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent, type TabKey } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, WINDOWS_LINK, type HostEvent, type TabKey } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
@@ -217,17 +217,18 @@ async function compose(): Promise<void> {
 
   const debuggers = new SiteDebuggers(views)
   const sessionFolder = join(data, "sessions")
+  // A package keeps these outside its archive, because shells start them.
+  const launcher = join(import.meta.dirname, "..", "launcher").replace(/app\.asar(?=[\\/])/, "app.asar.unpacked")
   const links = new SessionLinks({
     folder: sessionFolder,
-    program,
+    // Windows has a small program of its own for the link. Elsewhere this program is the link, without a window.
+    program: process.platform === "win32" ? { file: join(launcher, WINDOWS_LINK), args: [] } : program,
     desks: session => serveSession({
       lines: sites.map(({ line }) => line), realms, reveals, questions, debuggers, overlays, session, inFront: () => sessions.state.active === session,
     }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
   await links.clear()
-  // A package keeps these outside its archive, because shells start them.
-  const launcher = join(import.meta.dirname, "..", "launcher").replace(/app\.asar(?=[\\/])/, "app.asar.unpacked")
   const shells = await MemberShells.find(launcher, neutralFolder)
   const sessions: Sessions = new Sessions({
     agents,

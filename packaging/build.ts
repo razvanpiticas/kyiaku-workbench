@@ -1,12 +1,12 @@
-import { execFile } from "node:child_process"
 import { chmod, copyFile, cp, mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { promisify } from "node:util"
 
 import react from "@vitejs/plugin-react"
+import { WINDOWS_LINK } from "@workbench/contracts"
 import { build, type InlineConfig } from "vite"
 
 import { currentChannel } from "./channel.ts"
+import { compileCSharp, LINK_TARGET } from "./csharp.ts"
 
 const desktop = join(import.meta.dirname, "..", "apps", "desktop")
 const dist = join(desktop, "dist")
@@ -53,14 +53,10 @@ async function launcher(): Promise<void> {
     }
     return
   }
-  // Every Windows has this compiler, and what it makes runs there without anything else.
-  const compiler = join(process.env["SystemRoot"] ?? "C:\\Windows", "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
-  for (const name of names) {
-    await promisify(execFile)(compiler, [
-      "/nologo", "/target:exe", "/platform:anycpu", "/optimize+", "/warnaserror+", "/reference:System.Web.Extensions.dll",
-      `/out:${join(commands, `${name}.exe`)}`, join(source, "launcher.cs"),
-    ], { windowsHide: true })
-  }
+  for (const name of names) await compileCSharp(join(source, "launcher.cs"), join(commands, `${name}.exe`))
+  // The link of an agent's tool servers, four for each session. It stays out of the commands, which the shell of a tab
+  // finds by name. It opens no system file, so it can take the smaller 32 bits. The launcher can't: it starts programs.
+  await compileCSharp(join(source, "link.cs"), join(made, WINDOWS_LINK), LINK_TARGET)
 }
 
 await launcher()

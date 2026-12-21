@@ -4,10 +4,10 @@
 
 | Path | Holds |
 | --- | --- |
-| `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, an agent's link to its session with `--session`, or the question of a typed agent with `--join` on Linux and macOS. The last two are never passed on |
+| `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, an agent's link to its session with `--session` on Linux and macOS, or the question of a typed agent with `--join` on Linux and macOS. The last two are never passed on |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root, and the only one |
 | `apps/desktop/src/composition/` | Two parts of that root: the sign-in and tool server of each product, and the tools of one session |
-| `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, and the scripts that each shell reads after the member's own. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
+| `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, the scripts that each shell reads after the member's own, and `link.cs`, the link of an agent's tool servers on Windows. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
 | `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
@@ -15,6 +15,7 @@
 | `packages/agents/src/` | Detection, verified installation, sign-in and the connection of a session for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects and routines that Workbench reads, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks |
+| `packaging/csharp.ts` | Compiles Workbench's C# programs with the compiler that every Windows has, for the build and for their tests |
 | `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 

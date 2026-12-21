@@ -19,6 +19,8 @@ test.skip(process.platform !== "win32" || REAL.claude === undefined || REAL.code
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const ENTRY = "22222222-2222-4222-8222-222222222222"
 const FOLDERS = ["one", "two", "three", "four"]
+/** Longer than the gap between keys that Codex still counts as one paste. */
+const PASTE_BURST_MS = 500
 const shot = (name: string) => `artifacts/screens/${name}.png`
 
 let model: Model
@@ -88,6 +90,8 @@ async function say(window: Page, name: string, text: string): Promise<void> {
   await window.getByRole("region", { name: `${name} terminal` }).getByRole("textbox").focus()
   await window.keyboard.type(text, { delay: 20 })
   await expect(terminal).toContainText(text)
+  // Codex on Windows takes keys that come close after each other as a paste, and an Enter in a paste as a new line.
+  if (name === "Codex") await window.waitForTimeout(PASTE_BURST_MS)
   await window.keyboard.press("Enter")
 }
 

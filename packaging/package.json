@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./channel": "./channel.ts",
+    "./csharp": "./csharp.ts",
     "./install": "./install.ts",
     "./layout": "./layout.ts",
     "./release": "./release.ts",
