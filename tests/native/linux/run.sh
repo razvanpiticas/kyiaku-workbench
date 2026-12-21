@@ -34,7 +34,8 @@ if want install.linux; then as_member --project=native install.linux --grep @cle
 # The built app needs the libraries the package brought.
 # Nothing after it depends on these tests, so a failure is told at the end.
 if [ "$WANTED" = "  " ] || [ -n "$E2E" ]; then
-  as_member --project=e2e --pass-with-no-tests $E2E || failed=1
+  # One worker: every window shares the one screen of xvfb-run, where only one of them has the keyboard.
+  as_member --project=e2e --workers=1 --pass-with-no-tests $E2E || failed=1
   as_member --project=e2e-alone --pass-with-no-tests $E2E || failed=1
 fi
 if want restart; then as_member --project=native restart.spec; fi
