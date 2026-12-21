@@ -146,7 +146,7 @@ The injected parts check the current account and address on every call. The use 
 - Use two spaces, double quotes and no trailing semicolons. Use named exports. Prefer a named input object for multiple identifiers of the same type.
 - Use functional React components and hooks. Keep effects cancellable and clean up subscriptions. Start installations, confirmations and jobs from explicit commands only.
 - Keep Electron and node-pty in privileged desktop modules. Give renderers typed operations through preload. Never expose raw IPC, shell execution, arbitrary CDP or filesystem handles to product pages.
-- Keep `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm test:e2e` and `pnpm build` green. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems.
+- Keep `pnpm type-check`, `pnpm lint`, `pnpm test` and `pnpm build` green. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems with `pnpm test:affected`; a whole suite runs only when the selection says so.
 
 ### CSS
 

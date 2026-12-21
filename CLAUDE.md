@@ -19,7 +19,8 @@
 | 2. Check it | `pnpm exec playwright-cli attach --cdp=http://127.0.0.1:9333` | The dev window keeps debugging port 9333 open, in dev mode only. Click and read the changed screen there. |
 | | `pnpm test:e2e:dev <spec>` | Runs one e2e spec against the running dev build, without a build first. |
 | 3. Unit tests while working | `pnpm test:watch` | Vitest reruns the related tests on every save. |
-| 4. Before a commit | `pnpm test:affected [base]` | Type-check, lint, the related unit tests, and only the e2e, native and live specs that the changed files map to. `base` defaults to the merge base with `main`. Add the list flag to see the selection without running it. |
+| 4. Before a commit | `pnpm test:affected [base] [--list] [--workers n]` | Type-check, lint, the related unit tests, and only the e2e, native and live specs that the changed files map to. `base` defaults to the merge base with `main`. `--list` shows the selection without running it. `--workers n` sets the e2e workers. |
+| | `pnpm test:e2e` | Builds, then runs every e2e spec. Not a routine step: only when the selection says so. |
 
 - **The test map decides what runs.** e2e, native and live tests start the whole app and import none of its code, so a committed map of source paths to specs selects them. Every new source file or spec must be in the map; a test fails otherwise. An unknown path, a root config, the lockfile or shared code selects everything, on purpose.
 - **Whole suites run only when the selection says so,** never as a routine step and never twice for the same commit.

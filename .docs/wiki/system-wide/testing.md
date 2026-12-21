@@ -4,12 +4,12 @@
 
 | Command | Runs |
 | --- | --- |
-| `pnpm test:affected [base]` | The fix loop: only what the change since `base` can affect, see [Selection by change](#selection-by-change) |
+| `pnpm test:affected [base] [--list] [--workers n]` | The fix loop: only what the change since `base` can affect, see [Selection by change](#selection-by-change). `--list` only prints, `--workers n` sets the e2e workers |
 | `pnpm type-check`, `pnpm lint` | Strict TypeScript, style and import boundaries |
 | `pnpm dev`, `pnpm dev --fake` | The app with hot reload, see [The Development Loop](#the-development-loop) |
 | `pnpm test` | Vitest: unit tests and the shared agent adapter suite |
 | `pnpm test:watch` | Vitest in watch mode: runs the tests of what changed on every save |
-| `pnpm test:e2e` | Builds, then drives the app with Playwright: project `e2e` side by side, then `e2e-alone` one at a time |
+| `pnpm test:e2e` | Builds, then drives the whole `e2e` and `e2e-alone` set. Not a routine step: use `pnpm test:affected`, which runs it only when the selection says so |
 | `pnpm test:e2e:dev <spec>` | Runs e2e specs against the program that a running `pnpm dev` keeps built, without a build |
 | `pnpm test:native agents`, `pnpm test:native native.tabs` | Runs copies of the real agents against the fake products, see [Test Structure](#test-structure) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
