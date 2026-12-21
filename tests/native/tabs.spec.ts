@@ -177,8 +177,10 @@ test("#11 typed in the member's own shell, the real Claude Code has its status l
   await window.getByRole("button", { name: "Set up later" }).click()
   await openTab(window, "PowerShell", "Workbench")
   const shell = screen(window, "PowerShell terminal")
-  await expect(shell).toContainText(/>\s*$/)
-  await window.keyboard.type("cd one\r")
+  await expect(shell).toContainText(/Workbench>\s*$/)
+  // A tab starts in the Workbench folder of the home, and the folder "one" stands beside it.
+  await window.keyboard.type(`cd "${join(computer.home, "one")}"\r`)
+  await expect(shell).toContainText(/one>\s*$/)
   await window.keyboard.type("claude\r")
   const terminal = screen(window, "Claude Code terminal")
   await settleOffer(window, "one")
