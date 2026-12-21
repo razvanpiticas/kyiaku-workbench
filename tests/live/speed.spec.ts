@@ -74,6 +74,10 @@ function waited(requests: readonly Sent[], { from, to }: Span): number {
 
 interface Sample { readonly name: string, readonly seen: number, readonly answer: number, readonly workbench: number, readonly site: number, readonly network: number, readonly detail: string }
 
+/** How Workbench moves the site to another page: the sites' navigation contract where the page publishes it, else the router. */
+const wayOf = async (site: Page) =>
+  await site.evaluate(() => document.documentElement.getAttribute("data-kyiaku-navigation") === "1") ? "navigation contract" : "router or new page"
+
 const median = (values: readonly number[]) => [...values].sort((one, other) => one - other)[Math.floor(values.length / 2)] ?? Number.NaN
 
 test("how long everything takes that an agent does on the live sites", async ({ computer, start }) => {
@@ -131,7 +135,8 @@ test("how long everything takes that an agent does on the live sites", async ({ 
       detail: `Workbench's own requests waited ${waited(asks, span)} ms; page requests ${pages.length}; after the site was done ${span.to - Math.min(drawn, span.to)} ms`,
     })
   }
-  const outlined = async (name: string, id: Id, entity: string, webUrl: string) => {
+  const outlined = async (named: string, id: Id, entity: string, webUrl: string) => {
+    const name = `${named} (${await wayOf(sites[id])})`
     const before = (await lines()).length
     const reply = await ask("show", { webUrl })
     expect(reply.isError, textOf(reply)).toBeFalsy()
@@ -266,6 +271,7 @@ test("how long everything takes that an agent does on the live sites", async ({ 
     }
     for (let round = 0; round < ROUNDS; round += 1) {
       const { version } = await answerOf<{ version: number }>(ask("fuseki_get_work_item", { request: { referenceCode: two } }))
+      const way = await wayOf(sites.fuseki)
       const before = (await lines()).length
       const title = `KWB-5 test ${stamp} by tool ${round}`
       const reply = await ask("fuseki_update_work_item", { request: { referenceCode: two, expectedVersion: version, title } })
@@ -273,7 +279,7 @@ test("how long everything takes that an agent does on the live sites", async ({ 
       await expect.poll(async () => (await lines()).length).toBeGreaterThan(before)
       const at = (await lines())[before] ?? Number.NaN
       const record = (await seenIn(sites.fuseki)).findLast(({ kind, of, at: when }) => kind === "record" && of === two && when <= at + 5)
-      await add("change a record with the product's tool, until it is outlined", [reply], at, Math.max(record?.at ?? reply.asked, reply.asked), undefined)
+      await add(`change a record with the product's tool, until it is outlined (${way})`, [reply], at, Math.max(record?.at ?? reply.asked, reply.asked), undefined)
       await window.waitForTimeout(1500)
     }
 

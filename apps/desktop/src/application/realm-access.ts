@@ -18,6 +18,9 @@ export interface ViewChange {
 /** The page a site begins with: the member's own first one, or the public one for everybody. */
 export type Start = "home" | "landing"
 
+/** Why a page may show what is no longer so: a product tool changed the product, or another account signed in on the site. */
+export type Staleness = "changed" | "account"
+
 /** Who asked for a page. What the page then sends by itself counts as theirs. */
 export type Actor = "agent" | "member"
 
@@ -39,8 +42,11 @@ export interface SiteViews {
    * that is there already, unless something changed the product since it was loaded.
    */
   visit(product: string, address: string, by: Actor, keep: boolean): void
-  /** Something changed the product's records from outside its page, which doesn't hear of it. */
-  outdated(product: string): void
+  /**
+   * Something changed the product's records from outside its page, which doesn't hear of it, or another account signed
+   * in. A site of the navigation contract fetches a change again without a new document. Another account's page loads anew.
+   */
+  outdated(product: string, why: Staleness): void
   /** Shows this product's view alone, or none. */
   show(product: string | undefined): void
   /** Gives the keyboard to the product's page. */
@@ -224,9 +230,9 @@ export class RealmAccess {
     return this.takeStayed(product) ? { ok: false, error: UNSAVED_CHANGES } : selected
   }
 
-  /** Something changed the product's records from outside its page, so a page of it loads anew next time. */
-  outdated(product: string): void {
-    if (this.#viewed.has(product)) this.#deps.views.outdated(product)
+  /** Something changed the product's records from outside its page, so the next page of it shows them anew. */
+  outdated(product: string, why: Staleness): void {
+    if (this.#viewed.has(product)) this.#deps.views.outdated(product, why)
   }
 
   /** True once after the product's page refused to be left because of unsaved changes. */

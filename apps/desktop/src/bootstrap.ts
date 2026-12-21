@@ -196,7 +196,7 @@ async function compose(): Promise<void> {
     access.watch(account => {
       realms.identified(product.id, account?.name)
       // What the page shows was another account's.
-      realms.outdated(product.id)
+      realms.outdated(product.id, "account")
     })
   }
   const overlays = new SiteOverlays(views, error => console.error(`drawing on a site failed: ${safeCause(error)}`))

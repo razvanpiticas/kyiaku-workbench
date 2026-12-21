@@ -46,6 +46,9 @@ interface Answer {
   readonly body?: string
 }
 
+/** How the fake site answers an event of the navigation contract. */
+type Reply = "answers" | "refuses" | "silent"
+
 /** Lists every request without its body, so a test can prove that nothing was written. */
 export interface Call {
   readonly method: string
@@ -133,6 +136,14 @@ export class ProductRealm {
   drawDelay = 200
   /** The site goes to its own pages without loading a document, like the real ones built with Next.js. */
   ownNavigation = false
+  /**
+   * The site publishes the navigation contract of contracts/navigate.md and answers its events like this. Its page keeps
+   * what it heard in `window.heard`, counts the pages its router went to in `window.routed`, and a test may change
+   * `window.replies` while the page is open.
+   */
+  navigation: { readonly navigate: Reply, readonly refresh: Reply } | undefined
+  /** Paths whose page sends the site's own navigation on to another path, like Fuseki's backlog. The contract never answers there. */
+  redirects: Readonly<Record<string, string>> = {}
   /** Requests whose address matches get an error with a page of its own. */
   broken: RegExp | undefined
   brokenStatus = 503
@@ -217,14 +228,46 @@ export class ProductRealm {
 
   /** A page of the site, which knows its own way to the next one when the site has one. */
   #html(body: string): Answer {
-    const router = `<script>window.next = { router: { push: async path => {
+    const { navigation } = this
+    if (!this.ownNavigation && !navigation) return html(body)
+    // Draws the content of a page of the site, and resolves once it stands there.
+    const draw = `const draw = async (path, moves) => {
       const { content, delay } = await (await fetch(path + (path.includes("?") ? "&" : "?") + "part=1")).json()
-      history.pushState({}, "", path)
       const app = document.getElementById("app") ?? document.body
-      app.innerHTML = "Loading"
-      setTimeout(() => { app.innerHTML = content }, delay)
-    } } }</script>`
-    return html(`${body}${this.ownNavigation ? router : ""}`)
+      if (moves) {
+        history.pushState({}, "", path)
+        app.innerHTML = "Loading"
+      }
+      await new Promise(resolve => setTimeout(resolve, moves ? delay : 0))
+      app.innerHTML = content
+    }`
+    const router = `window.routed = 0
+      window.next = { router: { push: path => { window.routed += 1; void draw(path, true) } } }`
+    // Like the real sites, in the page's own world: it parses a string, checks the address and answers with a string.
+    const contract = navigation && `window.heard = []
+      window.replies = ${JSON.stringify(navigation)}
+      const listen = (type, answer, kind, work) => document.addEventListener(type, async event => {
+        const reply = window.replies[kind]
+        window.heard.push({ type, kind: typeof event.detail, detail: event.detail })
+        if (typeof event.detail !== "string" || event.detail.length > 4096) return
+        let asked
+        try { asked = JSON.parse(event.detail) } catch { return }
+        const say = (ok, reason) => document.dispatchEvent(new CustomEvent(answer, { detail: JSON.stringify({ id: asked.id, ok, ...(reason && { reason }) }) }))
+        if (reply === "silent") return
+        if (reply === "refuses") return say(false, "unsupported-page")
+        say(await work(asked).then(() => true, () => false))
+      })
+      listen("kyiaku:navigate", "kyiaku:navigated", "navigate", async ({ href }) => {
+        const url = new URL(href)
+        if (url.origin !== location.origin || url.pathname.startsWith("/api")) throw new Error("Not ours")
+        const redirect = ${JSON.stringify(this.redirects)}[url.pathname]
+        if (redirect === undefined) return draw(url.pathname + url.search, true)
+        await draw(redirect, true)
+        await new Promise(() => undefined)
+      })
+      listen("kyiaku:refresh", "kyiaku:refreshed", "refresh", () => draw(location.pathname + location.search, false))
+      document.documentElement.setAttribute("data-kyiaku-navigation", "1")`
+    return html(`${body}<script>${draw}\n${this.ownNavigation ? router : ""}\n${contract || ""}</script>`)
   }
 
   get #project(): string | undefined {

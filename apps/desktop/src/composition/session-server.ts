@@ -51,7 +51,7 @@ export function serveSession({ lines, realms, reveals, questions, debuggers, ove
     ...Object.fromEntries(lines.map(line => [line.product.id, new ProductDesk({
       version, news, failed,
       tools: new LineTools({
-        line, saved: change => pages.saved(change), changing: () => realms.outdated(line.product.id),
+        line, saved: change => pages.saved(change), changing: () => realms.outdated(line.product.id, "changed"),
         failed: (product, error) => console.error(`naming a change of ${product} failed: ${safeCause(error)}`),
       }),
     })])),

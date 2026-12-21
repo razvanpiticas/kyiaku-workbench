@@ -4,7 +4,7 @@ import { expect, siteOf, test } from "./workbench.ts"
 
 const [CLAUDE] = AGENTS
 const ROUNDS = 7
-const [ONE, TWO] = ["KWB-1", "KWB-2"]
+const [ONE, TWO, THREE] = ["KWB-1", "KWB-2", "KWB-3"]
 const PAGE = `<h1>Work</h1><button id="toggle" onclick="out.textContent = out.textContent === 'on' ? 'off' : 'on'">Toggle</button>
   <label>Title <input id="title"></label><p id="out">off</p><p>Launch the first video</p>`
 
@@ -20,7 +20,9 @@ const LIMIT_MS = {
   "mark": 250,
   "three steps in one call": 400,
   "outline a record that is on screen": 250,
-  "open a record with the site's own navigation": 600,
+  "open a record with the navigation contract": 600,
+  "show a product tool's change with the navigation contract": 600,
+  "open a record with the site's router": 600,
 } as const
 type Measured = keyof typeof LIMIT_MS
 
@@ -30,7 +32,10 @@ test("#C Workbench's own part of using a page stays fast", async ({ computer, pr
   fuseki.page = PAGE
   fuseki.drawDelay = 0
   fuseki.ownNavigation = true
+  fuseki.navigation = { navigate: "answers", refresh: "answers" }
   for (const id of [ONE, TWO]) fuseki.records.set(id, { title: `Item ${id}`, draws: `<main data-entity="${id}"><h1>Item ${id}</h1>${PAGE}</main>` })
+  // Its page draws its title.
+  fuseki.records.set(THREE, { title: `Item ${THREE}` })
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, [])
   await openSite(products, app, window, "fuseki")
   const site = siteOf(app, fuseki)
@@ -43,7 +48,7 @@ test("#C Workbench's own part of using a page stays fast", async ({ computer, pr
   // The first use of a page sets up what every later one uses.
   await ask("read_page")
   const taken = new Map<Measured, number[]>()
-  const measure = async (name: Measured, use: () => Promise<ToolReply>) => {
+  const measure = async (name: Measured, use: () => Promise<Pick<ToolReply, "asked" | "answered">>) => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const { asked, answered } = await use()
       taken.set(name, [...taken.get(name) ?? [], answered - asked])
@@ -58,11 +63,23 @@ test("#C Workbench's own part of using a page stays fast", async ({ computer, pr
   await measure("three steps in one call", () => ask("act", { steps: [{ action: "click", name: "Toggle" }, { action: "type", name: "Title", text: "Next" }, { action: "unmark" }] }))
   await ask("show", { webUrl: fuseki.addressOf(ONE) })
   await measure("outline a record that is on screen", () => ask("show", { webUrl: fuseki.addressOf(ONE) }))
-  const document = await site.evaluate(() => (window as unknown as { kept?: number }).kept = 1)
+  const marked = await site.evaluate(() => (window as unknown as { kept?: number }).kept = 1)
   let round = 0
-  await measure("open a record with the site's own navigation", () => ask("show", { webUrl: fuseki.addressOf(round++ % 2 ? ONE : TWO) }))
-  // The site went from record to record without loading a page.
-  expect(await site.evaluate(() => (window as unknown as { kept?: number }).kept)).toBe(document)
+  const other = () => fuseki.addressOf(round++ % 2 ? ONE : TWO)
+  await measure("open a record with the navigation contract", () => ask("show", { webUrl: other() }))
+  // Until the site drew the record with its new title: the first time on another page, then on its own.
+  await measure("show a product tool's change with the navigation contract", async () => {
+    const title = `Renamed ${taken.get("show a product tool's change with the navigation contract")?.length ?? 0}`
+    const { asked } = await ask("fuseki_update_work_item", { request: { referenceCode: THREE, title } })
+    await site.waitForFunction(([id, words]) => document.querySelector(`[data-entity="${id}"] h1`)?.textContent === words, [THREE, title] as const, { polling: 5 })
+    return { asked, answered: Date.now() }
+  })
+  // A site without the contract: its Next.js router.
+  await site.evaluate(() => document.documentElement.removeAttribute("data-kyiaku-navigation"))
+  await measure("open a record with the site's router", () => ask("show", { webUrl: other() }))
+  // The site went from record to record, and showed every change, without loading a page.
+  expect(await site.evaluate(() => (window as unknown as { kept?: number }).kept)).toBe(marked)
+  expect(await site.evaluate(() => (window as unknown as { routed?: number }).routed)).toBe(ROUNDS)
 
   const report = [...taken].map(([name, times]) => {
     const sorted = [...times].sort((one, other) => one - other)

@@ -2,12 +2,12 @@ import { TAB_KEY, type Bounds, type TabKey } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
 
-import type { Actor, SiteViews, Start, ViewChange } from "../../application/realm-access.ts"
+import type { Actor, SiteViews, Staleness, Start, ViewChange } from "../../application/realm-access.ts"
 import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 import { onTabKey } from "../tab-keys.ts"
 import { RequestGuard } from "./request-guard.ts"
 import { SiteConnection } from "./site-connection.ts"
-import { moveWithin } from "./site-navigation.ts"
+import { askSite, moveWithin } from "./site-navigation.ts"
 import { partitionOf } from "./site-session.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
@@ -36,8 +36,14 @@ interface OpenView {
   wait: NodeJS.Timeout | undefined
   /** Hears every change of the page, for the realm. */
   report: Listener
-  /** Something changed the product since its page was loaded, and only a new one shows that. */
-  isOutdated: boolean
+  /** Why the page may show what is no longer so: a product tool changed the product, or another account signed in. */
+  stale: Staleness | undefined
+  /** Counts the documents that began to load, so that what was asked of one doesn't count for the next. */
+  documents: number
+  /** Set while the site is asked to go to a page with the navigation contract. Stops the wait when the site went elsewhere. */
+  asking: { readonly to: URL, readonly stop: AbortController } | undefined
+  /** Reports the page on screen as ready, the way a page that the site opened by itself is. */
+  land: (address: string) => void
   /** Counts the pages asked for, so that only the latest one counts. */
   turn: number
   /** Set while the site moves to another of its pages by itself. Loads it anew when that takes too long. */
@@ -90,7 +96,7 @@ export class RealmViews implements SiteViews {
     const guard = new RequestGuard(product, view.webContents, hold)
     const entry: OpenView = {
       product, view, guard, connection: new SiteConnection(view.webContents), page: new URL(product[start]), hasPage: false, wait: undefined,
-      report: onChange, isOutdated: false, turn: 0, moving: undefined,
+      report: onChange, stale: undefined, documents: 0, asking: undefined, land: () => undefined, turn: 0, moving: undefined,
     }
     this.#views.set(id, entry)
     this.#follow(entry, onChange)
@@ -143,23 +149,60 @@ export class RealmViews implements SiteViews {
     const [from, to] = [new URL(entry.view.webContents.getURL()), new URL(address)]
     entry.page = to
     entry.turn += 1
-    const isReady = entry.hasPage && !entry.isOutdated && !entry.view.webContents.isLoadingMainFrame()
-    if (keep && isReady) {
+    const isLoaded = entry.hasPage && !entry.view.webContents.isLoadingMainFrame()
+    if (keep && isLoaded && entry.stale === undefined) {
       entry.report({ load: "ready" })
       return
     }
     const isContent = (url: URL) => landingOf(entry.product, url) === "content"
-    // Loading the address on screen asks the site for it anew.
-    if (isReady && isContent(from) && isContent(to) && from.href !== to.href) void this.#move(entry, to)
+    // What another account's page showed goes away with its document. Loading the address on screen asks the site for it
+    // anew, which a site of the contract does without a document after a product tool changed something.
+    const isWithin = isLoaded && entry.stale !== "account" && isContent(from) && isContent(to)
+    if (isWithin && (from.href !== to.href || entry.stale === "changed")) void this.#ask(entry, from, to)
     else load(entry)
   }
 
-  outdated(id: string): void {
+  outdated(id: string, why: Staleness): void {
     const entry = this.#views.get(id)
-    if (entry) entry.isOutdated = true
+    // Another account's page loads anew whatever else happened.
+    if (entry && entry.stale !== "account") entry.stale = why
   }
 
-  /** Lets the site go to one of its pages without loading a document, and loads it when the site can't. */
+  /**
+   * Asks a site that publishes the navigation contract to go to the page, and to fetch its data again when a product tool
+   * changed the product. A site without it, or one that refused or didn't answer, gets its router and then a new document.
+   */
+  async #ask(entry: OpenView, from: URL, to: URL): Promise<void> {
+    const { turn, documents, connection, view: { webContents } } = entry
+    const changed = entry.stale === "changed"
+    const isSame = from.href === to.href
+    const isCurrent = () => entry.turn === turn && entry.documents === documents && this.#views.get(entry.product.id) === entry
+    const signal = AbortSignal.timeout(MOVE_WAIT_MS * 2)
+    const asking = { to, stop: new AbortController() }
+    entry.asking = asking
+    const answer = isSame ? "ok" : await askSite(connection, { navigate: to }, AbortSignal.any([signal, asking.stop.signal]))
+    if (entry.asking === asking) entry.asking = undefined
+    // A page that sends the site on to another address never shows the one asked for, and is answered false only after
+    // 10 seconds. The site moved all the same.
+    const moved = asking.stop.signal.aborted ? "ok" : answer
+    if (!isCurrent()) return
+    if (moved === "ok") {
+      const refreshed = changed ? await askSite(connection, { refresh: true }, signal) : "ok"
+      if (!isCurrent()) return
+      // A page that isn't the member's content, such as the sign-in, reported itself as it came.
+      if (landingOf(entry.product, new URL(webContents.getURL())) !== "content") return
+      if (refreshed === "ok") {
+        entry.stale = undefined
+        entry.land(webContents.getURL())
+        return
+      }
+    }
+    // The router brings no new data, and a refused refresh asks for a whole new page.
+    if (changed || moved === "ok") load(entry)
+    else await this.#move(entry, to)
+  }
+
+  /** Lets the site's router go to one of its pages without loading a document, and loads it when the router can't. */
   async #move(entry: OpenView, to: URL): Promise<void> {
     const { turn } = entry
     clearTimeout(entry.moving)
@@ -245,8 +288,11 @@ export class RealmViews implements SiteViews {
       change({ load: "ready", landing, ...(status !== undefined && { status }) })
     }
 
+    entry.land = land
+
     webContents.on("did-start-navigation", details => {
       if (!details.isMainFrame || details.isSameDocument) return
+      entry.documents += 1
       clearTimeout(entry.moving)
       entry.moving = undefined
       failed = false
@@ -266,7 +312,7 @@ export class RealmViews implements SiteViews {
       change({ load: "ready", stayed: true })
     })
     webContents.on("did-navigate", (_event, _address, code) => {
-      entry.isOutdated = false
+      entry.stale = undefined
       if (code < ERROR) return
       status = code
       if (code < SERVER_ERROR) return
@@ -282,6 +328,7 @@ export class RealmViews implements SiteViews {
       const from = landingOf(product, entry.page)
       follow(address)
       status = undefined
+      if (entry.asking && new URL(address).pathname !== entry.asking.to.pathname) entry.asking.stop.abort()
       // The site went to the page that was asked for, without loading a document.
       const moved = entry.moving !== undefined
       clearTimeout(entry.moving)

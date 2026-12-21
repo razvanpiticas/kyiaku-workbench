@@ -570,9 +570,16 @@ test("signing in opens the member's first page, which leads a stranger to the si
 
 test("only a product whose tab was opened hears that its page is outdated", async () => {
   const { access, views, enter } = realms()
-  access.outdated("fuseki")
+  access.outdated("fuseki", "changed")
   expect(views.outdated).not.toHaveBeenCalled()
   await enter("fuseki")
-  access.outdated("fuseki")
-  expect(views.outdated).toHaveBeenCalledExactlyOnceWith("fuseki")
+  access.outdated("fuseki", "changed")
+  expect(views.outdated).toHaveBeenCalledExactlyOnceWith("fuseki", "changed")
+})
+
+test("the page hears why it is outdated: a change, or another account", async () => {
+  const { access, views, enter } = realms()
+  await enter("fuseki")
+  access.outdated("fuseki", "account")
+  expect(views.outdated).toHaveBeenCalledExactlyOnceWith("fuseki", "account")
 })
