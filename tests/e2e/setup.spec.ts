@@ -299,6 +299,52 @@ test("#9 choosing the other agent shows its own account and tools, and leaves bo
   expect(await readFile(join(computer.home, ".codex", "config.toml"), "utf8")).toBe("model = \"mine\"\n")
 })
 
+test("#17 a step's button doesn't move while the other rows finish their first check", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, holds: true })
+  const { window } = await start()
+  // Every place where a button of the page stood once it was there.
+  await window.evaluate(() => {
+    const places = new Map<string, Set<string>>()
+    Object.assign(globalThis, { places })
+    const look = () => {
+      for (const button of document.querySelectorAll(".setup .row button")) {
+        const name = `${button.closest("[data-tool]")?.getAttribute("data-tool")} ${button.textContent}`
+        const { x, y } = button.getBoundingClientRect()
+        places.set(name, (places.get(name) ?? new Set()).add(`${Math.round(x)},${Math.round(y)}`))
+      }
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await expect.poll(() => computer.held("codex")).not.toEqual([])
+  // The other rows' checks are over while Codex is still checking.
+  await window.evaluate(() => new Promise<void>(resolve => {
+    const over = new Set<string>()
+    self.workbench.subscribe(event => {
+      if (event.type === "row" && event.row.tool !== "codex" && event.row.status !== "checking") over.add(event.row.tool)
+      if (over.size === 4) resolve()
+    })
+  }))
+  await expect(row(window, "claude-code")).toContainText("Checking…")
+  const install = row(window, "last30days").getByRole("button", { name: "Install" })
+  await computer.release("codex")
+  await expect(row(window, "codex")).toContainText(/Ready.*Test/)
+  await expect(install).toBeVisible()
+  await expect(window.locator("[data-status=checking]")).toHaveCount(0)
+  const moved = await window.evaluate(() => [...(globalThis as unknown as { places: Map<string, Set<string>> }).places]
+    .filter(([, places]) => places.size > 1).map(([name, places]) => `${name}: ${[...places].join(" ")}`))
+  expect(moved).toEqual([])
+
+  // A step pressed at once gets its review, which takes the keyboard.
+  await install.click()
+  const review = window.getByRole("region", { name: "Install last30days" })
+  await expect(review).toBeFocused()
+  await window.keyboard.press("Escape")
+  await expect(review).toBeHidden()
+  await expect(install).toBeFocused()
+})
+
 test("#17 a step that is pressed before the window heard of the check runs after it", async ({ computer, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   const { app, window } = await start()

@@ -93,7 +93,7 @@ export function ToolRow({ tool, event, reviewing, act, cancel, dismiss }: ToolRo
     setQuestion(undefined)
     act(next, step)
   }
-  if (!event) return <li className="row"><strong>{TOOL_LABEL[tool]}</strong><span className="state">Checking…</span></li>
+  if (!event) return <li className="row" data-tool={tool} data-status={ROW_STATUS.checking}><strong>{TOOL_LABEL[tool]}</strong><span className="state">Checking…</span></li>
 
   const { row, failure } = event
   // The helper starts after a question, and an agent with several ways to sign in lets the member pick one first.

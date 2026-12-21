@@ -1,5 +1,5 @@
 import {
-  AGENT, SETUP_ACTION, TOOL, TOOL_LABEL,
+  AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
   type Agent, type Product, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
 import { useEffect, useState } from "react"
@@ -78,11 +78,12 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
     profile, tool: event.row.tool, action: SETUP_ACTION.cancel, operationId: event.operationId,
   })
 
+  const shown = useShownRows([...AGENTS, ...OPTIONAL, ...COMPUTER].map(tool => rowKey(tool, profile.agent)), rows)
   const list = (tools: readonly Tool[], last?: React.ReactNode) => <ul>
     {tools.map(tool => <ToolRow
       key={rowKey(tool, profile.agent)}
       tool={tool}
-      event={rows.get(rowKey(tool, profile.agent))}
+      event={shown.get(rowKey(tool, profile.agent))}
       reviewing={reviewing === tool}
       act={(action, step) => void act(tool, action, step)}
       cancel={cancel}
@@ -143,6 +144,35 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
       <p className="spoken" role="status">{spoken && `${TOOL_LABEL[spoken.row.tool]}: ${statusText(spoken)}`}</p>
     </div>
   </main>
+}
+
+/**
+ * What each row shows. A check's result changes the height of its row and moves every button below it, so a press could
+ * land beside the button it aimed at. The results of a visit's checks therefore appear together, once none is left.
+ * The member's own steps show at once.
+ */
+function useShownRows(keys: readonly string[], rows: ReadonlyMap<string, RowEvent>): ReadonlyMap<string, RowEvent> {
+  const [shown, setShown] = useState<ReadonlyMap<string, RowEvent>>(new Map())
+  const next = rowsToShow(keys, rows, shown)
+  if (next !== shown) setShown(next)
+  return next
+}
+
+function rowsToShow(keys: readonly string[], rows: ReadonlyMap<string, RowEvent>, shown: ReadonlyMap<string, RowEvent>): ReadonlyMap<string, RowEvent> {
+  const checking = keys.some(key => {
+    const event = rows.get(key)
+    return event === undefined || event.row.status === ROW_STATUS.checking
+  })
+  const next = new Map<string, RowEvent>()
+  for (const key of keys) {
+    const event = rows.get(key)
+    const before = shown.get(key)
+    const held = checking && event?.action === SETUP_ACTION.probe && (before === undefined || before.row.status === ROW_STATUS.checking)
+    const show = held ? before : event
+    if (show) next.set(key, show)
+  }
+  const same = next.size === shown.size && [...next].every(([key, event]) => shown.get(key) === event)
+  return same ? shown : next
 }
 
 function continueText(agent: Agent, ready: boolean): string {
