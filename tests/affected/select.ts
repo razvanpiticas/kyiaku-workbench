@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
-import { ALONE, EVERYTHING, MAP, NOTHING, WINDOWS_ONLY, type Project, type Specs } from "./map.ts"
+import { ALONE, EVERYTHING, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
 
 export const PROJECTS: readonly Project[] = ["e2e", "native", "live"]
 
@@ -24,6 +24,22 @@ export interface Selection {
   readonly elsewhere: Readonly<Record<"linux" | "win32", readonly string[]>>
   /** Changed paths that select nothing, such as documents. */
   readonly ignored: readonly string[]
+  /** Checks of the whole checkout that the change needs, besides the selected tests. */
+  readonly whole: readonly Whole[]
+}
+
+/** The top-level fields of a manifest that differ between two of its texts. Undefined when either is missing or no JSON. */
+export function changedFields(before: string | undefined, after: string | undefined): string[] | undefined {
+  if (before === undefined || after === undefined) return undefined
+  let old: Record<string, unknown>, now: Record<string, unknown>
+  try {
+    old = JSON.parse(before) as Record<string, unknown>
+    now = JSON.parse(after) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+  const keys = new Set([...Object.keys(old), ...Object.keys(now)])
+  return [...keys].filter(key => JSON.stringify(old[key]) !== JSON.stringify(now[key])).sort()
 }
 
 /** Matches a path with `*`, `**`, `?` and `{a,b}`. Paths and patterns use forward slashes. */
@@ -119,8 +135,14 @@ export class TestGraph {
   }
 }
 
-/** Selects the tests that a change of these paths can affect, for this platform. */
-export function select(changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform): Selection {
+/**
+ * Selects the tests that a change of these paths can affect, for this platform. `fields` answers which top-level fields
+ * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything.
+ */
+export function select(
+  changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform,
+  fields: (manifest: string) => readonly string[] | undefined = () => undefined,
+): Selection {
   const all = graph.files
   const everything: string[] = []
   const why = new Map<string, string[]>()
@@ -129,6 +151,7 @@ export function select(changed: readonly string[], graph: TestGraph, platform: N
   const lint = new Set<string>()
   const chosen = new Set<string>()
   const ignored: string[] = []
+  const whole = new Set<Whole>()
   const add = (test: string, reason: string) => {
     why.set(test, [...why.get(test) ?? [], reason])
     if (isSpec(test)) chosen.add(test)
@@ -145,8 +168,14 @@ export function select(changed: readonly string[], graph: TestGraph, platform: N
       ignored.push(path)
       continue
     }
+    if (anyOf(MANIFESTS, path)) {
+      const differ = fields(path)
+      if (differ !== undefined && differ.every(field => QUIET_FIELDS.includes(field))) ignored.push(path)
+      else everything.push(`${path} changed ${differ === undefined ? "in a way nobody read" : differ.filter(field => !QUIET_FIELDS.includes(field)).join(", ")}, which installs or loads the program`)
+      continue
+    }
     if (anyOf(EVERYTHING, path)) {
-      everything.push(`${path} is part of the build or the toolchain`)
+      everything.push(`${path} installs, compiles or bundles the program`)
       continue
     }
     let selected = false
@@ -160,6 +189,7 @@ export function select(changed: readonly string[], graph: TestGraph, platform: N
       const reason = `${path}: ${entry.why}`
       for (const project of PROJECTS) addSpecs(project, entry[project], reason)
       for (const unit of entry.unit ?? []) add(unit, reason)
+      for (const check of entry.whole ?? []) whole.add(check)
       for (const user of entry.usedLike === undefined ? [] : graph.usersOf(entry.usedLike)) add(user, reason)
     }
     for (const user of graph.usersOf(path)) {
@@ -181,7 +211,8 @@ export function select(changed: readonly string[], graph: TestGraph, platform: N
     linux: platform === "linux" ? [] : [...chosen].filter(spec => linuxOnly(spec) || projectOf(spec) === "e2e" && !windowsOnly(spec)).sort(),
     win32: platform === "win32" ? [] : [...chosen].filter(windowsOnly).sort(),
   }
-  return { everything, why, related: [...related].sort(), units: [...units].sort(), lint: [...lint].sort(), specs, elsewhere, ignored }
+  if (everything.length > 0) for (const check of ["lint", "units", "list"] as const) whole.add(check)
+  return { everything, why, related: [...related].sort(), units: [...units].sort(), lint: [...lint].sort(), specs, elsewhere, ignored, whole: [...whole] }
 }
 
 /** The end-to-end specs that run alone, after the others, with one worker. */

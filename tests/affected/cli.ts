@@ -5,10 +5,10 @@
  * `--workers <n>` sets the end-to-end workers for this run.
  */
 import { spawn } from "node:child_process"
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { aloneSpecs, git, lines, PROJECTS, repositoryFiles, ROOT, select, TestGraph, untracked } from "./select.ts"
+import { aloneSpecs, changedFields, git, lines, PROJECTS, repositoryFiles, ROOT, select, TestGraph, untracked } from "./select.ts"
 
 const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
@@ -28,7 +28,16 @@ function mergeBase(): string {
 }
 
 const changed = [...new Set([...lines(git("diff", "--name-only", base)), ...untracked()])].sort()
-const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()))
+/** A file's text at the base, or undefined when it wasn't there. */
+function atBase(path: string): string | undefined {
+  try {
+    return git("show", `${base}:${path}`)
+  } catch {
+    return undefined
+  }
+}
+const now = (path: string) => existsSync(join(ROOT, path)) ? readFileSync(join(ROOT, path), "utf8") : undefined
+const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()), process.platform, path => changedFields(atBase(path), now(path)))
 
 console.log(`Changed since ${base.slice(0, 12)}: ${changed.length} files`)
 for (const path of changed.slice(0, 40)) console.log(`  ${path}`)
@@ -44,6 +53,8 @@ if (selection.everything.length > 0) {
     for (const reason of new Set(reasons)) console.log(`      ${reason}`)
   }
   if (selection.related.length > 0) console.log(`  and the unit tests that import ${selection.related.join(", ")}`)
+  const wholeNames = { lint: "ESLint on every file", units: "every unit test", list: "Playwright lists every spec of every project" }
+  for (const check of selection.whole) console.log(`  ${wholeNames[check]}`)
 }
 for (const project of PROJECTS) {
   const specs = selection.specs[project]
@@ -56,7 +67,7 @@ if (selection.elsewhere.win32.length > 0) console.log(`\nOnly on Windows: ${sele
 
 if (listOnly) process.exit(0)
 
-const everything = selection.everything.length > 0
+const whole = new Set(selection.whole)
 const node = process.execPath
 const bin = (name: string) => join(ROOT, "node_modules", name)
 const playwright = [bin("@playwright/test/cli.js"), "test"]
@@ -83,12 +94,20 @@ const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)} s
 const { e2e, native, live } = selection.specs
 const typeCheck = [node, bin("typescript/bin/tsc"), "--noEmit"]
 const eslint = [node, bin("eslint/bin/eslint.js")]
-const lint = everything ? [[...eslint, "."]] : lintFiles.length > 0 ? [[...eslint, "--no-warn-ignored", ...lintFiles]] : []
+const lint = whole.has("lint") ? [[...eslint, "."]] : lintFiles.length > 0 ? [[...eslint, "--no-warn-ignored", ...lintFiles]] : []
 // The app is built beside the checks, for the Playwright specs.
 const build = e2e.length + native.length + live.length > 0 ? [[node, join(ROOT, "packaging", "build.ts")]] : []
-await step(["Type check", ...lint.length > 0 ? ["lint"] : [], ...build.length > 0 ? ["build"] : []].join(", "), typeCheck, ...lint, ...build)
+// Listing loads the config and every spec of every project, which proves that each is still found. The live specs read
+// the test logins as they load, so they are listed only where the logins are.
+const logins = process.env["WORKBENCH_LIVE_ENV"] ?? join(ROOT, ".fuseki", ".env")
+const list = whole.has("list") ? [
+  ...["e2e", "e2e-alone", "native"].map(project => [node, ...playwright, "--list", `--project=${project}`]),
+  ...existsSync(logins) ? [[node, `--env-file=${logins}`, ...playwright, "--list", "--project=live"]] : [],
+] : []
+const checks = ["Type check", ...lint.length > 0 ? ["lint"] : [], ...list.length > 0 ? ["the list of specs"] : [], ...build.length > 0 ? ["build"] : []]
+await step(checks.join(", "), typeCheck, ...lint, ...list, ...build)
 const vitest = [node, bin("vitest/vitest.mjs")]
-if (everything) await step("Unit tests", [...vitest, "run"])
+if (whole.has("units")) await step("Unit tests", [...vitest, "run"])
 else if (selection.related.length + selection.units.length > 0) {
   await step("Unit tests", [...vitest, "related", "--run", "--passWithNoTests", ...selection.related, ...selection.units])
 }
@@ -103,7 +122,6 @@ if (together.length > 0) await step("End-to-end", [node, ...playwright, "--proje
 if (alone.length > 0) await step("End-to-end, one at a time", [node, ...playwright, "--project=e2e-alone", ...alone])
 if (native.length > 0) await step("Native", [node, ...playwright, "--project=native", ...native])
 if (live.length > 0) {
-  const logins = process.env["WORKBENCH_LIVE_ENV"] ?? join(ROOT, ".fuseki", ".env")
   if (!existsSync(logins)) {
     console.log(`\nThe live specs need the test logins in ${logins}, or another file named by WORKBENCH_LIVE_ENV.`)
     process.exit(1)

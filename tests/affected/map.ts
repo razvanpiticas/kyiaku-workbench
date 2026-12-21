@@ -21,18 +21,31 @@ export interface Entry {
   readonly unit?: readonly string[]
   /** A file of the tests that uses the sources by a name it puts together: what uses it is selected too. */
   readonly usedLike?: string
+  /** Checks of the whole checkout that a change here needs: ESLint on every file, every unit test, or Playwright listing every spec of every project. */
+  readonly whole?: readonly Whole[]
 }
+
+export type Whole = "lint" | "units" | "list"
 
 /** Spec names without folder and ending, or every spec of the project. */
 export type Specs = readonly string[] | "all"
 
-/** The build, the toolchain and what installs: a change here selects every test. */
+/**
+ * What installs, compiles and bundles the program: a change here selects every test. How the tests run is not here: the
+ * test tools' own files have entries in `MAP` that select only the checks they can change.
+ */
 export const EVERYTHING: readonly string[] = [
-  "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "playwright.config.ts", "vitest.config.ts",
-  "eslint.config.js", "eslint.boundaries.js", "eslint.config.test.ts", ".dockerignore", "apps/*/package.json", "packages/*/package.json",
-  "packaging/package.json", "packaging/{build,bundles,csharp,channel}.ts", "tests/native/linux/**",
-  "tests/electron-ready.ts",
+  "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc", "tsconfig.json", "packaging/{build,bundles,channel}.ts",
 ]
+
+/**
+ * The manifests. A change of one selects everything, unless only fields in `QUIET_FIELDS` changed: what a manifest
+ * installs, or how Node loads the program, can change any test.
+ */
+export const MANIFESTS: readonly string[] = ["package.json", "apps/*/package.json", "packages/*/package.json", "packaging/package.json"]
+
+/** Manifest fields that change no test: commands for people, and the paths of a package's modules, which the type check resolves. */
+export const QUIET_FIELDS: readonly string[] = ["scripts", "exports", "description"]
 
 /** Words for people and other tools, which no test reads. */
 export const NOTHING: readonly string[] = [
@@ -69,6 +82,11 @@ const OPENED = ["full-disk.linux", "overtaken.linux", "restart", "update", "upda
 const UPDATES = [...OPENED, "released.linux", "remove"]
 /** Native specs of the helper and its startup entry. */
 const HELPER = ["presence", "presence.linux", "login-task", "remove", "remove.linux", "update", "update.linux", "full-disk.linux", "restart", "install"]
+/** Native specs that start Workbench itself. The others check the test tools or a startup entry with a program of their own. */
+const STARTS_WORKBENCH = [
+  "agents", "full-disk.linux", "install", "install.linux", "overtaken.linux", "pointer.linux", "presence", "presence.linux", "released.linux",
+  "remove", "remove.linux", "restart", "session", "shells.linux", "tabs", "tools.linux", "update", "update.linux",
+]
 /** Native specs with real agents in the console. */
 const REAL_AGENTS = ["agents", "tabs", "session", "install.linux", "tools.linux", "shells.linux"]
 
@@ -86,7 +104,7 @@ export const MAP: readonly Entry[] = [
       "packages/agents/src/{index,agent-adapter,executable,installed-agents,process,failure,powershell,unless-aborted}.ts",
       "packages/agents/src/{claude-code,codex}/{index,probe}.ts",
     ],
-    e2e: "all", native: "all", live: "all",
+    e2e: "all", native: STARTS_WORKBENCH, live: "all",
   },
   {
     why: "The size of the terminal text",
@@ -103,7 +121,7 @@ export const MAP: readonly Entry[] = [
     sources: [
       "apps/desktop/src/renderer/{console-tabs.tsx,tabs.ts,tab-strip.ts,new-tab.tsx,folder.ts,terminal.tsx,terminal-views.ts}",
       "apps/desktop/src/application/{sessions,terminals}.ts", "apps/desktop/src/infrastructure/{pty,shells,shell-environment,tab-keys}.ts",
-      "apps/desktop/src/infrastructure/session/**", "apps/desktop/src/launcher/**", "packages/contracts/src/session-bridge.ts",
+      "apps/desktop/src/infrastructure/session/**", "apps/desktop/src/launcher/**", "packaging/csharp.ts", "packages/contracts/src/session-bridge.ts",
       "packages/agents/src/{claude-code,codex}/launch.ts", "packages/agents/src/terminal-step.ts",
     ],
     e2e: SESSIONS, native: [...REAL_AGENTS, "pointer.linux"], live: "all",
@@ -248,9 +266,43 @@ export const MAP: readonly Entry[] = [
     native: UPDATES,
   },
   {
-    why: "This selection",
+    why: "ESLint's rules, which the type check and the tests don't read",
+    sources: ["eslint.config.js", "eslint.boundaries.js"],
+    whole: ["lint"], unit: ["eslint.config.test.ts"],
+  },
+  {
+    why: "Which unit tests Vitest finds and how it runs them",
+    sources: ["vitest.config.ts"],
+    whole: ["units"],
+  },
+  {
+    why: "How Playwright finds and starts the specs: every project is listed, and one spec starts the app through it",
+    sources: ["playwright.config.ts", "tests/electron-ready.ts"],
+    whole: ["list"], e2e: ["start"],
+  },
+  {
+    why: "The Linux container's image and its runner: the image is built, and one stage installs a package and runs in it",
+    sources: ["tests/native/linux/{Dockerfile,run.sh}", ".dockerignore"],
+    native: ["released.linux"],
+  },
+  {
+    why: "The window manager of the container",
+    sources: ["tests/native/linux/desktop.sh"],
+    native: ["pointer.linux"],
+  },
+  {
+    why: "The stand-in for Treg in the container",
+    sources: ["tests/native/linux/treg.{sh,mjs}"],
+    native: ["tools.linux", "install.linux"],
+  },
+  {
+    why: "The rpm check on Fedora, which is run by hand and by no spec",
+    sources: ["tests/native/linux/rpm.sh"],
+  },
+  {
+    why: "This selection. playwright.config.ts reads ALONE from it to form the projects",
     sources: ["tests/affected/**"],
-    unit: ["tests/affected/affected.test.ts"],
+    unit: ["tests/affected/affected.test.ts"], whole: ["list"],
   },
   {
     why: "The test tools that find and press native windows",

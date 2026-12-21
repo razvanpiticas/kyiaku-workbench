@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest"
 
-import { ALONE, EVERYTHING, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
-import { isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
+import { ALONE, EVERYTHING, MANIFESTS, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
+import { changedFields, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
 
 const files = repositoryFiles()
 const graph = TestGraph.load(ROOT, files)
@@ -11,7 +11,7 @@ const anyOf = (patterns: readonly string[], path: string) => patterns.some(patte
 describe("the map", () => {
   test("names every source file, so a new one can't go untested", () => {
     const testSide = (file: string) => file.startsWith("tests/") || isUnit(file)
-    const unnamed = files.filter(file => !testSide(file) && !anyOf([...EVERYTHING, ...NOTHING, ...MAP.flatMap(entry => entry.sources)], file))
+    const unnamed = files.filter(file => !testSide(file) && !anyOf([...EVERYTHING, ...MANIFESTS, ...NOTHING, ...MAP.flatMap(entry => entry.sources)], file))
     expect(unnamed, "Add these to tests/affected/map.ts").toEqual([])
   })
 
@@ -39,7 +39,7 @@ describe("the map", () => {
       ...MAP.flatMap(entry => entry.unit ?? []), ...WINDOWS_ONLY, ...ALONE.map(name => `tests/e2e/${name}.spec.ts`),
     ]
     expect(named.filter(file => !files.includes(file))).toEqual([])
-    const globs = [...EVERYTHING, ...MAP.flatMap(entry => entry.sources)]
+    const globs = [...EVERYTHING, ...MANIFESTS, ...MAP.flatMap(entry => entry.sources)]
     expect(globs.filter(glob => !files.some(file => matches(glob, file))), "These match no file").toEqual([])
   })
 })
@@ -78,12 +78,82 @@ describe("a change selects", () => {
     expect(selection.related).toEqual(["packages/contracts/src/console-messages.ts"])
   })
 
-  test.each([["pnpm-lock.yaml"], ["playwright.config.ts"], ["packaging/build.ts"], ["apps/desktop/src/somewhere-new.ts"], ["tests/fixtures/unused.ts"]])(
+  test.each([["pnpm-lock.yaml"], ["packaging/build.ts"], ["apps/desktop/src/somewhere-new.ts"], ["tests/fixtures/unused.ts"]])(
     "everything for %s", path => {
       const selection = select([path], graph, "win32")
       expect(selection.everything).toHaveLength(1)
       expect(selection.specs.e2e).toHaveLength(specs.filter(spec => spec.startsWith("tests/e2e/")).length)
     })
+
+  test("a change of how the tests run selects only the checks it can change, not every spec", () => {
+    const e2e = (...names: string[]) => names.map(name => `tests/e2e/${name}.spec.ts`)
+    const playwright = select(["playwright.config.ts", "tests/electron-ready.ts"], graph, "win32")
+    expect(playwright.everything).toEqual([])
+    expect(playwright.whole).toEqual(["list"])
+    expect(playwright.specs).toEqual({ e2e: e2e("start"), native: [], live: [] })
+
+    const lint = select(["eslint.config.js", "eslint.boundaries.js"], graph, "win32")
+    expect(lint.everything).toEqual([])
+    expect(lint.whole).toEqual(["lint"])
+    expect(lint.units).toEqual(["eslint.config.test.ts"])
+    expect(lint.specs).toEqual({ e2e: [], native: [], live: [] })
+
+    const vitest = select(["vitest.config.ts"], graph, "win32")
+    expect(vitest.everything).toEqual([])
+    expect(vitest.whole).toEqual(["units"])
+    expect(vitest.specs).toEqual({ e2e: [], native: [], live: [] })
+
+    const container = select(["tests/native/linux/Dockerfile", "tests/native/linux/run.sh", "tests/native/linux/desktop.sh"], graph, "win32")
+    expect(container.everything).toEqual([])
+    expect(container.specs).toEqual({ e2e: [], native: [], live: [] })
+    expect(container.elsewhere.linux).toEqual(["tests/native/pointer.linux.spec.ts", "tests/native/released.linux.spec.ts"])
+  })
+
+  test("the C# compiler selects what runs the programs it makes, not every spec", () => {
+    const selection = select(["packaging/csharp.ts"], graph, "win32")
+    expect(selection.everything).toEqual([])
+    expect(selection.specs.e2e).toContain("tests/e2e/tabs.spec.ts")
+    expect(selection.specs.e2e).not.toContain("tests/e2e/start.spec.ts")
+    expect(selection.units).toContain("apps/desktop/src/infrastructure/session/windows-link.test.ts")
+  })
+
+  test("a manifest selects everything only when what it installs or loads changed", () => {
+    const before = JSON.stringify({ name: "w", scripts: { a: "x" }, exports: { "./a": "./a.ts" }, devDependencies: { vitest: "1" } })
+    const scripts = JSON.stringify({ name: "w", scripts: { a: "x", b: "y" }, exports: { "./a": "./a.ts", "./b": "./b.ts" }, devDependencies: { vitest: "1" } })
+    const installs = JSON.stringify({ name: "w", scripts: { a: "x" }, exports: { "./a": "./a.ts" }, devDependencies: { vitest: "2" } })
+    expect(changedFields(before, scripts)).toEqual(["exports", "scripts"])
+    expect(changedFields(before, installs)).toEqual(["devDependencies"])
+    expect(changedFields(undefined, before)).toBeUndefined()
+    expect(changedFields(before, "{ not json")).toBeUndefined()
+
+    const quiet = select(["package.json", "packaging/package.json"], graph, "win32", () => ["scripts", "exports"])
+    expect(quiet.everything).toEqual([])
+    expect(quiet.why.size).toBe(0)
+    expect(quiet.ignored).toEqual(["package.json", "packaging/package.json"])
+    expect(select(["package.json"], graph, "win32", () => ["devDependencies"]).everything).toHaveLength(1)
+    expect(select(["apps/desktop/package.json"], graph, "win32", () => undefined).everything).toHaveLength(1)
+    expect(select(["package.json"], graph, "win32").everything).toHaveLength(1)
+  })
+
+  test("the change of the test tools from the release before them selects no spec at all", () => {
+    // What d2563a7..80d9ee2 changed besides the program: these alone selected all 3 hours of specs before.
+    const tools = [
+      "package.json", "packaging/package.json", "eslint.config.js", "vitest.config.ts", "playwright.config.ts", "tests/electron-ready.ts",
+      "tests/native/linux/Dockerfile", "tests/native/linux/run.sh", "tests/affected/map.ts", "tests/affected/select.ts", "tests/affected/cli.ts",
+    ]
+    const selection = select(tools, graph, "win32", () => ["scripts", "exports"])
+    expect(selection.everything).toEqual([])
+    expect(selection.specs).toEqual({ e2e: ["tests/e2e/start.spec.ts"], native: [], live: [] })
+    expect(selection.elsewhere.linux).toEqual(["tests/e2e/start.spec.ts", "tests/native/released.linux.spec.ts"])
+    expect([...selection.whole].sort()).toEqual(["lint", "list", "units"])
+  })
+
+  test("a change of the program's core selects no native spec that never starts it", () => {
+    const selection = select(["apps/desktop/src/preload/index.ts"], graph, "win32")
+    expect(selection.specs.native).toContain("tests/native/tabs.spec.ts")
+    expect(selection.specs.native).not.toContain("tests/native/window.spec.ts")
+    expect(selection.specs.native).not.toContain("tests/native/login-task.spec.ts")
+  })
 
   test("nothing for a document", () => {
     const selection = select([".docs/wiki/system-wide/testing.md", "README.md"], graph, "win32")
