@@ -14,8 +14,6 @@ export const benevox: ProductDescriptor = {
   toolServer: "https://mcp.benevox.dev/mcp",
   reads: benevoxReads,
   memberOnly: {
-    // "Approve for publishing". Nothing on the site itself publishes a video.
-    publish: ["gateway.benevox.dev/studio/videos/*/approval"],
     platform: ["gateway.benevox.dev/studio/platform/**"],
   },
   focus: benevoxFocus,

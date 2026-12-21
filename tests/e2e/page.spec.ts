@@ -175,7 +175,6 @@ for (const { product, refused, ordinary } of [
     refused: {
       "Invite": ["POST gateway.mentat.business/tenancy/invitations", "invite or remove people or change their roles"],
       "Upgrade": ["POST gateway.mentat.business/tenancy/billing/checkout", "change payments and billing"],
-      "Publish": ["POST gateway.kyiaku.com/articles/api/v1/articles/1/publish", "publish something to the outside"],
       "Scan": ["POST gateway.mentat.business/opportunity-scanner/scans", "administer the platform"],
       "Switch": ["POST mentat.business/api/accounts/1/activate", "sign in, sign out or switch the account"],
     },
@@ -292,21 +291,24 @@ test("#23 a page with unsaved changes stays open, and the agent hears why and ca
   expect(dataOf<View>(await ask("click", await handleOf("link \"Other\"")))).toMatchObject({ address: "https://benevox.dev/dashboard/other" })
 })
 
-test("#23 C2 an agent saves and deletes in Benevox, a change in the member's area is stopped, and the member still makes it", async ({ computer, products, start }) => {
+test("#23 C2 P an agent saves, deletes and publishes in Benevox, a change in the member's area is stopped, and the member still makes it", async ({ computer, products, start }) => {
   const approval = "gateway.benevox.dev/studio/videos/1/approval"
+  const invitation = "gateway.benevox.dev/tenancy/invitations"
   const { app, window, site, ask, read, handleOf } = await openVideos(computer, products, start, AGENTS[0], {
-    page: `<button id="approve" onclick="fetch('https://${approval}', { method: 'POST' }).then(() => out.textContent = 'approved', () => out.textContent = 'not approved')">Approve for publishing</button>${PAGE}`,
+    page: `<button id="approve" onclick="fetch('https://${approval}', { method: 'POST' }).then(() => out.textContent = 'approved', () => out.textContent = 'not approved')">Approve for publishing</button>
+      <button id="invite" onclick="fetch('https://${invitation}', { method: 'POST' }).then(() => out.textContent = 'invited', () => out.textContent = 'not invited')">Invite</button>${PAGE}`,
   })
   const later = await stopClock(app)
   const changes = () => products.benevox.calls.filter(({ method, url }) => ["DELETE", "PUT", "POST"].includes(method) && url.startsWith("https://gateway.")).map(({ method, url }) => `${method} ${url.replace("https://", "")}`)
-  for (const [button, outcome] of [["Delete", "asked"], ["Save", "saved"]] as const) {
+  // Publishing is the agent's to do since the owner said so on 21 December.
+  for (const [button, outcome] of [["Delete", "asked"], ["Save", "saved"], ["Approve for publishing", "approved"]] as const) {
     expect((await ask("click", { name: button })).isError).toBeFalsy()
     expect((await read()).text).toContain(outcome)
   }
-  expect(changes()).toEqual(["DELETE gateway.benevox.dev/studio/videos/1", "PUT gateway.benevox.dev/studio/videos/1/title"])
-  const stopped = await ask("click", { name: "Approve for publishing" })
-  expect(textOf(stopped)).toBe(stoppedFor("publish something to the outside"))
-  expect((await read()).text).toContain("not approved")
+  expect(changes()).toEqual(["DELETE gateway.benevox.dev/studio/videos/1", "PUT gateway.benevox.dev/studio/videos/1/title", `POST ${approval}`])
+  const stopped = await ask("click", { name: "Invite" })
+  expect(textOf(stopped)).toBe(stoppedFor("invite or remove people or change their roles"))
+  expect((await read()).text).toContain("not invited")
 
   // The agent reads why its own click did nothing. The member has no part in it.
   const notice = window.getByText("Workbench stopped a change on this page, because an agent used it a moment before. If the change was yours, make it again.")
@@ -314,14 +316,14 @@ test("#23 C2 an agent saves and deletes in Benevox, a change in the member's are
 
   // Right after the agent's click nobody can tell whose request it is, so it is stopped too, and the member reads why.
   await ask("click", await handleOf("button \"New video\""))
-  await memberClicks(app, site, "approve")
-  await expect(site.locator("#out")).toHaveText("not approved")
+  await memberClicks(app, site, "invite")
+  await expect(site.locator("#out")).toHaveText("not invited")
   await expect(notice).toBeVisible()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await window.screenshot({ path: "artifacts/screens/page-stopped.png" })
   await later(2100)
-  await memberClicks(app, site, "approve")
-  await expect.poll(changes).toContain(`POST ${approval}`)
+  await memberClicks(app, site, "invite")
+  await expect.poll(changes).toContain(`POST ${invitation}`)
   await expect(notice).toHaveCount(0)
 })
 

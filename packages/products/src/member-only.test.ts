@@ -23,6 +23,11 @@ test.each([
   ["fuseki", "PATCH", "gateway.fuseki.dev/tenancy/tenants/current"],
   ["benevox", "DELETE", "gateway.benevox.dev/studio/videos/1"],
   ["benevox", "PUT", "gateway.benevox.dev/studio/videos/1/schedule"],
+  // Publishing is ordinary since the owner said so on 21 December: Benevox's "Approve for publishing" and Kyiaku's articles.
+  ["benevox", "POST", "gateway.benevox.dev/studio/videos/1/approval"],
+  ["mentat", "POST", "gateway.kyiaku.com/articles/api/v1/articles/1/publish"],
+  ["mentat", "POST", "gateway.kyiaku.com/articles/api/v1/public/mentat/posts/1/comments"],
+  ["fuseki", "POST", "fuseki.dev/api/articles/rebuild"],
   // The page renews the member's sign-in with this.
   ["benevox", "POST", "benevox.dev/api/auth/session"],
   // Looking is never kept from an agent.
@@ -37,9 +42,6 @@ test.each([
 })
 
 test.each([
-  ["mentat", "POST", "gateway.kyiaku.com/articles/api/v1/articles/1/publish", "publish"],
-  ["mentat", "POST", "gateway.kyiaku.com/articles/api/v1/public/mentat/posts/1/comments", "publish"],
-  ["benevox", "POST", "gateway.benevox.dev/studio/videos/1/approval", "publish"],
   ["fuseki", "POST", "gateway.fuseki.dev/tenancy/billing/checkout", "billing"],
   ["fuseki", "POST", "gateway.fuseki.dev/tenancy/billing/added-later/confirm", "billing"],
   ["mentat", "POST", "gateway.mentat.business/tenancy/invitations", "people"],

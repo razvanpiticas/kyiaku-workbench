@@ -1,9 +1,11 @@
 import { landingOf, type ProductDescriptor } from "./descriptor.ts"
 import { plainAddress } from "./plain-address.ts"
 
-/** What stays the member's on every site, in the words that follow "only the member can". */
+/**
+ * What stays the member's on every site, in the words that follow "only the member can". Publishing isn't among them: the
+ * owner let an agent's clicks publish (21 December).
+ */
 export const MEMBER_ONLY = {
-  publish: "publish something to the outside",
   billing: "change payments and billing",
   people: "invite or remove people or change their roles",
   platform: "administer the platform",
@@ -42,11 +44,10 @@ export function memberOnly(product: ProductDescriptor, { method, url }: SiteRequ
     .find(([, patterns]) => patterns.some(pattern => fits(sent, pattern)))?.[0]
 }
 
-/** All three sites have the same organisation service, articles and sign-in. */
+/** All three sites have the same organisation service and sign-in. */
 function common({ origin, identity, membership }: ProductDescriptor): Required<MemberOnlyAddresses> {
   const [site, service] = [new URL(origin).hostname, `${new URL(membership).hostname}/tenancy`]
   return {
-    publish: ["gateway.kyiaku.com/articles/**", `${site}/api/articles/**`],
     billing: [`${service}/billing/**`],
     people: [`${service}/invitations/**`, `${service}/memberships/**`],
     platform: [`${service}/platform/**`],

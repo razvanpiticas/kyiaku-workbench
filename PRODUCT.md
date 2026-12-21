@@ -30,7 +30,7 @@ Claude Code, Codex and the member’s own shell run on the left, in as many tabs
 
 - Cover the desktop, guided setup, interactive navigation and automatic routines in the MVP. Frame comments come later.
 - Reuse the member’s own installations, subscriptions and accounts. Verify the agent’s sign-in and the product’s separately. The agent works as the account on the product’s own tab, with no other sign-in. Setup is optional and cannot authorize spending or start jobs.
-- Leave questions about changes and deletes to the agent’s own permissions. An agent has every tool that the product offers the account, and by using a site it can do what the account can there, except publishing, payments, inviting or removing people, roles, the platform’s administration and switching the account. Keep interactive page tools out of background jobs.
+- Leave questions about changes and deletes to the agent’s own permissions. An agent has every tool that the product offers the account, and by using a site it can do what the account can there, publishing included, except payments, inviting or removing people, roles, the platform’s administration and switching the account. Keep interactive page tools out of background jobs.
 - Preserve chat, plugin schedules and explicit device assignments. Show readiness, location, missed work and recovery. Each scheduled occurrence starts once.
 - Keep scanner operation with Mentat platform administrators. Chat remains the default. Members can read published findings.
 - Packaging, consent and integration contracts are in the [delivery plan](.docs/product/delivery-plan.md).
