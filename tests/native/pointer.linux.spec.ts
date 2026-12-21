@@ -147,13 +147,18 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
 
   await test.step("console options", async () => {
     const size = () => window.locator(".terminal:not(.xterm)").evaluate(element => parseFloat(getComputedStyle(element).fontSize))
-    const before = await size()
-    await press("Console options")
-    await press("Larger terminal text")
-    await expect.poll(size).toBeCloseTo(before * 1.15, 1)
+    // The text starts at Smallest, 0.85 of Standard, so the step measures from Standard.
+    const smallest = await size()
     await press("Console options")
     await press("Standard terminal text")
-    await expect.poll(size).toBeCloseTo(before, 1)
+    await expect.poll(size).toBeCloseTo(smallest / 0.85, 1)
+    const standard = await size()
+    await press("Console options")
+    await press("Larger terminal text")
+    await expect.poll(size).toBeCloseTo(standard * 1.15, 1)
+    await press("Console options")
+    await press("Smallest terminal text")
+    await expect.poll(size).toBeCloseTo(smallest, 1)
   })
 
   await test.step("full screen and back, with the button and with Escape", async () => {
