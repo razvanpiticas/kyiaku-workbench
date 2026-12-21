@@ -84,9 +84,10 @@ for (const agent of AGENTS) {
     const record = site.locator("[data-entity]").first()
     await expect(record).toBeAttached({ timeout: 30_000 })
     const id = await record.getAttribute("data-entity") ?? ""
-    // The read answers what the page itself shows, whichever of its parts is on top.
+    // The read answers what the page itself shows, whichever of its parts is on top. The read joins the cells of a
+    // table row with " | ", which the page doesn't show.
     const own = async () => {
-      const words = (await read()).text.split("\n").flatMap(line => line.replace(/^#+ /, "").split(/\[e\d+-\d+ [^\]]*\]/))
+      const words = (await read()).text.split("\n").flatMap(line => line.replace(/^#+ /, "").split(/\[e\d+-\d+ [^\]]*\]|(?:^|\s)\|(?:\s|$)/))
         .map(part => part.replace(/\s+/g, " ").trim().toLowerCase()).filter(part => part !== "")
       const shown = (await site.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").toLowerCase()
       return words.length > 0 && words.every(part => shown.includes(part))
