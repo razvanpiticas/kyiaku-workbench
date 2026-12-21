@@ -72,36 +72,30 @@ for (const agent of AGENTS) {
       expect.soft([webUrl, opened.stopped, dataOf<Reading>(await ask("current_view")).stopped]).toEqual([webUrl, undefined, undefined])
     }
 
-    // The related content opens in its own tab, beside the terminal that keeps running.
+    // Benevox is checked for load, sign-in and the page read only, never for how it looks: whatever the site draws on
+    // top, a dialog included, stays unanswered. Its published record marks name the content of its own.
     await window.getByRole("button", { name: "Mentat", exact: true }).click()
-    expect(dataOf<Reading>(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos?view=table" }))).toMatchObject({ product: "Benevox" })
+    expect(dataOf<Reading>(await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos?view=table&channel=all" }))).toMatchObject({ product: "Benevox" })
     await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url).toContain("https://benevox.dev/dashboard/studio/videos")
+    // A failed check may not print the account, so only yes or no is compared.
+    expect((await accountOf(app, BENEVOX)).some(name => name.toLowerCase() === BENEVOX.username.toLowerCase())).toBe(true)
     const read = async () => dataOf<Reading>(await ask("read_page"))
-    await expect.poll(async () => (await read()).text, { timeout: 30_000, intervals: [1000] }).toMatch(/\[e\d+-\d+ field "Search"/)
-    const handleOf = async (pattern: string) => new RegExp(`\\[(e\\d+-\\d+) ${pattern}`).exec((await read()).text)?.[1]
     const site = await siteOf(app, BENEVOX)
-    const rows = site.locator("tbody tr")
-    await expect(rows.first()).toBeVisible({ timeout: 20_000 })
-    const all = await rows.count()
-    const title = (await rows.first().getByRole("link").first().textContent()) ?? ""
-    expect((await read()).text.includes(title)).toBe(true)
-    await ask("type", { handle: await handleOf("field \"Search\""), text: title })
-    await expect.poll(() => rows.count()).toBeLessThan(all)
-    await expect.poll(() => new URL(site.url()).searchParams.get("q")).toBe(title)
+    const record = site.locator("[data-entity]").first()
+    await expect(record).toBeAttached({ timeout: 30_000 })
+    const id = await record.getAttribute("data-entity") ?? ""
+    const title = (await record.locator("a").first().textContent() ?? "").trim()
+    expect(title).not.toBe("")
+    await expect.poll(async () => (await read()).text, { timeout: 30_000, intervals: [1000] }).toContain(title)
     const shot = await ask("screenshot")
     expect(shot.content?.slice(0, 2).map(({ type }) => type)).toEqual(["text", "image"])
     await hideAccount(site, BENEVOX, await accountOf(app, BENEVOX))
-    await picture(browser, app, window, site, `22-${agent.command}-benevox-search`)
-    await ask("type", { handle: await handleOf("field \"Search\""), text: "" })
-    await expect.poll(() => rows.count()).toBe(all)
-    expect(dataOf<Reading>(await ask("scroll", { deltaY: 600 })).scrollTop).toBeGreaterThanOrEqual(0)
-    await ask("scroll", { deltaY: -600 })
-    const escaped = JSON.stringify(title).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    const details = dataOf<Reading>(await ask("click", { handle: await handleOf(`link ${escaped}`) }))
-    expect(details.product).toBe("Benevox")
-    await expect.poll(() => new URL(site.url()).pathname, { timeout: 20_000 }).toMatch(/\/videos\/[0-9a-f-]{36}$/)
-    await expect(site.locator("main h1")).toBeVisible({ timeout: 20_000 })
-    expect((await read()).address).toBe(`${new URL(site.url()).origin}${new URL(site.url()).pathname}${new URL(site.url()).search}`)
+    await picture(browser, app, window, site, `22-${agent.command}-benevox-videos`)
+    expect(dataOf<Reading>(await ask("navigate", { webUrl: `https://benevox.dev/dashboard/studio/videos/${id}` }))).toMatchObject({ product: "Benevox" })
+    await expect.poll(() => new URL(site.url()).pathname, { timeout: 20_000 }).toBe(`/dashboard/studio/videos/${id}`)
+    await expect(site.locator(`[data-entity="${id}"]`).first()).toBeAttached({ timeout: 30_000 })
+    await expect.poll(async () => (await read()).text, { timeout: 30_000, intervals: [1000] }).toContain(title)
+    expect((await read()).address).toBe(`https://benevox.dev/dashboard/studio/videos/${id}`)
     await hideAccount(site, BENEVOX, await accountOf(app, BENEVOX))
     await picture(browser, app, window, site, `23-${agent.command}-benevox-details`)
     for (const path of ["/api/auth/session", "//api/auth/session", "/%61pi/auth/session"]) {
