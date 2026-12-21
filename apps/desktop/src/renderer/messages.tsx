@@ -48,20 +48,31 @@ export function Messages({ session, agent, receipts, lists, questions, latest, t
     || (message.kind === "question" && message.question.state === QUESTION_STATE.open)
     || (message.kind === "record" && shown.has(message.id))
     || (message.kind === "list" && message.rows.some(row => shown.has(row.operationId)))
-  const key = `${newest}/${latest?.opening ?? 0}`
+  const [opening, openedOperation] = [latest?.opening, latest?.operationId]
+  const key = `${newest}/${opening ?? 0}`
   const before = useRef<{ newest: string | undefined, opening: number | undefined }>(undefined)
   // A new message comes into view, and so does a record that was opened since. The member can scroll either away.
+  // Only these values count: every state of the host brings a new object, and keeping in view again for it would put
+  // the list back where its own scrolling had left it before the message grew, below its explanation.
   useEffect(() => {
     const element = strip.current
     if (!element) return
     const last = before.current
-    const opened = last !== undefined && last.newest === newest && last.opening !== latest?.opening && latest !== undefined
-    before.current = { newest, opening: latest?.opening }
-    const item = (opened ? element.querySelector<HTMLElement>(`[data-operation="${latest.operationId}"]`) : undefined) ?? element.lastElementChild
+    const opened = last !== undefined && last.newest === newest && last.opening !== opening && openedOperation !== undefined
+    before.current = { newest, opening }
+    const item = (opened ? element.querySelector<HTMLElement>(`[data-operation="${openedOperation}"]`) : undefined) ?? element.lastElementChild
     if (!(item instanceof HTMLElement)) return
     const kept = left.get(session)
-    return keepInView(element, item, () => item.querySelector<HTMLElement>(".reason") ?? item.querySelector<HTMLElement>(".row span") ?? item, kept?.key === key ? kept.top : undefined)
-  }, [session, key, newest, latest])
+    // A scroll counts for the key it happened under. The event comes after the list's own scrolling, sometimes after
+    // the next render: counted for that one, it would put a grown message back where it was before it grew.
+    const remember = () => left.set(session, { top: element.scrollTop, key })
+    element.addEventListener("scroll", remember)
+    const stop = keepInView(element, item, () => item.querySelector<HTMLElement>(".reason") ?? item.querySelector<HTMLElement>(".row span") ?? item, kept?.key === key ? kept.top : undefined)
+    return () => {
+      element.removeEventListener("scroll", remember)
+      stop()
+    }
+  }, [session, key, newest, opening, openedOperation])
   useEffect(() => {
     const hear = (event: KeyboardEvent) => {
       const element = strip.current
@@ -83,7 +94,6 @@ export function Messages({ session, agent, receipts, lists, questions, latest, t
   return <ol
     className="strip" ref={strip} aria-label={`Messages of ${agent}`} aria-live="polite" tabIndex={-1}
     title={`${MESSAGES_KEY} moves between the terminal and the messages`}
-    onScroll={({ currentTarget }) => left.set(session, { top: currentTarget.scrollTop, key })}
     onKeyDown={event => {
       if (event.key !== "Escape") return
       event.preventDefault()
