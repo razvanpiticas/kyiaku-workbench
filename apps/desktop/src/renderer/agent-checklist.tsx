@@ -147,32 +147,43 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
 }
 
 /**
- * What each row shows. A check's result changes the height of its row and moves every button below it, so a press could
- * land beside the button it aimed at. The results of a visit's checks therefore appear together, once none is left.
- * The member's own steps show at once.
+ * What each row shows. The first result of a row gives it its lines, which moves every button below it, so a press could
+ * land beside the button it aimed at. The results of the first checks therefore appear together, once none is left.
+ * A row that showed a result keeps its lines while it is checked again, so later checks and the member's own steps show
+ * at once.
  */
 function useShownRows(keys: readonly string[], rows: ReadonlyMap<string, RowEvent>): ReadonlyMap<string, RowEvent> {
-  const [shown, setShown] = useState<ReadonlyMap<string, RowEvent>>(new Map())
+  const [shown, setShown] = useState<Shown>({ events: new Map(), known: new Set() })
   const next = rowsToShow(keys, rows, shown)
   if (next !== shown) setShown(next)
-  return next
+  return next.events
 }
 
-function rowsToShow(keys: readonly string[], rows: ReadonlyMap<string, RowEvent>, shown: ReadonlyMap<string, RowEvent>): ReadonlyMap<string, RowEvent> {
-  const checking = keys.some(key => {
+interface Shown {
+  readonly events: ReadonlyMap<string, RowEvent>
+  /** Rows that showed a result once. */
+  readonly known: ReadonlySet<string>
+}
+
+function rowsToShow(keys: readonly string[], rows: ReadonlyMap<string, RowEvent>, shown: Shown): Shown {
+  // A row that never showed a result and still waits for one.
+  const waiting = keys.some(key => {
     const event = rows.get(key)
-    return event === undefined || event.row.status === ROW_STATUS.checking
+    return !shown.known.has(key) && (event === undefined || event.row.status === ROW_STATUS.checking)
   })
-  const next = new Map<string, RowEvent>()
+  const events = new Map<string, RowEvent>()
+  const known = new Set(shown.known)
   for (const key of keys) {
     const event = rows.get(key)
-    const before = shown.get(key)
-    const held = checking && event?.action === SETUP_ACTION.probe && (before === undefined || before.row.status === ROW_STATUS.checking)
+    const before = shown.events.get(key)
+    const held = waiting && !shown.known.has(key) && event?.action === SETUP_ACTION.probe && event.row.status !== ROW_STATUS.checking
     const show = held ? before : event
-    if (show) next.set(key, show)
+    if (!show) continue
+    events.set(key, show)
+    if (show.row.status !== ROW_STATUS.checking) known.add(key)
   }
-  const same = next.size === shown.size && [...next].every(([key, event]) => shown.get(key) === event)
-  return same ? shown : next
+  const same = events.size === shown.events.size && [...events].every(([key, event]) => shown.events.get(key) === event) && known.size === shown.known.size
+  return same ? shown : { events, known }
 }
 
 function continueText(agent: Agent, ready: boolean): string {
