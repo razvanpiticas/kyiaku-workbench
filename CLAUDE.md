@@ -14,9 +14,10 @@
 
 | Step | Command | What it does |
 | --- | --- | --- |
-| 1. See it | `pnpm dev --fake` | Workbench with the fake sites, agents and computer from `tests/fixtures`. Window code hot-reloads on save; main process and preload rebuild and restart by themselves. |
-| | `pnpm dev` | The same with the real sites and agents, in a profile folder of its own. |
-| 2. Check it | Playwright or playwright-cli attached to the running dev window | The dev window keeps a debugging port open, in dev mode only. Click and read the changed screen there. |
+| 1. See it | `pnpm dev --fake` | Workbench with the fake sites, agents and computer from `tests/fixtures` (`tests/fixtures/dev-world.ts`), sample data, and no request reaching the internet. A window change shows in under a second and keeps the screen's state; a preload change reloads the window (1–3 s); a main-process change rebuilds and restarts Electron (5–9 s). |
+| | `pnpm dev` | The same with the real sites and agents, in its own profile folder `.dev/profile` (ignored by git). |
+| 2. Check it | `pnpm exec playwright-cli attach --cdp=http://127.0.0.1:9333` | The dev window keeps debugging port 9333 open, in dev mode only. Click and read the changed screen there. |
+| | `pnpm test:e2e:dev <spec>` | Runs one e2e spec against the running dev build, without a build first. |
 | 3. Unit tests while working | `pnpm test:watch` | Vitest reruns the related tests on every save. |
 | 4. Before a commit | `pnpm test:affected [base]` | Type-check, lint, the related unit tests, and only the e2e, native and live specs that the changed files map to. `base` defaults to the merge base with `main`. Add the list flag to see the selection without running it. |
 
@@ -25,4 +26,6 @@
 - **Releases and any future CI** run `pnpm test:affected <last release tag>`, not everything.
 - **Independent parts run at the same time:** Windows, the Linux container and the live sites. The Linux image reuses its installed packages; only a change to the manifests or the lockfile reinstalls.
 - **Agents verifying work** follow the same loop: look in the dev window first, then the affected tests. One agent's work is not checked again by rerunning every suite.
-- Full description: `.docs/wiki/system-wide/testing.md`.
+- **The release build contains no dev mode:** no dev server, no debugging port, no fake world. `packaging/dev-mode.test.ts` proves it; keep it passing.
+- Don't run `pnpm build` while `pnpm dev` runs: it replaces the dev build until the next save.
+- Full description: `.docs/wiki/system-wide/testing.md`, section "The Development Loop".
