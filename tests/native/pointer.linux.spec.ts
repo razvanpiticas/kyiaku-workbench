@@ -132,8 +132,11 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
     await press("New tab")
     await press("Codex")
     await expect(window.locator(".status")).toContainText("Codex ready")
-    await press("New tab")
-    await press("Claude Code")
+    // Back to the first tab. A second Claude Code in the same folder would take some of the requests below, which the
+    // test can't address to one of them, and put their messages into its own tab, out of sight.
+    const first = window.getByRole("group", { name: "Sessions" }).getByRole("button", { name: /^Claude Code in Workbench/ })
+    await hands.press(first)
+    await expect(first).toHaveAttribute("aria-pressed", "true")
     await expect(window.locator(".status")).toContainText("Claude Code ready")
     const terminal = screen(window, "Claude Code terminal")
     await expect(terminal).toContainText("> ")
