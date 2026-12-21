@@ -117,3 +117,23 @@ test("#37 a restart names what it would end, beside a stopped change, at every w
   await expect(update.getByRole("button", { name: "Restarting…" })).toBeDisabled()
   expect(await accepted()).toEqual([[], [], effects])
 })
+
+test("#37 the restart question takes the keyboard, and Escape puts it away", async ({ start }) => {
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await tell(app, { status: "ready", version: "0.2.0" })
+  await answerRestart(app, [{ kind: "session", id: crypto.randomUUID(), name: "Claude Code", folder: "/work/launch", agent: "claude-code" }])
+  const restart = window.locator(".update").getByRole("button", { name: "Restart" })
+  const question = window.getByRole("alertdialog", { name: "Restart Workbench" })
+  await restart.focus()
+  await window.keyboard.press("Enter")
+  await expect(question).toContainText("Restarting ends Claude Code in launch")
+  // The safe answer comes first.
+  await expect(question.getByRole("button", { name: "Not now" })).toBeFocused()
+  await window.keyboard.press("Shift+Tab")
+  await expect(question.getByRole("button", { name: "Restart now" })).toBeFocused()
+  await window.keyboard.press("Escape")
+  await expect(question).toBeHidden()
+  await expect(restart).toBeFocused()
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isFullScreen())).toBe(false)
+})

@@ -257,7 +257,7 @@ An agent's marks use the same vermilion and no line to the console: a highlight 
 
 ### Messages of the window
 
-One line under the title bar, the same on every screen, says what a restart for an update would end, with **Restart now** filled and **Not now** outlined. Its buttons stand beside the words, and below them up to 745px.
+One line under the title bar, the same on every screen, says what a restart for an update would end, with **Restart now** filled and **Not now** outlined. Its buttons stand beside the words, and below them up to 745px. The question takes the keyboard on **Not now**, Escape answers it the same way, and the keyboard goes back to **Restart**.
 
 ## Do's and Don'ts
 

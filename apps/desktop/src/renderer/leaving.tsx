@@ -1,5 +1,5 @@
 import { SETUP_ACTION, TOOL_LABEL, type RestartEffect } from "@workbench/contracts"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { folderName } from "./folder.ts"
 
@@ -31,13 +31,36 @@ export function useRestart(): Restarting {
   }
 }
 
-/** Names everything the restart would end before the member confirms it. */
+/**
+ * Names everything the restart would end before the member confirms it. Like every question it takes the keyboard, on
+ * the answer that ends nothing, and Escape is that answer too. The keyboard goes back to where it was.
+ */
 export function RestartNotice({ restarting: { effects, accept, dismiss }, home }: { restarting: Restarting, home: string }) {
-  return <div className="notice restart" role="alert">
-    <p>{effects.map(effect => effectText(effect, home)).join(" ")}</p>
+  const keep = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const before = document.activeElement
+    keep.current?.focus()
+    return () => {
+      const lost = document.activeElement === null || document.activeElement === document.body
+      if (lost && before instanceof HTMLElement && before.isConnected) before.focus()
+    }
+  }, [])
+  return <div
+    className="notice restart"
+    role="alertdialog"
+    aria-label="Restart Workbench"
+    aria-describedby="restart-effects"
+    onKeyDown={event => {
+      if (event.key !== "Escape") return
+      // The same key press must not leave full screen as well.
+      event.preventDefault()
+      dismiss()
+    }}
+  >
+    <p id="restart-effects">{effects.map(effect => effectText(effect, home)).join(" ")}</p>
     <div className="ways">
       <button type="button" className="primary" onClick={accept}>Restart now</button>
-      <button type="button" className="outlined" onClick={dismiss}>Not now</button>
+      <button type="button" className="outlined" ref={keep} onClick={dismiss}>Not now</button>
     </div>
   </div>
 }
