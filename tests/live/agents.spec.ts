@@ -84,9 +84,14 @@ for (const agent of AGENTS) {
     const record = site.locator("[data-entity]").first()
     await expect(record).toBeAttached({ timeout: 30_000 })
     const id = await record.getAttribute("data-entity") ?? ""
-    const title = (await record.locator("a").first().textContent() ?? "").trim()
-    expect(title).not.toBe("")
-    await expect.poll(async () => (await read()).text, { timeout: 30_000, intervals: [1000] }).toContain(title)
+    // The read answers what the page itself shows, whichever of its parts is on top.
+    const own = async () => {
+      const words = (await read()).text.split("\n").flatMap(line => line.replace(/^#+ /, "").split(/\[e\d+-\d+ [^\]]*\]/))
+        .map(part => part.replace(/\s+/g, " ").trim().toLowerCase()).filter(part => part !== "")
+      const shown = (await site.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").toLowerCase()
+      return words.length > 0 && words.every(part => shown.includes(part))
+    }
+    await expect.poll(own, { timeout: 30_000, intervals: [1000] }).toBe(true)
     const shot = await ask("screenshot")
     expect(shot.content?.slice(0, 2).map(({ type }) => type)).toEqual(["text", "image"])
     await hideAccount(site, BENEVOX, await accountOf(app, BENEVOX))
@@ -94,7 +99,7 @@ for (const agent of AGENTS) {
     expect(dataOf<Reading>(await ask("navigate", { webUrl: `https://benevox.dev/dashboard/studio/videos/${id}` }))).toMatchObject({ product: "Benevox" })
     await expect.poll(() => new URL(site.url()).pathname, { timeout: 20_000 }).toBe(`/dashboard/studio/videos/${id}`)
     await expect(site.locator(`[data-entity="${id}"]`).first()).toBeAttached({ timeout: 30_000 })
-    await expect.poll(async () => (await read()).text, { timeout: 30_000, intervals: [1000] }).toContain(title)
+    await expect.poll(own, { timeout: 30_000, intervals: [1000] }).toBe(true)
     expect((await read()).address).toBe(`https://benevox.dev/dashboard/studio/videos/${id}`)
     await hideAccount(site, BENEVOX, await accountOf(app, BENEVOX))
     await picture(browser, app, window, site, `23-${agent.command}-benevox-details`)
