@@ -238,7 +238,7 @@ On Linux, package removal looks only in `~/.config/autostart`. A member with ano
 - **Keys** — Ctrl+Shift+T opens the list for a new tab, Ctrl+Tab and Ctrl+Shift+Tab change the tab, and Ctrl+Shift+W closes it, as in Windows Terminal. On macOS the first and last are Command+T and Command+W. `onTabKey` in `infrastructure/tab-keys.ts` hears them before the window or a site does.
 - **The member's profile** — An agent runs with its own profile as in any terminal: status line, theme, plugins, skills and renderer. A session adds two settings to Claude Code, the product servers it turns off and `DISABLE_AUTOUPDATER`. Settings that the member names with `--settings` join them in one file, because Claude Code takes only one.
 - **Linux inside Windows** — A WSL tab is a plain terminal, and the list says so. Its agents are Linux programs that Workbench's commands and links can't reach.
-- **What a session takes** — Measured on Windows with the real agents at rest: about 570 MB of private memory for Claude Code and 350 MB for Codex, 270 to 300 MB of it in the four links, and about 1% of one processor core.
+- **What a session takes** — Measured on Windows with the real agents at rest: about 550 to 600 MB of private memory for Claude Code and 310 to 470 MB for Codex, of which the four links take about 250 to 275 MB and 290 to 330 MB, and 1 to 5% of one processor core. Four sessions took about 2.3 GB, against 350 to 450 MB without any. See [open points](#open-points-for-the-owner).
 - `Terminals` in `apps/desktop/src/application/terminals.ts` owns every pseudoterminal, for the tabs and for sign-in. The window confirms what it has drawn, and a program that prints faster is paused.
 - Closing a terminal ends what is attached to it. A program the agent detached keeps running, as after closing any terminal. Codex fetches its plugin list that way on Windows.
 - Claude Code takes its own program away for some seconds while it updates itself. Ended just then, it leaves the member without the `claude` command. An agent in a tab therefore gets `DISABLE_AUTOUPDATER` in its settings, and `updateClaude` in `packages/agents/src/claude-code/update.ts` runs `claude update` as a program of its own that closing Workbench never ends. It runs once for each session, and only when `claude doctor` says that the member's updates are on. A version too old to say so isn't updated.
@@ -311,6 +311,27 @@ An agent can put three kinds of message into the console of its tab: a list of r
 - **Order** — `RevealChange` and `Questions` take a place for each message from one counter in `bootstrap.ts`, and the window sorts by it.
 - **Data only** — Every text is checked by `messageInputSchema` in `packages/contracts/src/console-messages.ts` for its length, and refused with control characters or signs that turn the direction of text. The window sets it as text, never as HTML, and links only to the records of the three sites, which open in their tabs. A tab keeps its latest 40 lists and 40 questions. They go with the agent, like its receipts.
 - **Keyboard and screen readers** — The strip is a list that announces new messages. F6 moves the keyboard from the terminal to the open question, or to the last button, and back, and Escape goes back too. A press on an answer gives the keyboard back to the terminal.
+
+### Open points for the owner
+
+Four points are built as described and wait for the owner's decision.
+
+- **Console messages in a strip** — The owner was told the messages would sit above where the member types. They sit under the agent's input box, in a strip, for the reasons in [Console messages](#console-messages). The owner has not yet seen the side by side picture, and has not accepted the strip in place of messages between the lines.
+- **Memory of the link programs** — Each session starts four copies of the packaged program as its links, about 250 to 330 MB together. On Windows a small native program like the launcher could replace them and should save most of that. This was only reasoned, never measured.
+- **Site clicks that stay stopped** — Publishing to the outside, payments and billing, inviting or removing people and changing roles, and the platform's administration still stop an agent's click or typing, see [what only the member may do on a site](#session-tools). Two moves are allowed because their address can't be told from an ordinary one: Benevox's "Move to Analysis", which sets the published date, and Mentat's inbox `approval/use` and `approval/release`. The owner decides whether any of the stopped areas opens, and whether those two close.
+- **The sites' Next.js router** — Opening a record without loading a page goes through `window.next.router`, which is no published contract of the three sites. If it goes away, Workbench loads the page, which is safe and slower (see [the site's own navigation](#session-tools)). A published way to navigate, or a "something changed" event, would make it a contract and would remove the reload of about 0.8 s after a tool changed a product. The owner decides whether to ask the sites for that.
+
+### Known limits
+
+- **Not proven live** — A switch of the account on a real site, because there is one test login per site. The fake-product switch is proven. Marks and the full change of a field on Mentat and Benevox pages. Real agents in their interactive full screen while the strip grows and shrinks the terminal. How a real model chooses `show_list` and `ask`. A real screen reader. A WSL tab.
+- **macOS** — Not tested: its keys, login shells and launcher script. The code is written, not verified. PowerShell 7 was not installed on the test computer either.
+- **Marks per tab** — They are not kept per console tab on screen. A session that goes behind leaves its marks drawn until it removes them or ends. The member removes them with Reload website.
+- **A session behind** — It can't read the page either, not only change it.
+- **Shells** — A shell whose own files replace or end it, such as a `.bashrc` with `exec fish`, doesn't start the agent by itself, and the member types it. After an agent is killed from outside, plain `sh` on Linux can keep the terminal in raw mode, as in any terminal. A program started from a tab, such as an editor, can have the `claude` typed in its own terminal counted as that tab's agent while the tab is free.
+- **Claude Code before 2.1.295** — It doesn't report its state, so closing its tab always asks and the tab shows no working mark.
+- **Fuseki's dialog** — Its own navigation opens an item in a dialog over the page that was there. The outline is right, the hidden copy behind doesn't count, but it looks unlike a fully loaded item page. A record that is denied now has its page opened while the product is asked, so the site shows its own message beside the console's "Access denied".
+- **Agent and person on Fuseki** — Fuseki tells an agent's writes from a person's by the client of the token. Workbench acts with the site's own token, so a write shows as the person's.
+- **Ends of a list** — A tab keeps its latest 40 lists and 40 questions. At 300 px and less a long code ends in an ellipsis, and the full code stands in the row's description.
 
 ### Usage measures
 

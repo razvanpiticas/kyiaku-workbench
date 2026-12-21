@@ -104,6 +104,7 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - No test signs out or restarts the computer. Windows runs the registered logon task with `schtasks /Run`. The container runs the autostart entry with `dex`.
 - A delete by an agent is proven live in Fuseki and Mentat. That the agent asks the member first is proven with the real Claude Code in its manual mode. The real Codex was watched by hand through its `app-server`: it asked before a tool that changes and one that deletes, and not before a reading one.
 - Real routines of both products are read by the live test. A row that is on comes only from a message the test sends, because nothing can choose a computer yet.
+- Reported failures that the last builders' reports left open, not checked again for this page: the live `focus.spec.ts` outline of a Benevox list row after the list reloads, the width of the "more" menu of the optional tools, and Claude Code's Treg link click in `optional-tools.spec.ts` in the container. The stale text of the restart question and the width of a narrow tab strip on Linux were fixed in later commits.
 - The mock's `check.mjs` verifies the two panes, product tabs, connection to the matching record, sample states, review decisions and offline launch.
 
 ## Test Types

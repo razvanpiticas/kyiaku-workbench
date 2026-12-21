@@ -50,10 +50,25 @@
     "codingStandardsDeclined": false
   },
   "activity": {
-    "epic": "",
-    "feature": "",
-    "recent": [],
-    "implemented": []
+    "epic": "KWB-1",
+    "feature": "KWB-2",
+    "recent": [
+      {
+        "atUtc": "2026-12-21T03:13:18.495Z",
+        "skill": "map-story",
+        "item": "KWB-5",
+        "note": "Mapped KWB-5: architecture and testing updated, 4 owner points named open"
+      },
+      {
+        "atUtc": "2026-12-18T18:27:07.236Z",
+        "skill": "plan-story",
+        "item": "KWB-5",
+        "note": "Planned KWB-5 as one dynamic /goal story with 40 scenarios, approved Focus mocks and test signing on three OSes. Ready."
+      }
+    ],
+    "implemented": [
+      "KWB-5"
+    ]
   },
   "uiTesting": {
     "baseUrl": "",
