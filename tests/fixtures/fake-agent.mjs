@@ -256,8 +256,11 @@ async function answerTest(tools) {
     const ask = join(dirname(stateFile), file)
     const taken = ask.replace(".ask-", ".taken-")
     if (taking.has(file)) continue
-    // Several sessions of one agent can run, each in a folder of its own.
-    const { tool, input, folder } = JSON.parse(await readFile(ask, "utf8").catch(() => "{}"))
+    // Several sessions of one agent can run, each in a folder of its own. The session the question is for may take it
+    // between the listing and the reading: then it is gone, and it was never this one's.
+    const text = await readFile(ask, "utf8").catch(error => { if (error.code === "ENOENT") return undefined; throw error })
+    if (text === undefined) continue
+    const { tool, input, folder } = JSON.parse(text)
     if (folder !== undefined && folder !== process.cwd()) continue
     // Another round may have read the same question meanwhile.
     if (taking.has(file)) continue
