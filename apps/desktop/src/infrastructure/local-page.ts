@@ -3,7 +3,7 @@ import { extname, join, normalize, sep } from "node:path"
 
 import { protocol } from "electron"
 
-const SCHEME = "app"
+export const SCHEME = "app"
 export const LOCAL_ORIGIN = `${SCHEME}://workbench`
 
 const CONTENT_TYPE: Readonly<Record<string, string>> = {
@@ -15,7 +15,7 @@ const CONTENT_TYPE: Readonly<Record<string, string>> = {
 }
 
 // The terminal writes its colors into a style element. Styles can't send anything anywhere, because only local files load.
-const POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
+export const POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 /** Call before the app is ready. */

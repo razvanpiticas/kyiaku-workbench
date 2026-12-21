@@ -449,3 +449,6 @@ test-results/
 
 # Workbench build output
 dist/
+
+# `pnpm dev`: its own profile, the fake world and the address of the running dev server
+.dev/

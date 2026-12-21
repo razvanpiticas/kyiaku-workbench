@@ -11,6 +11,15 @@ export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
 
+/**
+ * `pnpm test:e2e:dev` runs a spec against the program that `pnpm dev` keeps built, without a build of its own. The page
+ * then comes from the running dev server too. Only a program built by `pnpm dev` reads the variable.
+ */
+function devPage(): Record<string, string> {
+  const server = process.env["WORKBENCH_DEV_SERVER"]
+  return server === undefined ? {} : { WORKBENCH_DEV_SERVER: server }
+}
+
 export interface Workbench {
   readonly app: ElectronApplication
   readonly window: Page
@@ -58,7 +67,7 @@ export const test = base.extend<Fixtures>({
   start: async ({ computer, network, before, scale }, use) => {
     const running: ElectronApplication[] = []
     await use(async (env, switches = []) => {
-      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...devPage(), ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })

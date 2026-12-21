@@ -6,7 +6,7 @@ import ts from "typescript-eslint"
 import { boundaries } from "./eslint.boundaries.js"
 
 export default ts.config(
-  { ignores: ["**/node_modules/", "**/dist/", "artifacts/", "test-results/", "playwright-report/", ".impeccable/"] },
+  { ignores: ["**/node_modules/", "**/dist/", ".dev/", "artifacts/", "test-results/", "playwright-report/", ".impeccable/"] },
   js.configs.recommended,
   ...ts.configs.strict,
   {

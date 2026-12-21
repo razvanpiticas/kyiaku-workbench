@@ -9,10 +9,13 @@
     "type-check": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:watch": "vitest",
     "usage": "node apps/desktop/src/usage-report.ts",
     "build": "node packaging/build.ts",
     "start": "pnpm build && electron apps/desktop",
+    "dev": "node packaging/dev.ts",
     "test:e2e": "pnpm build && playwright test --project=e2e",
+    "test:e2e:dev": "node packaging/dev-e2e.ts",
     "test:native": "playwright test --project=native",
     "package": "pnpm build && node packaging/package.ts",
     "package:updates": "node tests/fixtures/package-updates.ts"

@@ -99,7 +99,13 @@ async function compose(): Promise<void> {
   const start = join(home, "Workbench")
   await mkdir(start, { recursive: true }).catch((error: unknown) => console.error("Workbench couldn't make its folder", error))
 
-  serveLocalPage(join(import.meta.dirname, "..", "renderer"))
+  // Only a program built by `pnpm dev` reads this. A released build has the branch and its module cut out.
+  if (process.env["WORKBENCH_DEV_SERVER"] !== undefined) {
+    const { serveDevPage } = await import("./infrastructure/dev-page.ts")
+    serveDevPage(process.env["WORKBENCH_DEV_SERVER"])
+  } else {
+    serveLocalPage(join(import.meta.dirname, "..", "renderer"))
+  }
   const window = createMainWindow(join(import.meta.dirname, "..", "preload", "index.cjs"))
   const publish = (event: HostEvent) => sendEvent(window, event)
   followFullscreen(window, fullscreen => publish({ type: "window", fullscreen }))
