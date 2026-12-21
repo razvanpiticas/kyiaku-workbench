@@ -1,5 +1,5 @@
 import { QUESTION_STATE, REVEAL, type ConsoleList, type ConsoleQuestion, type LatestOpening, type Receipt } from "@workbench/contracts"
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 
 import { keepInView } from "./keep-in-view.ts"
 import { terminalViews } from "./terminal-views.ts"
@@ -37,6 +37,17 @@ export function Messages({ session, agent, receipts, lists, questions, latest, t
   const strip = useRef<HTMLOListElement>(null)
   const messages = messagesOf(receipts, lists, questions)
   const newest = messages.at(-1)?.id
+  // What the member opened stays open until the next message comes. The keyboard stays on the message that the member opened or folded.
+  const [opened, open] = useState<{ readonly newest: string | undefined, readonly ids: ReadonlySet<string>, readonly pressed?: string }>({ newest, ids: new Set() })
+  const unfolded = opened.newest === newest ? opened.ids : new Set<string>()
+  const pressed = opened.newest === newest ? opened.pressed : undefined
+  const unfold = (id: string, on: boolean) => open({ newest, ids: new Set([...unfolded].filter(other => other !== id).concat(on ? [id] : [])), pressed: id })
+  const shown = new Set([traced, latest?.operationId])
+  /** The newest message, a question that waits and the one with the record on screen are always whole. */
+  const isWhole = (message: Message) => message.id === newest || unfolded.has(message.id)
+    || (message.kind === "question" && message.question.state === QUESTION_STATE.open)
+    || (message.kind === "record" && shown.has(message.id))
+    || (message.kind === "list" && message.rows.some(row => shown.has(row.operationId)))
   const key = `${newest}/${latest?.opening ?? 0}`
   const before = useRef<{ newest: string | undefined, opening: number | undefined }>(undefined)
   // A new message comes into view, and so does a record that was opened since. The member can scroll either away.
@@ -80,18 +91,28 @@ export function Messages({ session, agent, receipts, lists, questions, latest, t
     }}
   >
     {messages.map(message => {
+      const whole = isWhole(message)
+      // An older message that the member opened can be folded again.
+      const folding = message.id !== newest && unfolded.has(message.id) ? () => unfold(message.id, false) : undefined
+      const focused = pressed === message.id
       switch (message.kind) {
         case "record": return <li key={message.id} data-operation={message.id}>
-          <div className="card"><Record receipt={message.receipt} traced={traced} source={source} /></div>
+          <div className={whole ? "card" : "card folded"}>
+            <Record receipt={message.receipt} traced={traced} source={source} whole={whole} onShow={() => unfold(message.id, true)} />
+          </div>
         </li>
         case "list": return <li key={message.id}>
-          <section className="card" aria-label={message.list.title}>
-            <header><span>{message.list.title}</span>{message.list.summary !== undefined && <span>{message.list.summary}</span>}</header>
-            <ul>{message.rows.map(row => <li key={row.operationId} data-operation={row.operationId}><Record receipt={row} traced={traced} source={source} /></li>)}</ul>
-          </section>
+          {whole
+            ? <section className="card" aria-label={message.list.title}>
+              <ListHeader list={message.list} count={message.rows.length} onFold={folding} focused={focused} />
+              <ul>{message.rows.map(row => <li key={row.operationId} data-operation={row.operationId}><Record receipt={row} traced={traced} source={source} whole /></li>)}</ul>
+            </section>
+            : <div className="card folded"><ListHeader list={message.list} count={message.rows.length} onOpen={() => unfold(message.id, true)} focused={focused} /></div>}
         </li>
         case "question": return <li key={message.id} data-open={message.question.state === QUESTION_STATE.open || undefined}>
-          <Question question={message.question} agent={agent} session={session} />
+          {whole
+            ? <Question question={message.question} agent={agent} session={session} onFold={folding} focused={focused} />
+            : <div className="card folded"><FoldedQuestion question={message.question} onOpen={() => unfold(message.id, true)} focused={focused} /></div>}
         </li>
       }
     })}
@@ -106,27 +127,63 @@ function messagesOf(receipts: readonly Receipt[], lists: readonly ConsoleList[],
   ].sort((one, other) => one.at - other.at)
 }
 
+/** "2 records" */
+function countOf(count: number): string {
+  return `${count} ${count === 1 ? "record" : "records"}`
+}
+
+interface ListHeaderProps {
+  readonly list: ConsoleList
+  readonly count: number
+  /** Set while the list is folded to this one line. */
+  readonly onOpen?: () => void
+  /** Set while an older list is open. */
+  readonly onFold?: (() => void) | undefined
+  /** The member just opened or folded it, and the keyboard stays there. */
+  readonly focused: boolean
+}
+
+/** A list's title and the number of its records. Folded, it is the whole list, and a press opens it. */
+function ListHeader({ list: { title, summary }, count, onOpen, onFold, focused }: ListHeaderProps) {
+  const toggle = onOpen ?? onFold
+  const aside = onOpen ? countOf(count) : summary ?? countOf(count)
+  const words = <><span>{title}</span><span>{aside}</span></>
+  if (!toggle) return <header>{words}</header>
+  return <header>
+    <button
+      type="button" className="fold" aria-expanded={onOpen === undefined} aria-label={`${title}, ${aside}`} autoFocus={focused}
+      title={onOpen ? "Open the list" : "Fold the list to one line"} onClick={toggle}
+    >{words}</button>
+  </header>
+}
+
 interface RecordProps {
   readonly receipt: Receipt
   readonly traced: string | undefined
   readonly source: RefObject<HTMLSpanElement | null>
+  /** Folded, a change is one line without what stands below it. */
+  readonly whole: boolean
+  readonly onShow?: () => void
 }
 
 /** One record: a press opens its page and outlines it. A saved one says what was saved. */
-function Record({ receipt: { operationId, label, project, code, title, state, saved, reveal, note }, traced, source }: RecordProps) {
+function Record({ receipt: { operationId, label, project, code, title, state, saved, reveal, note }, traced, source, whole, onShow }: RecordProps) {
   const where = `${label}${project !== undefined ? ` / ${project}` : ""}`
   const done = saved ? `${saved.verb} ${sentence(saved.fields)} in ${where}`.replace(/\s+/g, " ") : state
   // The title names the button. A screen reader reads the rest as its description, which the pointer shows too.
   const hint = [code ?? label, done, `Show this record in ${where}`].filter(part => part !== undefined).join(" · ")
   return <>
     <button type="button" className="row" aria-label={title} title={hint} data-traced={operationId === traced || undefined} data-saved={saved ? true : undefined}
-      onClick={() => void window.workbench.show(operationId)}>
+      onClick={() => {
+        onShow?.()
+        void window.workbench.show(operationId)
+      }}>
       <code>{code ?? label}</code>
       <span ref={operationId === traced ? source : undefined}>{title}</span>
       {(saved?.verb ?? state) !== undefined && <em className={saved ? "pill saved" : "pill"}>{saved?.verb ?? state}</em>}
     </button>
-    {reveal === REVEAL.opening && <p className="note">Opening…</p>}
-    {note !== undefined && <p className="note"><span className="reason">{note}</span></p>}
+    {whole && reveal === REVEAL.opening && <p className="note">Opening…</p>}
+    {whole && note !== undefined && <p className="note"><span className="reason">{note}</span></p>}
   </>
 }
 
@@ -139,14 +196,19 @@ interface QuestionProps {
   readonly question: ConsoleQuestion
   readonly agent: string
   readonly session: string
+  /** Set while an older question is open. */
+  readonly onFold?: (() => void) | undefined
+  readonly focused: boolean
 }
 
 /** An answer gives the keyboard back to the terminal, where the agent goes on. */
-function Question({ question: { id, question, options, state, answer }, agent, session }: QuestionProps) {
+function Question({ question: { id, question, options, state, answer }, agent, session, onFold, focused }: QuestionProps) {
   const open = state === QUESTION_STATE.open
   const heading = `${id}-question`
   return <div className="card question" role="group" aria-labelledby={heading}>
-    <p id={heading}>{question}</p>
+    {onFold
+      ? <p><button type="button" className="fold" id={heading} aria-expanded autoFocus={focused} title="Fold the question to one line" onClick={onFold}>{question}</button></p>
+      : <p id={heading}>{question}</p>}
     <div className="ways">
       {options.map((option, index) => <button
         key={option} type="button" disabled={!open} aria-pressed={answer === index}
@@ -160,4 +222,19 @@ function Question({ question: { id, question, options, state, answer }, agent, s
     {state === QUESTION_STATE.answered && <small>{agent} has the answer.</small>}
     {state === QUESTION_STATE.withdrawn && <small>{agent} no longer waits for an answer.</small>}
   </div>
+}
+
+interface FoldedQuestionProps {
+  readonly question: ConsoleQuestion
+  readonly onOpen: () => void
+  readonly focused: boolean
+}
+
+/** A question that no longer waits, in one line with its answer. */
+function FoldedQuestion({ question: { question, options, answer }, onOpen, focused }: FoldedQuestionProps) {
+  const chosen = answer === undefined ? "No answer" : `Answered ${options[answer] ?? ""}`
+  return <button type="button" className="row fold" aria-expanded={false} aria-label={`${question} ${chosen}`} autoFocus={focused} title="Open the question" onClick={onOpen}>
+    <span>{question}</span>
+    <em className="pill">{answer === undefined ? "No answer" : options[answer]}</em>
+  </button>
 }

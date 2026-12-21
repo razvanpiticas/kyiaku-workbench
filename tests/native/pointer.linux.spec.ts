@@ -4,6 +4,7 @@ import { promisify } from "node:util"
 import type { ElectronApplication, Locator, Page } from "@playwright/test"
 import type { RestartEffect } from "@workbench/contracts"
 
+import { dataOf } from "../e2e/agent-session.ts"
 import { answerRestart, tell } from "../e2e/host-messages.ts"
 import { expect, screen, siteOf, test, views } from "../e2e/workbench.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
@@ -195,6 +196,34 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
     await press("Solo")
     await expect(button(window, "Mentat")).toHaveAttribute("aria-pressed", "true")
     await expect.poll(() => siteOf(app, mentat)?.url()).toBe(mentat.addressOf(SEGMENT))
+  })
+
+  await test.step("console messages: an older one opens with the mouse and with Enter, and a question is answered", async () => {
+    const list = { title: "Mentat · Workbench", summary: "1 open", rows: [{ webUrl: mentat.addressOf(SEGMENT), title: "Solo", code: "CS.SOLO-1", state: "Open" }] }
+    const LIST = "Mentat · Workbench, 1 record"
+    const QUESTION = "Who should approve the menu?"
+    await computer.ask("claude", "show_list", list)
+    const answered = computer.ask("claude", "ask", { question: QUESTION, options: ["Me", "Ramona"] })
+    await expect(window.getByRole("group", { name: QUESTION })).toBeVisible()
+    await press(LIST)
+    await expect(window.getByRole("button", { name: "Mentat · Workbench, 1 open", expanded: true })).toBeFocused()
+    await window.screenshot({ path: shot("messages-opened") })
+    await press("Ramona")
+    expect(dataOf(await answered)).toEqual({ answer: "Ramona" })
+    await computer.ask("claude", "show_list", { ...list, title: "Mentat · Later" })
+    const folded = window.getByRole("button", { name: `${QUESTION} Answered Ramona`, expanded: false })
+    await expect(folded).toBeVisible()
+    // The answer gave the keyboard back to the terminal, whose cursor blinks without end.
+    await expect(window.getByRole("region", { name: "Claude Code terminal" }).locator("textarea")).toBeFocused()
+    await hands.key("F6")
+    await hands.key("shift+Tab")
+    await expect(folded).toBeFocused()
+    await hands.key("Return")
+    await expect(window.getByRole("button", { name: QUESTION, expanded: true })).toBeFocused()
+    await hands.key("Return")
+    await expect(folded).toBeFocused()
+    await hands.key("Escape")
+    await window.screenshot({ path: shot("messages-folded") })
   })
 
   const system = (index: number) => window.evaluate(at => {

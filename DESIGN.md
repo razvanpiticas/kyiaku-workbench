@@ -237,7 +237,9 @@ Closing a tab whose agent is at work asks in a line above the console, with **Cl
 
 ### Console messages
 
-What the agent puts into the console stands as cards in a strip at the foot of the terminal, directly under the agent's input, above the status strip. It takes no row of the terminal and covers none of its text. The newest card is at the bottom and comes into view by itself, unless the member scrolled the strip away. The strip takes at most 24em or half of the console, and gives way before the terminal does.
+What the agent puts into the console stands as cards in a strip at the foot of the terminal, directly under the agent's input, above the status strip. It takes no row of the terminal and covers none of its text. The newest card is at the bottom and comes into view by itself, unless the member scrolled the strip away. The strip takes at most 20em or 40% of the console, and gives way before the terminal does.
+
+Only the newest card is whole. Every older one is a single line (`panel`, the same border): a list shows its title and "2 records" at the right in `quiet`, a change its code, title and verb pill, an answered question the question and the chosen answer as a pill, or **No answer**. The line is a button: a press or Enter opens the card whole, and its first line (the list's header, the question) folds it again. A question that waits and the card of the outlined record stay whole.
 
 A card (`panel`, 1px `split` border, 7px corners) is one of three kinds, as in the approved picture (`contracts/console-messages.png` of KWB-5):
 

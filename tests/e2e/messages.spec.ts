@@ -18,6 +18,8 @@ function listOf(products: Products) {
 }
 
 const question = (window: Page) => messages(window).getByRole("group", { name: QUESTION.question })
+/** An older message, folded to one line. Its name is what the line says. */
+const folded = (window: Page, name: string) => messages(window).getByRole("button", { name, exact: true, expanded: false })
 
 for (const agent of AGENTS) {
   test(`${agent.name} puts a list, a change and a question into the console, in the order they came`, async ({ computer, products, start }) => {
@@ -41,6 +43,10 @@ for (const agent of AGENTS) {
     await ask("fuseki_update_work_item", { request: { referenceCode: "KWB-1", title: "Payroll export fixed" } })
     await expect(changes(window).last()).toHaveText("KWB-1Payroll export fixedUpdated")
     await expectLine(app, window, site, "Payroll export fixed", "[data-entity='KWB-1']")
+    // The list is older now, so it folds to its title and count.
+    await expect(card).toHaveCount(0)
+    await expect(changes(window).first()).toHaveText("Fuseki · Workbench2 records")
+    await expect(folded(window, "Fuseki · Workbench, 2 records")).toBeVisible()
 
     const answer = ask("ask", QUESTION)
     await expect(question(window)).toBeVisible()
@@ -55,6 +61,20 @@ for (const agent of AGENTS) {
     await expect(question(window)).toContainText(`${agent.name} has the answer.`)
     await expect(window.locator(".status [role=status]")).toHaveText(`${agent.name} ready`)
     expect(products.fuseki.changed).toEqual(["Payroll export fixed"])
+
+    // A newer message folds the answered question to the question and its answer. A press opens any of them, and folds it again.
+    await ask("show_list", { ...list, title: "Fuseki · Later" })
+    await expect(folded(window, `${QUESTION.question} Answered Ramona`)).toHaveText(`${QUESTION.question}Ramona`)
+    await folded(window, "Fuseki · Workbench, 2 records").click()
+    await expect(card.getByRole("listitem")).toHaveCount(2)
+    // The line that folds it lies where the one that opened it was, and Workbench takes a fast second press for a double click.
+    await window.waitForTimeout(600)
+    await card.getByRole("button", { name: "Fuseki · Workbench, 2 open", expanded: true }).click()
+    await expect(card).toHaveCount(0)
+    await window.waitForTimeout(600)
+    await folded(window, `${QUESTION.question} Answered Ramona`).click()
+    await expect(question(window).getByRole("button", { name: "Ramona" })).toHaveAttribute("aria-pressed", "true")
+    await window.screenshot({ path: `artifacts/screens/messages-${agent.command}-folded.png` })
   })
 }
 
@@ -77,6 +97,22 @@ test("the keyboard moves between the terminal and the messages with F6, and answ
   await expect(terminal.locator("textarea")).toBeFocused()
   await window.keyboard.press("F6")
   await expect(messages(window)).toBeFocused()
+
+  // An older message opens with Enter and folds again, and the keyboard stays on it.
+  await computer.ask("claude", "show_list", listOf(products))
+  await window.keyboard.press("Escape")
+  await window.keyboard.press("F6")
+  await expect(messages(window).getByRole("button", { name: ITEMS[1][1] })).toBeFocused()
+  await window.keyboard.press("Shift+Tab")
+  await window.keyboard.press("Shift+Tab")
+  await expect(folded(window, `${QUESTION.question} Answered Me`)).toBeFocused()
+  await window.keyboard.press("Enter")
+  await expect(messages(window).getByRole("button", { name: QUESTION.question, expanded: true })).toBeFocused()
+  await expect(question(window).getByRole("button", { name: "Me", exact: true })).toHaveAttribute("aria-pressed", "true")
+  await window.keyboard.press("Enter")
+  await expect(folded(window, `${QUESTION.question} Answered Me`)).toBeFocused()
+  await window.keyboard.press("Escape")
+  await expect(terminal.locator("textarea")).toBeFocused()
 })
 
 test("a message is plain text, links only to the records of the three sites, and stays within its limits", async ({ computer, products, start }) => {
@@ -105,6 +141,7 @@ test("the messages stay readable at 390 px and with larger text, and leave the t
   const list = listOf(products)
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
   await computer.ask("claude", "show_list", list)
+  await computer.ask("claude", "show_list", { ...list, title: "Fuseki · A list with a title that is much too long to stand in one line of a narrow console" })
   const answer = computer.ask("claude", "ask", QUESTION)
   await expect(question(window)).toBeVisible()
   await window.getByRole("button", { name: "Console options" }).click()
@@ -114,8 +151,10 @@ test("the messages stay readable at 390 px and with larger text, and leave the t
     const fits = await messages(window).evaluate(strip => ({
       across: strip.scrollWidth <= strip.clientWidth + 1,
       buttons: [...strip.querySelectorAll("[role=group] button")].every(button => button.getBoundingClientRect().width >= 44),
+      // Every older message is one line.
+      folded: [...strip.querySelectorAll(".folded button")].map(button => button.scrollWidth <= button.clientWidth + 1 && button.getBoundingClientRect().height < 3 * parseFloat(getComputedStyle(button).fontSize)),
     }))
-    expect(fits).toEqual({ across: true, buttons: true })
+    expect(fits).toEqual({ across: true, buttons: true, folded: [true, true] })
     const rows = await screen(window, "Claude Code terminal").evaluate(pane => pane.getBoundingClientRect().height)
     expect(rows).toBeGreaterThan(60)
     await window.screenshot({ path: `artifacts/screens/messages-${width}-larger.png` })

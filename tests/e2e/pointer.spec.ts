@@ -2,6 +2,7 @@ import type { ElectronApplication, Page } from "@playwright/test"
 import type { RestartEffect } from "@workbench/contracts"
 
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
+import { dataOf } from "./agent-session.ts"
 import { answerRestart, tell } from "./host-messages.ts"
 import { expectEveryControl, HIT, WindowsPointer } from "./pointer.ts"
 import { expect, resize, screen, siteOf, test } from "./workbench.ts"
@@ -131,6 +132,22 @@ for (const scale of [1, 1.5]) {
 
         await computer.ask("claude", "mentat_update_entry", { request: { projectId: PROJECT, entryId: SEGMENT, title: "Solo" } })
         await expectScreens("with a site and a result", ["Mentat", "Fuseki", "Benevox", "Reload website", "Solo"])
+
+        // The newest message is whole, and an older one is a line that a press opens and folds again.
+        const [LIST, OPEN] = ["Mentat · Workbench, 1 record", "Mentat · Workbench, 1 open"]
+        await computer.ask("claude", "show_list", { title: "Mentat · Workbench", summary: "1 open", rows: [{ webUrl: mentat.addressOf(SEGMENT), title: "Solo", code: "CS.SOLO-1", state: "Open" }] })
+        const answered = computer.ask("claude", "ask", { question: "Who should approve the menu?", options: ["Me", "Ramona"] })
+        await expect(window.getByRole("group", { name: "Who should approve the menu?" })).toBeVisible()
+        await expectScreen("Workspace with messages", [LIST, "Me", "Ramona"])
+        await press(LIST)
+        await expect(window.getByRole("button", { name: OPEN, expanded: true })).toBeFocused()
+        await expectScreen("Workspace with an older message open", [OPEN, "Solo", "Me", "Ramona"])
+        // A second press in one place within half a second would be a double click.
+        await window.waitForTimeout(600)
+        await press(OPEN)
+        await expect(window.getByRole("button", { name: LIST, expanded: false })).toBeVisible()
+        await press("Ramona")
+        expect(dataOf(await answered)).toEqual({ answer: "Ramona" })
 
         // The notice of an update lies in the title bar, and what a restart ends below it, on every screen.
         await tell(app, { status: "ready", version: "0.2.0" })

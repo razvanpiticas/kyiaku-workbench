@@ -125,7 +125,7 @@ nav [aria-current] svg{color:var(--accent)}
    in the approved picture, and the newest is at the bottom, next to where the member types. */
 .strip{
   container:strip/inline-size;flex:0 1000000000 auto;min-height:0;align-self:stretch;list-style:none;margin:10px 0 0;padding:12px calc(var(--edge) - 10px) 4px 0;
-  border-top:1px solid var(--rule);max-height:min(24em,50%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent;
+  border-top:1px solid var(--rule);max-height:min(20em,40%);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--split) transparent;
   display:flex;flex-direction:column;gap:12px;font:500 calc(clamp(15px,1.08vw,18px)*var(--text-scale))/1.36 var(--sans);letter-spacing:normal
 }
 .strip:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
@@ -155,10 +155,23 @@ nav [aria-current] svg{color:var(--accent)}
 .console .question button{flex:1 1 7em;min-height:2.32em;padding:0 .8em;font-weight:600;white-space:normal}
 .question button:disabled{opacity:.6}
 .question small{display:block;margin-top:.6em;color:var(--quiet);font-size:.9em}
+/* Every message but the newest is folded to one line, which opens it. One that the member opened folds again at its first line. */
+.card header:has(.fold){padding:0}
+.console .strip .fold{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:2.6em;padding:.5em .84em;border-radius:0;
+  text-align:left;font:inherit;color:inherit;white-space:nowrap
+}
+.strip .fold[aria-expanded=true]:not(:hover){background:none}
+.strip .fold span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.strip .fold span+span{flex:none}
+.strip .fold:hover span:first-child{color:var(--accent)}
+.card.folded header{border-bottom:0}
+.console .strip .row.fold{display:grid;grid-template-columns:minmax(0,1fr) auto;color:var(--text)}
+.console .question p .fold{display:inline;min-height:0;padding:0;font:inherit;color:inherit;text-align:left;white-space:normal}
 /* At 390 px a row keeps its code and state on one line and gives the title the next. */
 @container strip (max-width:300px){
-  .console .strip .row{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
-  .strip .row span{grid-column:1/-1;grid-row:2;white-space:normal}
+  .console .strip .row:not(.fold){grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  .strip .row:not(.fold) span{grid-column:1/-1;grid-row:2;white-space:normal}
 }
 .thread{position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;fill:none;stroke:var(--line);stroke-width:1}
 .terminal-pane+.start{margin-top:1em;padding-top:1.2em;border-top:1px solid var(--rule)}
