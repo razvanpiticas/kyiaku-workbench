@@ -148,7 +148,7 @@ export class Sessions {
 
   async open({ folder, shell, agent }: OpenTab): Promise<Result<Session>> {
     const { preferences, shells, start } = this.#deps
-    const place = await this.#firstFolder(folder === undefined ? [...preferences.current.folders, start] : [folder])
+    const place = await this.#firstFolder(folder === undefined ? [start, ...preferences.current.folders] : [folder])
     if (place === undefined) return refusal("invalid", "That folder isn’t there any more.", "review")
     const chosen = shells.all.find(({ id, connects }) => id === (shell ?? preferences.current.shell) && (agent === undefined || connects))
     const kind = chosen ?? shells.all.find(({ connects }) => connects)

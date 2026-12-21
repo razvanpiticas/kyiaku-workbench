@@ -35,7 +35,7 @@ export function useRestart(): Restarting {
  * Names everything the restart would end before the member confirms it. Like every question it takes the keyboard, on
  * the answer that ends nothing, and Escape is that answer too. The keyboard goes back to where it was.
  */
-export function RestartNotice({ restarting: { effects, accept, dismiss }, home }: { restarting: Restarting, home: string }) {
+export function RestartNotice({ restarting: { effects, accept, dismiss } }: { restarting: Restarting }) {
   const keep = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const before = document.activeElement
@@ -57,7 +57,7 @@ export function RestartNotice({ restarting: { effects, accept, dismiss }, home }
       dismiss()
     }}
   >
-    <p id="restart-effects">{effects.map(effect => effectText(effect, home)).join(" ")}</p>
+    <p id="restart-effects">{effects.map(effect => effectText(effect)).join(" ")}</p>
     <div className="ways">
       <button type="button" className="primary" onClick={accept}>Restart now</button>
       <button type="button" className="outlined" ref={keep} onClick={dismiss}>Not now</button>
@@ -65,10 +65,10 @@ export function RestartNotice({ restarting: { effects, accept, dismiss }, home }
   </div>
 }
 
-function effectText(effect: RestartEffect, home: string): string {
+function effectText(effect: RestartEffect): string {
   switch (effect.kind) {
     case "session": {
-      const tab = `${effect.name} in ${folderName(effect.folder, home)}`
+      const tab = `${effect.name} in ${folderName(effect.folder)}`
       return effect.agent ? `Restarting ends ${tab} and whatever it is doing.` : `Restarting closes ${tab}.`
     }
     case "starting": return `The start of ${TOOL_LABEL[effect.agent]} is cancelled.`

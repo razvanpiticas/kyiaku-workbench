@@ -78,7 +78,7 @@ export function App() {
       <FullscreenButton on={fullscreen} />
     </header>
     <div className="messages">
-      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} home={state.home} />}
+      {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
       products={state.products}
@@ -92,7 +92,6 @@ export function App() {
       changes={state.changes}
       questions={state.questions}
       shells={state.shells}
-      home={state.home}
       start={state.start}
       tabs={tabs}
       trace={state.trace}

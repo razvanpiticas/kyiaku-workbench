@@ -94,11 +94,12 @@ function consoleWith(checks: Partial<Record<Agent, SessionAgent["ready"]>> = { "
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
 
-test("a tab starts the member's shell in the last folder that is still there, and comes to the front", async () => {
+test("a tab without a folder starts in Workbench's own folder, or in the last folder still there when that one is gone, and comes to the front", async () => {
   const { open, now, command, settings, missing } = consoleWith()
+  settings.folders = ["/gone", "/kept"]
   const first = await open({})
   await vi.waitFor(() => expect(command).toHaveBeenLastCalledWith(BASH, { folder: "/home", variables: {}, agent: undefined }))
-  settings.folders = ["/gone", "/kept"]
+  missing.add("/home")
   missing.add("/gone")
   const second = await open({ agent: "codex" })
   await vi.waitFor(() => expect(command).toHaveBeenLastCalledWith(BASH, { folder: "/kept", variables: {}, agent: "codex" }))

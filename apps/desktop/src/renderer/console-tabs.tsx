@@ -12,7 +12,6 @@ import { useActivity, type Activity } from "./terminal-views.ts"
 interface ConsoleTabsProps {
   readonly sessions: readonly Session[]
   readonly active: string | undefined
-  readonly home: string
   /** What happened in a tab while another one was on screen. */
   readonly news: ReadonlyMap<string, News>
   /** Tabs whose agent waits for an answer to a question in the console. */
@@ -23,7 +22,7 @@ interface ConsoleTabsProps {
 }
 
 /** One tab for each shell of the console. They look like the tabs of the sites. */
-export function ConsoleTabs({ sessions, active, home, news, waiting, tabs, children }: ConsoleTabsProps) {
+export function ConsoleTabs({ sessions, active, news, waiting, tabs, children }: ConsoleTabsProps) {
   const activity = useActivity()
   const list = useRef<HTMLDivElement>(null)
   const [hidden, setHidden] = useState({ before: 0, after: 0 })
@@ -58,15 +57,15 @@ export function ConsoleTabs({ sessions, active, home, news, waiting, tabs, child
       {sessions.map(session => {
         const { id, folder } = session
         const sign = signOf(waiting.has(id) ? "waiting" : activity.get(id), id === active ? undefined : news.get(id))
-        const name = `${nameOf(session)} in ${folderName(folder, home)}${sign ? `, ${sign.words}` : ""}`
+        const name = `${nameOf(session)} in ${folderName(folder)}${sign ? `, ${sign.words}` : ""}`
         return <div
           key={id} className="session" data-active={id === active || undefined}
           onAuxClick={({ button }) => { if (button === 1) tabs.close(session) }}
         >
           <button type="button" title={`${nameOf(session)}\n${folder}${sign ? `\n${sign.words}` : ""}`} aria-label={name} aria-pressed={id === active} onClick={() => tabs.select(id)}>
-            <TabMark agent={session.agent?.tool} /><span>{folderName(folder, home)}</span>{sign && <i className={sign.look} />}
+            <TabMark agent={session.agent?.tool} /><span>{folderName(folder)}</span>{sign && <i className={sign.look} />}
           </button>
-          <button type="button" className="close" title="Close tab (Ctrl+Shift+W)" aria-label={`Close ${nameOf(session)} in ${folderName(folder, home)}`} onClick={() => tabs.close(session)}><X /></button>
+          <button type="button" className="close" title="Close tab (Ctrl+Shift+W)" aria-label={`Close ${nameOf(session)} in ${folderName(folder)}`} onClick={() => tabs.close(session)}><X /></button>
         </div>
       })}
     </div>

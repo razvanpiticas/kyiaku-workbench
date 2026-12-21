@@ -28,7 +28,6 @@ interface WorkspaceProps {
   readonly changes: ReadonlyMap<string, Changes>
   readonly questions: ReadonlyMap<string, readonly ConsoleQuestion[]>
   readonly shells: readonly Shell[]
-  readonly home: string
   readonly start: string
   readonly tabs: Tabs
   readonly trace: Trace | undefined
@@ -38,7 +37,7 @@ interface WorkspaceProps {
 
 /** The console stays left and the website right at every width. */
 export function Workspace({
-  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, home, start, tabs, trace, starting, openTools,
+  products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, start, tabs, trace, starting, openTools,
 }: WorkspaceProps) {
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
@@ -58,15 +57,20 @@ export function Workspace({
   const found = useCallback(() => setAdding(false), [setAdding])
   const open = (tab: OpenTab) => {
     setAdding(false)
+    setPicked(undefined)
     starting.open(tab)
   }
-  // Picking another folder closes the list, because the system's window takes the focus. It opens again then.
-  const reopen = useCallback(() => setAdding(true), [setAdding])
-  const list = { settings, shells, home, start, open, reopen }
+  // Picking another folder closes the list, because the system's window takes the focus. It opens again then, with that folder chosen.
+  const [picked, setPicked] = useState<string>()
+  const reopen = useCallback((folder: string) => {
+    setPicked(folder)
+    setAdding(true)
+  }, [setAdding])
+  const list = { settings, shells, start, open, picked, reopen }
   return <main className="workspace">
     <section className="left" aria-label="Console">
       <div className="tools">
-        <ConsoleTabs sessions={sessions} active={activeSession} home={home} news={news} waiting={waiting} tabs={tabs}><NewTab {...list} focused /></ConsoleTabs>
+        <ConsoleTabs sessions={sessions} active={activeSession} news={news} waiting={waiting} tabs={tabs}><NewTab {...list} focused /></ConsoleTabs>
         <div className="grow" />
         <Menu label="Console options" trigger={<Ellipsis />} side="end">
           <TextSizes current={settings.textSize} choose={size => void resize(size)} />
@@ -75,7 +79,7 @@ export function Workspace({
       <div className="notices">
         {unsavedSize !== undefined && <div className="notice"><p role="alert">{unsavedSize}</p></div>}
         {starting.refusal && <Refusal refusal={starting.refusal} openTools={openTools} dismiss={starting.dismiss} />}
-        {tabs.closing && <CloseQuestion session={tabs.closing} home={home} activity={activity.get(tabs.closing.id)} tabs={tabs} />}
+        {tabs.closing && <CloseQuestion session={tabs.closing} activity={activity.get(tabs.closing.id)} tabs={tabs} />}
       </div>
       <div className="console">
         {session
@@ -131,13 +135,12 @@ function Status({ session, activity, pending }: StatusProps) {
 
 interface CloseQuestionProps {
   readonly session: Session
-  readonly home: string
   readonly activity: Activity | undefined
   readonly tabs: Tabs
 }
 
-function CloseQuestion({ session, home, activity, tabs }: CloseQuestionProps) {
-  const tab = `${nameOf(session)} ${activity ? "is" : "may be"} still working in ${folderName(session.folder, home)}.`
+function CloseQuestion({ session, activity, tabs }: CloseQuestionProps) {
+  const tab = `${nameOf(session)} ${activity ? "is" : "may be"} still working in ${folderName(session.folder)}.`
   return <div className="notice" role="alertdialog" aria-label="Close tab">
     <p>{tab} Closing the tab ends it.</p>
     <div className="ways">

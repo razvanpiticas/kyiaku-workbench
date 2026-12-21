@@ -160,6 +160,11 @@ test("#10 a folder picked with Other folder… stays chosen, although the system
     }
   }, picked)
   await window.getByRole("button", { name: "New tab" }).click()
+  // Workbench's own folder comes first and is chosen, with its whole path, before the folders used before.
+  const first = window.locator(".popup .new-tab label").first()
+  await expect(first).toContainText(join(computer.home, "Workbench"))
+  await expect(first.getByRole("radio")).toBeChecked()
+  await expect(window.locator(".popup .new-tab label").nth(1)).toContainText(join(computer.home, "one"))
   await window.locator(".popup .new-tab").getByRole("button", { name: "Other folder…" }).click()
   const list = window.locator(".popup .new-tab")
   await expect(list.getByRole("radio", { name: /^picked\b/ })).toBeChecked()
