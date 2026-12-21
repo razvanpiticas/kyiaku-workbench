@@ -12,6 +12,12 @@ export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
 
 /**
+ * Tests run side by side on one desktop, where their windows cover each other. Chromium stops drawing a covered window,
+ * and with it its animation frames and size observers, which a member's window on top never misses.
+ */
+const ALWAYS_DRAWN = ["--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"]
+
+/**
  * `pnpm test:e2e:dev` runs a spec against the program that `pnpm dev` keeps built, without a build of its own. The page
  * then comes from the running dev server too. Only a program built by `pnpm dev` reads the variable.
  */
@@ -67,7 +73,7 @@ export const test = base.extend<Fixtures>({
   start: async ({ computer, network, before, scale }, use) => {
     const running: ElectronApplication[] = []
     await use(async (env, switches = []) => {
-      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...devPage(), ...env }, chromiumSandbox: true })
+      const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...ALWAYS_DRAWN, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...devPage(), ...env }, chromiumSandbox: true })
       running.push(app)
       return { app, window: await app.firstWindow() }
     })
