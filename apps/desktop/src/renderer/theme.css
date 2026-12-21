@@ -182,7 +182,8 @@ nav [aria-current] svg{color:var(--accent)}
 .out img{filter:grayscale(1)}
 /* The console's tabs are the same, with a button to close each. They scroll once they don't fit. */
 .sessions{min-width:0;overflow-x:auto;scrollbar-width:none}
-.session{position:relative;display:flex;flex:0 1 auto;min-width:72px;max-width:190px;height:100%}
+/* A tab shrinks no further than its mark, a sign, its close button and the first letters of its folder. */
+.session{position:relative;display:flex;flex:0 1 auto;min-width:calc(84px + 4.2em);max-width:190px;height:100%}
 .sessions .session>button:first-child{flex:1;justify-content:flex-start;min-width:0;padding:0 30px 0 13px;gap:8px;color:var(--dim)}
 .sessions .session>button[aria-pressed=true]{background:var(--base);color:var(--text)}
 .session:first-child>button[aria-pressed=true]{border-left:0}
@@ -190,10 +191,11 @@ nav [aria-current] svg{color:var(--accent)}
 .sessions .session .close{position:absolute;right:4px;top:calc(50% - 12px);width:24px;height:24px;min-height:0;padding:0;border-radius:5px;color:var(--quiet)}
 .session .close svg{width:14px;height:14px}
 /* Without a scroll bar these say that tabs are cut off on their side. */
-.left button.more{flex:none;align-self:stretch;width:24px;min-height:0;padding:0;border-radius:0;color:var(--dim)}
+.left button.more{flex:none;align-self:stretch;gap:1px;min-width:24px;min-height:0;padding:0 3px;border-radius:0;color:var(--dim);font-size:.86em}
 .left button.more.after{border-left:1px solid var(--rule)}
 .left button.more.before{border-right:1px solid var(--rule)}
 .more svg{width:15px;height:15px}
+.more span{min-width:1ch}
 .claude{color:var(--claude)}
 .codex{color:var(--codex)}
 .session i{flex:none;width:8px;height:8px;border-radius:50%;border:1px solid var(--strong)}
@@ -234,11 +236,14 @@ nav [aria-current] svg{color:var(--accent)}
 @media(max-width:560px){
   :root{--left:47vw;--terminal:.8rem}
   /* The tab on screen keeps its mark and its close button whole, and the buttons beside it say where the others are. */
-  .session{min-width:54px}
-  .sessions .session>button:first-child{padding:0 26px 0 9px}
-  .sessions .session .close{right:2px}
-  .left button.more{width:20px}
-  .left .dropdown>button{padding:0 5px}
+  .session{min-width:calc(44px + 2.6em);font-size:.92em}
+  /* The sign stands on the corner of the mark, so the folder keeps its letters. */
+  .session i{position:absolute;left:17px;top:calc(50% - 11px);width:7px;height:7px;background:var(--bar)}
+  .sessions .session>button:first-child{padding:0 22px 0 4px;gap:3px}
+  .sessions .session .close{right:1px;width:20px}
+  .left button.more{min-width:16px;padding:0;font-size:.8em}
+  .left .more svg{width:11px;height:11px}
+  .left .dropdown>button{padding:0 3px}
   nav::before{display:none}
   nav{margin-left:0;gap:0}
   nav button{padding:0 7px}

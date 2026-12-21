@@ -84,7 +84,10 @@ function hiddenIn(strip: HTMLElement): { readonly before: number, readonly after
 function More({ side, count, onPress }: { side: "before" | "after", count: number, onPress: () => void }) {
   const words = count === 0 ? `No more tabs ${side}` : `${count} more tab${count === 1 ? "" : "s"} ${side}`
   return <button type="button" className={`more ${side}`} title={words} aria-label={words} disabled={count === 0} onClick={onPress}>
-    {side === "before" ? <ChevronLeft aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+    {side === "before" && <ChevronLeft aria-hidden="true" />}
+    {/* Its room stays, so that scrolling doesn't change the width of the strip. */}
+    <span aria-hidden="true">{count > 0 && count}</span>
+    {side === "after" && <ChevronRight aria-hidden="true" />}
   </button>
 }
 

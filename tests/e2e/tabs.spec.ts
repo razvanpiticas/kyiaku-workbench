@@ -264,6 +264,43 @@ test("#10 tabs that don't fit a narrow console are announced at the side where t
   }).toPass()
 })
 
+test("#10 every tab in view shows enough of its folder to tell it from the others, and the arrows count the rest", async ({ computer, start }) => {
+  await bothAgents(computer)
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  const plan = [["Claude Code", "Home"], ["Codex", "two"], ["Claude Code", "three"], ["Codex", "four"], ["Claude Code", "five"], ["Codex", "six"], ["Claude Code", "seven"]] as const
+  for (const [index, [what, folder]] of plan.entries()) {
+    await openIn(app, window, await computer.folder(folder), what)
+    await expect(tabs(window).locator(".session")).toHaveCount(index + 1)
+    await expect(window.locator(".popup")).toHaveCount(0)
+  }
+  // The words that a tab in view shows of its folder: the whole name, or its first letters and "…".
+  const readable = (letters: number) => tabs(window).locator(".session span").evaluateAll((names, count) => names.flatMap(name => {
+    const [own, view] = [name.getBoundingClientRect(), (name.closest(".sessions") as HTMLElement).getBoundingClientRect()]
+    if (own.right < view.left || own.left > view.right) return []
+    const start = document.createElement("span")
+    start.textContent = `${(name.textContent ?? "").slice(0, count)}…`
+    start.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap"
+    name.after(start)
+    const needs = start.getBoundingClientRect().width
+    start.remove()
+    return name.clientWidth + 0.5 >= Math.min(needs, name.scrollWidth) ? [] : [`${name.textContent} shows ${name.clientWidth} of ${Math.round(needs)} px`]
+  }), letters)
+  // A narrow window has room for fewer letters.
+  for (const [width, height, letters] of [[1280, 800, 4], [560, 800, 3], [390, 844, 3]] as const) {
+    await resize(app, window, width, height)
+    await expect.poll(() => readable(letters), { message: `at ${width} px` }).toEqual([])
+    // One whole tab still has room.
+    const [room, widest] = await tabs(window).evaluate(strip => [strip.clientWidth, Math.max(...[...strip.querySelectorAll(".session")].map(tab => tab.getBoundingClientRect().width))])
+    expect(room, `the strip at ${width} px`).toBeGreaterThanOrEqual(widest - 1)
+    await window.screenshot({ path: shot(`tabs-names-${width}`) })
+  }
+  const after = window.getByRole("button", { name: /^\d more tabs? after$/ })
+  await tabs(window).locator(".session").first().getByRole("button").first().click()
+  const hidden = (await after.getAttribute("aria-label"))?.split(" ")[0]
+  await expect(after).toHaveText(hidden ?? "none")
+})
+
 test("#10 a shell tab is the member's own terminal, and an agent typed there is connected like any other", async ({ computer, products, start }) => {
   await bothAgents(computer)
   products.mentat.projects = [{ ...PROJECT, records: ["Solo developers"] }]
