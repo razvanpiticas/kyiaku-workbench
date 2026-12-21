@@ -1,11 +1,21 @@
 # Builds the test package and checks it on a clean Debian computer with a normal member account.
-FROM node:24-bookworm AS build
+FROM node:24-bookworm AS packages
 RUN apt-get update && apt-get install -y --no-install-recommends rpm binutils && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@9.15.1 --activate
 WORKDIR /workbench
-COPY . .
+# Only the manifests and the lockfile decide what is installed, so a change of the source reuses this layer.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/desktop/package.json apps/desktop/
+COPY apps/helper/package.json apps/helper/
+COPY packages/agents/package.json packages/agents/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/products/package.json packages/products/
+COPY packaging/package.json packaging/
 # Electron downloads itself at its first use, which would count as a test's own time.
 RUN pnpm install --frozen-lockfile && pnpm exec install-electron
+
+FROM packages AS build
+COPY . .
 # The released channel with a throwaway key. It comes first, because the test build that the other tests use takes its place.
 RUN openssl genpkey -algorithm ed25519 -out /tmp/release.pem \
   && WORKBENCH_CHANNEL=production WORKBENCH_RELEASE_KEY_FILE=/tmp/release.pem WORKBENCH_DOWNLOADS_URL=https://release.test pnpm package
@@ -17,5 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends xvfb xauth dbus
 RUN useradd --create-home --shell /bin/bash member && useradd --create-home --shell /bin/bash neighbour
 # Debian's own Python is too old for last30days.
 COPY --from=python:3.13-slim-bookworm /usr/local /opt/python
-COPY --from=build --chown=member /workbench /workbench
+# The installed packages come in a layer of their own, which a change of the source leaves alone.
+COPY --from=packages --chown=member /workbench /workbench
+COPY --from=build --chown=member --exclude=**/node_modules /workbench /workbench
 WORKDIR /workbench
