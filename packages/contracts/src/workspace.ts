@@ -8,12 +8,21 @@ import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
 import { agentSchema, failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
+/** The sizes of the terminal text, from the smallest. */
+export const TEXT_SIZES = ["smallest", "smaller", "standard", "larger", "largest"] as const
+export const textSizeSchema = z.enum(TEXT_SIZES)
+export type TextSize = z.infer<typeof textSizeSchema>
+
+/** Each size as a part of the standard one. The renderer's style sheet holds the same numbers. */
+export const TEXT_SCALE: Readonly<Record<TextSize, number>> = { smallest: 0.85, smaller: 0.92, standard: 1, larger: 1.15, largest: 1.3 }
+
 export const settingsSchema = z.strictObject({
   schema: z.literal(1),
   deviceId: z.uuid(),
   setup: z.enum(["new", "deferred", "continued"]),
   selected: profileSchema.optional(),
-  large: z.boolean(),
+  /** Replaces the earlier on/off choice `large`, which the settings store still reads. */
+  textSize: textSizeSchema.default("standard"),
   /** The member agreed to background routines on this computer. */
   enabled: z.boolean(),
   /** Products whose sign-in this computer keeps. Workbench checks them again at every start. */
@@ -171,7 +180,7 @@ export const CHANNEL = {
   resize: "workbench:resize",
   acknowledge: "workbench:acknowledge",
   openLink: "workbench:open-link",
-  enlarge: "workbench:enlarge",
+  textSize: "workbench:text-size",
   fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
   helper: "workbench:helper",
@@ -216,7 +225,7 @@ export interface WorkbenchBridge {
   acknowledge(terminal: string, characters: number): Promise<void>
   openLink(url: string): Promise<void>
   /** Larger or standard text in the console. */
-  enlarge(large: boolean): Promise<Result<Settings>>
+  textSize(size: TextSize): Promise<Result<Settings>>
   fullscreen(on: boolean): Promise<void>
   instructions(tool: Tool): Promise<void>
   helper(action: DeviceAction): Promise<Result<Device>>

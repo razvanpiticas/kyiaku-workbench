@@ -1,6 +1,6 @@
 import {
   boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, questionAnswerSchema, restartEffectSchema, setupRequestSchema,
-  terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, toolSchema,
+  terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, textSizeSchema, toolSchema,
   type HostEvent, type Shell, type TabKey, type Tool,
 } from "@workbench/contracts"
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
@@ -84,7 +84,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.resize, terminalResizeSchema, ({ terminal, size }) => terminals.resize(terminal, size))
   handle(CHANNEL.acknowledge, terminalAcknowledgeSchema, ({ terminal, characters }) => terminals.acknowledge(terminal, characters))
   handle(CHANNEL.openLink, linkSchema, url => deps.openLink(url))
-  handle(CHANNEL.enlarge, z.boolean(), large => preferences.enlarge(large))
+  handle(CHANNEL.textSize, textSizeSchema, size => preferences.textSize(size))
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
   handle(CHANNEL.helper, deviceActionSchema, action => presence.run(action))

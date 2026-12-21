@@ -156,7 +156,7 @@ test("#26 the underlined result opens its record past filters and 4,000 rows, an
     await window.screenshot({ path: `artifacts/screens/focus-line-${width}.png` })
   }
   await window.getByRole("button", { name: "Console options" }).click()
-  await window.getByRole("button", { name: "Larger terminal text" }).click()
+  await window.getByRole("radio", { name: "Larger terminal text" }).click()
   await expectLine(app, window, site, "Same title", "main")
   await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith("https://benevox.dev"))?.setZoomFactor(1.25))
   await expect(async () => {
@@ -210,10 +210,10 @@ test("#26 the shown result stays in the list through every layout, until the mem
   const follows = () => expectLine(app, window, site, title, "main")
   const textSize = async (name: string) => {
     await window.getByRole("button", { name: "Console options" }).click()
-    await window.getByRole("button", { name }).click()
+    await window.getByRole("radio", { name }).click()
   }
   const layouts = async (check: () => Promise<void>) => {
-    for (const size of ["Larger terminal text", "Standard terminal text"]) {
+    for (const size of ["Largest terminal text", "Smallest terminal text", "Standard terminal text"]) {
       await textSize(size)
       await check()
       for (const [width, height] of [[1280, 720], [1586, 992], [390, 844], [1440, 900]] as const) {

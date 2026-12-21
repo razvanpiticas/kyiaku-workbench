@@ -192,8 +192,8 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     }
     await resize(app, 1440, 900)
     await window.getByRole("button", { name: "Console options" }).click()
-    await window.getByRole("button", { name: "Larger terminal text" }).click()
-    await expect(window.locator("#workbench")).toHaveClass("larger")
+    await window.getByRole("radio", { name: "Larger terminal text" }).click()
+    await expect(window.locator("#workbench")).toHaveAttribute("data-text-size", "larger")
     await look(BENEVOX, "20-larger-text")
     await window.getByRole("button", { name: "Full screen", exact: true }).click()
     await expect(window.getByRole("button", { name: "Exit full screen" })).toBeVisible()

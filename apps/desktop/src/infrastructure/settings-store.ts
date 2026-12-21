@@ -9,6 +9,17 @@ import type { SettingsStore } from "../application/preferences.ts"
 /** Its name in the app data folder. */
 export const SETTINGS_FILE = "settings.json"
 
+/**
+ * Files written before the five sizes say `large` instead of `textSize`: true reads as Larger and false as Standard,
+ * so nobody loses their choice. The file keeps its schema version, and is rewritten with `textSize` at the next change.
+ */
+export function withTextSize(parsed: unknown): unknown {
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed) || !("large" in parsed)) return parsed
+  const { large, ...rest } = parsed as Record<string, unknown>
+  if ("textSize" in rest) return rest
+  return typeof large === "boolean" ? { ...rest, textSize: large ? "larger" : "standard" } : parsed
+}
+
 /** Keeps the settings file whole, whatever interrupts a change. */
 export class FileSettingsStore implements SettingsStore {
   readonly #file: string
@@ -20,7 +31,7 @@ export class FileSettingsStore implements SettingsStore {
   async read(): Promise<Settings> {
     const text = await this.#text()
     if (text !== undefined) return this.#parse(text)
-    const settings: Settings = { schema: 1, deviceId: randomUUID(), setup: "new", large: false, enabled: false, products: [], folders: [] }
+    const settings: Settings = { schema: 1, deviceId: randomUUID(), setup: "new", textSize: "standard", enabled: false, products: [], folders: [] }
     await this.write(settings)
     return settings
   }
@@ -31,7 +42,7 @@ export class FileSettingsStore implements SettingsStore {
 
   #parse(text: string): Settings {
     try {
-      return settingsSchema.parse(JSON.parse(text))
+      return settingsSchema.parse(withTextSize(JSON.parse(text)))
     } catch {
       throw new Error(`The settings in ${this.#file} are damaged. Move that file away to start again.`)
     }

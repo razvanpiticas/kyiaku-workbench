@@ -1,4 +1,4 @@
-import type { Profile, Result, Settings } from "@workbench/contracts"
+import type { Profile, Result, Settings, TextSize } from "@workbench/contracts"
 
 export interface SettingsStore {
   read(): Promise<Settings>
@@ -63,8 +63,8 @@ export class Preferences {
     return this.#change(settings => ({ ...settings, folders: [folder, ...settings.folders.filter(other => other !== folder)].slice(0, MAX_FOLDERS) }))
   }
 
-  enlarge(large: boolean): Promise<Result<Settings>> {
-    return this.#change(settings => settings.large === large ? settings : { ...settings, large })
+  textSize(textSize: TextSize): Promise<Result<Settings>> {
+    return this.#change(settings => settings.textSize === textSize ? settings : { ...settings, textSize })
   }
 
   /** Remembers which products to check at the next start. */

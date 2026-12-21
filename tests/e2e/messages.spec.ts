@@ -137,7 +137,7 @@ test("a message is plain text, links only to the records of the three sites, and
   await expect(messages(window).locator("img, a")).toHaveCount(0)
 })
 
-test("the messages stay readable at 390 px and with larger text, and leave the terminal its rows", async ({ computer, products, start }) => {
+test("the messages stay readable at 390 px and with the largest text, and leave the terminal its rows", async ({ computer, products, start }) => {
   const list = listOf(products)
   const { app, window } = await connectAgent({ computer, products, start }, CLAUDE, ["fuseki"])
   await computer.ask("claude", "show_list", list)
@@ -145,7 +145,7 @@ test("the messages stay readable at 390 px and with larger text, and leave the t
   const answer = computer.ask("claude", "ask", QUESTION)
   await expect(question(window)).toBeVisible()
   await window.getByRole("button", { name: "Console options" }).click()
-  await window.getByRole("button", { name: "Larger terminal text" }).click()
+  await window.getByRole("radio", { name: "Largest terminal text" }).click()
   for (const [width, height] of [[390, 844], [1440, 900]] as const) {
     await resize(app, window, width, height)
     const fits = await messages(window).evaluate(strip => ({
@@ -157,7 +157,7 @@ test("the messages stay readable at 390 px and with larger text, and leave the t
     expect(fits).toEqual({ across: true, buttons: true, folded: [true, true] })
     const rows = await screen(window, "Claude Code terminal").evaluate(pane => pane.getBoundingClientRect().height)
     expect(rows).toBeGreaterThan(60)
-    await window.screenshot({ path: `artifacts/screens/messages-${width}-larger.png` })
+    await window.screenshot({ path: `artifacts/screens/messages-${width}-largest.png` })
   }
   await question(window).getByRole("button", { name: "Someone else" }).click()
   expect(dataOf(await answer)).toEqual({ answer: "Someone else" })

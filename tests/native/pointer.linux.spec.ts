@@ -68,7 +68,8 @@ class Hands {
   }
 }
 
-const button = (window: Page, name: string) => window.getByRole("button", { name, exact: true })
+/** The sizes of the terminal text are a choice of radio buttons, every other control a button. */
+const button = (window: Page, name: string) => window.getByRole(name.endsWith(" terminal text") ? "radio" : "button", { name, exact: true })
 const state = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => {
   const [window] = BrowserWindow.getAllWindows()
   return { fullscreen: window?.isFullScreen(), maximized: window?.isMaximized(), place: window?.getPosition() }
@@ -149,7 +150,7 @@ test("#1 #11 #19 #20 #25 a real mouse and keyboard reach every screen, the bar, 
     const before = await size()
     await press("Console options")
     await press("Larger terminal text")
-    await expect.poll(size).toBeCloseTo(before * 1.2, 1)
+    await expect.poll(size).toBeCloseTo(before * 1.15, 1)
     await press("Console options")
     await press("Standard terminal text")
     await expect.poll(size).toBeCloseTo(before, 1)

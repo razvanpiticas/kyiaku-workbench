@@ -1,4 +1,4 @@
-import { QUESTION_STATE, TOOL_LABEL, type Agent, type ConsoleQuestion, type Failure, type OpenTab, type Product, type Session, type Settings, type Shell, type Site, type Trace } from "@workbench/contracts"
+import { QUESTION_STATE, TOOL_LABEL, type Agent, type ConsoleQuestion, type Failure, type OpenTab, type Product, type Session, type Settings, type Shell, type Site, type TextSize, type Trace } from "@workbench/contracts"
 import { Ellipsis } from "lucide-react"
 import { useCallback, useRef, useState } from "react"
 
@@ -13,6 +13,7 @@ import type { Opening } from "./start.ts"
 import type { Tabs } from "./tabs.ts"
 import { useActivity, type Activity } from "./terminal-views.ts"
 import { Terminal } from "./terminal.tsx"
+import { TextSizes } from "./text-sizes.tsx"
 import { Thread } from "./thread.tsx"
 
 interface WorkspaceProps {
@@ -39,14 +40,13 @@ interface WorkspaceProps {
 export function Workspace({
   products, sites, active, unsaved, settings, sessions, activeSession, news, changes, questions, shells, home, start, tabs, trace, starting, openTools,
 }: WorkspaceProps) {
-  const { large } = settings
   const title = useRef<HTMLSpanElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   const activity = useActivity()
   const [unsavedSize, setUnsavedSize] = useState<string>()
-  const enlarge = async () => {
+  const resize = async (size: TextSize) => {
     setUnsavedSize(undefined)
-    const result = await window.workbench.enlarge(!large)
+    const result = await window.workbench.textSize(size)
     if (!result.ok) setUnsavedSize(result.error.reason)
   }
   const session = sessions.find(({ id }) => id === activeSession)
@@ -69,7 +69,7 @@ export function Workspace({
         <ConsoleTabs sessions={sessions} active={activeSession} home={home} news={news} waiting={waiting} tabs={tabs}><NewTab {...list} focused /></ConsoleTabs>
         <div className="grow" />
         <Menu label="Console options" trigger={<Ellipsis />} side="end">
-          <button type="button" onClick={() => void enlarge()}>{large ? "Standard" : "Larger"} terminal text</button>
+          <TextSizes current={settings.textSize} choose={size => void resize(size)} />
         </Menu>
       </div>
       <div className="notices">

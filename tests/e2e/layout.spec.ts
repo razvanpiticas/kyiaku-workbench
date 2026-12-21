@@ -70,10 +70,10 @@ test("#20 text size, full screen and window size change the console only, and on
   const options = window.getByRole("button", { name: "Console options" })
   await options.click()
   await window.screenshot({ path: "artifacts/screens/layout-console-options.png" })
-  await window.getByRole("button", { name: "Larger terminal text" }).click()
-  await expect.poll(textSize).toBeCloseTo(standard * 1.2, 2)
+  await window.getByRole("radio", { name: "Larger terminal text" }).click()
+  await expect.poll(textSize).toBeCloseTo(standard * 1.15, 2)
   await expect(options).toHaveAttribute("aria-expanded", "false")
-  await expect.poll(async () => (await computer.settings() as { large: boolean }).large).toBe(true)
+  await expect.poll(async () => (await computer.settings() as { textSize: string }).textSize).toBe("larger")
   await window.screenshot({ path: "artifacts/screens/layout-larger.png" })
 
   // Escape closes the menu first and leaves full screen with the next press.
@@ -82,9 +82,9 @@ test("#20 text size, full screen and window size change the console only, and on
   await expect(window.getByRole("button", { name: "Exit full screen" })).toBeVisible()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.bounds).toEqual(await slotOf(window))
   await options.click()
-  await expect(window.getByRole("button", { name: "Standard terminal text" })).toBeVisible()
+  await expect(window.getByRole("radio", { name: "Standard terminal text" })).toBeVisible()
   await window.keyboard.press("Escape")
-  await expect(window.getByRole("button", { name: "Standard terminal text" })).toBeHidden()
+  await expect(window.getByRole("radio", { name: "Standard terminal text" })).toBeHidden()
   await expect(options).toBeFocused()
   expect(await fullscreen(app)).toBe(true)
   await window.keyboard.press("Escape")
@@ -174,7 +174,7 @@ test("#20 Escape reaches the agent, leaves full screen first, and larger text ke
   const standard = await columns()
   const pid = await computer.session("claude")
   await window.getByRole("button", { name: "Console options" }).click()
-  await window.getByRole("button", { name: "Larger terminal text" }).click()
+  await window.getByRole("radio", { name: "Larger terminal text" }).click()
   await expect.poll(columns).toBeLessThan(standard * 0.9)
   expect(await computer.session("claude")).toBe(pid)
   expect(await terminal.evaluate(rows => [...rows.querySelectorAll("span")].every(text =>
@@ -204,16 +204,62 @@ test("#20 a text size that can't be saved says so, and works once it can be", as
   const unlockSettings = await computer.lockSettings()
   const enlarge = async () => {
     await window.getByRole("button", { name: "Console options" }).click()
-    await window.getByRole("button", { name: "Larger terminal text" }).click()
+    await window.getByRole("radio", { name: "Larger terminal text" }).click()
   }
   await enlarge()
   const alert = window.getByRole("region", { name: "Console" }).getByRole("alert")
   await expect(alert).toContainText("Your choice couldn't be saved.")
-  await expect(window.locator("#workbench")).not.toHaveClass("larger")
+  await expect(window.locator("#workbench")).toHaveAttribute("data-text-size", "standard")
   await window.screenshot({ path: "artifacts/screens/layout-not-saved.png" })
 
   await unlockSettings()
   await enlarge()
-  await expect(window.locator("#workbench")).toHaveClass("larger")
+  await expect(window.locator("#workbench")).toHaveAttribute("data-text-size", "larger")
   await expect(alert).toHaveCount(0)
+})
+
+test("#20 each of the five text sizes sets the terminal's font size, by mouse and by keyboard, and is kept", async ({ computer, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { window } = await start()
+  await window.getByRole("button", { name: "Continue" }).click()
+  await expect(screen(window, "Claude Code terminal")).toContainText("> ")
+  const size = () => window.locator(".terminal:not(.xterm)").evaluate(element => parseFloat(getComputedStyle(element).fontSize))
+  const standard = await size()
+  const options = window.getByRole("button", { name: "Console options" })
+  const SIZES = [["Smallest", 0.85, "smallest"], ["Smaller", 0.92, "smaller"], ["Standard", 1, "standard"], ["Larger", 1.15, "larger"], ["Largest", 1.3, "largest"]] as const
+
+  await options.click()
+  await expect(window.getByRole("radiogroup", { name: "Terminal text size" }).getByRole("radio")).toHaveCount(5)
+  await expect(window.getByRole("radio", { name: "Standard terminal text" })).toHaveAttribute("aria-checked", "true")
+  await options.click()
+
+  for (const [name, scale, id] of SIZES) {
+    await options.click()
+    await window.getByRole("radio", { name: `${name} terminal text` }).click()
+    await expect.poll(size).toBeCloseTo(standard * scale, 1)
+    await expect.poll(async () => (await computer.settings() as { textSize: string }).textSize).toBe(id)
+    await options.click()
+    for (const [other, , otherId] of SIZES) {
+      await expect(window.getByRole("radio", { name: `${other} terminal text` })).toHaveAttribute("aria-checked", String(otherId === id))
+    }
+    await options.click()
+  }
+
+  // The keyboard: the arrow keys move the choice, Home and End go to the ends, and Escape closes the list.
+  await options.focus()
+  await window.keyboard.press("Enter")
+  await window.keyboard.press("Tab")
+  await expect(window.getByRole("radio", { name: "Largest terminal text" })).toBeFocused()
+  await window.keyboard.press("ArrowLeft")
+  await expect.poll(size).toBeCloseTo(standard * 1.15, 1)
+  await window.keyboard.press("Home")
+  await expect.poll(size).toBeCloseTo(standard * 0.85, 1)
+  await expect(window.getByRole("radio", { name: "Smallest terminal text" })).toBeFocused()
+  await window.keyboard.press("ArrowUp")
+  await expect(window.getByRole("radio", { name: "Smallest terminal text" })).toHaveAttribute("aria-checked", "true")
+  await window.keyboard.press("End")
+  await expect.poll(size).toBeCloseTo(standard * 1.3, 1)
+  await window.keyboard.press("Escape")
+  await expect(options).toHaveAttribute("aria-expanded", "false")
+  await expect(options).toBeFocused()
 })

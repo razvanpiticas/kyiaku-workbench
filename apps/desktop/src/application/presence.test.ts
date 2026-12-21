@@ -17,7 +17,7 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
     version: "0.1.0",
     installed: "0.1.0",
     checkedIn: undefined as Date | undefined,
-    settings: { schema: 1, deviceId: ID, setup: "deferred", large: false, enabled: false } as Settings,
+    settings: { schema: 1, deviceId: ID, setup: "deferred", textSize: "standard", enabled: false } as Settings,
     breaks: new Set<"register" | "start" | "remove" | "close" | "save" | "answer">(),
     events: [] as DeviceEvent[],
     failures: [] as unknown[],

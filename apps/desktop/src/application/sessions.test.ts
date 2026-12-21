@@ -31,7 +31,7 @@ function consoleWith(checks: Partial<Record<Agent, SessionAgent["ready"]>> = { "
   const opened = vi.fn((tab: { folder: string, shell?: string, profile?: Profile }): Promise<Result<Settings>> => {
     settings.folders = [tab.folder, ...settings.folders]
     if (tab.shell !== undefined) settings.shell = tab.shell
-    return Promise.resolve({ ok: true, value: { schema: 1, deviceId: "", setup: "continued", large: false, enabled: false, products: [], folders: [] } })
+    return Promise.resolve({ ok: true, value: { schema: 1, deviceId: "", setup: "continued", textSize: "standard", enabled: false, products: [], folders: [] } })
   })
   const command = vi.fn((shell: Shell, { folder }: { folder: string, agent: Agent | undefined }): TerminalCommand => ({ file: shell.id, args: [], env: {}, cwd: folder }))
   const failed = vi.fn()

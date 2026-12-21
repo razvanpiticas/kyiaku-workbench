@@ -47,10 +47,10 @@ for (const scale of [1, 1.5]) {
       const ask = (tool: string, request: object) => computer.ask(CLAUDE.command, tool, { request })
       for (const title of ["First draft", "Second draft", "Third draft", TITLE]) await ask("mentat_update_entry", { projectId: PROJECT, entryId: SEGMENT, title })
       await expect(changes(window)).toHaveCount(4)
-      for (const size of ["standard", "larger"]) {
-        if (size === "larger") {
+      for (const size of ["standard", "largest"]) {
+        if (size === "largest") {
           await window.getByRole("button", { name: "Console options" }).click()
-          await window.getByRole("button", { name: "Larger terminal text" }).click()
+          await window.getByRole("radio", { name: "Largest terminal text" }).click()
         }
         for (const [width, height] of SIZES) {
           await resize(app, window, width, height)
@@ -87,10 +87,10 @@ test("#19 #25 #37 an update, a stopped change, the list of changes and the list 
   const restart = window.locator(".restart")
   const picker = window.getByRole("button", { name: "New tab" })
 
-  for (const size of ["standard", "larger"]) {
-    if (size === "larger") {
+  for (const size of ["standard", "largest"]) {
+    if (size === "largest") {
       await window.getByRole("button", { name: "Console options" }).click()
-      await window.getByRole("button", { name: "Larger terminal text" }).click()
+      await window.getByRole("radio", { name: "Largest terminal text" }).click()
     }
     for (const [width, height] of SIZES) {
       await resize(app, window, width, height)

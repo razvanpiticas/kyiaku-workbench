@@ -65,7 +65,7 @@ export function App() {
       tabs.select(session)
     }}
   />
-  return <div id="workbench" className={settings.large ? "larger" : undefined}>
+  return <div id="workbench" data-text-size={settings.textSize}>
     <header className="titlebar">
       <div className="brand"><img alt="" src={kyiaku} /><strong>Workbench</strong></div>
       {!first && <nav aria-label="Workbench">

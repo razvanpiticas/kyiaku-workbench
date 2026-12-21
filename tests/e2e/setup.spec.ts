@@ -33,7 +33,7 @@ test("#1 the first start shows this computer, the agent picker and one next step
 
 test("#2 Settings shows what changed outside Workbench", async ({ computer, start }) => {
   await writeFile(join(computer.data, "settings.json"), JSON.stringify({
-    schema: 1, deviceId: crypto.randomUUID(), setup: "deferred", large: false, enabled: false,
+    schema: 1, deviceId: crypto.randomUUID(), setup: "deferred", textSize: "standard", enabled: false,
     selected: { agent: "claude-code", profileId: "default" },
   }))
   await computer.install("claude", { version: CLAUDE_VERSION })

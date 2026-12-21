@@ -12,7 +12,8 @@ test.skip(process.platform !== "win32", "The container uses a real mouse in test
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const SEGMENT = "22222222-2222-4222-8222-222222222222"
 
-const button = (window: Page, name: string) => window.getByRole("button", { name, exact: true })
+/** The sizes of the terminal text are a choice of radio buttons, every other control a button. */
+const button = (window: Page, name: string) => window.getByRole(name.endsWith(" terminal text") ? "radio" : "button", { name, exact: true })
 const state = (app: ElectronApplication) => app.evaluate(({ BrowserWindow }) => {
   const [window] = BrowserWindow.getAllWindows()
   return { maximized: window?.isMaximized(), minimized: window?.isMinimized(), fullscreen: window?.isFullScreen() }
