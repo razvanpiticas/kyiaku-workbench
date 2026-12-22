@@ -36,3 +36,10 @@ test("refuses changed bytes, changed fields and the other channel's key", async 
   await writeFile(file, "installer byte5")
   await expect(verifyRelease(release, file, test1.publicKey)).rejects.toThrow("doesn't match")
 })
+
+test("a dev release carries its run number in a signed version", async () => {
+  const release = await signRelease({ file, version: "0.1.5-dev.42", os: "linux", arch: "arm64", url: "https://release.test/installer.exe", unpacked: 4096 }, test1.privateKey)
+  await expect(verifyRelease(JSON.parse(JSON.stringify(release)), file, test1.publicKey)).resolves.toMatchObject({ version: "0.1.5-dev.42" })
+  await expect(verifyRelease({ ...release, version: "0.1.5-dev.43" }, file, test1.publicKey)).rejects.toThrow("isn't signed")
+  await expect(signRelease({ file, version: "0.1.5-beta.1", os: "linux", arch: "arm64", url: "https://release.test/installer.exe", unpacked: 4096 }, test1.privateKey)).rejects.toThrow()
+})

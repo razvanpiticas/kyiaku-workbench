@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 
-import { currentChannel } from "./channel.ts"
+import { CHANNELS, currentChannel } from "./channel.ts"
 import { linuxBeforeRemove, removeFromMac, windowsInstallerHooks } from "./remove.ts"
 
 function mac(unloadCode: number) {
@@ -53,4 +53,18 @@ test("every system removes only this channel's entry, and never during an update
   expect(linux).toContain(`.config/autostart/${startupEntry}.desktop`)
   expect(linux).toContain("/opt/Workbench Test/workbench-test")
   expect(linux).toContain("/.local/share/workbench-test/versions/")
+})
+
+test("Workbench Dev's hooks name only its own folder, data and entry, never the production ones", () => {
+  const { dev, production } = CHANNELS
+  const windows = windowsInstallerHooks(dev)
+  expect(windows).toContain(`/Delete /TN "${dev.startupEntry}" /F`)
+  expect(windows).not.toContain(`"${production.startupEntry}"`)
+  const linux = linuxBeforeRemove(dev)
+  expect(linux).toContain(`.config/autostart/${dev.startupEntry}.desktop`)
+  expect(linux).toContain("/opt/Workbench Dev/workbench-dev")
+  expect(linux).toContain("/.local/share/workbench-dev/versions/")
+  expect(linux).not.toContain(`${production.startupEntry}.desktop`)
+  expect(linux).not.toContain("/opt/Workbench/")
+  expect(linux).not.toContain("/.local/share/workbench/")
 })

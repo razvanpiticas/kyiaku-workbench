@@ -12,11 +12,22 @@ export interface Versions<Problem extends string> {
   readonly failed?: { readonly version: string, readonly problem: Problem } | undefined
 }
 
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-dev\.(\d+))?$/
+
+/** A version without "-dev" is newer than every dev of the same number. Between two devs the higher run is newer. */
 export function isNewer(version: string, than: string): boolean {
-  const [left, right] = [version, than].map(text => text.split(".").map(Number))
+  const [left, right] = [parts(version), parts(than)]
   if (!left || !right) return false
   const different = left.findIndex((part, index) => part !== right[index])
   return different !== -1 && (left[different] ?? 0) > (right[different] ?? 0)
+}
+
+/** Major, minor, patch and the dev run, where a version without a run counts as above every run. */
+function parts(version: string): readonly number[] | undefined {
+  const match = VERSION.exec(version)
+  if (!match) return undefined
+  const [, major, minor, patch, run] = match
+  return [Number(major), Number(minor), Number(patch), run === undefined ? Infinity : Number(run)]
 }
 
 /** The version that runs in place of the installed one. An installation by hand may have overtaken it. */

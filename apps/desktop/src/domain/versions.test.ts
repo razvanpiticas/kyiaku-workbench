@@ -5,6 +5,9 @@ import { candidate, failing, isNewer, prepared, proven, rejected, relevant, repl
 test.each([
   ["0.2.0", "0.1.0", true], ["0.10.0", "0.9.9", true], ["1.0.0", "0.99.99", true],
   ["0.1.0", "0.1.0", false], ["0.1.0", "0.2.0", false], ["0.9.9", "1.0.0", false],
+  ["0.1.6-dev.50", "0.1.5-dev.49", true], ["0.1.5-dev.43", "0.1.5-dev.42", true], ["0.1.5", "0.1.5-dev.49", true],
+  ["0.1.5-dev.49", "0.1.5", false], ["0.1.5-dev.42", "0.1.5-dev.42", false], ["0.1.5-dev.42", "0.1.4", true],
+  ["0.1.5-beta.1", "0.1.4", false], ["0.1.5", "0.1", false],
 ])("%s is newer than %s: %s", (version, than, newer) => {
   expect(isNewer(version, than)).toBe(newer)
 })

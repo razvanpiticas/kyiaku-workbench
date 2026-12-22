@@ -1,6 +1,6 @@
 /** Everything an installed Workbench owns by name. Test builds never share a name with the released product. */
 export interface Channel {
-  readonly name: "test" | "production"
+  readonly name: "test" | "dev" | "production"
   readonly appId: string
   readonly productName: string
   /** Command name on Linux. */
@@ -24,6 +24,15 @@ export const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
     // Reserved by RFC 2606, so a test manifest can never point at a real download.
     updates: "https://release.test",
   },
+  dev: {
+    name: "dev",
+    appId: "com.kyiaku.workbench.dev",
+    productName: "Workbench Dev",
+    executable: "workbench-dev",
+    startupEntry: "com.kyiaku.workbench.dev.helper",
+    released: true,
+    updates: "https://kyiaku.com/workbench/updates/dev",
+  },
   production: {
     name: "production",
     appId: "com.kyiaku.workbench",
@@ -43,6 +52,8 @@ export function readChannel(name: string | undefined): Channel {
     case undefined:
     case "test":
       return CHANNELS.test
+    case "dev":
+      return CHANNELS.dev
     case "production":
       return CHANNELS.production
     default:

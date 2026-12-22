@@ -4,7 +4,8 @@ import { HELPER_PROTOCOL } from "./helper.ts"
 import { failureSchema } from "./setup.ts"
 
 export const releaseSchema = z.strictObject({
-  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  /** A dev release adds its run number: 0.1.5-dev.42 comes before 0.1.5. */
+  version: z.string().regex(/^\d+\.\d+\.\d+(-dev\.\d+)?$/),
   os: z.enum(["win32", "darwin", "linux"]),
   arch: z.enum(["x64", "arm64"]),
   url: z.url({ protocol: /^https$/ }),
