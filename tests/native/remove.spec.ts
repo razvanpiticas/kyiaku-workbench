@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
-import { mkdir, readdir, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, readdir, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 
 import { expect, test } from "@playwright/test"
@@ -102,6 +102,20 @@ test("#39 a removal leaves no files of a program that runs alone", async () => {
   await expect.poll(() => new Startup(computer).helpers()).toHaveLength(1)
   await removeSilently(computer)
   expect(await running(installedFolder(computer))).toBe("")
+})
+
+test("#39 a removal ends a Workbench that runs a routine without its window, and the routine's agent with it", async () => {
+  // It would end by itself, because nothing is due. A shell in its folder stands in for it, and what the shell runs for the agent.
+  const [folder, system] = [installedFolder(computer), join(process.env["SystemRoot"] ?? "C:\\Windows", "System32")]
+  await copyFile(join(system, "cmd.exe"), join(folder, "at-work.exe"))
+  await copyFile(join(system, "PING.EXE"), join(computer.temp, "agent.exe"))
+  startAs(computer, join(folder, "at-work.exe"), ["/d", "/c", join(computer.temp, "agent.exe"), "-n", "600", "127.0.0.1", "&", "rem", "--background"])
+  // The real one ends at the same moment, when Windows may still hold its file.
+  startAs(computer, join(folder, "Workbench Test.exe"), ["--background", `--user-data-dir=${computer.data}`])
+  await expect.poll(() => running(computer.temp)).toBe("agent.exe")
+  await removeSilently(computer)
+  expect(await running(folder)).toBe("")
+  expect(await running(computer.temp)).toBe("")
 })
 
 test("cleaning up ends an uninstaller that waits on its last page", async () => {

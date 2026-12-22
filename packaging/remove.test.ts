@@ -45,6 +45,7 @@ test("every system removes only this channel's entry, and never during an update
   // Every version in the installed folder brings the same helper.
   expect(windows).toContain("StartsWith('$INSTDIR\\'")
   expect(windows).toContain("-like '* --helper *'")
+  expect(windows).toContain("-match ' --background( |$$)'")
   // The folder's own name may hold an apostrophe, and it is the installed folder again afterwards.
   expect(windows).toContain("${WordReplace} \"$INSTDIR\" \"'\" \"''\" \"+\" $INSTDIR")
   expect(windows).toContain("StrCpy $INSTDIR $installedFolder")
@@ -53,6 +54,7 @@ test("every system removes only this channel's entry, and never during an update
   expect(linux).toContain(`.config/autostart/${startupEntry}.desktop`)
   expect(linux).toContain("/opt/Workbench Test/workbench-test")
   expect(linux).toContain("/.local/share/workbench-test/versions/")
+  expect(linux).toContain('"/opt/Workbench Test/workbench-test "*"--background "*')
 })
 
 test("Workbench Dev's hooks name only its own folder, data and entry, never the production ones", () => {
