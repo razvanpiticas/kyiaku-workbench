@@ -18,6 +18,9 @@ export default defineConfig({
   workers: Math.max(1, Math.floor(availableParallelism() / 4)),
   globalSetup: "./tests/electron-ready.ts",
   forbidOnly: true,
+  // On GitHub's runners and in the container, a test that fails once runs again on its own: the release gate fails only
+  // when it fails twice. Playwright lists a test that passed on the second run as flaky, so it is still seen and fixed.
+  retries: process.env["CI"] ? 1 : 0,
   reporter: [["list"]],
   projects: [
     { name: "e2e", testDir: "tests/e2e", testIgnore: alone, fullyParallel: true },

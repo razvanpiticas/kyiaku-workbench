@@ -6,6 +6,7 @@
  * selection made on Windows, on one line: `everything`, `nothing`, or the spec files for `run.sh`.
  * A release splits its run into lanes that run at the same time: `--no-native` runs everything but the native specs, and
  * `--native-shard <k>/<n>` runs only the k-th of n equal parts of the native specs, with the build and packages they need.
+ * `--no-live` leaves out the live specs, and `--live-only` runs only them, with the build they need.
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
@@ -17,12 +18,14 @@ const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
 const linuxOnly = args.includes("--linux")
 const withoutNative = args.includes("--no-native")
+const withoutLive = args.includes("--no-live")
+const liveOnly = args.includes("--live-only")
 const valueOf = (flag: string) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined
 const values = new Set(["--workers", "--native-shard"].filter(flag => args.includes(flag)).map(flag => args.indexOf(flag) + 1))
 const workers = valueOf("--workers")
 const nativeShard = valueOf("--native-shard")
 if (nativeShard !== undefined && !/^[1-9]\d*\/[1-9]\d*$/.test(nativeShard)) throw new Error(`--native-shard takes <k>/<n>, such as 2/6, not ${nativeShard}`)
-if (nativeShard !== undefined && withoutNative) throw new Error("--native-shard and --no-native exclude each other")
+if ([nativeShard !== undefined, withoutNative || withoutLive, liveOnly].filter(Boolean).length > 1) throw new Error("--native-shard, --live-only and --no-native or --no-live exclude each other")
 const base = args.find((arg, index) => !arg.startsWith("--") && !values.has(index)) ?? mergeBase()
 
 function mergeBase(): string {
@@ -108,10 +111,10 @@ async function step(name: string, ...commands: (readonly string[])[]): Promise<v
 const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)} s`
 
 // A lane of a release runs its own part. The checks and unit tests run in the lane without the native specs.
-const { e2e, native, live } = nativeShard !== undefined
-  ? { e2e: [], native: selection.specs.native, live: [] }
-  : withoutNative ? { ...selection.specs, native: [] } : selection.specs
-const checking = nativeShard === undefined
+const { e2e, native, live } = nativeShard !== undefined ? { e2e: [], native: selection.specs.native, live: [] }
+  : liveOnly ? { e2e: [], native: [], live: selection.specs.live }
+    : { ...selection.specs, native: withoutNative ? [] : selection.specs.native, live: withoutLive ? [] : selection.specs.live }
+const checking = nativeShard === undefined && !liveOnly
 const typeCheck = [node, bin("typescript/bin/tsc"), "--noEmit"]
 const eslint = [node, bin("eslint/bin/eslint.js")]
 const lint = !checking ? [] : whole.has("lint") ? [[...eslint, "."]] : lintFiles.length > 0 ? [[...eslint, "--no-warn-ignored", ...lintFiles]] : []
