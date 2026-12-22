@@ -6,8 +6,10 @@ import { nextTime } from "./next-time.ts"
 
 /** A routine as a person set it up in the product, and what became of it. */
 export interface FakeRoutine {
-  /** Missing for one that belongs to no project. */
+  /** What it works on by name. Missing for one that belongs to no project. */
   readonly project?: string
+  /** The projects switched on for a routine of the whole account, whose `project` is what its row calls them. */
+  readonly onProjects?: readonly string[]
   readonly name: string
   readonly schedule: string
   readonly timeZone: string
@@ -23,6 +25,8 @@ export interface FakeRoutine {
 }
 
 type Runner = NonNullable<RunnerRoutine["runner"]>
+/** A project by name. None, for a routine that belongs to no project. */
+type Project = string | undefined
 
 interface Person {
   readonly id: string
@@ -42,6 +46,8 @@ export interface FakeStart {
   readonly id: string
   readonly runId: string
   readonly routine: FakeRoutine
+  /** The project it works on. */
+  readonly project: Project
   /** Who asked for it, or who should have. */
   claim: Claim
   readonly person: Person
@@ -77,6 +83,9 @@ export interface RunnerAnswer {
 
 /** The id of a fake routine or project, by its place in the list. */
 export const placeId = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`
+
+/** What a routine works on at its times: its own project, or the ones switched on for an account's. */
+const projectsOf = ({ project, onProjects }: FakeRoutine): readonly Project[] => onProjects ?? [project]
 
 /** Another member's computer, for a routine that runs elsewhere. */
 export const DESKTOP_2: Runner = {
@@ -222,35 +231,37 @@ export class ProductRunner {
       const { isOn, runner, since } = this.#standingOf(routine)
       if (runner?.kind !== "Workbench" || runner.computerId !== computerId || runner.account.id !== person.id) return []
       this.#settle(routine, notStarted.filter(({ routineId }) => routineId === placeId(index)))
-      const queued = waiting.find(({ routineId }) => routineId === placeId(index))
-      if (queued?.scheduledForUtc) this.#wait(routine, queued.scheduledForUtc, { reason: "Queue", name: queued.forRoutine })
+      for (const project of projectsOf(routine)) {
+        const queued = waiting.find(({ routineId, projectId }) => routineId === placeId(index) && projectId === this.#idOf(project))
+        if (queued?.scheduledForUtc) this.#wait(routine, project, queued.scheduledForUtc, { reason: "Queue", name: queued.forRoutine })
+      }
       this.#standings.set(routine, { isOn, since, runner: { ...runner, computerName, lastContactUtc: now.toISOString(), pausedSinceUtc: isPaused ? runner.pausedSinceUtc ?? now.toISOString() : null } })
-      return isOn ? [{ routine, id: placeId(index), projectId: this.#projectOf(routine) }] : []
+      return isOn ? [{ routine, id: placeId(index) }] : []
     })
     const mine = this.starts.filter(({ claim, person: { id } }) => claim.computerId === computerId && id === person.id)
     return {
       contract: 1,
       nowUtc: now.toISOString(),
-      due: isPaused ? [] : here.flatMap(({ routine, id, projectId }) => {
-        const due = this.#dueOf(routine)
-        return due ? [{ routineId: id, projectId, ...due, name: routine.name }] : []
-      }),
-      next: here.flatMap(({ routine: { schedule, timeZone }, id }) => {
-        const next = nextTime(schedule, timeZone, now)
+      due: isPaused ? [] : here.flatMap(({ routine, id }) => projectsOf(routine).flatMap(project => {
+        const due = this.#dueOf(routine, project)
+        return due ? [{ routineId: id, projectId: this.#idOf(project), ...due, name: routine.name }] : []
+      })),
+      next: here.flatMap(({ routine, id }) => {
+        const next = projectsOf(routine).length > 0 ? nextTime(routine.schedule, routine.timeZone, now) : undefined
         return next ? [{ routineId: id, nextUtc: next.toISOString() }] : []
       }),
-      open: mine.flatMap(({ id, routine, state }) => state === "Claimed" || state === "Running" ? [{ startId: id, routineId: placeId(this.#routines().indexOf(routine)), projectId: this.#projectOf(routine), state }] : []),
+      open: mine.flatMap(({ id, routine, project, state }) => state === "Claimed" || state === "Running" ? [{ startId: id, routineId: placeId(this.#routines().indexOf(routine)), projectId: this.#idOf(project), state }] : []),
       stop: running.filter(id => !mine.some(start => start.id === id && (OPEN.includes(start.state) || start.state === "WaitingForYou" || start.state === "Completed"))),
     }
   }
 
-  /** What a computer may start of a routine that is on: a time that is current or waits, else one catch-up for all that were missed. */
-  #dueOf(routine: FakeRoutine): Pick<Claim, "scheduledForUtc"> & { readonly kind: "Scheduled" | "CatchUp" } | undefined {
-    const own = this.starts.filter(start => start.routine === routine)
+  /** What a computer may start on one project of a routine that is on: a time that is current or waits, else one catch-up for all that were missed. */
+  #dueOf(routine: FakeRoutine, project: Project): Pick<Claim, "scheduledForUtc"> & { readonly kind: "Scheduled" | "CatchUp" } | undefined {
+    const own = this.starts.filter(start => start.routine === routine && start.project === project)
     const held = own.find(({ state, claim }) => state === "Claimed" && claim.kind !== "RunNow" || state === "Waiting" && claim.scheduledForUtc !== null)
     if (held) return { kind: held.claim.kind === "CatchUp" ? "CatchUp" : "Scheduled", scheduledForUtc: held.claim.scheduledForUtc }
     const time = this.#timesOf(routine).at(-1)
-    if (time && this.now().getTime() - time.getTime() < START_WINDOW_MS && !this.#startOf(routine, time.toISOString())) return { kind: "Scheduled", scheduledForUtc: time.toISOString() }
+    if (time && this.now().getTime() - time.getTime() < START_WINDOW_MS && !this.#startOf(routine, project, time.toISOString())) return { kind: "Scheduled", scheduledForUtc: time.toISOString() }
     return own.some(({ state, isCovered }) => state === "Missed" && !isCovered) ? { kind: "CatchUp", scheduledForUtc: null } : undefined
   }
 
@@ -279,53 +290,53 @@ export class ProductRunner {
     const { isOn, runner } = this.#standingOf(routine)
     if (!isOn || !runner) return
     const times = this.#timesOf(routine)
-    for (const [index, time] of times.entries()) {
+    for (const [index, time] of times.entries()) for (const project of projectsOf(routine)) {
       const isLatest = index === times.length - 1
-      const known = this.#startOf(routine, time.toISOString())
+      const known = this.#startOf(routine, project, time.toISOString())
       if (known ? known.state === "Waiting" && !isLatest : !isLatest || now.getTime() - time.getTime() >= START_WINDOW_MS) {
-        const missed = known ?? this.#record(routine, time.toISOString(), runner)
+        const missed = known ?? this.#record(routine, project, time.toISOString(), runner)
         this.#close(missed, "Missed", { reason: missed.waitsFor ? missedAfter(missed.waitsFor) : NOT_AVAILABLE })
       }
-      const start = this.#startOf(routine, time.toISOString())
-      if (start?.reason === NOT_AVAILABLE && told.some(({ scheduledForUtc }) => Date.parse(scheduledForUtc) <= time.getTime())) start.reason = `Nobody was signed in to ${this.#label} on ${runner.computerName}`
-      if (isLatest && !start && this.#heldBy(routine)) this.#wait(routine, time.toISOString(), { reason: "StillRunning", name: routine.name })
+      const start = this.#startOf(routine, project, time.toISOString())
+      if (start?.reason === NOT_AVAILABLE && told.some(({ projectId, scheduledForUtc }) => (projectId === null || projectId === this.#idOf(project)) && Date.parse(scheduledForUtc) <= time.getTime())) start.reason = `Nobody was signed in to ${this.#label} on ${runner.computerName}`
+      if (isLatest && !start && this.#heldBy(routine, project)) this.#wait(routine, project, time.toISOString(), { reason: "StillRunning", name: routine.name })
     }
   }
 
   /** A time that is due and can't start yet. */
-  #wait(routine: FakeRoutine, scheduledForUtc: string, waitsFor: NonNullable<FakeStart["waitsFor"]>): void {
+  #wait(routine: FakeRoutine, project: Project, scheduledForUtc: string, waitsFor: NonNullable<FakeStart["waitsFor"]>): void {
     const { runner } = this.#standingOf(routine)
-    const start = this.#startOf(routine, scheduledForUtc) ?? (runner && this.#record(routine, scheduledForUtc, runner))
+    const start = this.#startOf(routine, project, scheduledForUtc) ?? (runner && this.#record(routine, project, scheduledForUtc, runner))
     if (start?.state === "Waiting") start.waitsFor = waitsFor
   }
 
   /** The row of a scheduled time that nobody has yet. */
-  #record(routine: FakeRoutine, scheduledForUtc: string, { computerId, computerName, agent, account }: Runner): FakeStart {
+  #record(routine: FakeRoutine, project: Project, scheduledForUtc: string, { computerId, computerName, agent, account }: Runner): FakeStart {
     const key = randomUUID()
     const start: FakeStart = {
-      id: randomUUID(), runId: randomUUID(), routine, person: account, key, state: "Waiting", at: this.now(), renewed: this.now(),
-      claim: { key, kind: "Scheduled", projectId: this.#projectOf(routine), scheduledForUtc, computerId, computerName, agent: agent ?? "claude-code" },
+      id: randomUUID(), runId: randomUUID(), routine, project, person: account, key, state: "Waiting", at: this.now(), renewed: this.now(),
+      claim: { key, kind: "Scheduled", projectId: this.#idOf(project), scheduledForUtc, computerId, computerName, agent: agent ?? "claude-code" },
     }
     this.starts.push(start)
     return start
   }
 
-  #heldBy(routine: FakeRoutine): FakeStart | undefined {
-    return this.starts.find(start => start.routine === routine && OPEN.includes(start.state))
+  #heldBy(routine: FakeRoutine, project: Project): FakeStart | undefined {
+    return this.starts.find(start => start.routine === routine && start.project === project && OPEN.includes(start.state))
   }
 
-  #startOf(routine: FakeRoutine, scheduledForUtc: string | undefined): FakeStart | undefined {
-    return this.starts.find(start => start.routine === routine && scheduledForUtc !== undefined && start.claim.scheduledForUtc === scheduledForUtc)
+  #startOf(routine: FakeRoutine, project: Project, scheduledForUtc: string | undefined): FakeStart | undefined {
+    return this.starts.find(start => start.routine === routine && start.project === project && scheduledForUtc !== undefined && start.claim.scheduledForUtc === scheduledForUtc)
   }
 
   /** On or off, on whatever computer it runs. While something is in its way it leaves no row. */
-  #runNow(routine: FakeRoutine, claim: Claim, person: Person): RunnerAnswer {
+  #runNow(routine: FakeRoutine, project: Project, claim: Claim, person: Person): RunnerAnswer {
     const known = this.starts.find(({ key }) => key === claim.key)
     if (known) return { status: 200, body: this.#started(known) }
-    const held = this.#heldBy(routine)
+    const held = this.#heldBy(routine, project)
     if (held) return this.#refuse("AlreadyRunning", `${routine.name} is already running on ${held.claim.computerName}.`, { computerName: held.claim.computerName })
     if (this.#isBusy(routine)) return this.#refuseBusy(routine)
-    const start: FakeStart = { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
+    const start: FakeStart = { id: randomUUID(), runId: randomUUID(), routine, project, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
     this.starts.push(start)
     return { status: 201, body: this.#started(start) }
   }
@@ -339,10 +350,13 @@ export class ProductRunner {
   }
 
   #claim(routine: FakeRoutine, claim: Claim, person: Person): RunnerAnswer {
-    if (claim.kind === "RunNow") return this.#runNow(routine, claim, person)
+    const place = projectsOf(routine).findIndex(name => this.#idOf(name) === claim.projectId)
+    if (place < 0) return { status: 404, body: null }
+    const project = projectsOf(routine)[place]
+    if (claim.kind === "RunNow") return this.#runNow(routine, project, claim, person)
     this.#settle(routine)
     const { isOn, runner } = this.#standingOf(routine)
-    const known = claim.scheduledForUtc === null ? this.starts.find(start => start.routine === routine && start.claim.kind === claim.kind && OPEN.includes(start.state)) : this.#startOf(routine, claim.scheduledForUtc)
+    const known = claim.scheduledForUtc === null ? this.starts.find(start => start.routine === routine && start.project === project && start.claim.kind === claim.kind && OPEN.includes(start.state)) : this.#startOf(routine, project, claim.scheduledForUtc)
     if (known && known.claim.computerId === claim.computerId && known.person.id === person.id && OPEN.includes(known.state)) {
       if (known.state === "Running" && known.key !== claim.key) return this.#refuse("AlreadyBegun", "This start already began.")
       known.key = claim.key
@@ -351,27 +365,27 @@ export class ProductRunner {
     if (!isOn) return this.#refuse("Off", "This routine is off.")
     if (runner && (runner.computerId !== claim.computerId || runner.account.id !== person.id)) return this.#refuse("RunsElsewhere", `This routine runs on ${runner.computerName}.`, { computerName: runner.computerName })
     if (known && known.state !== "Waiting" && known.state !== "Missed") return this.#refuse("TimeTaken", "This scheduled time already ran.")
-    const due = this.#dueOf(routine)
+    const due = this.#dueOf(routine, project)
     if (due?.kind !== claim.kind || due.scheduledForUtc !== claim.scheduledForUtc) return this.#refuse("NothingDue", "No scheduled time of this routine is due now.")
-    const held = this.#heldBy(routine)
+    const held = this.#heldBy(routine, project)
     if (held) return this.#refuse("AlreadyRunning", `${routine.name} is already running on ${held.claim.computerName}.`, { computerName: held.claim.computerName })
     if (this.#isBusy(routine)) {
-      if (claim.scheduledForUtc !== null) this.#wait(routine, claim.scheduledForUtc, { reason: "AgentBusy", name: routine.agentName ?? "" })
+      if (claim.scheduledForUtc !== null) this.#wait(routine, project, claim.scheduledForUtc, { reason: "AgentBusy", name: routine.agentName ?? "" })
       return this.#refuseBusy(routine)
     }
-    const start: FakeStart = known ?? { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
+    const start: FakeStart = known ?? { id: randomUUID(), runId: randomUUID(), routine, project, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
     if (!known) this.starts.push(start)
     Object.assign(start, { claim, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now(), waitsFor: undefined })
-    for (const missed of this.starts) if (missed.routine === routine && missed.state === "Missed") missed.isCovered = true
+    for (const missed of this.starts) if (missed.routine === routine && missed.project === project && missed.state === "Missed") missed.isCovered = true
     return { status: 201, body: this.#started(start) }
   }
 
   #started(start: FakeStart): Started {
-    const { id, runId, routine, claim, person } = start
+    const { id, runId, routine, project, claim, person } = start
     return {
       startId: id, state: "Claimed", runId, runUrl: this.#pageOf(start), paidServices: [...routine.paidServices ?? []],
       instructions: [
-        `You run the routine "${routine.name}"${routine.project === undefined ? "" : ` on the project "${routine.project}" (projectId ${this.#projectOf(routine)})`} in ${this.#label}. ${howItStarted(claim, person)} Nobody is watching.`,
+        `You run the routine "${routine.name}"${project === undefined ? "" : ` on the project "${project}" (projectId ${this.#idOf(project)})`} in ${this.#label}. ${howItStarted(claim, person)} Nobody is watching.`,
         `1. The run is open: runId ${runId}. Send it on every write. Don't open another run for the routine itself.`,
         "2. The routine names no agent, so boot none.",
         "3. Then do what the instructions below say, and nothing else.",
@@ -393,8 +407,9 @@ export class ProductRunner {
     return `${this.#origin}/dashboard/runs?runId=${runId}`
   }
 
-  #projectOf({ project }: FakeRoutine): string | null {
-    return project === undefined ? null : placeId([...new Set(this.#routines().map(other => other.project))].indexOf(project))
+  /** The id of a project, by its place among those that the routines work on. */
+  #idOf(project: Project): string | null {
+    return project === undefined ? null : placeId([...new Set(this.#routines().flatMap(projectsOf))].indexOf(project))
   }
 
   #refuse(reason: RefusalReason, detail: string, values: object = {}): RunnerAnswer {
@@ -428,13 +443,14 @@ export class ProductRunner {
   #row(index: number): RunnerRoutine {
     const routine = this.#routines()[index]
     if (!routine) throw new Error(`${this.#label} has no routine ${index}`)
-    const { project, name, schedule, timeZone, agentName = null, paidServices = [] } = routine
+    const { project, onProjects, name, schedule, timeZone, agentName = null, paidServices = [] } = routine
+    const hasNoProjects = onProjects?.length === 0
     const { isOn, runner } = this.#standingOf(routine)
     return {
-      id: placeId(index), projectId: this.#projectOf(routine), scope: project ?? null, name, schedule, timeZone,
+      id: placeId(index), projectId: onProjects ? null : this.#idOf(project), scope: project ?? null, name, schedule, timeZone,
       isOn, runner, canManage: this.canManage, agentName, paidServices: [...paidServices],
-      reportsTo: project === undefined ? `Scans in ${this.#label}'s platform area` : `the inbox of ${project} in ${this.#label}`,
-      nextUtc: nextTime(schedule, timeZone, this.now())?.toISOString() ?? null, hasNoProjects: false, ...this.#doing(routine),
+      reportsTo: project === undefined ? `Scans in ${this.#label}'s platform area` : `the inbox of ${onProjects ? "each project" : project} in ${this.#label}`,
+      nextUtc: (hasNoProjects ? undefined : nextTime(schedule, timeZone, this.now()))?.toISOString() ?? null, hasNoProjects, ...this.#doing(routine),
     }
   }
 }

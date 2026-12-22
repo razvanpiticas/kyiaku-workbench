@@ -31,6 +31,8 @@ class FakeSource implements StartSource {
   adminOnly = false
   routines = [routine("linker")]
   due: string[] = []
+  /** The projects that a due routine works on, one start each. */
+  projects: (string | null)[] = [null]
   open: { startId: string, state: "Claimed" | "Running" }[] = []
   stop: string[] = []
   /** Answers of a request in place of the good one, each once. */
@@ -52,14 +54,16 @@ class FakeSource implements StartSource {
     this.routines = this.routines.map(known => ({ ...known, runner: known.runner && { ...known.runner, pausedSinceUtc: contact.isPaused ? new Date().toISOString() : null } }))
     return this.#answer("contact", {
       nowUtc: new Date().toISOString(), open: this.open, stop: this.stop,
-      due: this.due.map(id => ({ routineId: id, projectId: null, kind: "Scheduled" as const, scheduledForUtc: ONE_O_CLOCK, name: `Nightly ${id}` })),
+      due: this.due.flatMap(id => this.projects.map(projectId => ({ routineId: id, projectId, kind: "Scheduled" as const, scheduledForUtc: ONE_O_CLOCK, name: `Nightly ${id}` }))),
       next: this.routines.map(({ id }) => ({ routineId: id, nextUtc: Date.now() < Date.parse(ONE_O_CLOCK) ? ONE_O_CLOCK : TOMORROW })),
     })
   }
 
-  async claim(id: string) {
-    const answer = await this.#answer("claim", { startId: `start of ${id}`, instructions: `Run ${id}.`, paidServices: [] }, id)
-    if (answer.ok) this.due = this.due.filter(other => other !== id)
+  async claim(id: string, { projectId }: { projectId: string | null }) {
+    const name = projectId === null ? id : `${id} on ${projectId}`
+    const answer = await this.#answer("claim", { startId: `start of ${name}`, instructions: `Run ${name}.`, paidServices: [] }, name)
+    if (answer.ok && projectId !== null) this.projects = this.projects.filter(other => other !== projectId)
+    else if (answer.ok) this.due = this.due.filter(other => other !== id)
     return answer
   }
 
@@ -174,6 +178,18 @@ test("a second routine waits for the first, says for what, and starts as soon as
   jobs[0]?.finish(done)
   await settled()
   expect(jobs.map(({ job }) => job.prompt)).toEqual(["Run linker.", "Run distiller."])
+})
+
+test("a routine for all projects works on one project after another, also when the first one fails", async () => {
+  source.due = ["linker"]
+  source.projects = ["a", "b"]
+  await runner.check()
+  await vi.advanceTimersByTimeAsync(MINUTE_MS)
+  expect(jobs.map(({ job }) => job.prompt)).toEqual(["Run linker on a."])
+  expect(source.contacts.at(-1)?.waiting).toEqual([{ routineId: "linker", projectId: "b", scheduledForUtc: ONE_O_CLOCK, forRoutine: "Nightly linker" }])
+  jobs[0]?.finish(OFFLINE)
+  await settled()
+  expect(jobs.map(({ job }) => job.prompt)).toEqual(["Run linker on a.", "Run linker on b."])
 })
 
 test.each([

@@ -4,7 +4,7 @@ import { BACKGROUND_SWITCH } from "@workbench/contracts"
 import type { FakeRoutine } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite } from "./agent-session.ts"
-import { LINKER, LINKER_LABEL, ONE_O_CLOCK, openRoutines, panelOf, reach, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
+import { LINKER, LINKER_LABEL, ONE_O_CLOCK, openRoutines, panelOf, reach, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
 import { expect, siteOf, tabs, views } from "./workbench.ts"
 
 const PROJECT = { id: "11111111-1111-4111-8111-111111111111", name: "Workbench", records: ["Solo founders"] }
@@ -149,4 +149,50 @@ test("Run now, Stop, A person's decision is needed: a routine that is off runs a
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect.poll(() => siteOf(app, mentat)?.url()).toContain(`/dashboard/inbox?item=${mentat.runner.starts[1]?.question}`)
   expect(mentat.runner.starts.map(({ claim: { kind }, state }) => [kind, state])).toEqual([["RunNow", "Stopped"], ["RunNow", "WaitingForYou"]])
+})
+
+test("Scan only the chosen projects: one after another on one row, each with its own report, and nothing once no project is left", async ({ computer, products, start }) => {
+  // Studio has its scan switched off, so the product names it nowhere.
+  const onProjects = ["Kitchen", "Shop"]
+  const label = "Mentat · All projects · Environment Scanner"
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, work: "held" })
+  const { mentat } = products
+  mentat.routines = [{ project: "All projects", onProjects, name: "Environment Scanner", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: true }]
+  reach(products, ONE_O_CLOCK, 3600)
+  const { app, window } = await start()
+  await products.serveTools(app)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await openSite(products, app, window, "mentat")
+  await turnOn(window)
+  await tickOf(window, label).click()
+  await panelOf(window, "Environment Scanner").getByRole("button", { name: "Turn on" }).click()
+  await expect(stateOf(window, label)).toHaveText("On")
+  await expect(routineList(window).getByRole("listitem")).toHaveCount(1)
+  const row = rowOf(window, label)
+  const { starts } = mentat.runner
+
+  reach(products, ONE_O_CLOCK, 0)
+  await look(app)
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
+  const [kitchen] = await computer.work("claude")
+  expect(kitchen?.prompt).toContain("on the project \"Kitchen\"")
+  await computer.ask("claude", "mentat_end_run", { request: { runId: starts[0]?.runId, outcome: "Failed", reason: "The weather service didn't answer." } }, kitchen?.folder)
+  await computer.release("claude", kitchen?.folder)
+
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(2)
+  const [, shop] = await computer.work("claude")
+  expect(shop?.prompt).toContain("on the project \"Shop\"")
+  // The row says that Kitchen failed while Shop still runs.
+  await expect(row).toContainText("Failed")
+  await computer.release("claude", shop?.folder)
+  await expect.poll(() => starts.map(({ project, state, reason }) => [project, state, reason])).toEqual([
+    ["Kitchen", "Failed", "The weather service didn't answer."],
+    ["Shop", "Failed", "The agent ended without a report. What it saved stays."],
+  ])
+
+  onProjects.length = 0
+  // The page asks each product again every 30 seconds.
+  await expect(row.locator(".state")).toHaveText("No projects to scan", { timeout: 45_000 })
+  await expect(row).not.toContainText("Next")
+  await window.screenshot({ path: "artifacts/screens/routine-all-projects.png" })
 })
