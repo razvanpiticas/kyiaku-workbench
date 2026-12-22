@@ -12,7 +12,7 @@ interface UnattendedAgentsDependencies {
   /** Holds one folder for each agent at work. */
   readonly folder: string
   /** Opens a private way to the products' tools for one run. */
-  readonly open: (job: RoutineJob) => Promise<OpenSessionTools>
+  readonly open: (job: RoutineJob, signal: AbortSignal) => Promise<OpenSessionTools>
 }
 
 /** Starts the member's own Claude Code or Codex for one routine, with the products' tools and no page. */
@@ -28,7 +28,7 @@ export class UnattendedAgents implements RoutineAgents {
   }
 
   async work(job: RoutineJob, signal: AbortSignal): Promise<Result<undefined>> {
-    const tools = await this.#deps.open(job)
+    const tools = await this.#deps.open(job, signal)
     try {
       const folder = await mkdtemp(join(this.#deps.folder, "work-"))
       try {

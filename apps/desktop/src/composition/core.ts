@@ -120,11 +120,12 @@ export async function createCore(): Promise<Core> {
     agents: new UnattendedAgents({
       agents: agentTools.agents,
       folder: sessionFolder,
-      open: job => {
+      open: async (job, signal) => {
         // Its agent may also read what the member's other products hold.
         for (const { product, access } of sites) if (preferences.current.products.includes(product.id)) access.open()
+        const desks = await serveRun(job, sites, app.getVersion(), signal)
         return new SessionLinks({
-          folder: sessionFolder, program: link, desks: () => serveRun(job, sites),
+          folder: sessionFolder, program: link, desks: () => desks,
           failed: error => console.error(`the link of a routine failed: ${safeCause(error)}`),
         }).open("routine")
       },
