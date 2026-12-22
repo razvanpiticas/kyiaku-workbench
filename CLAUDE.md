@@ -8,6 +8,16 @@
 - Use `git pull --ff-only` for fast-forward updates. Integrate branches by fast-forward, rebase or squash.
 - Before pushing, verify that the outgoing commits contain no merges. If the remote advances, fetch and rebase again. Never force-push without explicit approval.
 
+## CI is never the debug loop
+
+**A failing CI run is fixed on this machine in minutes, never by pushing and waiting for another run.**
+
+- Read the failed run's log once (`gh run view <id> --log-failed`) and list every failing spec in it.
+- Reproduce each failing spec locally with that one spec: `pnpm test:e2e:dev <spec>` or `pnpm test:e2e <spec>` on Windows, `pnpm test:native <spec>`, or `tests/native/linux/run.sh <spec>` in the container.
+- Fix it and see that one spec pass locally. Then push, once, with every known failure fixed.
+- A spec that fails only on the CI runner gets its own small job or `workflow_dispatch` input that runs just that spec. It is never debugged by rerunning the whole selection.
+- Never push a guess to see whether CI agrees. Never fix one failure per run.
+
 ## Development loop: fast, always
 
 **A change is seen in seconds and checked in minutes. Never build installers, stand up images or run whole suites to check a change.**
