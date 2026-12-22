@@ -2,7 +2,8 @@
  * `pnpm test:affected [base] [--list]`: runs only the tests that the change since `base` can affect. The base is the
  * merge base with main unless named. It prints what it selected and why, then runs the type check, ESLint on the changed
  * files, the related unit tests and the selected Playwright specs of each project. `--list` only prints.
- * `--workers <n>` sets the end-to-end workers for this run.
+ * `--workers <n>` sets the end-to-end workers for this run. `--linux` prints only the Linux container's part of the
+ * selection made on Windows, on one line: `everything`, `nothing`, or the spec files for `run.sh`.
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
@@ -12,6 +13,7 @@ import { aloneSpecs, changedFields, git, lines, PROJECTS, repositoryFiles, ROOT,
 
 const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
+const linuxOnly = args.includes("--linux")
 const workersAt = args.indexOf("--workers")
 const workers = workersAt >= 0 ? args[workersAt + 1] : undefined
 const base = args.find((arg, index) => !arg.startsWith("--") && !(workersAt >= 0 && index === workersAt + 1)) ?? mergeBase()
@@ -37,7 +39,14 @@ function atBase(path: string): string | undefined {
   }
 }
 const now = (path: string) => existsSync(join(ROOT, path)) ? readFileSync(join(ROOT, path), "utf8") : undefined
-const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()), process.platform, path => changedFields(atBase(path), now(path)))
+// The container's part is what the selection on Windows leaves to it, wherever this runs.
+const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()), linuxOnly ? "win32" : process.platform, path => changedFields(atBase(path), now(path)))
+
+if (linuxOnly) {
+  const { everything, elsewhere: { linux } } = selection
+  console.log(everything.length > 0 ? "everything" : linux.length === 0 ? "nothing" : linux.join(" "))
+  process.exit(0)
+}
 
 console.log(`Changed since ${base.slice(0, 12)}: ${changed.length} files`)
 for (const path of changed.slice(0, 40)) console.log(`  ${path}`)

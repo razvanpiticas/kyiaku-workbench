@@ -300,6 +300,10 @@ export const MAP: readonly Entry[] = [
     sources: ["tests/native/linux/rpm.sh"],
   },
   {
+    why: "The release workflow, proven by its runs on GitHub",
+    sources: [".github/workflows/release.yml"],
+  },
+  {
     why: "This selection. playwright.config.ts reads ALONE from it to form the projects",
     sources: ["tests/affected/**"],
     unit: ["tests/affected/affected.test.ts"], whole: ["list"],

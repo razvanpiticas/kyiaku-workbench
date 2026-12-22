@@ -1,0 +1,136 @@
+# Publishes Workbench on every push to main and a Workbench Dev pre-release on every push to dev. It runs only for a
+# push to this repository: a pull request, also one from a fork, starts nothing here, so no secret reaches its code.
+# The release is made public only once every file is in it, so a failure at any stage publishes nothing.
+name: Release
+
+on:
+  push:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # The public fingerprint of "Kyiaku Workbench Releases", which signs every Linux file. It is not a secret.
+  WORKBENCH_GPG_KEY: EEE6CE9DB8A6124CA5A09790B445C9F0F6AF08F0
+
+jobs:
+  plan:
+    if: github.repository == 'razvanpiticas/kyiaku-workbench'
+    runs-on: ubuntu-24.04
+    env:
+      WORKBENCH_CHANNEL: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      title: ${{ steps.plan.outputs.title }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      # The whole history and its tags: the plan reads the last production tag and the commits since it.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: plan
+        run: node packaging/release-plan.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: artifacts/release-notes.md
+          if-no-files-found: error
+
+  test-windows:
+    needs: plan
+    runs-on: windows-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The live specs sign in to the real sites. The logins go to a file only this job reads, never to a command line.
+      - name: Write the live test logins
+        env:
+          MENTAT_UI_USERNAME: ${{ secrets.MENTAT_UI_USERNAME }}
+          MENTAT_UI_PASSWORD: ${{ secrets.MENTAT_UI_PASSWORD }}
+          FUSEKI_UI_USERNAME: ${{ secrets.FUSEKI_UI_USERNAME }}
+          FUSEKI_UI_PASSWORD: ${{ secrets.FUSEKI_UI_PASSWORD }}
+          BENEVOX_UI_USERNAME: ${{ secrets.BENEVOX_UI_USERNAME }}
+          BENEVOX_UI_PASSWORD: ${{ secrets.BENEVOX_UI_PASSWORD }}
+          KYIAKU_UI_USERNAME: ${{ secrets.KYIAKU_UI_USERNAME }}
+          KYIAKU_UI_PASSWORD: ${{ secrets.KYIAKU_UI_PASSWORD }}
+        run: |
+          # shellcheck disable=SC2016 # The single quotes hold JavaScript, whose template strings bash must leave alone.
+          node -e '
+            const names = ["MENTAT", "FUSEKI", "BENEVOX", "KYIAKU"].flatMap(product => [`${product}_UI_USERNAME`, `${product}_UI_PASSWORD`])
+            const lines = names.map(name => {
+              const value = process.env[name]
+              if (!value) throw new Error(`The secret ${name} is not set`)
+              const quote = [String.fromCharCode(39), "\"", "`"].find(candidate => !value.includes(candidate))
+              if (quote === undefined || value.includes("\n")) throw new Error(`${name} can not be written to an env file`)
+              return `${name}=${quote}${value}${quote}\n`
+            })
+            require("node:fs").writeFileSync(process.argv[1], lines.join(""), { mode: 0o600 })
+          ' "$RUNNER_TEMP/live.env"
+      - name: Run the tests the change since the last production release affects
+        env:
+          WORKBENCH_LIVE_ENV: ${{ runner.temp }}/live.env
+          BASE: ${{ needs.plan.outputs.base }}
+        run: pnpm test:affected "$BASE" --workers 2
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/live.env"
+
+  test-linux:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: select
+        name: Select the container's specs
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+        run: echo "specs=$(node tests/affected/cli.ts "$BASE" --linux)" >> "$GITHUB_OUTPUT"
+      # The image and its build stages need more room than the runner leaves free.
+      - if: steps.select.outputs.specs != 'nothing'
+        name: Make room for the container
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc && df -h /
+      - if: steps.select.outputs.specs != 'nothing'
+        run: docker build -t workbench-linux -f tests/native/linux/Dockerfile .
+      - if: steps.select.outputs.specs != 'nothing'
+        name: Run the container's specs
+        env:
+          SPECS: ${{ steps.select.outputs.specs }}
+        run: |
+          if [ "$SPECS" = everything ]; then SPECS=""; fi
+          # shellcheck disable=SC2086 # Each spec is an argument of its own.
+          docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux \
+            sh tests/native/linux/run.sh $SPECS
