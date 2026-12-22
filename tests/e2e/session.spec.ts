@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import type { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
-import { closeWindow, columnsOf, DESKTOP, expect, expectToFit, leave, openTab, pointAt, recordBrowser, resize, row, screen, siteOf, slotOf, tabs, terminalText, test, views } from "./workbench.ts"
+import { closeWindow, columnsOf, DESKTOP, expect, expectToFit, leave, openTab, pointAt, POWERSHELL, recordBrowser, resize, row, screen, siteOf, slotOf, tabs, terminalText, test, views } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/${name}.png`
 const alive = (pid: number) => {
@@ -88,7 +88,7 @@ for (const { tool, command, name, version, profile } of [
 
     await window.keyboard.type("exit 3\r")
     // The tab goes on with the member's shell, where the same agent starts again.
-    const shell = tabs(window).getByRole("button", { name: process.platform === "win32" ? "PowerShell in Workbench" : "sh in Workbench", exact: true })
+    const shell = tabs(window).getByRole("button", { name: `${process.platform === "win32" ? POWERSHELL : "sh"} in Workbench`, exact: true })
     await expect(shell).toBeVisible()
     await expect(window.locator(".terminal .xterm-rows")).toContainText("you said hello")
     await window.screenshot({ path: shot(`session-ended-${tool}`) })

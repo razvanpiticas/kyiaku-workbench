@@ -6,7 +6,7 @@ import { promisify } from "node:util"
 import type { ElectronApplication, Page } from "@playwright/test"
 
 import { openSite } from "../e2e/agent-session.ts"
-import { expect, openTab, screen, siteOf, tabs, test } from "../e2e/workbench.ts"
+import { expect, openTab, POWERSHELL, screen, siteOf, tabs, test } from "../e2e/workbench.ts"
 import type { Computer } from "../fixtures/computer.ts"
 import { Model } from "../fixtures/model.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
@@ -164,7 +164,7 @@ test("#10 four real sessions of both agents work at once with the member's own p
   const [, third] = stdout.trim().split(/\s+/).map(Number)
   if (!third) throw new Error(`The second Claude Code isn't running: ${stdout}`)
   process.kill(third, "SIGKILL")
-  await expect(tab(window, /^PowerShell in three, ended$/)).toBeVisible()
+  await expect(tab(window, new RegExp(`^${POWERSHELL} in three, ended$`))).toBeVisible()
   await goTo(window, /^Claude Code in one/)
   await say(window, "Claude Code", "call mentat list_work_items")
   await expect.poll(() => mentat.calls.filter(({ tool, account }) => tool === "list_work_items" && account === OTHER_MEMBER.id).length).toBe(3)
@@ -175,8 +175,8 @@ test("#11 typed in the member's own shell, the real Claude Code has its status l
   const env = await settle(computer)
   const { window } = await start(env)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await openTab(window, "PowerShell", "Workbench")
-  const shell = screen(window, "PowerShell terminal")
+  await openTab(window, POWERSHELL, "Workbench")
+  const shell = screen(window, `${POWERSHELL} terminal`)
   await expect(shell).toContainText(/Workbench>\s*$/)
   // A tab starts in the Workbench folder of the home, and the folder "one" stands beside it.
   await window.keyboard.type(`cd "${join(computer.home, "one")}"\r`)
@@ -191,6 +191,6 @@ test("#11 typed in the member's own shell, the real Claude Code has its status l
     await window.screenshot({ path: shot(`real-status-line-${renderer}`) })
   }
   await say(window, "Claude Code", "/exit")
-  await expect(status(window)).toHaveText("PowerShell")
+  await expect(status(window)).toHaveText(POWERSHELL)
   await expect(shell).toContainText(/one>\s*$/)
 })

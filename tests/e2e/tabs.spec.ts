@@ -9,7 +9,7 @@ import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { openSite, textOf } from "./agent-session.ts"
 import { send } from "./host-messages.ts"
-import { expect, leave, openSettings, openTab, pressTabKey, resize, screen, siteOf, tabs, terminalText, test, views } from "./workbench.ts"
+import { expect, leave, openSettings, openTab, POWERSHELL, pressTabKey, resize, screen, siteOf, tabs, terminalText, test, views } from "./workbench.ts"
 
 const PROJECT = { id: "11111111-1111-4111-8111-111111111111", name: "Workbench" }
 const ENTRY = "22222222-2222-4222-8222-222222222222"
@@ -364,7 +364,7 @@ test("#10 a shell tab is the member's own terminal, and an agent typed there is 
   await window.getByRole("button", { name: "Set up later" }).click()
   await openSite(products, app, window, "mentat")
   const shells = process.platform === "win32"
-    ? [{ name: "PowerShell", variable: "$env:" }, { name: "Command Prompt", variable: "%" }, ...existsSync("C:\\Program Files\\Git\\bin\\bash.exe") ? [{ name: "Git Bash", variable: "$" }] : []]
+    ? [{ name: POWERSHELL, variable: "$env:" }, { name: "Command Prompt", variable: "%" }, ...existsSync("C:\\Program Files\\Git\\bin\\bash.exe") ? [{ name: "Git Bash", variable: "$" }] : []]
     : [{ name: "sh", variable: "$" }]
   // A tab of a member who chose no folder starts in Workbench's own.
   await computer.folder(join("Workbench", "deeper"))

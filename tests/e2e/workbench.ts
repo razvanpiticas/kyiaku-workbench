@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 
 import { _electron, test as base, type ElectronApplication, type Locator, type Page } from "@playwright/test"
@@ -7,6 +8,9 @@ import { ProductRealm, RealmServer } from "../fixtures/product-realm.ts"
 import type { Routes } from "../fixtures/publishers.ts"
 
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
+
+/** The member's PowerShell as the list names it: PowerShell 7 where it is installed, as on GitHub's Windows runners. */
+export const POWERSHELL = existsSync(join(process.env["ProgramFiles"] ?? "", "PowerShell", "7", "pwsh.exe")) ? "PowerShell 7" : "PowerShell"
 
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
