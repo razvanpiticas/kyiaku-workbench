@@ -154,13 +154,32 @@ test("the last run is said under its routine, and its report opens on the produc
   products.mentat.routines = [
     { ...LINKER, last: { ...last, state: "Completed", url } },
     { ...LINKER, name: "Heartbeat", last: { ...last, state: "Missed", reason: "Computer was not available", url: null } },
+    { ...LINKER, name: "Price watch", last: { ...last, state: "Completed", url: "https://example.test/runs?runId=1" } },
   ]
   const { window } = await signedIn(products, start)
   await expect(rowOf(window, "Mentat · Shop · Heartbeat")).toContainText(`Missed ${shown("2026-12-21T23:04:00Z")}: Computer was not available`)
   await expect(rowOf(window, "Mentat · Shop · Heartbeat").getByRole("button", { name: "Open report" })).toHaveCount(0)
-  const row = rowOf(window, "Mentat · Shop · Nightly linker")
+  // A page that isn't the product's own stays closed, and the row says so.
+  const foreign = rowOf(window, "Mentat · Shop · Price watch")
+  await foreign.getByRole("button", { name: "Open report" }).click()
+  await expect(foreign.getByRole("alert")).toContainText("Couldn’t open the report. Mentat named a page that isn't its own, so it stays closed.")
+  await expect(foreign.getByRole("button", { name: "Open report" })).toHaveAttribute("aria-disabled", "false")
+
+  const label = "Mentat · Shop · Nightly linker"
+  const row = rowOf(window, label)
   await expect(row).toContainText(`Completed ${shown("2026-12-21T23:04:00Z")}`)
+  await tickOf(window, label).click()
+  await panelOf(window, "Nightly linker").getByRole("button", { name: "Turn on" }).click()
+  await expect(row.locator(".state")).toHaveText("On")
+  // While the report is slow the row says so, and the routine can still be turned off.
+  const release = products.server.hold(/\/runs/)
   await row.getByRole("button", { name: "Open report" }).click()
+  await expect(row.getByRole("button", { name: "Opening…" })).toHaveAttribute("aria-disabled", "true")
+  await window.screenshot({ path: "artifacts/screens/routine-report-opening.png" })
+  await tickOf(window, label).click()
+  await expect(row.locator(".state")).toHaveText("Off")
+  expect(products.mentat.runner.standing("Nightly linker")).toEqual({ isOn: false, runner: null })
+  release()
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect.poll(() => products.mentat.calls.map(call => call.url)).toContain(url.split("?")[0])
 })

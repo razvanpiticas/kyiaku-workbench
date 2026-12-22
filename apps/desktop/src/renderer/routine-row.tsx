@@ -14,8 +14,10 @@ interface RoutineRowProps {
   readonly goToSite: () => void
 }
 
+type Step = "turnOff" | "openReport"
+
 interface Problem {
-  readonly step: "turnOff" | "openReport"
+  readonly step: Step
   readonly failure: Failure
 }
 
@@ -23,7 +25,8 @@ interface Problem {
 export function RoutineRow({ row, isOpen, open, goToSite }: RoutineRowProps) {
   const { id, label, schedule, timeZone, nextUtc, isTicked, canManage, state, last } = row
   const tick = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState<Problem["step"]>()
+  /** What is under way. A report that takes long to open keeps nobody from turning the routine off. */
+  const [busy, setBusy] = useState<readonly Step[]>([])
   const [problem, setProblem] = useState<Problem>()
 
   const close = () => {
@@ -31,14 +34,17 @@ export function RoutineRow({ row, isOpen, open, goToSite }: RoutineRowProps) {
     tick.current?.focus()
   }
   /** Turning off asks nothing, because it takes nothing away. */
-  const ask = async (step: Problem["step"], done?: () => void) => {
-    if (busy) return
-    setBusy(step)
+  const ask = async (step: Step, done?: () => void) => {
+    if (busy.includes(step)) return
+    setBusy(steps => [...steps, step])
     setProblem(undefined)
-    const answer = await window.workbench.routines({ action: step, id })
-    setBusy(undefined)
-    if (answer.ok) done?.()
-    else setProblem({ step, failure: answer.error })
+    try {
+      const answer = await window.workbench.routines({ action: step, id })
+      if (answer.ok) done?.()
+      else setProblem({ step, failure: answer.error })
+    } finally {
+      setBusy(steps => steps.filter(other => other !== step))
+    }
   }
   const change = () => {
     setProblem(undefined)
@@ -46,17 +52,18 @@ export function RoutineRow({ row, isOpen, open, goToSite }: RoutineRowProps) {
     else open(!isOpen)
   }
 
+  const isOpening = busy.includes("openReport")
   const reason = `${id}-reason`
   return <li className="row routine" aria-label={label}>
     <strong>{label}</strong>
-    <span className="state" data-on={state.kind === "on" || state.kind === "running"}>{busy === "turnOff" ? "Turning off…" : stateWords(state)}</span>
+    <span className="state" data-on={state.kind === "on" || state.kind === "running"}>{busy.includes("turnOff") ? "Turning off…" : stateWords(state)}</span>
     <span className="when">
       {scheduleWords(schedule, timeZone)}
       {nextUtc !== undefined && <span>Next <time dateTime={nextUtc}>{moment(nextUtc)}</time></span>}
     </span>
     {last && <span className="last">
       <span>{lastWords(last)}</span>
-      {last.hasReport && <button type="button" className="link" aria-disabled={busy === "openReport"} onClick={() => void ask("openReport", goToSite)}>Open report</button>}
+      {last.hasReport && <button type="button" className="link" aria-disabled={isOpening} onClick={() => void ask("openReport", goToSite)}>{isOpening ? "Opening…" : "Open report"}</button>}
     </span>}
     <label className="tick">
       <input

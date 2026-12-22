@@ -52,7 +52,7 @@ interface RoutinesDependencies {
   /** Another routine runs here than before, or one less. */
   readonly changed: () => void
   readonly publish: (event: RoutinesEvent) => void
-  readonly failed: (step: "keeping" | "listing", error: unknown) => void
+  readonly failed: (step: "keeping" | "listing" | "changing", error: unknown) => void
 }
 
 /** What is known of one source. */
@@ -67,6 +67,7 @@ interface Known {
   problem: Failure | undefined
 }
 
+const FAILED: Failure = { code: "uncertain", reason: "Something in Workbench went wrong.", recovery: "retry" }
 const GONE: Failure = { code: "stale", reason: "This routine isn't there any more.", recovery: "retry" }
 
 /** The routines of every product, and which of them run on this computer. The products decide. This only asks them. */
@@ -99,7 +100,17 @@ export class Routines {
     }
   }
 
+  /** The page always hears how its request ended, also when something failed that nobody expected. */
   async run(request: RoutineRequest): Promise<Result<RoutinePlan | undefined>> {
+    try {
+      return await this.#answer(request)
+    } catch (error) {
+      this.#deps.failed("changing", error)
+      return { ok: false, error: FAILED }
+    }
+  }
+
+  async #answer(request: RoutineRequest): Promise<Result<RoutinePlan | undefined>> {
     switch (request.action) {
       case "refresh":
         await this.refresh()

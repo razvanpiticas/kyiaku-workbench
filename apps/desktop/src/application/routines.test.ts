@@ -62,6 +62,17 @@ async function page(options: { booked?: RoutineReading, writes?: () => Promise<v
   return { source, events, changed, openPage, failed, routines, row: () => routines.state.rows[0] }
 }
 
+test("something unexpected is told like any other failure, so the page never waits for it", async () => {
+  const { source, openPage, failed, routines } = await page()
+  source.routine = { ...ROUTINE, last: { state: "Completed", reason: null, atUtc: AT, endedBy: null, url: "https://mentat.business/dashboard/runs?runId=1" } }
+  await routines.refresh()
+  const unexpected = new Error("no window")
+  openPage.mockRejectedValueOnce(unexpected)
+  expect(await routines.run({ action: "openReport", id: "mentat/linker" })).toMatchObject({ ok: false, error: { recovery: "retry" } })
+  expect(failed).toHaveBeenCalledExactlyOnceWith("changing", unexpected)
+  expect(await routines.run({ action: "openReport", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
+})
+
 const refused = (reason: string, recovery: "retry" | "signIn" | "review"): Result<never> => ({ ok: false, error: { code: "invalid", reason, recovery } })
 
 test("a routine is off until the member turns it on here, with the account that they read", async () => {

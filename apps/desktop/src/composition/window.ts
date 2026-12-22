@@ -206,7 +206,8 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
     openPage: async (id, address) => {
       const product = PRODUCTS.find(candidate => candidate.id === id)
-      if (!product || !mayOpen(product, address)) throw new Error(`${id} named a page that isn't its own`)
+      if (!product) throw new Error(`Unknown product ${id}`)
+      if (!mayOpen(product, address)) return { ok: false, error: { code: "invalid", reason: `${product.label} named a page that isn't its own, so it stays closed.`, recovery: "review" } }
       const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS)
       return realms.visit(id, address, "member", limit).catch((error: unknown) => {
         // The tab itself says that its page doesn't come.
