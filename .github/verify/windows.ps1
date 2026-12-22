@@ -32,7 +32,7 @@ function Wait-Until($seconds, $what, [scriptblock]$test) {
 function Wait-Offer($folder, $version, $seconds) {
   $until = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $until) {
-    $lines = @(& $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action read -Title Workbench -Folder $folder -Seconds 30 -Name Workspace 2>$null)
+    $lines = @(& $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action read -Title Workbench -Folder $folder -Seconds 30 -Name "Set up your workspace" 2>$null)
     $versions = Join-Path $folder "versions"
     $downloaded = if (Test-Path $versions) { (Get-ChildItem $versions -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { 0 }
     $notice = $lines | Where-Object { $_ -match "is ready|Update failed|Downloading|Checking" }
@@ -50,21 +50,32 @@ $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
 
 if ($Mode -eq "install") {
   Step "SmartScreen: run the downloaded installer the way a browser leaves it"
+  Write-Host "$(Get-Date -Format HH:mm:ss) downloading"
   $installer = Get-Release "$releases/latest/download/workbench-win-$Arch.exe" "workbench-win-$Arch.exe"
-  Set-Content -Path $installer -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$releases/latest/download/workbench-win-$Arch.exe"
-  # Explorer runs a download with ShellExecute, which is where SmartScreen steps in. No accessibility call is made here:
-  # one to a window that waits for an answer can block for minutes. The screenshot shows what the member would see.
-  $shell = New-Object -ComObject Shell.Application
-  $shell.ShellExecute($installer)
-  Start-Sleep -Seconds 20
-  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-  $image = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
-  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
-  $image.Save((Join-Path $shots "win-$Arch-smartscreen.png"))
-  $seen = Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench" } | ForEach-Object { "$($_.ProcessName) '$($_.MainWindowTitle)'" }
-  Write-Host "SMARTSCREEN: processes after 20 s: $($seen -join ', ')"
-  Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench-win" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Write-Host "$(Get-Date -Format HH:mm:ss) downloaded $((Get-Item $installer).Length) bytes"
+  $marked = Join-Path $work "downloaded-workbench-win-$Arch.exe"
+  Copy-Item $installer $marked
+  # In a job of its own with a time limit: whatever SmartScreen does on this runner can't hold up the checks after it.
+  $check = Start-Job -ArgumentList $marked, (Join-Path $shots "win-$Arch-smartscreen.png"), "$releases/latest/download/workbench-win-$Arch.exe" -ScriptBlock {
+    param($file, $shot, $source)
+    "$(Get-Date -Format HH:mm:ss) marking as downloaded"
+    Set-Content -Path $file -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$source"
+    "$(Get-Date -Format HH:mm:ss) starting through the shell"
+    (New-Object -ComObject Shell.Application).ShellExecute($file)
+    Start-Sleep -Seconds 20
+    "$(Get-Date -Format HH:mm:ss) taking the screenshot"
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+    $image.Save($shot)
+    "processes: " + ((Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench" } | ForEach-Object { "$($_.ProcessName) '$($_.MainWindowTitle)'" }) -join ", ")
+  }
+  if (-not (Wait-Job $check -Timeout 90)) { Write-Host "SMARTSCREEN: the check didn't finish in 90 seconds" }
+  Receive-Job $check -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
+  Stop-Job $check -ErrorAction SilentlyContinue
+  Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $marked } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Start-Sleep -Seconds 3
 
   Step "Install Workbench $latest"
