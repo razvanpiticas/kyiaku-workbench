@@ -129,6 +129,18 @@ export class Startup {
     return () => chmod(this.#autostart, 0o755)
   }
 
+  /** True when this account still writes where block() closed: root, and an elevated Windows administrator such as GitHub's runner. */
+  async writesPastBlock(): Promise<boolean> {
+    const probe = join(windows ? this.#computer.data : this.#autostart, `write-probe-${crypto.randomUUID()}`)
+    try {
+      await writeFile(probe, "", { flag: "wx" })
+    } catch {
+      return false
+    }
+    await rm(probe)
+    return true
+  }
+
   async clear(): Promise<void> {
     for (const { name } of await this.entries()) {
       if (windows) await run(join(system32, "schtasks.exe"), ["/Delete", "/TN", name, "/F"])

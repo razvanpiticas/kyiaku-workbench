@@ -84,6 +84,10 @@ test("#34 a start the system refuses changes nothing, and Retry works once it is
   const { window } = await start()
   await openRoutines(window)
   const allow = await startup.block()
+  if (await startup.writesPastBlock()) {
+    await allow()
+    test.skip(true, "This account writes past a folder's access list, so the system can't refuse the start")
+  }
   try {
     await helper(window).getByRole("button", { name: "Enable" }).click()
     await consent(window)

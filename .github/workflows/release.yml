@@ -60,6 +60,10 @@ jobs:
       run:
         shell: bash
     steps:
+      # The runner's screen starts at 1024 by 768. Members' screens, and the sizes the tests expect, are larger.
+      - name: Set the screen to 1920 by 1080
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -99,9 +103,23 @@ jobs:
         env:
           WORKBENCH_LIVE_ENV: ${{ runner.temp }}/live.env
           BASE: ${{ needs.plan.outputs.base }}
+          # The runner's own TEMP is the short name C:\Users\RUNNER~1, which the app writes out in full. A member's isn't.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: pnpm test:affected "$BASE" --workers 2
       - if: always()
         run: rm -f "$RUNNER_TEMP/live.env"
+      # What a failed end-to-end or native test saw. The live specs' results stay out: they show the real sites' test accounts.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: |
+            test-results/*-e2e/
+            test-results/*-e2e-alone/
+            test-results/*-native/
+          retention-days: 7
+          if-no-files-found: ignore
 
   test-linux:
     needs: plan
