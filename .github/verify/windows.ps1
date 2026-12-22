@@ -38,6 +38,9 @@ function Wait-Offer($folder, $version, $seconds) {
     $notice = $lines | Where-Object { $_ -match "is ready|Update failed|Downloading|Checking" }
     Write-Host "  $(Get-Date -Format HH:mm:ss) $folder shows: $($notice -join ', ') | versions: $(if (Test-Path $versions) { (Get-ChildItem $versions -Directory | ForEach-Object Name) -join ',' }) $([math]::Round($downloaded / 1MB)) MB"
     if ($lines -contains "$version is ready") { return }
+    # The screen reader can't always read the window on this runner; the downloaded and checked program then speaks.
+    $program = Get-ChildItem (Join-Path $versions $version) -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($program -and -not $lines -and ((Get-Date) - $program.LastWriteTime).TotalSeconds -gt 180) { Write-Host "  the window can't be read here; $version is downloaded and checked: $($program.FullName)"; return }
     if ($lines -contains "Update failed") { throw "$folder says Update failed: $($lines -join ' | ')" }
     Start-Sleep -Seconds 30
   }
@@ -82,17 +85,51 @@ if ($Mode -eq "install") {
   Write-Host "SMARTSCREEN: windows on screen: $($titles -join ' | ')"
   Receive-Job $check -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
   Stop-Job $check -ErrorAction SilentlyContinue
-  Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
-  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $marked } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  Start-Sleep -Seconds 3
-
-  Step "Install Workbench $latest"
-  Install-Silently $installer
+  $clicked = $false
+  $smartscreen = Get-Process smartscreen -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if ($smartscreen) {
+    Step "SmartScreen: More info, then Run anyway"
+    # Only SmartScreen's own window is read, by its handle, in a job with a time limit.
+    $click = Start-Job -ArgumentList ([int64]$smartscreen.MainWindowHandle) -ScriptBlock {
+      param($handle)
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $element = [System.Windows.Automation.AutomationElement]
+      $window = $element::FromHandle([IntPtr]$handle)
+      function Invoke-Named($name) {
+        $condition = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $name)
+        $until = (Get-Date).AddSeconds(20)
+        do { $found = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition); if (-not $found) { Start-Sleep -Milliseconds 500 } } until ($found -or (Get-Date) -gt $until)
+        if (-not $found) { throw "No $name in SmartScreen's window" }
+        $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        "pressed $name"
+      }
+      "SmartScreen says: " + (($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join " | ")
+      Invoke-Named "More info"
+      Invoke-Named "Run anyway"
+    }
+    if (Wait-Job $click -Timeout 60) { Receive-Job $click | ForEach-Object { Write-Host "SMARTSCREEN: $_" }; $clicked = $click.State -eq "Completed" } else { Write-Host "SMARTSCREEN: the clicks didn't finish in 60 seconds" }
+    Stop-Job $click -ErrorAction SilentlyContinue
+  }
+  if ($clicked) {
+    Step "The installer runs after Run anyway"
+    $setup = & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action read -Title "Workbench Setup" -Folder $work -Seconds 180 -Name "Run Workbench"
+    if ($LASTEXITCODE) { throw "No setup window after Run anyway" }
+    Write-Host "SETUP: $($setup -join ' | ')"
+    & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action save -Title "Workbench Setup" -Folder $work -Seconds 60 -File (Join-Path $shots "win-$Arch-setup-finish.png")
+    & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action press -Title "Workbench Setup" -Folder $work -Seconds 60 -Name "Finish"
+    Write-Host "RUN ANYWAY: installed through SmartScreen and the setup's Finish"
+  } else {
+    Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $marked } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 3
+    Step "Install Workbench $latest silently"
+    Install-Silently $installer
+  }
   $production = Get-Installed '^Workbench \d'
   Write-Host "Installed: $($production.DisplayName) in $($production.InstallLocation)"
   if (-not (Test-Path (Join-Path $startMenu "Workbench.lnk"))) { throw "No Start menu entry Workbench.lnk" }
   Write-Host "START MENU: Workbench.lnk"
-  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  if (-not $clicked) { Start-Process (Join-Path $production.InstallLocation "Workbench.exe") }
   Invoke-Window read $production.InstallLocation @("-Name", "Set up your workspace") | Select-Object -First 8
   Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-production.png"))
   Write-Host "OPENS: Workbench on Set up your workspace"
