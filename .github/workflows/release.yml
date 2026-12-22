@@ -109,7 +109,7 @@ jobs:
         run: pnpm test:affected "$BASE" --workers 2
       - if: always()
         run: rm -f "$RUNNER_TEMP/live.env"
-      # What a failed end-to-end or native test saw. The live specs' results stay out: they show the real sites' test accounts.
+      # What a failed end-to-end or native test saw. The live specs' results and screens stay out: they show the real sites' test accounts.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -118,6 +118,7 @@ jobs:
             test-results/*-e2e/
             test-results/*-e2e-alone/
             test-results/*-native/
+            artifacts/screens/*.png
           retention-days: 7
           if-no-files-found: ignore
 
