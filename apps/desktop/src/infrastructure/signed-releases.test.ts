@@ -4,14 +4,18 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import type { ReleaseTrust } from "@workbench/contracts"
+import * as agents from "@workbench/agents"
+import { HELPER_PROTOCOL, HELPER_SWITCH, type ReleaseTrust } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import type { Layout } from "@workbench/packaging/layout"
 import { signRelease } from "@workbench/packaging/release"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 
 import { BundleStore } from "./bundle-store.ts"
 import { SignedReleases } from "./signed-releases.ts"
+
+vi.mock("@workbench/agents", { spy: true })
+const actual = await vi.importActual<typeof agents>("@workbench/agents")
 
 const signal = new AbortController().signal
 const trusted = generateKeyPairSync("ed25519")
@@ -32,6 +36,7 @@ let unpacks: string
 let asked: string[]
 let releases: SignedReleases
 let store: BundleStore
+let layout: Layout
 
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), "workbench-releases-"))
@@ -39,7 +44,7 @@ beforeEach(async () => {
   unpacked = []
   asked = []
   unpacks = "process.exit(1)"
-  const layout: Layout = {
+  layout = {
     archive: "zip",
     versions: () => join(folder, "versions"),
     program: version => join(version, "program"),
@@ -49,12 +54,17 @@ beforeEach(async () => {
     },
   }
   store = new BundleStore(join(folder, "installed"), layout)
+  releases = releasesTrusting({ kind: "thumbprint", name: "A".repeat(40) })
+})
+afterEach(() => rm(folder, { recursive: true, force: true }))
+
+function releasesTrusting(signer: ReleaseTrust["signer"]): SignedReleases {
   const trust: ReleaseTrust = {
     downloads: "https://release.test",
     key: trusted.publicKey.export({ type: "spki", format: "pem" }).toString(),
-    signer: { kind: "thumbprint", name: "A".repeat(40) },
+    ...(signer && { signer }),
   }
-  releases = new SignedReleases({
+  return new SignedReleases({
     channel: currentChannel, trust, store, layout, cwd: folder,
     fetch: url => {
       asked.push(url)
@@ -63,8 +73,7 @@ beforeEach(async () => {
       return Promise.resolve(answer ? new Response(new Uint8Array(answer), { headers: { "content-length": String(answer.length) } }) : new Response(null, { status: 404 }))
     },
   })
-})
-afterEach(() => rm(folder, { recursive: true, force: true }))
+}
 
 async function publish(changes: { key?: typeof trusted, arch?: "x64" | "arm64" } = {}): Promise<void> {
   const file = join(folder, "update.zip")
@@ -143,4 +152,41 @@ test("the archive is unpacked from inside the version's folder", async () => {
   // What was unpacked is no signed program.
   await expect(releases.prepare(await releases.latest(signal), () => undefined, signal)).rejects.toThrow()
   expect(await readFile(join(folder, "versions", "0.2.0", "seen"), "utf8")).toBe("update bytes")
+})
+
+describe("a trust that names no signer", () => {
+  let unsigned: SignedReleases
+  let asked: string[]
+
+  beforeEach(() => {
+    unsigned = releasesTrusting(undefined)
+    asked = []
+    unpacks = ""
+    // The unpacked archive holds no program, so only the new program's answer to its identity question is made up.
+    vi.mocked(agents.run).mockImplementation(async (command, signal, input) => {
+      if (!command.args.includes(HELPER_SWITCH)) return actual.run(command, signal, input)
+      asked.push(command.file)
+      return { code: 0, stdout: `${JSON.stringify({ protocol: HELPER_PROTOCOL, version: "0.2.0" })}\n`, stderr: "" }
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.mocked(agents.run).mockReset()
+  })
+
+  test.each(["win32", "linux"] as const)("prepares an unsigned program on %s, which only the signed release vouches for", async system => {
+    await publish()
+    const release = await unsigned.latest(signal)
+    vi.spyOn(process, "platform", "get").mockReturnValue(system)
+    await unsigned.prepare(release, () => undefined, signal)
+    expect(asked).toEqual([store.program("0.2.0")])
+  })
+
+  test("refuses an unsigned program on macOS before starting it", async () => {
+    await publish()
+    const release = await unsigned.latest(signal)
+    vi.spyOn(process, "platform", "get").mockReturnValue("darwin")
+    await expect(unsigned.prepare(release, () => undefined, signal)).rejects.toThrow("This package doesn't say who signs Workbench")
+    expect(asked).toEqual([])
+  })
 })

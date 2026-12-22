@@ -27,7 +27,7 @@ export const releaseTrustSchema = z.strictObject({
   downloads: z.url({ protocol: /^https$/ }),
   /** Public half of the key that signs releases. */
   key: z.string().startsWith("-----BEGIN PUBLIC KEY-----"),
-  /** Who must have signed the program itself. Linux programs carry no signature of their own. */
+  /** Who must have signed the program itself. Linux programs, and Windows programs released unsigned, carry no signature of their own. */
   signer: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("organization"), name: z.string().min(1) }),
     z.strictObject({ kind: z.literal("appleTeam"), name: z.string().min(1) }),

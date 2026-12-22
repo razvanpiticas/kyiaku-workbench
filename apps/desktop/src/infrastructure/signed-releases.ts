@@ -77,7 +77,8 @@ export class SignedReleases implements ReleaseSource {
       case "organization": await verifyAuthenticode(signed, signer.name, signal); break
       case "thumbprint": await verifyAuthenticode(signed, { thumbprint: signer.name }, signal); break
       case "appleTeam": await verifyAppleTeam(signed, signer.name, signal); break
-      case undefined: if (process.platform !== "linux") throw new Error("This package doesn't say who signs Workbench")
+      // Windows and Linux programs may be unsigned: the signed release and its digest vouch for them. macOS starts no unsigned program.
+      case undefined: if (process.platform === "darwin") throw new Error("This package doesn't say who signs Workbench")
     }
     const { stdout } = await this.#run({ file, args: [HELPER_SWITCH, HELPER_COMMAND.identity], cwd }, signal)
     if (readIdentity(stdout)?.version !== version) throw new UpdateFailure(UPDATE_PROBLEM.start, "The new helper doesn't name its version")

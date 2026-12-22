@@ -16,7 +16,7 @@ export interface Signing {
   /** Signs release manifests. Its public half is the channel's trust root. */
   readonly releaseKey: KeyObject
   readonly windowsCertificate?: { readonly file: string, readonly password: string }
-  /** Whom an update's program must be signed by. Linux programs carry no signature of their own. */
+  /** Whom an update's program must be signed by. Linux programs, and Windows programs without a certificate, carry no signature of their own. */
   readonly signer?: NonNullable<ReleaseTrust["signer"]>
 }
 
@@ -25,10 +25,11 @@ export async function loadSigning({ released }: Channel, folder: string): Promis
   return released ? releasedSigning() : testSigning(folder)
 }
 
+/** A released Windows build is signed only when the release environment holds a certificate in CSC_LINK. */
 async function releasedSigning(): Promise<Signing> {
   const releaseKey = createPrivateKey(await readFile(required("WORKBENCH_RELEASE_KEY_FILE")))
   if (process.platform === "darwin") return { releaseKey, signer: appleTeam() }
-  if (process.platform !== "win32") return { releaseKey }
+  if (process.platform !== "win32" || !process.env["CSC_LINK"]) return { releaseKey }
   return {
     releaseKey,
     windowsCertificate: { file: required("CSC_LINK"), password: required("CSC_KEY_PASSWORD") },
