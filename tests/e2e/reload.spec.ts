@@ -53,12 +53,11 @@ test("#29 a page that was interrupted on the way opens again at its own address"
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 
   // A page whose program ended is gone too. Every page of the site ends, so the one on screen is among them.
-  const ended = await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(each => each.getURL().startsWith("https://fuseki")).map(contents => {
-    contents.forcefullyCrashRenderer()
-    return contents.getURL()
-  }))
-  const crashed = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().map(each => `${each.getURL()} ${each.isCrashed() ? "crashed" : "running"}`))
-  await expect(window.getByText(INTERRUPTED), `Ended ${ended.join()}, now ${(await crashed()).join(", ")}`).toBeVisible()
+  // The system ends the program, because Electron's own crash of a renderer did nothing in GitHub's Linux container.
+  const programs = await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(each => each.getURL().startsWith("https://fuseki")).map(each => each.getOSProcessId()))
+  expect(programs).not.toHaveLength(0)
+  for (const program of new Set(programs)) process.kill(program, "SIGKILL")
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 })
