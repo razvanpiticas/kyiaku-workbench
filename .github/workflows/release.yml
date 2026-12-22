@@ -111,7 +111,8 @@ jobs:
           # The runner's own TEMP is the short name C:\Users\RUNNER~1, which the app writes out in full. A member's isn't.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: pnpm test:affected "$BASE" --workers 2
+        # The end-to-end workers are a quarter of the processors, one on this runner: with two, the tests' own waits ran out.
+        run: pnpm test:affected "$BASE"
       - if: always()
         run: rm -f "$RUNNER_TEMP/live.env"
       # What a failed end-to-end or native test saw. The live specs' results and screens stay out: they show the real sites' test accounts.
