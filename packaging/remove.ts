@@ -50,12 +50,11 @@ export async function removeMacStartup(entry: string, system: MacStartup): Promi
  * does. PowerShell takes five characters for such a quote, and a doubled one for the character itself.
  *
  * The check also misses a program that is the only one left, because Windows PowerShell counts a single process as
- * none. Its files would stay behind, so the hook gives the last one time to end and then ends it. Ending it only
- * starts the end: the hook waits until the program is gone, or its .exe is still in use when the files are deleted.
+ * none. Its files would stay behind, so the hook gives the last one time to end and then ends it.
  */
 export function windowsInstallerHooks({ productName, startupEntry }: Channel): string {
   const leftBehind = `${productName} was removed, but its startup entry ${startupEntry} could not be deleted. Delete it in Task Scheduler.`
-  const lastProgram = "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase') -and $$_.Name -ne '${UNINSTALL_FILENAME}'} | % { Wait-Process -Id $$_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue; Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }"
+  const lastProgram = "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase') -and $$_.Name -ne '${UNINSTALL_FILENAME}'} | % { Wait-Process -Id $$_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue; Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"
   return `!include "getProcessInfo.nsh"
 !include "WordFunc.nsh"
 Var pid
