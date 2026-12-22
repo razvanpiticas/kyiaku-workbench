@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Builds the test package and checks it on a clean Debian computer with a normal member account.
 FROM node:24-bookworm AS packages
 RUN apt-get update && apt-get install -y --no-install-recommends rpm binutils && rm -rf /var/lib/apt/lists/*

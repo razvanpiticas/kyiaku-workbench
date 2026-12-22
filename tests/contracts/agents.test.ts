@@ -36,6 +36,18 @@ async function denyWriting(folder: string): Promise<() => Promise<void>> {
   return () => icacls("/remove:d", everyone)
 }
 
+/** True when this account still writes into the folder after denyWriting. */
+async function writesAnyway(folder: string): Promise<boolean> {
+  const probe = join(folder, "write-probe")
+  try {
+    await writeFile(probe, "", { flag: "wx" })
+  } catch {
+    return false
+  }
+  await rm(probe)
+  return true
+}
+
 const signal = () => new AbortController().signal
 
 function agent(tool: Agent) {
@@ -180,9 +192,14 @@ describe.each([
     expect(await adapter(tool).run("probe")).toMatchObject({ value: { status: "missing" } })
   })
 
-  test.skipIf(process.getuid?.() === 0)("a folder the member can't write to stops the installation before the download", async () => {
+  test("a folder the member can't write to stops the installation before the download", async ({ skip }) => {
     const { run, plan } = await previewed(tool)
     const allow = await denyWriting(computer.home)
+    // Root, and on Windows an elevated administrator such as GitHub's runner, write past the folder's access list.
+    if (await writesAnyway(computer.home)) {
+      await allow()
+      skip("This account writes past a folder's access list")
+    }
     adapters.requested = []
     const result = await run("install", { planId: plan.id }).finally(allow)
     expect(result).toMatchObject({ ok: false, error: { code: "denied", reason: expect.stringContaining("Permission denied.") } })
