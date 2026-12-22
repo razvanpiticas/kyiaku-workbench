@@ -149,9 +149,20 @@ jobs:
           SPECS: ${{ steps.select.outputs.specs }}
         run: |
           if [ "$SPECS" = everything ]; then SPECS=""; fi
+          mkdir -m 777 test-results
           # shellcheck disable=SC2086 # Each spec is an argument of its own.
-          docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux \
-            sh tests/native/linux/run.sh $SPECS
+          docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec \
+            --volume "$PWD/test-results:/workbench/test-results" workbench-linux sh tests/native/linux/run.sh $SPECS
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux
+          path: |
+            test-results/*-e2e/
+            test-results/*-e2e-alone/
+            test-results/*-native/
+          retention-days: 7
+          if-no-files-found: ignore
 
   package:
     needs: [plan, test-windows, test-linux]
