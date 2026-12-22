@@ -10,3 +10,7 @@ paths = ['''^packages/agents/src/claude-code/release-key\.ts$''']
 [[allowlists]]
 description = "The fingerprint of the public GPG key \"Kyiaku Workbench Releases\", which signs every Linux file; it is published beside every release as workbench-release-key.asc"
 regexes = ['''EEE6CE9DB8A6124CA5A09790B445C9F0F6AF08F0''']
+
+[[allowlists]]
+description = "Made-up identifiers in the examples of the routine-runner contract, among them the \"key\" of a claim, which opens nothing"
+paths = ['''^tests/fixtures/routine-runner-v1\.json$''']
