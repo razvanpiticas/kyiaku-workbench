@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
-import { ALONE, EVERYTHING, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
+import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
 
 export const PROJECTS: readonly Project[] = ["e2e", "native", "live"]
 
@@ -78,6 +78,8 @@ export const isUnit = (path: string) => path.endsWith(".test.ts")
 export const projectOf = (spec: string) => spec.split("/")[1] as Project
 const isTestSide = (path: string) => path.startsWith("tests/") || isUnit(path)
 const lintable = (path: string) => /\.(ts|tsx|js|mjs|cjs)$/.test(path)
+/** The live spec that opens every real site. One of them is enough to prove a helper that the fake sites' specs share. */
+const LIVE_SITES = "tests/live/sites.spec.ts"
 const specPath = (project: Project, name: string) => `tests/${project}/${name}.spec.ts`
 
 /**
@@ -194,7 +196,8 @@ export function select(
     }
     for (const user of graph.usersOf(path)) {
       if (!isSpec(user) && !isUnit(user)) continue
-      add(user, `${path} is used by it`)
+      const isShared = isSpec(user) && projectOf(user) === "live" && !path.startsWith("tests/live/")
+      add(isShared ? LIVE_SITES : user, `${path} is used by it`)
       selected = true
     }
     if (!selected) everything.push(`${path} is in no entry of tests/affected/map.ts`)
@@ -208,7 +211,7 @@ export function select(
   const specs = Object.fromEntries(PROJECTS.map(project => [project, [...chosen].filter(spec => projectOf(spec) === project && runsHere(spec)).sort()])) as Record<Project, string[]>
   const elsewhere = {
     // The container also runs the end-to-end specs on Linux.
-    linux: platform === "linux" ? [] : [...chosen].filter(spec => linuxOnly(spec) || projectOf(spec) === "e2e" && !windowsOnly(spec)).sort(),
+    linux: platform === "linux" ? [] : [...chosen].filter(spec => linuxOnly(spec) || ALSO_ON_LINUX.includes(spec) || projectOf(spec) === "e2e" && !windowsOnly(spec)).sort(),
     win32: platform === "win32" ? [] : [...chosen].filter(windowsOnly).sort(),
   }
   if (everything.length > 0) for (const check of ["lint", "units", "list"] as const) whole.add(check)

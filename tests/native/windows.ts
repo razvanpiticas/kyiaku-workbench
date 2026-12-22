@@ -30,16 +30,6 @@ export const MODULE_CACHE = process.platform === "win32"
   ? { PSModuleAnalysisCachePath: process.env["PSModuleAnalysisCachePath"] ?? join(process.env["LOCALAPPDATA"] ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache") }
   : {}
 
-/**
- * What Windows PowerShell remembers of the modules on this computer, for the installer and the installed program. A new
- * member has none, so each of their starts of PowerShell looks through every module: about 20 seconds each on GitHub's
- * runners with their hundreds of modules, and an installation with its removal starts it ten times. The terminals of the
- * end-to-end tests go without it, because a PowerShell that a test types into ended late with it.
- */
-export const MODULE_CACHE = process.platform === "win32"
-  ? { PSModuleAnalysisCachePath: process.env["PSModuleAnalysisCachePath"] ?? join(process.env["LOCALAPPDATA"] ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache") }
-  : {}
-
 export function installedFolder(computer: Computer): string {
   return join(computer.home, "AppData", "Local", "Programs", "Workbench Test")
 }

@@ -146,7 +146,7 @@ The injected parts check the current account and address on every call. The use 
 - Use two spaces, double quotes and no trailing semicolons. Use named exports. Prefer a named input object for multiple identifiers of the same type.
 - Use functional React components and hooks. Keep effects cancellable and clean up subscriptions. Start installations, confirmations and jobs from explicit commands only.
 - Keep Electron and node-pty in privileged desktop modules. Give renderers typed operations through preload. Never expose raw IPC, shell execution, arbitrary CDP or filesystem handles to product pages.
-- Keep `pnpm type-check`, `pnpm lint`, `pnpm test` and `pnpm build` green. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems with `pnpm test:affected`; a whole suite runs only when the selection says so.
+- Keep `pnpm type-check`, `pnpm lint`, `pnpm test` and `pnpm build` green. Enforce strict compilation, linting, Vitest and build checks. Run affected Playwright and native tests on supported systems with `pnpm test:affected`; a whole suite runs only when the selection says so, or once before a push to production.
 
 ### CSS
 
@@ -171,6 +171,6 @@ The injected parts check the current account and address on every call. The use 
 | Diagnostics | Report the failed stage and what was saved using safe identifiers | Raw prompts, terminal transcripts or a successful write repeated after a display failure |
 | Release | Exercise signed install, upgrade, stop and removal on all target platforms | Removing independent profiles, plugin schedules or provider credentials |
 
-- Test the successful path, denial, cancellation and recovery at the boundary changed. Use synthetic data, controlled clocks and fake providers for deterministic tests.
+- Test the successful path, denial, cancellation and recovery at the boundary changed. Use synthetic data, controlled clocks and fake providers for deterministic tests. Prove each rule once, at the cheapest level that can, without fixed sleeps. See "Tests" in `CLAUDE.md`.
 - For scheduling changes, race two devices and a plugin, then repeat after completion, restart and clock change. Assert one start and one recorded run for the scheduled occurrence.
 - For interactive changes, exercise both agents, identical display names, a switched account, a changed tab and a failed reveal after a successful write. Assert the exact entity and absence of duplicate writes.

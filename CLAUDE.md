@@ -18,6 +18,20 @@
 - A spec that fails only on the CI runner gets its own small job or `workflow_dispatch` input that runs just that spec. It is never debugged by rerunning the whole selection.
 - Never push a guess to see whether CI agrees. Never fix one failure per run.
 
+## Tests
+
+**Run only the tests that a change can break. A test that is slow is a fault, and it is fixed at its cause.**
+
+- **One unit test file:** `pnpm exec vitest run <file>`. **One spec:** `pnpm test:e2e:dev <name>.spec` while `pnpm dev` runs, or `pnpm build && pnpm exec playwright test --project=e2e <name>.spec`, with `-g "<words of the title>"` for one test. The specs in `ALONE` of `tests/affected/map.ts` need `--project=e2e-alone`. `pnpm test:affected --list` names what a change can break. When a shared file selects everything, run the related specs by name.
+- **A release runs the selection since the last release, once.** The whole suite runs from time to time. Neither ever checks a single fix.
+- **Find nothing through the pipeline.** Reproduce a failure on this machine or in the container, fix it, see that one test pass, and push all fixes together.
+- **Prove a rule at the cheapest level, once:** a plain rule in a unit test without a process, a window or a server. An e2e spec proves a path through the window. A native spec proves only what the package or the system does, and a live spec only what the real site does. No second test of the same rule in another layer.
+- **Native specs take the packaged program with `place()`.** Only the installer's own specs run the installer. They start programs with the functions of `tests/native/windows.ts` and `opened.ts`, which keep PowerShell's start fast.
+- **No fixed sleeps, and no waiting out a long limit.** Wait for the state. `shorten()` in `tests/e2e/workbench.ts` cuts one limit of the running program, and unit tests use fake timers.
+- **Map every new source file and spec** in `tests/affected/map.ts` as narrowly as is true.
+- **The measured times stand in** `.docs/wiki/system-wide/testing.md`, section "Measured Times". A change that makes the whole suite clearly slower is fixed before it is committed.
+- `tests/affected/affected.test.ts` fails when another spec runs the installer, or when an e2e test waits a fixed time of more than 1.5 seconds.
+
 ## Development loop: fast, always
 
 **A change is seen in seconds and checked in minutes. Never build installers, stand up images or run whole suites to check a change.**

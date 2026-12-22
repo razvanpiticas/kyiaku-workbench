@@ -58,6 +58,9 @@ export const WINDOWS_ONLY: readonly string[] = [
   "tests/native/remove.spec.ts", "tests/native/session.spec.ts", "tests/native/tabs.spec.ts", "tests/native/window.spec.ts",
 ]
 
+/** Native specs that run on Windows and in the container too, as stages of `tests/native/linux/run.sh`. */
+export const ALSO_ON_LINUX: readonly string[] = ["tests/native/restart.spec.ts", "tests/native/update.spec.ts"]
+
 /** End-to-end specs that need the keyboard focus or real window input of the one desktop, or measure time. */
 export const ALONE: readonly string[] = ["layout", "pointer", "realm", "speed", "tabs"]
 
@@ -89,22 +92,61 @@ const STARTS_WORKBENCH = [
 ]
 /** Native specs with real agents in the console. */
 const REAL_AGENTS = ["agents", "tabs", "session", "install.linux", "tools.linux", "shells.linux"]
+/**
+ * Native specs that use the window's own screens. How a screen looks and works is proven by the end-to-end specs, so the
+ * other installed copies, the many updates among them, aren't started again for a change of the page.
+ */
+const SCREENS = ["session", "restart", "install", "pointer.linux"]
+/** Native specs that start an installed or packaged program. The others start the build in dist/. */
+const PACKAGED = STARTS_WORKBENCH.filter(name => !["agents", "tabs", "pointer.linux"].includes(name))
+/** Native specs of the Linux packages themselves. */
+const LINUX_PACKAGES = ["install.linux", "released.linux", "presence.linux", "update.linux", "remove.linux", "overtaken.linux", "full-disk.linux", "shells.linux"]
+/** Loads every live site and signs in there. The other live specs prove what an agent does on them. */
+const LIVE_SITES = ["sites"]
 
 export const MAP: readonly Entry[] = [
   {
-    why: "The program's start, window, settings, bridge and core of the page: every screen goes through them",
+    why: "How the window looks: colours, sizes and places of every screen",
+    sources: ["apps/desktop/src/renderer/theme.css", "apps/desktop/src/renderer/fonts/**"],
+    e2e: ["focus", "layout", "messages", "optional-tools", "pointer", "presence", "realm", "routine-rows", "session", "setup", "tabs", "together", "update"],
+    native: ["pointer.linux"],
+  },
+  {
+    why: "How Setup, Settings and Routines look",
+    sources: ["apps/desktop/src/renderer/setup.css"],
+    e2e: ["layout", "optional-tools", "pointer", "presence", "realm", "routine-rows", "session", "setup", "update"], native: ["pointer.linux"],
+  },
+  {
+    why: "The core of the page: every screen goes through it",
+    sources: ["apps/desktop/src/renderer/{app.tsx,main.tsx,index.html,bridge.ts,workspace.tsx,menu.tsx,start.ts,stray-press.ts,program-status.ts,products.tsx}"],
+    e2e: "all", native: SCREENS, live: LIVE_SITES,
+  },
+  {
+    why: "Finding the agents, checking them and what setup keeps of it",
     sources: [
-      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/composition/**", "apps/desktop/src/presentation/ipc.ts",
-      "apps/desktop/src/preload/**", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
-      "apps/desktop/src/renderer/{app.tsx,main.tsx,index.html,theme.css,setup.css,bridge.ts,workspace.tsx,menu.tsx,start.ts,stray-press.ts,program-status.ts,products.tsx}",
-      "apps/desktop/src/renderer/fonts/**", "packages/contracts/src/{index,workspace,setup,product}.ts",
-      "apps/desktop/src/infrastructure/views/{realm-view,realm-memberships,site-session,site-connection,product-records}.ts",
-      "apps/desktop/src/application/{realm-access,preferences}.ts", "packages/products/src/{index,descriptor}.ts", "packages/products/src/*/descriptor.ts",
-      "apps/desktop/src/application/setup.ts", "apps/desktop/src/domain/setup.ts",
+      "apps/desktop/src/application/setup.ts", "apps/desktop/src/domain/setup.ts", "packages/contracts/src/setup.ts",
       "packages/agents/src/{index,agent-adapter,executable,installed-agents,process,failure,powershell,unless-aborted}.ts",
       "packages/agents/src/{claude-code,codex}/{index,probe}.ts",
     ],
-    e2e: "all", native: STARTS_WORKBENCH, live: "all",
+    e2e: "all", native: [...REAL_AGENTS, "install"],
+  },
+  {
+    why: "The products' sites in their tabs, and who is signed in there",
+    sources: [
+      "apps/desktop/src/infrastructure/views/{realm-view,realm-memberships,site-session,site-connection,product-records}.ts",
+      "apps/desktop/src/application/realm-access.ts", "packages/contracts/src/product.ts", "packages/products/src/{index,descriptor}.ts",
+      "packages/products/src/*/descriptor.ts",
+    ],
+    e2e: "all", native: ["agents", "tabs", "restart", "update", "pointer.linux"], live: "all",
+  },
+  {
+    why: "The program's start, window, settings and bridge",
+    sources: [
+      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/composition/**", "apps/desktop/src/presentation/{ipc,host-events}.ts",
+      "apps/desktop/src/preload/**", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
+      "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
+    ],
+    e2e: "all", native: STARTS_WORKBENCH, live: LIVE_SITES,
   },
   {
     why: "The size of the terminal text",
@@ -124,13 +166,13 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/infrastructure/session/**", "apps/desktop/src/launcher/**", "packaging/csharp.ts", "packages/contracts/src/session-bridge.ts",
       "packages/agents/src/{claude-code,codex}/launch.ts", "packages/agents/src/terminal-step.ts",
     ],
-    e2e: SESSIONS, native: [...REAL_AGENTS, "pointer.linux"], live: "all",
+    e2e: SESSIONS, native: [...REAL_AGENTS, "pointer.linux"], live: ["agents"],
     unit: ["apps/desktop/src/infrastructure/session/windows-link.test.ts"],
   },
   {
     why: "The line from a record's title to the site",
     sources: ["apps/desktop/src/renderer/{thread.tsx,connector.ts}"],
-    e2e: [...LINE, "speed", "navigation", "pointer"], native: ["pointer.linux"], live: ["focus", "speed"],
+    e2e: [...LINE, "speed", "navigation", "pointer"], native: ["pointer.linux"], live: ["focus"],
   },
   {
     why: "The update bar and the restart question",
@@ -164,12 +206,12 @@ export const MAP: readonly Entry[] = [
   {
     why: "An agent's marks on a page",
     sources: ["apps/desktop/src/infrastructure/views/{mark-script,overlay}.ts"],
-    e2e: ["marks", "speed", "page", ...LINE, ...SHOWN], live: ["focus", "speed"],
+    e2e: ["marks", "speed", "page", ...LINE, ...SHOWN], live: ["focus"],
   },
   {
     why: "The sites' navigation contract and the router fallback",
     sources: ["apps/desktop/src/infrastructure/views/{navigation-script,site-navigation}.ts"],
-    e2e: ["navigation", "speed", "focus", "metrics", "tabs", "page", "marks"], live: ["speed", "focus", "agents"],
+    e2e: ["navigation", "speed", "focus", "metrics", "tabs", "page", "marks"], live: ["speed", "focus"],
   },
   {
     why: "Showing a record that changed, found by its address",
@@ -177,7 +219,7 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/application/reveal-change.ts", "packages/contracts/src/change.ts", "packages/products/src/{focus,plain-address}.ts",
       "packages/products/src/*/focus.ts",
     ],
-    e2e: SHOWN, live: ["focus", "speed", "console", "metrics"],
+    e2e: SHOWN, live: ["focus", "console"],
   },
   {
     why: "The products' tools in a session, as the account on each site",
@@ -186,7 +228,7 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/presentation/{desk,product-desk,bridge}.ts", "packages/products/src/{tool-server,reads,account}.ts",
       "packages/products/src/*/reads.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
     ],
-    e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents", "focus", "speed", "metrics"],
+    e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents"],
   },
   {
     why: "The products' routines",
@@ -244,11 +286,33 @@ export const MAP: readonly Entry[] = [
     e2e: ["metrics"], live: ["metrics"],
   },
   {
-    why: "The packages, their installers, signatures and removal",
-    sources: [
-      "packaging/{package,signing,layout,install,remove,release,release-files,release-plan}.ts", "packaging/{windows,linux,macos}/**", "packaging/resources/**",
-    ],
-    e2e: ["update", "presence"], native: "all",
+    why: "What the packages hold and how they are signed",
+    sources: ["packaging/{package,signing}.ts", "packaging/resources/**"],
+    native: PACKAGED,
+  },
+  {
+    why: "Where versions are kept, and the signed manifest that an update is checked with",
+    sources: ["packaging/{layout,install,release}.ts", "packaging/windows/**"],
+    e2e: ["update"], native: [...UPDATES, "install"],
+  },
+  {
+    why: "The installer's hooks and the removal",
+    sources: ["packaging/remove.ts"],
+    e2e: ["presence"], native: ["install", "remove", "remove.linux", "update"],
+  },
+  {
+    why: "The Linux packages: their folders, profiles and signatures",
+    sources: ["packaging/linux/**"],
+    native: LINUX_PACKAGES,
+  },
+  {
+    why: "The names of the package files",
+    sources: ["packaging/release-files.ts"],
+    native: ["install", "install.linux", "released.linux"],
+  },
+  {
+    why: "The release's version, tag and notes, and the macOS paths, which only unit tests can prove here",
+    sources: ["packaging/release-plan.ts", "packaging/macos/**"],
   },
   {
     why: "pnpm dev and its fake world, which the build leaves out of the program the tests run",

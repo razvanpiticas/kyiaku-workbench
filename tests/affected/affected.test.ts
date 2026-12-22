@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
 import { describe, expect, test } from "vitest"
 
-import { ALONE, EVERYTHING, MANIFESTS, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
+import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
 import { changedFields, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
 
 const files = repositoryFiles()
@@ -36,11 +39,33 @@ describe("the map", () => {
         const listed = entry[project]
         return listed === undefined || listed === "all" ? [] : listed.map(name => `tests/${project}/${name}.spec.ts`)
       })),
-      ...MAP.flatMap(entry => entry.unit ?? []), ...WINDOWS_ONLY, ...ALONE.map(name => `tests/e2e/${name}.spec.ts`),
+      ...MAP.flatMap(entry => entry.unit ?? []), ...WINDOWS_ONLY, ...ALSO_ON_LINUX, ...ALONE.map(name => `tests/e2e/${name}.spec.ts`),
     ]
     expect(named.filter(file => !files.includes(file))).toEqual([])
     const globs = [...EVERYTHING, ...MANIFESTS, ...MAP.flatMap(entry => entry.sources)]
     expect(globs.filter(glob => !files.some(file => matches(glob, file))), "These match no file").toEqual([])
+  })
+})
+
+/** The specs that may take minutes for each test, because they prove the installer itself. */
+const INSTALLS = ["tests/native/install.spec.ts", "tests/native/remove.spec.ts", "tests/native/update.spec.ts"]
+/** The longest fixed wait of an end-to-end test. A longer one waits for a state, or cuts the program's limit with `shorten`. */
+const LONGEST_WAIT_MS = 1500
+/** Waits as long as the fake token lives, whose end is what it proves. */
+const WAITS_LONGER = ["tests/e2e/compare.spec.ts"]
+
+describe("the specs stay fast", () => {
+  const textOf = (file: string) => readFileSync(join(ROOT, file), "utf8")
+
+  test("only the installer's own specs run it, and the others take a copy of the program with place()", () => {
+    const installing = specs.filter(spec => /\b(install\(computer\)|INSTALLER\b)/.test(textOf(spec)))
+    expect(installing, "Use place() of tests/native/windows.ts").toEqual(INSTALLS)
+  })
+
+  test("no end-to-end test waits a fixed time for something that takes long", () => {
+    const waits = (file: string) => [...textOf(file).matchAll(/waitForTimeout\(([\d_]+)\)/g)].map(([, ms = ""]) => Number(ms.replaceAll("_", "")))
+    const long = files.filter(file => file.startsWith("tests/e2e/") && !WAITS_LONGER.includes(file) && waits(file).some(ms => ms > LONGEST_WAIT_MS))
+    expect(long, "Wait for the state, or use shorten() of tests/e2e/workbench.ts").toEqual([])
   })
 })
 
@@ -68,6 +93,17 @@ describe("a change selects", () => {
     expect(agent.specs.native).toContain("tests/native/agents.spec.ts")
     expect(agent.units).toContain("tests/contracts/agents.test.ts")
     expect(select(["tests/native/window.ps1"], graph, "win32").specs.native).toContain("tests/native/window.spec.ts")
+  })
+
+  test("one live spec for a helper that the fake sites' specs share, and all for the live specs' own", () => {
+    expect(select(["tests/e2e/workbench.ts"], graph, "win32").specs.live).toEqual(["tests/live/sites.spec.ts"])
+    expect(select(["tests/live/accounts.ts"], graph, "win32").specs.live.length).toBeGreaterThan(3)
+  })
+
+  test("a change of how the window looks starts no installed program and reaches no live site", () => {
+    const { everything, specs: { e2e, native, live } } = select(["apps/desktop/src/renderer/theme.css"], graph, "win32")
+    expect(e2e).toContain("tests/e2e/layout.spec.ts")
+    expect({ everything, native, live }).toEqual({ everything: [], native: [], live: [] })
   })
 
   test("a change of shared contracts selects what uses that contract", () => {
@@ -165,7 +201,7 @@ describe("a change selects", () => {
     const windows = select(changed, graph, "win32")
     expect(windows.specs.native).toEqual(expect.arrayContaining(["tests/native/presence.spec.ts", "tests/native/update.spec.ts"]))
     expect(windows.specs.native).not.toContain("tests/native/presence.linux.spec.ts")
-    expect(windows.elsewhere.linux).toContain("tests/native/presence.linux.spec.ts")
+    expect(windows.elsewhere.linux).toEqual(expect.arrayContaining(["tests/native/presence.linux.spec.ts", ...ALSO_ON_LINUX]))
     const linux = select(changed, graph, "linux")
     expect(linux.specs.native).toEqual(expect.arrayContaining(["tests/native/presence.linux.spec.ts", "tests/native/update.spec.ts"]))
     expect(linux.specs.native).not.toContain("tests/native/presence.spec.ts")
