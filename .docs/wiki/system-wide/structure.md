@@ -14,13 +14,14 @@
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation, sign-in and the connection of a session for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects and routines that Workbench reads, and how a record is addressed and found on a page |
-| `packaging/` | Build, package, signing, release manifest and removal hooks |
+| `packaging/` | Build, package, signing, release manifest and removal hooks. `release-plan.ts` plans a release's version, tag and notes, `release-files.ts` names every file of a release, and `linux/sign.ts` signs the Linux files with GPG, see [Channels and releases](architecture.md#channels-and-releases) |
 | `packaging/bundles.ts` | How the page, the main process, the preload and the launcher are built, for `packaging/build.ts` and for the dev runner |
 | `packaging/dev.ts`, `packaging/dev-hook.mjs`, `packaging/dev-e2e.ts` | `pnpm dev`: the page from Vite's server with hot reload, the main process and preload rebuilt on change, Electron restarted by itself, and e2e specs against that build. See [The Development Loop](testing.md#the-development-loop) |
 | `packaging/csharp.ts` | Compiles Workbench's C# programs with the compiler that every Windows has, for the build and for their tests |
 | `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
 | `tests/affected/` | The map from source files to the Playwright specs that cover them, and `pnpm test:affected`, which runs only what a change can affect |
+| `.github/workflows/release.yml` | The only workflow: tests, packages and publishes each push to `main` and `dev`, see [The Release Workflow](testing.md#the-release-workflow) |
 
 ## Subsystem Index
 
@@ -30,7 +31,7 @@ No subsystem has its own guide yet.
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
 - `.dev/` is ignored. `pnpm dev` keeps its own profile, the fake world of `--fake` and the address of its running server there.
-- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys and test screenshots.
+- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots and a release's notes. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
 
 ## Root Configuration
 
@@ -39,12 +40,14 @@ No subsystem has its own guide yet.
 - `node-pty` is the only package outside the desktop bundle, because it holds native code. `packaging/package.ts` ships it unpacked and with the files of one system.
 - `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. `eslint.config.js` turns it on.
 - [PRODUCT.md](../../../PRODUCT.md) describes the product context. [DESIGN.md](../../../DESIGN.md) defines the approved shell and how it frames product websites.
+- `LICENSE` is the Apache License 2.0. `THIRD_PARTY_NOTICES.md` lists the fonts and the mock's libraries that come under other terms.
+- `.gitleaks.toml` extends gitleaks' default rules and allows only files that hold public values, each with its reason.
 - `.fuseki/state.json` maps work items to approved mock paths. Impeccable stores shared design metadata in `.impeccable/`.
 
 ## System-Wide Naming Conventions
 
 - Tool, action and status names on the wire come from `packages/contracts/src/setup.ts`. The tools a session offers come from `page-actions.ts` and `console-messages.ts` beside it. Labels are chosen in the renderer.
-- Everything an installed Workbench owns by name comes from `packaging/channel.ts`. The test channel never shares a name with the released product.
+- Everything an installed Workbench owns by name comes from `packaging/channel.ts`: the channels test, dev (Workbench Dev) and production (Workbench), which share no name. Every release file is named by `fileStem` in `packaging/release-files.ts`, without a version, such as `workbench-win-x64.exe`.
 
 ## Special Directories
 

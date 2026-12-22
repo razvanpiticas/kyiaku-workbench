@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the idle helper, usage measures, updates and removal exist. Scheduled jobs are still planned. Product interfaces described below are contracts to verify with their owners.
+- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the idle helper, usage measures, updates and removal exist. Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Scheduled jobs are still planned. Product interfaces described below are contracts to verify with their owners.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
@@ -45,6 +45,7 @@ C4Context
 | Independent plugins and dedicated listener | Indirect | Competing claims and recovery | Product authorities, no dependency on the desktop |
 | A collector named on this computer | Outbound | [Usage events](#usage-measures) | Off by default. Kyiaku's tracking service can't take them |
 | Publishers and release host | Inbound | Official installers and signed updates | Validate publisher, platform, integrity and requested changes |
+| GitHub Releases of `razvanpiticas/kyiaku-workbench`, behind kyiaku.com's update redirects | Inbound | Workbench's own installers, update archives and signed manifests | [Channels and releases](#channels-and-releases). The channel's release key and the digest decide, never the host |
 
 ## L2: Subsystem Overview
 
@@ -137,8 +138,8 @@ flowchart LR
 - The title bar moves the window through `-webkit-app-region`. Windows and Linux ask the window who gets a click before the page hears of it. Chromium goes through the elements in their order, the last one that names a region counts, and everything below an element takes its region over. A layer above the bar, such as the grain in `theme.css`, must therefore have `initial`, or it takes every click from the buttons. `none` there keeps the bar from moving the window.
 - Publisher requests use their own in-memory Electron session, and so do requests to the products' tool servers. Product sites each use a persistent one.
 - Chromium fetches a dictionary for its spell checker from Google as soon as a session exists, unless the system brings one. `ownSession` in `apps/desktop/src/infrastructure/own-session.ts` switches the checker off for Workbench's window and its own requests, so Workbench itself never asks for one. Product sites keep theirs, as in any browser, so opening one may fetch the dictionary of the system's language.
-- The packaged program is also the helper, started with `--helper`. Release builds turn off `runAsNode` and the inspector. They also end at once with any switch that opens Chromium's remote debugging by port or pipe, because whoever uses it could press anything and read product sessions. `main.ts` checks that before it starts, hands over or restarts anything. Test builds accept both for Playwright.
-- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version, delete the one login entry named in `packaging/channel.ts` and take every updated version along. The Windows hook also ends a last program that electron-builder's own check misses. macOS has an uninstall command in the app menu because deleting an app runs no code.
+- The packaged program is also the helper, started with `--helper`. Builds of a released channel, dev and production (`released` in `packaging/channel.ts`), turn off `runAsNode` and the inspector. They also end at once with any switch that opens Chromium's remote debugging by port or pipe, because whoever uses it could press anything and read product sessions. `main.ts` checks that before it starts, hands over or restarts anything. Test builds accept both for Playwright.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version, delete the one login entry named in `packaging/channel.ts` and take every updated version along. The Windows hook also ends a last program that electron-builder's own check misses. A silent removal while Workbench is open can still leave `Workbench Test.exe` behind, about one run in three of `remove.spec.ts` "#39 a silent removal closes an open Workbench first": something starts from the folder after the hook's one look. Waiting for the ended programs didn't change it. Each channel's hooks name only its own folder and entry, so removing Workbench Dev leaves Workbench, and the other way round. macOS has an uninstall command in the app menu because deleting an app runs no code.
 
 ### Updates
 
@@ -146,13 +147,13 @@ The installed program is never changed. Each newer version is a whole app with i
 
 | System | Versions are kept in | Update file | Checked besides the manifest |
 | --- | --- | --- | --- |
-| Windows | `versions\` in the installed folder | zip | Authenticode signature of the program |
+| Windows | `versions\` in the installed folder | zip | Authenticode signature of the program, only when the channel's trust names a signer. Released Windows builds are unsigned for now, so they name none |
 | Linux | `~/.local/share/<command>/versions/` | tar.gz | Nothing more. Linux programs carry no signature |
 | macOS, never run | `~/Library/Application Support/<app id>/versions/` | zip with the whole bundle | Apple team of the bundle |
 
 - **Release** — `packaging/release.ts` signs a manifest with the version, system, architecture, helper protocol and SHA-256 of the file, its size and the size of the program inside. `<command>-<system>-<architecture>.json` on the release host always names the newest one.
-- **Trust** — Packaging writes the release host, the public key and the expected program signer into `release-trust.json` inside the app. Test and production builds trust different keys. A test build accepts one untrusted certificate by its thumbprint.
-- **Download** — `Updates` in `apps/desktop/src/application/updates.ts` looks at every start and every four hours. It ignores a version that isn't newer. `SignedReleases` checks the manifest's signature and the file's checksum before it unpacks anything. It unpacks from inside the version's folder, because Windows' own `tar` can't open every member's home folder by path. Then it checks the program's own signature, and only then asks the new helper for its version.
+- **Trust** — Packaging writes the release host, the public key and the expected program signer into `release-trust.json` inside the app. Test, dev and production builds trust different keys, so a manifest of one channel never verifies in another. A test build accepts one untrusted certificate by its thumbprint. A trust without a signer skips the program's own signature on Windows and Linux; the signed manifest and the file's SHA-256 still decide. macOS refuses such a trust, because it starts no unsigned program.
+- **Download** — `Updates` in `apps/desktop/src/application/updates.ts` looks at every start and every four hours. It ignores a version that isn't newer. `SignedReleases` checks the manifest's signature and the file's checksum before it unpacks anything. It unpacks from inside the version's folder, because Windows' own `tar` can't open every member's home folder by path. Then it checks the program's own signature where the trust names a signer, and only then asks the new helper for its version. `isNewer` in `apps/desktop/src/domain/versions.ts` orders `0.1.5-dev.42` before `0.1.5-dev.43`, and both before `0.1.5`. A version with any other suffix is never newer.
 - **Disk space** — The download starts only if the file, the unpacked program and 256 MB more fit on the disk. A host can't send more than the signed size. Whatever goes wrong, also when Workbench closes in the middle, the files of that version are removed at once. A disk that others fill meanwhile is named as the cause too, even when it can't take the record. Choosing and starting a version writes nothing, so a full disk doesn't stop it.
 - **Restart** — `Restart` in `apps/desktop/src/application/restart.ts` starts at once only if that ends nothing. Otherwise the window first names every open tab, an agent whose start is still checked, the lists of saved changes, a step of the setup or the helper's start that would be cancelled, and an agent that updates itself. The member accepts exactly that list. Anything that came later asks again. An agent's own update goes on without Workbench, and until it is done the new window can show that agent as missing. The lists of changes live only in the window, so they go away, while the changes stay saved in their products. A page's unsaved text isn't checked.
 - **Record** — `bundles.json` beside the versions names the one that runs, the one that waits for a restart and the one that failed. A download counts as failed until it is complete, so closing Workbench in the middle shows "Update failed". Retry is the member's choice, and it also counts while a check is still waiting for the release host. A newer release is fetched by itself.
@@ -164,6 +165,35 @@ The installed program is never changed. Each newer version is a whole app with i
 - **Copies** — The installed program stays on disk as the way back and as the stable address. It never runs as a second helper, because it passes that start on too.
 - **Linux sandbox** — Ubuntu 23.10 and later let Chromium build its sandbox only for paths named in an AppArmor profile. The package's profile names the installed program and the versions folder in every home. A custom `XDG_DATA_HOME` is ignored for that reason. No machine with this restriction was available, so only the profile's syntax is checked.
 - **Limits** — "Installed apps" on Windows and the package manager on Linux keep showing the version that was installed by hand. Settings shows the one that runs. A kernel without user namespaces needs the installed package's setuid sandbox, so there an update fails its trial and the installed version stays.
+
+### Channels and releases
+
+`packaging/channel.ts` names everything an installed Workbench owns. The build fixes the channel from `WORKBENCH_CHANNEL`, so a program can't change it at run time. No two channels share an app id, name, command, startup entry or update address, so Workbench Dev installs beside Workbench with its own folder, data, startup entry, command, release key and updates.
+
+| Channel | Product name | App id | Linux command | Startup entry | Released | Update address |
+| --- | --- | --- | --- | --- | --- | --- |
+| `test` | Workbench Test | `com.kyiaku.workbench.test` | `workbench-test` | `com.kyiaku.workbench.test.helper` | No, local only | `https://release.test`, reserved by RFC 2606 |
+| `dev` | Workbench Dev | `com.kyiaku.workbench.dev` | `workbench-dev` | `com.kyiaku.workbench.dev.helper` | Yes, pre-release | `https://kyiaku.com/workbench/updates/dev/` |
+| `production` | Workbench | `com.kyiaku.workbench` | `workbench` | `com.kyiaku.workbench.helper` | Yes | `https://kyiaku.com/workbench/updates/` |
+
+- **Where releases come from** — `.github/workflows/release.yml` publishes a production release on every push to `main` and a Workbench Dev pre-release on every push to `dev`, both as GitHub releases of `razvanpiticas/kyiaku-workbench`. It publishes nothing unless the tests the change affects pass. The jobs are in [The Release Workflow](testing.md#the-release-workflow). The repository is open source under Apache 2.0 (`LICENSE`); `THIRD_PARTY_NOTICES.md` lists the fonts and the mock's libraries that come under other terms.
+- **Versions** — `planRelease` in `packaging/release-plan.ts` takes the major and minor from `apps/desktop/package.json`. Patch is the highest production patch of that major and minor plus 1, or 0. Production is tagged `v<version>`, such as `v0.1.5`. Dev is `<next production version>-dev.<run number>`, such as `v0.1.5-dev.42`. Only tags `vM.m.p` count as production. The last one is the base of the tests and the release notes, and before the first release it is `release-baseline`. A declared version older than the last release fails the plan. `releaseSchema` in `packages/contracts/src/release.ts` accepts only `M.m.p` and `M.m.p-dev.N`.
+- **Update addresses** — `Channel.updates`, written without the trailing slash, is the release host in `release-trust.json`. An installed app reads `<updates>/<command>-<system>-<arch>.json`, and the manifest names its archive at `<updates>/<file>`. kyiaku.com answers both with a redirect, from that site's own repository: `/workbench/updates/<file>` to `https://github.com/razvanpiticas/kyiaku-workbench/releases/latest/download/<file>`, and `/workbench/updates/dev/<file>` to the file in the newest Workbench Dev pre-release. A release published between the two requests fails the digest check, because the manifest signs the digest. `WORKBENCH_DOWNLOADS_URL` overrides the address when packaging; the container's released build uses it to stay at `https://release.test`.
+- **Signing** — `loadSigning` in `packaging/signing.ts` makes a throwaway key pair for the test channel. A released channel reads its release key from `WORKBENCH_RELEASE_KEY_FILE` only, the dev and the production key apart.
+  - **Windows** — Signed only when the release environment sets `CSC_LINK`; then `CSC_KEY_PASSWORD` and `WORKBENCH_PUBLISHER` are required and the trust names that publisher. Without it the NSIS installer and the program are unsigned and the trust names no signer. The updater still requires the signed manifest and its digest.
+  - **Linux** — Always signed with the GPG key "Kyiaku Workbench Releases", named by `WORKBENCH_GPG_KEY` with its passphrase in `WORKBENCH_GPG_PASSPHRASE_FILE`. `signRpms` in `packaging/linux/sign.ts` signs each rpm inside the package, before its manifest, because that changes its bytes. `detachSign` writes an armoured `.asc` beside every deb, rpm, update archive and update manifest. `dnf` and `rpm -K` check the rpm against the imported key, and `gpg --verify` the rest against `workbench-release-key.asc`. The updater itself checks only the manifest's signature and the digest.
+  - **macOS** — Not released. A build needs `WORKBENCH_APPLE_TEAM`, and the updater refuses a trust without a signer.
+- **Release files** — `releaseFiles` in `packaging/release-files.ts` lists exactly what a release holds, and `fileStem` names each build without its version, so `releases/latest/download/<file>` always gives the newest one. Production holds 23 files; Workbench Dev the same with `workbench-dev` in place of `workbench`:
+
+| Kind | Files |
+| --- | --- |
+| Installers | `workbench-win-x64.exe`, `workbench-win-arm64.exe`, `workbench-linux-x64.deb`, `workbench-linux-arm64.deb`, `workbench-linux-x64.rpm`, `workbench-linux-arm64.rpm` |
+| Update archives | `workbench-win-x64.zip`, `workbench-win-arm64.zip`, `workbench-linux-x64.tar.gz`, `workbench-linux-arm64.tar.gz` |
+| Update manifests | `workbench-win32-x64.json`, `workbench-win32-arm64.json`, `workbench-linux-x64.json`, `workbench-linux-arm64.json` (from `latestManifest` in `packaging/release.ts`) |
+| GPG signatures | `<file>.asc` for each Linux deb, rpm, archive and manifest: eight files |
+| Key | `workbench-release-key.asc`, the public GPG key |
+
+- **Limits** — No macOS release, and Windows shows its warning for an unsigned program until a certificate is given. No apt or dnf repository, Microsoft Store or winget.
 
 ### Background helper
 
@@ -456,11 +486,12 @@ sequenceDiagram
 | Terminal | xterm.js and node-pty | Rebuild and verify native binaries per Electron ABI, platform and architecture |
 | Integration | Product MCP, local MCP and embedded CDP | Test supported agent profiles and the bundled Chromium version |
 | Verification | Vitest 5 and Playwright 1.66 | Pinned |
+| Release | GitHub Actions on GitHub-hosted runners, electron-builder (NSIS, deb, rpm), GPG and rpmsign | Actions pinned by major version, pnpm 9.15.1 and Node 24 in `release.yml` |
 
 ## Key System Wide Architectural Decisions
 
 - No separate decision records exist yet. The approved design uses Clean Architecture with constructor injection for application services and functional React views.
 - One signed distribution updates the desktop and helper together. Check protocol compatibility before accepting new jobs. Preserve active work through coordinated shutdown or recovery.
 - On removal, unregister only Workbench startup and helper resources. Leave independently installed agents, profiles, credentials and plugin schedules intact.
-- Build releases on tags. Verify Windows signing, macOS signing and notarization, Linux packaging, publisher terms, integrity, browser redirects and restricted-device recovery on supported targets.
+- A push to `main` or `dev` releases, and the workflow makes the tag. `dev` reaches `main` by fast-forward only. Windows and Linux are released, Windows unsigned, see [Channels and releases](#channels-and-releases). Still to verify: Windows signing, macOS builds, signing and notarization, publisher terms, browser redirects and restricted-device recovery on supported targets.
 - Release depends on real product contracts for authorization, focused navigation and durable claims. Track missing pieces in the owning project and link to KWB before declaring a flow complete.
