@@ -38,17 +38,24 @@ if ($Mode -eq "install") {
   Set-Content -Path $installer -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$releases/latest/download/workbench-win-$Arch.exe"
   $launched = Start-Process -FilePath $installer -PassThru
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  # Only the top windows and the SmartScreen window's own text are read: a search through the whole desktop takes minutes.
   $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $children = [System.Windows.Automation.TreeScope]::Children
+  $any = [System.Windows.Automation.Condition]::TrueCondition
   $found = $null
+  $titles = ""
   $until = (Get-Date).AddSeconds(45)
   while (-not $found -and (Get-Date) -lt $until) {
-    $named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Windows protected your PC")
-    $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
-    if (-not $found) { Start-Sleep -Seconds 2 }
+    $tops = @($root.FindAll($children, $any))
+    $titles = ($tops | ForEach-Object { $_.Current.Name }) -join " | "
+    foreach ($top in $tops | Where-Object { $_.Current.Name -match "SmartScreen|protected" }) {
+      $words = @($top.FindAll([System.Windows.Automation.TreeScope]::Descendants, $any) | ForEach-Object { $_.Current.Name }) -join " | "
+      if ("$($top.Current.Name) $words" -match "Windows protected your PC") { $found = "$($top.Current.Name): $words" }
+    }
+    if (-not $found) { Start-Sleep -Seconds 3 }
   }
-  $titles = ($root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join " | "
   Write-Host "Top windows: $titles"
-  if ($found) { Write-Host "SMARTSCREEN: Windows protected your PC is shown" } else { Write-Host "SMARTSCREEN: not shown on this runner" }
+  if ($found) { Write-Host "SMARTSCREEN: $found" } else { Write-Host "SMARTSCREEN: not shown on this runner" }
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $image = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
