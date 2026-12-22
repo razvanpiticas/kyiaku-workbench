@@ -134,3 +134,144 @@ jobs:
           # shellcheck disable=SC2086 # Each spec is an argument of its own.
           docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:size=900m,mode=1777,exec workbench-linux \
             sh tests/native/linux/run.sh $SPECS
+
+  package:
+    needs: [plan, test-windows, test-linux]
+    strategy:
+      matrix:
+        include:
+          - { runner: windows-latest, os: win32, arch: x64 }
+          - { runner: windows-11-arm, os: win32, arch: arm64 }
+          - { runner: ubuntu-24.04, os: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      WORKBENCH_CHANNEL: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.os == 'linux'
+        name: Install rpmbuild and rpmsign
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+      - name: Write the channel's release key
+        env:
+          RELEASE_KEY: ${{ github.ref_name == 'main' && secrets.WORKBENCH_PRODUCTION_RELEASE_KEY || secrets.WORKBENCH_DEV_RELEASE_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$RELEASE_KEY" > "$RUNNER_TEMP/release-key.pem"
+          echo "WORKBENCH_RELEASE_KEY_FILE=$RUNNER_TEMP/release-key.pem" >> "$GITHUB_ENV"
+      - if: matrix.os == 'linux'
+        name: Import the Linux signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.WORKBENCH_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.WORKBENCH_GPG_PASSPHRASE }}
+        run: |
+          umask 077
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/gpg-passphrase" --import
+          gpg --batch --list-secret-keys "$WORKBENCH_GPG_KEY" > /dev/null
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          echo "WORKBENCH_GPG_PASSPHRASE_FILE=$RUNNER_TEMP/gpg-passphrase" >> "$GITHUB_ENV"
+      - name: Package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: pnpm package "$VERSION"
+      - if: matrix.os == 'linux' && matrix.arch == 'x64'
+        name: Export the public key that checks the .asc files
+        run: gpg --batch --armor --export "$WORKBENCH_GPG_KEY" > artifacts/packages/workbench-release-key.asc
+      # The publish job checks these against releaseFiles in packaging/release-files.ts.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            artifacts/packages/*.exe
+            artifacts/packages/*.zip
+            artifacts/packages/*.deb
+            artifacts/packages/*.rpm
+            artifacts/packages/*.tar.gz
+            artifacts/packages/*.json
+            artifacts/packages/*.asc
+            !artifacts/packages/*.release.json
+          if-no-files-found: error
+      - if: always()
+        name: Delete the keys
+        run: |
+          rm -f "$RUNNER_TEMP/release-key.pem" "$RUNNER_TEMP/gpg-passphrase"
+          if [ -d "$RUNNER_TEMP/gnupg" ]; then GNUPGHOME="$RUNNER_TEMP/gnupg" gpgconf --kill gpg-agent; rm -rf "$RUNNER_TEMP/gnupg"; fi
+
+  publish:
+    needs: [plan, package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WORKBENCH_CHANNEL: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      TAG: ${{ needs.plan.outputs.tag }}
+      TITLE: ${{ needs.plan.outputs.title }}
+      PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
+      - name: Check the files against the release's list
+        run: node packaging/release-files.ts release
+      - name: Check every .asc against the published key
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/verify"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import release/workbench-release-key.asc
+          gpg --batch --with-colons --fingerprint | grep -q "^fpr:::::::::$WORKBENCH_GPG_KEY:"
+          for signature in release/*.asc; do
+            if [ "$signature" = release/workbench-release-key.asc ]; then continue; fi
+            gpg --batch --status-fd 1 --verify "$signature" "${signature%.asc}" | grep -q "^\[GNUPG:\] VALIDSIG $WORKBENCH_GPG_KEY "
+          done
+      - name: Create the release as a draft
+        run: |
+          if [ "$PRERELEASE" = true ]; then kind=--prerelease; else kind=--latest; fi
+          gh release create "$TAG" --draft "$kind" --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes/release-notes.md release/*
+      - name: Check the uploaded files against the release's list
+        run: |
+          mkdir uploaded
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do touch "uploaded/$name"; done
+          node packaging/release-files.ts uploaded
+      - name: Publish
+        run: |
+          if [ "$PRERELEASE" = true ]; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+      - if: failure()
+        name: Delete the draft
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then gh release delete "$TAG" --yes; fi

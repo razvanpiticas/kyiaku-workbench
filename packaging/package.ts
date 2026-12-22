@@ -2,7 +2,7 @@ import { createPublicKey } from "node:crypto"
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 
-import { RELEASE_TRUST_FILE, type Release, type ReleaseTrust } from "@workbench/contracts"
+import { RELEASE_TRUST_FILE, releaseSchema, type Release, type ReleaseTrust } from "@workbench/contracts"
 import { build, type Configuration, type FileSet } from "electron-builder"
 
 import { currentChannel } from "./channel.ts"
@@ -160,7 +160,9 @@ async function sizeOf(folder: string): Promise<number> {
   return sizes.reduce((total, size) => total + size, 0)
 }
 
+/** `node packaging/package.ts [version]`: the release workflow names the version. Without it, apps/desktop/package.json does. */
 if (import.meta.main) {
-  const { version } = JSON.parse(await readFile(join(desktop, "package.json"), "utf8")) as { version: string }
-  await packageWorkbench({ version, output: packages, installers: true })
+  const [named] = process.argv.slice(2)
+  const { version: declared } = JSON.parse(await readFile(join(desktop, "package.json"), "utf8")) as { version: string }
+  await packageWorkbench({ version: releaseSchema.shape.version.parse(named ?? declared), output: packages, installers: true })
 }
