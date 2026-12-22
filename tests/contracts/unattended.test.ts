@@ -4,6 +4,7 @@ import { join } from "node:path"
 import type { Agent, SessionLink } from "@workbench/contracts"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
+import { UnattendedAgents } from "../../apps/desktop/src/infrastructure/routines/unattended-agents.ts"
 import type { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { Adapters } from "./adapters.ts"
@@ -118,4 +119,25 @@ test("servers that this work goes without are off, under whatever name the profi
   const off = (await computer.work("codex")).map(({ args }) => args.find(arg => arg.startsWith("mcp_servers={")))
   expect(off).toEqual([`mcp_servers={'data'={url='''${paid.url}''',enabled=false}}`, undefined])
   expect(await readdir(join(computer.home, ".codex"))).toEqual([])
+})
+
+test("a routine works in a folder of its own that goes with it, and without the paid services that its instructions don't name", async () => {
+  const treg = "https://treg.to/mcp/"
+  await computer.install("codex", { version: CODEX_VERSION, signedIn: true, servers: [{ name: "data", url: treg }] })
+  let closed = 0
+  const agents = new UnattendedAgents({
+    agents: adapters.tools.agents, folder: computer.temp,
+    open: async () => ({ link: await link(), close: () => Promise.resolve(void (closed += 1)) }),
+  })
+  const signal = new AbortController().signal
+  expect(await agents.ready("codex", signal)).toEqual({ ok: true, value: undefined })
+  for (const paidServices of [[], ["Treg"]]) await agents.work({ agent: "codex", product: "mentat", account: "member", prompt: PROMPT, paidServices }, signal)
+
+  const [free, paid] = await computer.work("codex")
+  const offIn = (args: readonly string[] = []) => args.find(arg => arg.startsWith("mcp_servers={"))
+  expect(offIn(free?.args)).toBe(`mcp_servers={'data'={url='''${treg}''',enabled=false}}`)
+  expect(offIn(paid?.args)).toBeUndefined()
+  expect(free?.folder).not.toBe(paid?.folder)
+  expect((await readdir(computer.temp)).filter(name => name.startsWith("work-"))).toEqual([])
+  expect(closed).toBe(2)
 })

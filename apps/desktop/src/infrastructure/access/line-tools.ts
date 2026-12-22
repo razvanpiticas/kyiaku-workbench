@@ -9,6 +9,8 @@ import { projectOf } from "./product-source.ts"
 
 interface LineToolsDependencies {
   readonly line: ProductLine
+  /** The only account that these tools act as. Without one it is whichever the member has on the tab at each call. */
+  readonly account?: string
   /** Hears of every change of a record that the product confirmed, once. */
   readonly saved: (change: SavedChange) => void
   /** Hears of every request that may change the product, before it is sent. */
@@ -40,11 +42,12 @@ export class LineTools implements ProductTools {
   }
 
   request(method: string, params: Fields, signal: AbortSignal): Promise<Result<ProductAnswer>> {
-    return this.#deps.line.visit(signal, async ({ account, server }, limit) => ({ account, value: await server.request(method, params, limit) }))
+    const { line, account: only } = this.#deps
+    return line.visit(signal, async ({ account, server }, limit) => ({ account, value: await server.request(method, params, limit) }), only)
   }
 
   async call(name: string, args: Fields, signal: AbortSignal): Promise<Result<ProductAnswer>> {
-    const { line } = this.#deps
+    const { line, account: only } = this.#deps
     const reads = line.tool(name)?.annotations?.readOnlyHint === true
     let sent = false
     const answer = await line.visit(signal, async (visit, limit) => {
@@ -53,7 +56,7 @@ export class LineTools implements ProductTools {
       const value = await visit.server.request("tools/call", { name, arguments: args }, limit)
       if (!reads) await this.#report(visit, name, args, value)
       return { account: visit.account, value }
-    })
+    }, only)
     // Nobody knows whether a change arrived when its answer didn't.
     if (!answer.ok && !reads && sent && LOST.includes(answer.error.code)) {
       return { ok: false, error: { code: "uncertain", reason: `${this.label} didn't confirm the change. Read the record before trying again.`, recovery: "review" } }

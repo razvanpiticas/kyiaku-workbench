@@ -5,7 +5,6 @@ import { join } from "node:path"
 
 import { afterEach, beforeEach, expect, test } from "vitest"
 
-import { NoRoutines } from "../../apps/desktop/src/application/routine-work.ts"
 import { WakeFile } from "../../apps/desktop/src/infrastructure/routines/wake-file.ts"
 import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import { WakeFile as HelperWakeFile } from "../../apps/helper/src/infrastructure/wake-file.ts"
@@ -53,13 +52,4 @@ test("a damaged file names no time", async () => {
     await writeFile(folder.wakeFile, text)
     expect(await read()).toBeUndefined()
   }
-})
-
-test("a Workbench that runs no routines here plans no start, and its program may end at once", async () => {
-  await folder.enrol(crypto.randomUUID())
-  await plan.set(AT)
-  const routines = new NoRoutines(plan)
-  await routines.check()
-  await routines.idle()
-  expect(await read()).toBeUndefined()
 })

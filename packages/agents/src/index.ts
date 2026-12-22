@@ -9,7 +9,7 @@ import { last30daysActions } from "./last30days.ts"
 import { ProfileTool } from "./profile-tool.ts"
 import { tregActions } from "./treg.ts"
 
-export type { Connection, JoinedAgent, TypedCommand } from "./agent-adapter.ts"
+export type { AgentAdapter, Connection, JoinedAgent, TypedCommand } from "./agent-adapter.ts"
 export { findExecutable, readVariable } from "./executable.ts"
 export { SetupFailure } from "./failure.ts"
 export type { AgentHost, Environment } from "./host.ts"
@@ -17,6 +17,7 @@ export { verifyAppleTeam, verifyAuthenticode } from "./platform-signature.ts"
 export { powershell } from "./powershell.ts"
 export { run, stopTree, windowsLine, windowsShell, type Command } from "./process.ts"
 export { downloadVerified, fetchMetadata, removeLeftDownloads } from "./publisher.ts"
+export { PAID_SERVERS } from "./treg-link.ts"
 export { unlessAborted } from "./unless-aborted.ts"
 
 export interface AgentTools {

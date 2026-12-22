@@ -9,7 +9,8 @@ export { recordPage, type ChosenService, type FullAddress, type ProductRecord, t
 export { isChange, isSigningIn, MEMBER_ONLY, memberOnly, type MemberOnly, type SiteRequest } from "./member-only.ts"
 export type { ProductProject, ProductReads } from "./reads.ts"
 export {
-  refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema, type RunnerList, type RunnerRoutine, type SetRunner,
+  contactAnswerSchema, endedStartSchema, refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema, startedSchema,
+  type Claim, type Contact, type ContactAnswer, type EndedStart, type EndStart, type RefusalReason, type RunnerList, type RunnerRoutine, type SetRunner, type Started,
 } from "./routine-runner.ts"
 export { agentPage, isOpenToAgents } from "./site-agent.ts"
 export {

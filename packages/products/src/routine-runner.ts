@@ -72,9 +72,74 @@ export interface SetRunner {
   readonly replaces: string | null
 }
 
+/** What a computer says when it asks what is due on it. */
+export interface Contact {
+  readonly computerId: string
+  readonly computerName: string
+  readonly workbenchVersion: string
+  /** Background routines are off on it. */
+  readonly isPaused: boolean
+  /** The starts it still works on. Naming one renews it. */
+  readonly running: readonly string[]
+  /** What waits there until the routine `forRoutine` ended. */
+  readonly waiting: readonly { readonly routineId: string, readonly projectId: string | null, readonly scheduledForUtc: string | null, readonly forRoutine: string }[]
+  /** Scheduled times it couldn't even ask for. */
+  readonly notStarted: readonly { readonly routineId: string, readonly projectId: string | null, readonly scheduledForUtc: string, readonly reason: "SignedOut" }[]
+}
+
+export const contactAnswerSchema = z.object({
+  contract: z.literal(RUNNER_CONTRACT),
+  nowUtc: time,
+  /** What the computer may start now, the earliest first. */
+  due: z.array(z.object({ routineId: z.uuid(), projectId: z.uuid().nullable(), kind: z.enum(["Scheduled", "CatchUp"]), scheduledForUtc: time.nullable(), name: text })),
+  /** The next time of every routine that is on and runs there. */
+  next: z.array(z.object({ routineId: z.uuid(), nextUtc: time })),
+  /** The starts it holds, whether or not it still knows of them. */
+  open: z.array(z.object({ startId: z.uuid(), routineId: z.uuid(), projectId: z.uuid().nullable(), state: z.enum(["Claimed", "Running"]) })),
+  /** The starts whose agent has to end. */
+  stop: z.array(z.uuid()),
+})
+export type ContactAnswer = z.infer<typeof contactAnswerSchema>
+
+/** A computer asks for one start. The same key again is the same claim. */
+export interface Claim {
+  readonly key: string
+  readonly kind: "Scheduled" | "CatchUp" | "RunNow"
+  readonly projectId: string | null
+  readonly scheduledForUtc: string | null
+  readonly computerId: string
+  readonly computerName: string
+  readonly agent: z.infer<typeof agentSchema>
+}
+
+export const startedSchema = z.object({
+  startId: z.uuid(),
+  state: z.literal("Claimed"),
+  runId: z.uuid().nullable(),
+  runUrl: z.url(),
+  /** What the agent begins with, whole. */
+  instructions: text,
+  /** The services that cost balance and that the instructions name. */
+  paidServices: z.array(text),
+})
+export type Started = z.infer<typeof startedSchema>
+
+export interface EndStart {
+  /** "Ended" is an agent that ended by itself, however its work went. */
+  readonly outcome: "Ended" | "Failed" | "Stopped"
+  readonly reason: string | null
+}
+
+export const endedStartSchema = z.object({
+  state: z.enum(["Claimed", "Running", "WaitingForYou", "Completed", "Failed", "Stopped", "Missed"]),
+  reportUrl: z.url().nullable(),
+})
+export type EndedStart = z.infer<typeof endedStartSchema>
+
 /** Why a routine doesn't start or move. The sentence is the product's own and is shown as it is. */
 export const refusalSchema = z.object({
   type: z.string().regex(/:problem:routine-refusal$/),
   detail: text,
   reason: z.enum(["Off", "RunsElsewhere", "AlreadyRunning", "AgentBusy", "AgentPaused", "TimeTaken", "NothingDue", "AlreadyBegun"]),
 })
+export type RefusalReason = z.infer<typeof refusalSchema>["reason"]

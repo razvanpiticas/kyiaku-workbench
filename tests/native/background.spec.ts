@@ -1,16 +1,21 @@
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 
 import type { ElectronApplication } from "@playwright/test"
 import { BACKGROUND_SWITCH } from "@workbench/contracts"
 
-import { turnOn } from "../e2e/routines.ts"
-import { closeWindow, DESKTOP, expect, leave, test as base } from "../e2e/workbench.ts"
+import { AGENTS, openSite, type TestAgent } from "../e2e/agent-session.ts"
+import { openRoutines, routineList, turnOn } from "../e2e/routines.ts"
+import { closeWindow, DESKTOP, expect, leave, test as base, type Products, type Workbench } from "../e2e/workbench.ts"
+import type { Computer } from "../fixtures/computer.ts"
+import type { FakeStart } from "../fixtures/product-runner.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { planWake, WAKE_MS } from "./background.ts"
+import { planWake, startHelper, WAKE_MS } from "./background.ts"
 
 /** Entries and helpers of a test are real. They carry its own data folder in their name and go when it ends. */
 const test = base.extend<{ startup: Startup }>({
@@ -84,3 +89,95 @@ test("the helper starts Workbench without its window at the planned time, and th
   await expect(second.window.getByRole("button", { name: "Settings" })).toBeVisible()
   await leave(second.app)
 })
+
+const LABEL = "Mentat · Shop · Nightly linker"
+const ONE_O_CLOCK = Date.parse("2026-12-22T23:00:00Z")
+/** Copies of the real programs, which then work with the account that is signed in on this computer. Each run costs some of its allowance. */
+const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
+
+interface Member {
+  readonly computer: Computer
+  readonly products: Products
+  readonly start: () => Promise<Workbench>
+  readonly startup: Startup
+}
+
+/** The member turns a routine on, closes the window, and it becomes one o'clock. Gives back the start that the product then holds. */
+async function runAtOneOClock({ computer, products, start, startup }: Member, agent: TestAgent, env?: Readonly<Record<string, string | undefined>>): Promise<FakeStart> {
+  const { mentat } = products
+  mentat.routines = [{
+    project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false,
+    instructions: "End the run with Mentat's own tool end_run at once, with the outcome \"Completed\" and the summary \"Everything is in order.\" Do nothing else.",
+  }]
+  mentat.runner.now = () => new Date("2026-12-22T22:30:00Z")
+  const { app, window } = await start()
+  const program = await app.evaluate(() => process.execPath)
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await openSite(products, app, window, "mentat")
+  await openRoutines(window)
+  await window.getByRole("checkbox", { name: `Run ${LABEL} automatically on this computer` }).click()
+  const panel = window.getByRole("region", { name: "Run Nightly linker on this computer?" })
+  await panel.getByRole("radio", { name: agent.name }).check()
+  await panel.getByRole("button", { name: "Turn on" }).click()
+  await expect(window.getByRole("checkbox", { name: `Run ${LABEL} automatically on this computer` })).toBeChecked()
+  await leave(app)
+
+  const offset = ONE_O_CLOCK - 45_000 - Date.now()
+  mentat.runner.now = () => new Date(Date.now() + offset)
+  await startHelper(computer, products, mentat, program, env)
+  await planWake(computer, new Date())
+  await expect.poll(() => mentat.runner.starts.length, { timeout: 45_000 + 2 * WAKE_MS }).toBe(1)
+  const [started] = mentat.runner.starts
+  if (!started) throw new Error("The product holds no start")
+  expect(started.at.getTime() - ONE_O_CLOCK).toBeLessThan(2 * WAKE_MS)
+  expect(started.claim).toMatchObject({ kind: "Scheduled", scheduledForUtc: new Date(ONE_O_CLOCK).toISOString() })
+  await expect.poll(() => startup.background()).toHaveLength(1)
+  if (process.platform === "win32") {
+    const [pid] = await startup.background()
+    const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).MainWindowHandle`])
+    expect(stdout.trim()).toBe("0")
+  }
+  return started
+}
+
+/** The Workbench that ran it ended by itself, and the next window shows what came of it. */
+async function expectResult({ products, start, startup }: Member): Promise<void> {
+  await expect.poll(() => startup.background(), { timeout: 2 * WAKE_MS }).toEqual([])
+  const { app, window } = await start()
+  await products.serve(app, "mentat")
+  await openRoutines(window)
+  const row = routineList(window).getByRole("listitem", { name: LABEL })
+  await expect(row).toContainText("Completed")
+  await expect(row.getByRole("button", { name: "Open report" })).toBeVisible()
+  await window.screenshot({ path: "artifacts/screens/routine-ran-without-window.png" })
+  expect(products.mentat.runner.starts).toHaveLength(1)
+}
+
+test("Run with the window closed: at its time the routine runs without a window, and ends with its report", async ({ computer, products, start, startup }) => {
+  const [claude] = AGENTS
+  await computer.install("claude", { version: claude.version, signedIn: true, work: "held" })
+  const member = { computer, products, start, startup }
+  const started = await runAtOneOClock(member, claude)
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
+  expect((await computer.work("claude"))[0]?.prompt).toContain(`runId ${started.runId}`)
+  expect(started.state).toBe("Running")
+  await computer.ask("claude", "mentat_end_run", { request: { runId: started.runId, outcome: "Completed", summary: "Twelve links typed." } })
+  await computer.release("claude")
+  await expectResult(member)
+})
+
+for (const agent of AGENTS) {
+  test(`Run with the window closed: the real ${agent.name} does the work and files its report`, async ({ computer, products, start, startup }) => {
+    const real = REAL[agent.command]
+    test.skip(process.platform !== "win32" || real === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
+    await computer.provideReal(agent.command, real ?? "")
+    const member = { computer, products, start, startup }
+    // The account of this computer stays where it is: the agent finds its own profile, as it does for the member.
+    const started = await runAtOneOClock(member, agent, {
+      USERPROFILE: homedir(), HOME: homedir(), APPDATA: process.env["APPDATA"], LOCALAPPDATA: process.env["LOCALAPPDATA"], CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined,
+    })
+    await expect.poll(() => started.state, { timeout: 5 * WAKE_MS }).toBe("Completed")
+    expect(started.report).toContain("in order")
+    await expectResult(member)
+  })
+}

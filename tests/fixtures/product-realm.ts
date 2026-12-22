@@ -60,6 +60,10 @@ interface ToolRequest {
   readonly entryId?: string
   readonly bodyMarkdown?: string
   readonly pageNumber?: number
+  readonly runId?: string
+  readonly outcome?: string
+  readonly summary?: string
+  readonly reason?: string
 }
 
 /** The signed-in member, by the identifier the product's sign-in realm gave the account. */
@@ -149,7 +153,7 @@ export class ProductRealm {
     if (!product) throw new Error(`Unknown product ${id}`)
     this.product = product
     this.records = new ProductRecords(id === "mentat")
-    this.runner = new ProductRunner(product.label, () => this.routines)
+    this.runner = new ProductRunner(product.label, product.origin, () => this.routines)
   }
 
   /** The tool that makes an ordinary change, which takes a project and a title. */
@@ -172,7 +176,7 @@ export class ProductRealm {
   readonly fetch = async (input: string | URL, init?: RequestInit): Promise<Response> => {
     init?.signal?.throwIfAborted()
     const { status = 200, headers = {}, body } = await this.answer(init?.method ?? "GET", String(input), typeof init?.body === "string" ? init.body : String(init?.body ?? ""), new Headers(init?.headers).get("authorization") ?? "")
-    return new Response(status === 202 ? null : body ?? "", { status, headers })
+    return new Response(status === 202 || status === 204 ? null : body ?? "", { status, headers })
   }
 
   /**
@@ -207,7 +211,8 @@ export class ProductRealm {
     if (!person || this.member === "signedOut") return { status: 401 }
     if (this.agent === "noOrganisation") return { status: 403 }
     const answer = this.runner.answer(method, path, body, person)
-    return answer ? json(answer.body, answer.status) : { status: 502 }
+    if (!answer) return { status: 502 }
+    return answer.body === null ? { status: answer.status } : json(answer.body, answer.status)
   }
 
   /** What the site's own service says about one record. */
@@ -348,14 +353,18 @@ export class ProductRealm {
       ...mentat
         ? [described("update_entry", [project, "entryId", "title"], CHANGES), described("retire_entry", [project], CHANGES), described("create_routine", [project], CHANGES)]
         : [described("update_work_item", ["referenceCode", "title"], CHANGES), described("add_comment", ["referenceCode", "bodyMarkdown"], CHANGES), described("close_sprint", [project], CHANGES)],
-      ...(mentat ? ["start_run", "end_run"] : ["start_change_set", "complete_change_set"]).map(name => described(name, [project], CHANGES)),
+      ...mentat
+        ? [described("start_run", [project], CHANGES), described("end_run", ["runId", "outcome", "summary", "reason"], CHANGES)]
+        : [described("start_change_set", [project], CHANGES), described("complete_change_set", [project], CHANGES)],
       ...this.mayDelete ? [described(mentat ? "delete_entry" : "delete_work_item", mentat ? [project, "entryId", "canvasVersion"] : ["referenceCode"], { readOnlyHint: false, destructiveHint: true })] : [],
       described("purge", [project]),
       described("get_access_token", [], READS),
     ]
   }
 
-  #use(tool: string, { projectId, projectKey, referenceCode, entryId, title }: ToolRequest): { value: unknown, isError: boolean } {
+  #use(tool: string, request: ToolRequest): { value: unknown, isError: boolean } {
+    if (tool === "end_run") return this.runner.endRun(request)
+    const { projectId, projectKey, referenceCode, entryId, title } = request
     const key = projectId ?? projectKey ?? referenceCode?.split("-")[0]
     const project = this.projects.find(({ id }) => id === key)
     if (!project) return { value: { code: "CONFLICT", message: `There is no project '${key}' in this organisation` }, isError: true }
@@ -429,7 +438,7 @@ export class ProductRealm {
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
     const record = tool === undefined ? undefined : this.records.use(tool, message.params?.arguments?.request ?? {})
     if (record) return tool === this.lost ? { status: 502 } : content(record.value, record.isError)
-    if (tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {
+    if (tool === "end_run" || tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {
       const { value, isError } = this.#use(tool, message.params?.arguments?.request ?? {})
       if (tool === this.lost) return { status: 502 }
       return content(value, isError)

@@ -119,6 +119,8 @@ Real agents run from copies that two variables name. Without them the native tes
 WORKBENCH_REAL_CODEX=<copy of codex.exe> WORKBENCH_REAL_CLAUDE=<copy of claude.exe> pnpm test:native agents
 ```
 
+With the same two variables, `background.spec.ts` lets each real agent do one short routine for a fake Mentat while the window is closed, on Windows only. Nothing plays the model there: the agent works with the account that is signed in on the computer, and each run costs a little of its allowance.
+
 The live tests need Microsoft Edge, which plays the member's own browser with an empty profile. Every request of a site to its services that isn't a read is stopped, and the test fails if one was sent. The test report names each record that `deletes.spec.ts` created. Fill a login only with `signInWith`, because Playwright prints the values of a failed step. Hide the account with `hideAccount` before a picture. The landing pages count their visitors, so the tests stop those requests. Sign out only with the site's own `/api/auth/signout`, as `console.spec.ts` does. It ends the sign-in of this one browser. The page behind the site's button goes on to the identity provider.
 
 `tests/native/tabs.spec.ts` opens four sessions of both real agents at once, on Windows only. `Model` in `tests/fixtures/model.ts` plays the model of both, so their own terminals run as a member sees them. The test prints the memory and processor use after each tab. `tests/native/usage.ts` counts as links only the processes whose `--session` stands alone, because Codex's own command line names it inside its settings.

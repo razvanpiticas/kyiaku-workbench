@@ -1,10 +1,13 @@
 import { offline } from "./failure.ts"
+import type { ProductServer } from "./host.ts"
 import type { Command } from "./process.ts"
 
 export const TREG_ORIGIN = "https://treg.to"
 export const TREG_URL = `${TREG_ORIGIN}/mcp/`
 /** The name both agents keep the server under. */
 export const TREG_SERVER = "treg"
+/** The servers that take the member's balance. Work without anybody there uses one only when it was told to by name. */
+export const PAID_SERVERS: readonly ProductServer[] = [{ id: TREG_SERVER, origin: TREG_ORIGIN }]
 /** Search and prices, balance and own tools. The third scope Treg has, treg:call, spends the balance. */
 export const TREG_SCOPES: readonly string[] = ["treg:catalog", "treg:read"]
 

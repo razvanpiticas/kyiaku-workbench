@@ -2,10 +2,11 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { refusalSchema, RUNNER_CONTRACT, runnerListSchema, runnerRoutineSchema } from "@workbench/products"
+import { contactAnswerSchema, endedStartSchema, refusalSchema, RUNNER_CONTRACT, runnerListSchema, runnerRoutineSchema, startedSchema, type Claim, type Contact } from "@workbench/products"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
 import type { RunnerChoice } from "../../apps/desktop/src/application/routines.ts"
+import { LineTools } from "../../apps/desktop/src/infrastructure/access/line-tools.ts"
 import { nextTime } from "../fixtures/next-time.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
 import { DESKTOP_2, placeId } from "../fixtures/product-runner.ts"
@@ -48,6 +49,11 @@ describe("the contract file", () => {
     expect(runnerRoutineSchema.parse(value)).toEqual(value)
   })
 
+  test.each([["ContactAnswer", contactAnswerSchema], ["Started", startedSchema], ["EndedStart", endedStartSchema]] as const)("%s: every example reads without losing anything", (shape, schema) => {
+    expect(examples(shape).length).toBeGreaterThan(0)
+    for (const [, value] of examples(shape)) expect(schema.parse(value)).toEqual(value)
+  })
+
   test("what a later version adds is left out, and every refusal is told apart", () => {
     const [[, routine] = []] = examples("RunnerRoutine")
     expect(runnerRoutineSchema.parse({ ...routine as object, added: true })).toEqual(routine)
@@ -63,6 +69,7 @@ describe("the contract file", () => {
 })
 
 const NIGHTLY = { project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false }
+const ONE_O_CLOCK = "2026-12-22T23:00:00.000Z"
 const HERE: RunnerChoice = { computerId: "0199f0d0-0000-7000-8000-0000000000c1", computerName: "DESKTOP-1", agent: "codex", replaces: null }
 
 describe.each(["mentat", "fuseki", "benevox"])("the line to the routines of %s", id => {
@@ -90,7 +97,7 @@ describe.each(["mentat", "fuseki", "benevox"])("the line to the routines of %s",
 
   test("a routine of another computer is refused in the product's own words, and stays there", async () => {
     site.product.routines = [{ ...NIGHTLY, isEnabled: true, runner: DESKTOP_2 }]
-    expect(await site.runner.setRunner(placeId(0), HERE, site.product.account.id, signal)).toEqual({ ok: false, error: { code: "invalid", reason: "This routine runs on DESKTOP-2.", recovery: "retry" } })
+    expect(await site.runner.setRunner(placeId(0), HERE, site.product.account.id, signal)).toEqual({ ok: false, refusal: "RunsElsewhere", error: { code: "invalid", reason: "This routine runs on DESKTOP-2.", recovery: "retry" } })
     expect(site.product.runner.standing("Nightly linker").runner?.computerName).toBe("DESKTOP-2")
   })
 
@@ -126,6 +133,47 @@ describe.each(["mentat", "fuseki", "benevox"])("the line to the routines of %s",
     site.product.runner.losesAnswers = true
     expect(await site.runner.setRunner(placeId(0), HERE, site.product.account.id, signal)).toMatchObject({ error: { code: "uncertain", recovery: "retry" } })
     expect(site.failed).toHaveBeenCalledOnce()
+  })
+
+  test("one start from the first contact to its end: due, claimed with its text, claimed again, begun once, ended", async () => {
+    const { account: { id: account }, runner } = site.product
+    const contact = (running: readonly string[] = []) => site.runner.contact({ computerId: HERE.computerId, computerName: HERE.computerName, workbenchVersion: "0.9.0", isPaused: false, running, waiting: [], notStarted: [] } satisfies Contact, account, signal)
+    const claim = (key: string): Claim => ({ key, kind: "Scheduled", projectId: placeId(0), scheduledForUtc: ONE_O_CLOCK, computerId: HERE.computerId, computerName: HERE.computerName, agent: "codex" })
+    await site.runner.setRunner(placeId(0), HERE, account, signal)
+    expect(await contact()).toMatchObject({ ok: true, value: { due: [], next: [{ routineId: placeId(0), nextUtc: ONE_O_CLOCK }] } })
+    expect(await site.runner.claim(placeId(0), claim(crypto.randomUUID()), account, signal)).toEqual({ ok: false, refusal: "NothingDue", error: { code: "invalid", reason: "No scheduled time of this routine is due now.", recovery: "retry" } })
+
+    runner.now = () => new Date("2026-12-22T23:00:24Z")
+    expect(await contact()).toMatchObject({ value: { due: [{ routineId: placeId(0), kind: "Scheduled", scheduledForUtc: ONE_O_CLOCK, name: "Nightly linker" }] } })
+    const claimed = await site.runner.claim(placeId(0), claim(crypto.randomUUID()), account, signal)
+    if (!claimed.ok) throw new Error(claimed.error.reason)
+    const { startId, instructions } = claimed.value
+    expect(instructions).toContain("You run the routine \"Nightly linker\" on the project \"Shop\"")
+    const key = crypto.randomUUID()
+    expect(await site.runner.claim(placeId(0), claim(key), account, signal)).toEqual(claimed)
+    expect(await site.runner.begin(startId, crypto.randomUUID(), account, signal)).toMatchObject({ ok: false, refusal: "AlreadyBegun" })
+    expect(await site.runner.begin(startId, key, account, signal)).toEqual({ ok: true, value: undefined })
+    expect(await contact([startId])).toMatchObject({ value: { due: [], open: [{ startId, state: "Running" }], stop: [] } })
+    expect(await site.runner.end(startId, { outcome: "Ended", reason: "You've hit your limit." }, account, signal)).toMatchObject({ ok: true, value: { state: "Failed" } })
+    expect(await list()).toMatchObject({ value: { routines: [{ current: null, last: { state: "Failed", reason: "You've hit your limit." } }] } })
+    expect(await contact([startId])).toMatchObject({ value: { stop: [startId] } })
+    expect(await site.runner.end(crypto.randomUUID(), { outcome: "Ended", reason: null }, account, signal)).toMatchObject({ ok: false, error: { code: "stale" } })
+
+    site.signIn(OTHER_MEMBER)
+    expect(await contact()).toMatchObject({ ok: false, error: { code: "stale" } })
+  })
+
+  test("the tools of a run act as the account of its claim alone", async () => {
+    const { account, change } = site.product
+    site.product.projects = [{ id: "KWB", name: "Workbench", records: [] }]
+    const nobody = () => undefined
+    const tools = new LineTools({ line: site.line, account: account.id, saved: nobody, changing: nobody, failed: nobody })
+    const add = () => tools.call(change, { request: { [id === "mentat" ? "projectId" : "projectKey"]: "KWB", title: "By the routine" } }, signal)
+    expect(await add()).toMatchObject({ ok: true, value: { account } })
+    site.signIn(OTHER_MEMBER)
+    expect(await add()).toMatchObject({ ok: false, error: { code: "stale" } })
+    expect(await tools.request("resources/list", {}, signal)).toMatchObject({ ok: false, error: { code: "stale" } })
+    expect(site.product.changed).toEqual(["By the routine"])
   })
 
   test("nothing changes as another account than the member read it as", async () => {

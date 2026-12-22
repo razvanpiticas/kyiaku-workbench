@@ -22,7 +22,7 @@ type Book = z.infer<typeof fileSchema>
 export class RoutineBookFile implements RoutineBook {
   readonly #file: string
   readonly #now: () => Date
-  #sources: Book["sources"] = {}
+  #sources: Promise<Book["sources"]> | undefined
 
   constructor(folder: string, now: () => Date) {
     this.#file = join(folder, "routines", "book.json")
@@ -30,18 +30,21 @@ export class RoutineBookFile implements RoutineBook {
   }
 
   async read(): Promise<ReadonlyMap<string, RoutineReading>> {
-    try {
-      this.#sources = fileSchema.parse(JSON.parse(await readFile(this.#file, "utf8"))).sources
-    } catch {
-      // The products say it again, so a missing or damaged file costs only the rows of a signed-out page.
-      this.#sources = {}
-    }
-    return new Map(Object.entries(this.#sources))
+    return new Map(Object.entries(await this.#known()))
   }
 
+  /** What was written counts from now on, also when the disk refuses it. */
   async write(source: string, { account, routines }: RoutineReading): Promise<void> {
-    this.#sources = { ...this.#sources, [source]: { account, readAtUtc: this.#now().toISOString(), routines: z.array(runnerRoutineSchema).parse(routines) } }
-    const book: Book = { schema: 1, sources: this.#sources }
+    const sources = { ...await this.#known(), [source]: { account, readAtUtc: this.#now().toISOString(), routines: z.array(runnerRoutineSchema).parse(routines) } }
+    this.#sources = Promise.resolve(sources)
+    const book: Book = { schema: 1, sources }
     await writeWhole(this.#file, `${JSON.stringify(book, undefined, 2)}\n`)
+  }
+
+  /** The file is this program's alone, so it is read once. */
+  #known(): Promise<Book["sources"]> {
+    // The products say it again, so a missing or damaged file costs little: the rows of a signed-out page, and starts until the page is read again.
+    this.#sources ??= readFile(this.#file, "utf8").then(text => fileSchema.parse(JSON.parse(text)).sources).catch(() => ({}))
+    return this.#sources
   }
 }

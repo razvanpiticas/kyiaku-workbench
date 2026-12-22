@@ -1,26 +1,40 @@
 import { mkdir, rm } from "node:fs/promises"
+import { hostname } from "node:os"
 import { join } from "node:path"
 
 import { createAgentTools, type AgentHost, type AgentTools } from "@workbench/agents"
+import { WINDOWS_LINK } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { PRODUCTS } from "@workbench/products"
 import { app, shell } from "electron"
 
 import { Preferences } from "../application/preferences.ts"
-import { NoRoutines, type RoutineWork } from "../application/routine-work.ts"
+import { RoutineRunner } from "../application/routine-runner.ts"
+import type { ThisComputer } from "../application/routine-rows.ts"
+import type { RoutineBook } from "../application/routines.ts"
 import { Terminals } from "../application/terminals.ts"
 import { ownSession } from "../infrastructure/own-session.ts"
 import { inShell, startProgram } from "../infrastructure/pty.ts"
+import { RoutineBookFile } from "../infrastructure/routines/routine-book.ts"
+import { UnattendedAgents } from "../infrastructure/routines/unattended-agents.ts"
 import { WakeFile } from "../infrastructure/routines/wake-file.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
+import { SessionLinks } from "../infrastructure/session/session-links.ts"
 import { FileSettingsStore, SETTINGS_FILE } from "../infrastructure/settings-store.ts"
 import { shellEnvironment } from "../infrastructure/shell-environment.ts"
 import { isOnTrial } from "../infrastructure/trial.ts"
 import { HostEvents } from "../presentation/host-events.ts"
 import { createProductSites, type ProductSite } from "./product-lines.ts"
+import { serveRun } from "./run-server.ts"
 
 /** Publisher metadata and downloads stay apart from every product's browser storage. */
 const PUBLISHER_PARTITION = "publishers"
+
+/** How a program starts. */
+interface Program {
+  readonly file: string
+  readonly args: readonly string[]
+}
 
 /** What works without a window: the sign-ins on the products' sites, the lines to their tools, the agents and the routines. */
 export interface Core extends AgentTools {
@@ -29,7 +43,12 @@ export interface Core extends AgentTools {
   /** Holds one private folder for each agent at work. */
   readonly sessionFolder: string
   /** How this program starts again. */
-  readonly program: { readonly file: string, readonly args: readonly string[] }
+  readonly program: Program
+  /** The small programs beside it, which shells and agents start. */
+  readonly launcher: string
+  /** Links an agent to its private tools. */
+  readonly link: Program
+  readonly computer: ThisComputer
   readonly onTrial: boolean
   /**
    * Resolves once this version proved that it works. One on trial can be stopped at any moment, so it reaches no product
@@ -41,7 +60,9 @@ export interface Core extends AgentTools {
   readonly terminals: Terminals
   readonly preferences: Preferences
   readonly sites: readonly ProductSite[]
-  readonly routines: RoutineWork
+  /** What each product listed last about its routines. */
+  readonly book: RoutineBook
+  readonly routines: RoutineRunner
   /** Keeps what the sites changed meanwhile. The window's own parts have ended by then. */
   dispose(): Promise<void>
 }
@@ -73,16 +94,50 @@ export async function createCore(): Promise<Core> {
   const preferences = await Preferences.load(
     new FileSettingsStore(join(data, SETTINGS_FILE)),
     {
-      publish: settings => events.publish({ type: "settings", settings }),
+      publish: settings => {
+        events.publish({ type: "settings", settings })
+        // The products hear at once whether background routines are on here.
+        if (settings.enabled !== isOn) check()
+        isOn = settings.enabled
+      },
       failed: error => console.error(`saving settings failed: ${safeCause(error)}`),
     },
   )
+  let isOn = preferences.current.enabled
   const sites = createProductSites(join(data, "tools"), proven.promise)
+  const agentTools = createAgentTools(host)
+  const program = { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] }
+  // A package keeps these outside its archive, because shells start them.
+  const launcher = join(import.meta.dirname, "..", "launcher").replace(/app\.asar(?=[\\/])/, "app.asar.unpacked")
+  // Windows has a small program of its own for the link. Elsewhere this program is the link, without a window.
+  const link = process.platform === "win32" ? { file: join(launcher, WINDOWS_LINK), args: [] } : program
+  const computer = { id: preferences.current.deviceId, name: hostname() }
+  const book = new RoutineBookFile(data, () => new Date())
+  const routines = new RoutineRunner({
+    computer, book,
+    version: app.getVersion(),
+    sources: sites.flatMap(({ runners }) => runners),
+    agents: new UnattendedAgents({
+      agents: agentTools.agents,
+      folder: sessionFolder,
+      open: job => {
+        // Its agent may also read what the member's other products hold.
+        for (const { product, access } of sites) if (preferences.current.products.includes(product.id)) access.open()
+        return new SessionLinks({
+          folder: sessionFolder, program: link, desks: () => serveRun(job, sites),
+          failed: error => console.error(`the link of a routine failed: ${safeCause(error)}`),
+        }).open("routine")
+      },
+    }),
+    wake: new WakeFile(new HelperFolder(data)),
+    isPaused: () => !preferences.current.enabled,
+    now: () => new Date(),
+    failed: (step, error) => console.error(`${step} the routines of this computer failed: ${safeCause(error)}`),
+  })
+  const check = () => void routines.check().catch((error: unknown) => console.error(`checking the routines failed: ${safeCause(error)}`))
   return {
-    ...createAgentTools(host),
-    data, sessionFolder, onTrial, proven, events, host, terminals, preferences, sites,
-    program: { file: process.execPath, args: app.isPackaged ? [] : [app.getAppPath()] },
-    routines: new NoRoutines(new WakeFile(new HelperFolder(data))),
+    ...agentTools,
+    data, sessionFolder, onTrial, proven, events, host, terminals, preferences, sites, program, launcher, link, computer, book, routines,
     dispose: async () => {
       await Promise.all(sites.map(({ access }) => access.keep()))
     },

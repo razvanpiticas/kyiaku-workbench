@@ -239,7 +239,7 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/application/{routines,routine-rows}.ts", "apps/desktop/src/infrastructure/access/runner-line.ts",
       "apps/desktop/src/infrastructure/routines/routine-book.ts", "packages/products/src/routine-runner.ts", "packages/contracts/src/routines.ts",
     ],
-    e2e: ["routine-rows", "routine-choice", "presence"], live: ["sites"],
+    e2e: ["routine-rows", "routine-choice", "routine-runs", "presence"], native: BACKGROUND, live: ["sites"],
   },
   {
     why: "The contract that the products answer about their routines, with its examples",
@@ -249,10 +249,10 @@ export const MAP: readonly Entry[] = [
   {
     why: "Routines that run here: the agents at work without anybody there",
     sources: [
-      "apps/desktop/src/application/routine-work.ts", "apps/desktop/src/domain/wake.ts", "apps/desktop/src/infrastructure/routines/wake-file.ts",
-      "packages/agents/src/{claude-code,codex}/unattended.ts",
+      "apps/desktop/src/application/{routine-work,routine-runner}.ts", "apps/desktop/src/domain/wake.ts",
+      "apps/desktop/src/infrastructure/routines/{wake-file,unattended-agents}.ts", "packages/agents/src/{claude-code,codex}/unattended.ts",
     ],
-    native: BACKGROUND,
+    e2e: ["routine-runs"], native: BACKGROUND,
   },
   {
     why: "Installing the agents from their publishers and signing them in",

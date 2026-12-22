@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import { mkdir, readFile, rm, stat } from "node:fs/promises"
-import { homedir, hostname } from "node:os"
+import { homedir } from "node:os"
 import { join } from "node:path"
 
 import { removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, WINDOWS_LINK, type HostEvent, type TabKey } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, type HostEvent, type TabKey } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
@@ -32,7 +32,6 @@ import { createLoginRegistration } from "../infrastructure/login-registration.ts
 import { createMainWindow, openLocalPage } from "../infrastructure/main-window.ts"
 import { ownSession } from "../infrastructure/own-session.ts"
 import { processes } from "../infrastructure/processes.ts"
-import { RoutineBookFile } from "../infrastructure/routines/routine-book.ts"
 import { PlainError, safeCause } from "../infrastructure/safe-cause.ts"
 import { SessionLinks } from "../infrastructure/session/session-links.ts"
 import { LocalTabDoors } from "../infrastructure/session/tab-doors.ts"
@@ -58,7 +57,7 @@ const TRACKING_PARTITION = "tracking"
 
 /** The window with everything that works in it: the sites' views, the console's tabs, setup, updates and the bridge to its page. */
 export async function openWindow(core: Core): Promise<OpenWindow> {
-  const { data, sessionFolder, program, onTrial, events, host, terminals, preferences, sites, agents, profileTools } = core
+  const { data, sessionFolder, program, launcher, computer, onTrial, events, host, terminals, preferences, sites, agents, profileTools } = core
   const { neutralFolder } = host
   const home = homedir()
   // Where a tab starts while the member has used no folder.
@@ -89,7 +88,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
   })
   const helperArgs = (command: string) => [...program.args, HELPER_SWITCH, command, `--user-data-dir=${data}`]
   const presence = new Presence({
-    name: hostname(),
+    name: computer.name,
     version: app.getVersion(),
     consent: preferences,
     registration: createLoginRegistration({
@@ -159,12 +158,9 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
   })
 
   const debuggers = new SiteDebuggers(views)
-  // A package keeps these outside its archive, because shells start them.
-  const launcher = join(import.meta.dirname, "..", "launcher").replace(/app\.asar(?=[\\/])/, "app.asar.unpacked")
   const links = new SessionLinks({
     folder: sessionFolder,
-    // Windows has a small program of its own for the link. Elsewhere this program is the link, without a window.
-    program: process.platform === "win32" ? { file: join(launcher, WINDOWS_LINK), args: [] } : program,
+    program: core.link,
     desks: session => serveSession({
       lines: sites.map(({ line }) => line), realms, reveals, questions, debuggers, overlays, session, inFront: () => sessions.state.active === session,
     }),
@@ -199,9 +195,9 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
   })
 
   const routines = await Routines.load({
-    computer: { id: preferences.current.deviceId, name: hostname() },
+    computer,
     sources: sites.flatMap(({ runners }) => runners),
-    book: new RoutineBookFile(data, () => new Date()),
+    book: core.book,
     agent: () => (preferences.current.selected ?? FIRST_PROFILE).agent,
     agentAccount: async (tool, signal) => {
       let account: string | undefined
@@ -223,6 +219,9 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     failed: (step, error) => console.error(`${step} the routines failed: ${safeCause(error)}`),
   })
 
+  // What runs here changed, so the rows that the page shows are older than that.
+  const unwatchRuns = core.routines.watch(() => { void routines.refresh() })
+
   const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
 
   const drawn = Promise.withResolvers<true>()
@@ -231,7 +230,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     window,
     events,
     origin: LOCAL_ORIGIN,
-    computer: hostname(),
+    computer: computer.name,
     setup,
     preferences,
     presence,
@@ -295,6 +294,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
     close: async () => {
       metrics.dispose()
+      unwatchRuns()
       for (const stop of watches) stop()
       await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), routines.dispose(), updates?.dispose()])
     },

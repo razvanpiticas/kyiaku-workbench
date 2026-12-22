@@ -1,15 +1,16 @@
-import type { Failure, Result } from "@workbench/contracts"
+import type { Failure } from "@workbench/contracts"
 import {
-  refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema,
-  type ProductDescriptor, type RoutineRunnerAddress, type RunnerRoutine,
+  contactAnswerSchema, endedStartSchema, refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema, startedSchema,
+  type Claim, type Contact, type ContactAnswer, type EndedStart, type EndStart, type ProductDescriptor, type RefusalReason, type RoutineRunnerAddress, type RunnerRoutine, type Started,
 } from "@workbench/products"
 
+import type { ProductAnswer, StartSource } from "../../application/routine-runner.ts"
 import type { RoutineReading, RunnerChoice, RunnerSource } from "../../application/routines.ts"
 import { SignInUnread, type Pass, type SiteAccess } from "./site-access.ts"
 
 /** A change of something in the product. A request without one only reads. */
 export interface ProductChange {
-  readonly method: "PUT" | "DELETE"
+  readonly method: "PUT" | "DELETE" | "POST"
   readonly body?: unknown
 }
 
@@ -33,15 +34,18 @@ const CONFLICT = 409
 /** Why a request came to nothing, in words for the member. */
 class Refused extends Error {
   readonly failure: Failure
+  /** The rule of the product that said no. */
+  readonly refusal: RefusalReason | undefined
 
-  constructor(code: Failure["code"], reason: string, recovery: Failure["recovery"]) {
+  constructor(code: Failure["code"], reason: string, recovery: Failure["recovery"], refusal?: RefusalReason) {
     super(reason)
     this.failure = { code, reason, recovery }
+    this.refusal = refusal
   }
 }
 
 /** The line to one product's routines, over its own web interface, as the account that is signed in on its site. */
-export class RunnerLine implements RunnerSource {
+export class RunnerLine implements RunnerSource, StartSource {
   readonly id: string
   readonly product: string
   readonly label: string
@@ -54,30 +58,56 @@ export class RunnerLine implements RunnerSource {
     this.#deps = deps
   }
 
-  list(signal: AbortSignal): Promise<Result<RoutineReading>> {
+  list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>> {
     return this.#settle(signal, async limit => {
       const { pass, response } = await this.#send("routines", limit)
       if (response.status === MISSING) throw this.#older()
-      const answer: unknown = await this.#read(response)
+      const answer: unknown = await (await this.#accepted(response)).json()
       if (runnerContractSchema.parse(answer).contract !== RUNNER_CONTRACT) throw this.#older()
       return { account: pass.account, routines: runnerListSchema.parse(answer).routines }
     })
   }
 
-  setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<Result<RunnerRoutine>> {
+  setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<ProductAnswer<RunnerRoutine>> {
     return this.#change(routine, { method: "PUT", body: choice }, account, signal)
   }
 
-  clearRunner(routine: string, account: string, signal: AbortSignal): Promise<Result<RunnerRoutine>> {
+  clearRunner(routine: string, account: string, signal: AbortSignal): Promise<ProductAnswer<RunnerRoutine>> {
     return this.#change(routine, { method: "DELETE" }, account, signal)
   }
 
-  #change(routine: string, change: ProductChange, account: string, signal: AbortSignal): Promise<Result<RunnerRoutine>> {
+  /** Routines run here, so the product's site is in use, also while no window opened its tab. */
+  contact(contact: Contact, account: string, signal: AbortSignal): Promise<ProductAnswer<ContactAnswer>> {
+    this.#deps.access.open()
+    return this.#post("contact", contact, account, signal, async response => contactAnswerSchema.parse(await response.json()))
+  }
+
+  claim(routine: string, claim: Claim, account: string, signal: AbortSignal): Promise<ProductAnswer<Started>> {
+    return this.#post(`routines/${encodeURIComponent(routine)}/starts`, claim, account, signal, async response => startedSchema.parse(await response.json()))
+  }
+
+  begin(start: string, key: string, account: string, signal: AbortSignal): Promise<ProductAnswer<undefined>> {
+    return this.#post(`starts/${encodeURIComponent(start)}/begin`, { key }, account, signal, () => Promise.resolve(undefined))
+  }
+
+  end(start: string, ending: EndStart, account: string, signal: AbortSignal): Promise<ProductAnswer<EndedStart>> {
+    return this.#post(`starts/${encodeURIComponent(start)}/end`, ending, account, signal, async response => endedStartSchema.parse(await response.json()))
+  }
+
+  #post<T>(path: string, body: unknown, account: string, signal: AbortSignal, read: (response: Response) => Promise<T>): Promise<ProductAnswer<T>> {
+    return this.#settle(signal, async limit => {
+      const { response } = await this.#send(path, limit, { method: "POST", body }, account)
+      if (response.status === MISSING) throw new Refused("stale", `${this.label} doesn't know this routine any more.`, "retry")
+      return read(await this.#accepted(response))
+    })
+  }
+
+  #change(routine: string, change: ProductChange, account: string, signal: AbortSignal): Promise<ProductAnswer<RunnerRoutine>> {
     return this.#settle(signal, async limit => {
       const { response } = await this.#send(`routines/${encodeURIComponent(routine)}/runner`, limit, change, account)
       if (response.status === MISSING) throw new Refused("stale", "This routine isn't there any more.", "retry")
       if (response.status === FORBIDDEN) throw new Refused("denied", "You need permission to manage this project's routines.", "review")
-      return runnerRoutineSchema.parse(await this.#read(response))
+      return runnerRoutineSchema.parse(await (await this.#accepted(response)).json())
     })
   }
 
@@ -98,12 +128,12 @@ export class RunnerLine implements RunnerSource {
     }
   }
 
-  /** The body of a good answer. A refusal of the product comes as its own sentence. */
-  async #read(response: Response): Promise<unknown> {
-    if (response.ok) return response.json()
+  /** Lets a good answer through. A refusal of the product comes as its own sentence. */
+  async #accepted(response: Response): Promise<Response> {
+    if (response.ok) return response
     if (response.status === FORBIDDEN) throw new Refused("denied", `Access denied. ${this.label} doesn't let this account use its routines.`, "review")
     const refusal = response.status === CONFLICT ? refusalSchema.safeParse(await response.json()) : undefined
-    if (refusal?.success) throw new Refused("invalid", refusal.data.detail, "retry")
+    if (refusal?.success) throw new Refused("invalid", refusal.data.detail, "retry", refusal.data.reason)
     throw new Error(`${this.id} answered ${response.status} about its routines`)
   }
 
@@ -112,12 +142,12 @@ export class RunnerLine implements RunnerSource {
   }
 
   /** Rejects only when whoever asked gave up. */
-  async #settle<T>(signal: AbortSignal, work: (limit: AbortSignal) => Promise<T>): Promise<Result<T>> {
+  async #settle<T>(signal: AbortSignal, work: (limit: AbortSignal) => Promise<T>): Promise<ProductAnswer<T>> {
     const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
     try {
       return { ok: true, value: await work(limit) }
     } catch (error) {
-      if (error instanceof Refused) return { ok: false, error: error.failure }
+      if (error instanceof Refused) return { ok: false, error: error.failure, ...(error.refusal && { refusal: error.refusal }) }
       if (signal.aborted) throw error
       if (limit.aborted) return { ok: false, error: { code: "timeout", reason: `${this.label} didn't answer in time.`, recovery: "retry" } }
       if (error instanceof SignInUnread) return { ok: false, error: { code: "stale", reason: `${this.label} didn't say who is signed in there.`, recovery: "retry" } }
