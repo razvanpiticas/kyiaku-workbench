@@ -156,7 +156,7 @@ describe("a change selects", () => {
   })
 
   test("nothing for a document", () => {
-    const selection = select([".docs/wiki/system-wide/testing.md", "README.md"], graph, "win32")
+    const selection = select([".docs/wiki/system-wide/testing.md", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"], graph, "win32")
     expect(selection.why.size + selection.everything.length + selection.related.length).toBe(0)
   })
 

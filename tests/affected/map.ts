@@ -49,7 +49,7 @@ export const QUIET_FIELDS: readonly string[] = ["scripts", "exports", "descripti
 
 /** Words for people and other tools, which no test reads. */
 export const NOTHING: readonly string[] = [
-  "*.md", ".docs/**", ".impeccable/**", ".fuseki/**", ".claude/**", ".gitignore", ".gitattributes",
+  "*.md", ".docs/**", ".impeccable/**", ".fuseki/**", ".claude/**", ".gitignore", ".gitattributes", ".gitleaks.toml", "LICENSE",
 ]
 
 /** Only these run on Windows. Files ending in `.linux.spec.ts` run only on Linux, in the container. */

@@ -1,0 +1,8 @@
+# gitleaks reads this file from the repository root: `gitleaks detect --log-opts="--all"`.
+# Only files that hold public values or test data are allowed here, each with its reason.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Anthropic's published Claude Code release key: a PGP public key and its fingerprint, public by design (https://downloads.claude.ai/keys/claude-code.asc)"
+paths = ['''^packages/agents/src/claude-code/release-key\.ts$''']

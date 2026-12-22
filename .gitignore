@@ -449,6 +449,12 @@ test-results/
 
 # Workbench build output
 dist/
+# Signing keys and certificates, which live only in the release environment
+*.pem
+*.key
+*.p12
+*.crt
+artifacts/signing/
 
 # `pnpm dev`: its own profile, the fake world and the address of the running dev server
 .dev/
