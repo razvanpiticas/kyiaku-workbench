@@ -52,33 +52,19 @@ if ($Mode -eq "install") {
   Step "SmartScreen: run the downloaded installer the way a browser leaves it"
   $installer = Get-Release "$releases/latest/download/workbench-win-$Arch.exe" "workbench-win-$Arch.exe"
   Set-Content -Path $installer -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$releases/latest/download/workbench-win-$Arch.exe"
-  $launched = Start-Process -FilePath $installer -PassThru
-  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  # Only the top windows and the SmartScreen window's own text are read: a search through the whole desktop takes minutes.
-  $root = [System.Windows.Automation.AutomationElement]::RootElement
-  $children = [System.Windows.Automation.TreeScope]::Children
-  $any = [System.Windows.Automation.Condition]::TrueCondition
-  $found = $null
-  $titles = ""
-  $until = (Get-Date).AddSeconds(45)
-  while (-not $found -and (Get-Date) -lt $until) {
-    $tops = @($root.FindAll($children, $any))
-    $titles = ($tops | ForEach-Object { $_.Current.Name }) -join " | "
-    foreach ($top in $tops | Where-Object { $_.Current.Name -match "SmartScreen|protected" }) {
-      $words = @($top.FindAll([System.Windows.Automation.TreeScope]::Descendants, $any) | ForEach-Object { $_.Current.Name }) -join " | "
-      if ("$($top.Current.Name) $words" -match "Windows protected your PC") { $found = "$($top.Current.Name): $words" }
-    }
-    if (-not $found) { Start-Sleep -Seconds 3 }
-  }
-  Write-Host "Top windows: $titles"
-  if ($found) { Write-Host "SMARTSCREEN: $found" } else { Write-Host "SMARTSCREEN: not shown on this runner" }
+  # Explorer runs a download with ShellExecute, which is where SmartScreen steps in. No accessibility call is made here:
+  # one to a window that waits for an answer can block for minutes. The screenshot shows what the member would see.
+  $shell = New-Object -ComObject Shell.Application
+  $shell.ShellExecute($installer)
+  Start-Sleep -Seconds 20
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $image = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
   [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
   $image.Save((Join-Path $shots "win-$Arch-smartscreen.png"))
-  Get-Process | Where-Object { $_.Path -eq $installer -or $_.ProcessName -match "smartscreen|workbench-win" } | Stop-Process -Force -ErrorAction SilentlyContinue
-  if (-not $launched.HasExited) { $launched | Stop-Process -Force -ErrorAction SilentlyContinue }
+  $seen = Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench" } | ForEach-Object { "$($_.ProcessName) '$($_.MainWindowTitle)'" }
+  Write-Host "SMARTSCREEN: processes after 20 s: $($seen -join ', ')"
+  Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench-win" } | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 3
 
   Step "Install Workbench $latest"
