@@ -54,7 +54,8 @@ jobs:
 
   test-windows:
     needs: plan
-    runs-on: windows-latest
+    # Windows Server 2025 keeps its screen at 1024 by 768, which the tests' window doesn't fit.
+    runs-on: windows-2022
     timeout-minutes: 360
     defaults:
       run:
