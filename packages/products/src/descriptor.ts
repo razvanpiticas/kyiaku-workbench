@@ -7,6 +7,8 @@ export interface RoutineRunnerAddress {
   /** Names the source of its routines on this computer. */
   readonly id: string
   readonly url: string
+  /** Only the product's own administrators have it. For everybody else it doesn't exist, and nothing of it is shown. */
+  readonly adminOnly?: true
 }
 
 /** How the product's plugin names what it adds for a routine to this computer's own scheduler. */

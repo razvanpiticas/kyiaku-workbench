@@ -50,6 +50,8 @@ export async function startWorld(within: string): Promise<DevWorld> {
     { ...NIGHTLY, name: "Heartbeat", schedule: "0 8,16 * * *", isEnabled: true, runner: DESKTOP_2 },
     { ...NIGHTLY, name: "Price watch", schedule: "0 7 * * 1-5", isEnabled: true, paidServices: ["Treg"], last: { ...RAN, state: "Missed", reason: "Computer was not available", url: null } },
   ]
+  realms.mentat.isAdministrator = true
+  realms.mentat.adminRoutines = [{ name: "World scanner", schedule: "0 6 * * *", timeZone: "Europe/Bucharest", isEnabled: false, last: { ...RAN, url: "https://mentat.business/dashboard/platform/opportunity-scanner/scans" } }]
   realms.fuseki.projects = [{ id: "KWB", name: "Workbench", records: ["Dev mode with hot reload", "Fake world for fast looking"] }]
   for (const [code, title] of [["KWB-1", "The nightly payroll export to the bank times out"], ["KWB-2", "Approve the new canteen menu for spring"], ["KWB-3", "Dev mode with hot reload"]] as const) {
     realms.fuseki.records.set(code, { title })

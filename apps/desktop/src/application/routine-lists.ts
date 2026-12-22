@@ -17,6 +17,8 @@ export interface RunnerSource {
   readonly id: string
   readonly product: string
   readonly label: string
+  /** Only the product's administrators have it. Whoever isn't one reads nothing about it, not even that it was refused. */
+  readonly adminOnly: boolean
   list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>>
   /** Turns the routine on, on the computer of the choice. */
   setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<ProductAnswer<ProductRoutine>>

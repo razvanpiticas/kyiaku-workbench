@@ -12,7 +12,10 @@ export const mentat: ProductDescriptor = {
   session: "https://mentat.business/api/auth/session",
   membership: "https://gateway.mentat.business/tenancy/me",
   toolServer: "https://mcp.mentat.business/mcp",
-  runners: [{ id: "mentat", url: "https://gateway.mentat.business/business-intelligence/routine-runner" }],
+  runners: [
+    { id: "mentat", url: "https://gateway.mentat.business/business-intelligence/routine-runner" },
+    { id: "mentat-platform", url: "https://gateway.mentat.business/opportunity-scanner/routine-runner", adminOnly: true },
+  ],
   pluginEntry: { marker: "mentat", task: "Mentat", folder: "Mentat" },
   reads: mentatReads,
   memberOnly: {

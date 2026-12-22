@@ -22,6 +22,7 @@ class FakeSource implements RunnerSource {
   readonly id = "mentat"
   readonly product = "mentat"
   readonly label = "Mentat"
+  adminOnly = false
   routine: ProductRoutine = ROUTINE
   refusal: ProductAnswer<never> | undefined
   account = ACCOUNT
@@ -362,4 +363,24 @@ test("an entry that an earlier plugin left for a routine without a computer goes
   await routines.turnOn("mentat/linker", "codex")
   expect(entries.remove).toHaveBeenCalledOnce()
   expect(row()).not.toHaveProperty("leftEntry")
+})
+
+test("what only administrators have is told to nobody else, and says no more than that it runs while another machine has it", async () => {
+  const { source, routines, row } = await page()
+  source.adminOnly = true
+  source.refusal = refused("Access denied.", "review")
+  await routines.refresh()
+  expect(routines.state).toMatchObject({ rows: [], sources: [] })
+
+  source.refusal = undefined
+  const current = { kind: "Scheduled", state: "Running", sinceUtc: AT, waitsFor: null, computerName: null, startedBy: "another machine", url: "https://mentat.business/dashboard" } as const
+  source.routine = { ...ROUTINE, scope: null, name: "World scanner", isOn: true, runner: HERE, current }
+  await routines.refresh()
+  expect(routines.state.sources).toHaveLength(1)
+  expect(row()).toMatchObject({ label: "Mentat · World scanner", isTicked: true, state: { kind: "heldElsewhere" } })
+
+  // The role was taken away since.
+  source.refusal = refused("Access denied.", "review")
+  await routines.refresh()
+  expect(routines.state).toMatchObject({ rows: [], sources: [] })
 })

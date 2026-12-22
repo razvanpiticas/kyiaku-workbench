@@ -46,6 +46,8 @@ export interface StartClaim {
 
 /** The starts of one service of a product. Nothing is sent once another account than the given one is signed in there. */
 export interface StartSource extends StartHolder {
+  /** Only the product's administrators have it, so an account that it refuses is none any more. */
+  readonly adminOnly: boolean
   list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>>
   contact(contact: ComputerContact, account: string, signal: AbortSignal): Promise<ProductAnswer<ContactAnswer>>
   claim(routine: string, claim: StartClaim, account: string, signal: AbortSignal): Promise<ProductAnswer<ClaimedStart>>
@@ -150,6 +152,11 @@ export class RoutineContacts {
       notStarted: this.#notStarted(here),
     }, account, signal)
     if (!answer.ok) {
+      if (source.adminOnly && answer.error.code === "denied") {
+        for (const { start: { startId } } of atWork) jobs.drop(startId)
+        await this.#forget(here, key)
+        return []
+      }
       const times = this.#next.get(key) ?? routines.flatMap(({ id, isOn, nextUtc }) => isOn && nextUtc !== null ? [{ routineId: id, utc: nextUtc, at: new Date(nextUtc) }] : [])
       this.#next.set(key, times)
       if (needsSignIn(answer)) await this.#noteMissed(here, times)
@@ -197,6 +204,16 @@ export class RoutineContacts {
     })
     if (missed.length === 0) return
     await this.#book(source, booked => ({ ...booked, notStarted: [...booked.notStarted, ...missed] }))
+    this.#deps.changed()
+  }
+
+  /** The account isn't an administrator any more: nothing of this source runs here as it, and the page takes the rows away. */
+  async #forget({ source, routines }: Here, key: string): Promise<void> {
+    const isGone = (routine: string) => routines.some(({ id }) => id === routine)
+    this.#next.delete(key)
+    await this.#book(source, booked => ({
+      ...booked, routines: booked.routines.filter(({ id }) => !isGone(id)), notStarted: booked.notStarted.filter(({ routineId }) => !isGone(routineId)),
+    }))
     this.#deps.changed()
   }
 

@@ -57,11 +57,13 @@ export class Routines {
   get state(): RoutinesEvent {
     const { computer, isPaused, book, runner } = this.#deps
     const booked = book.read()
+    // One that runs here as an administrator stays in the book while somebody else is signed in, and is shown to nobody else.
+    const shown = this.#lists.all.filter(({ source, problem }) => !source.adminOnly || (problem?.recovery !== "review" && (booked.get(source.id)?.routines.length ?? 0) > 0))
     return {
       type: "routines",
-      sources: this.#lists.all.map(({ source: { id, product, label }, reading, problem }) =>
+      sources: shown.map(({ source: { id, product, label }, reading, problem }) =>
         ({ id, product, label, reading: reading !== undefined && (!booked.has(id) || problem !== undefined), ...(problem && { problem }) })),
-      rows: this.#lists.all.flatMap(({ source, problem }) => {
+      rows: shown.flatMap(({ source, problem }) => {
         const kept = booked.get(source.id)
         const signedIn = problem?.recovery === "signIn" ? undefined : kept?.account.id
         return kept?.routines.map(routine => rowOf(source, routine, {

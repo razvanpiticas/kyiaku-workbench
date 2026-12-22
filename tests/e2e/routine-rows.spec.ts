@@ -96,7 +96,8 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   products.fuseki.runner.contract = undefined
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openRoutines(window)
-  await expect(list).toContainText("Access denied. Mentat doesn't let this account use its routines.")
+  // A list that was asked for a moment before is read again after half a minute.
+  await expect(list).toContainText("Access denied. Mentat doesn't let this account use its routines.", { timeout: 45_000 })
   await expect(list).toContainText("Fuseki's server is older than this Workbench, so its routines can't run here yet.")
   await expect(rows).toHaveCount(0)
   await expect(helper(window)).toContainText(/Disabled.*Unavailable/)
@@ -134,5 +135,5 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   const asked = [products.mentat, products.fuseki].flatMap(({ calls }) => calls)
   expect(asked.flatMap(({ tool }) => tool ?? [])).toEqual([])
   expect(new Set(asked.filter(({ url }) => url.includes("routine-runner")).map(({ method, url }) => `${method} ${new URL(url).pathname}`)))
-    .toEqual(new Set(["GET /business-intelligence/routine-runner/routines", "GET /projectmanagement/routine-runner/routines"]))
+    .toEqual(new Set(["GET /business-intelligence/routine-runner/routines", "GET /opportunity-scanner/routine-runner/routines", "GET /projectmanagement/routine-runner/routines"]))
 })

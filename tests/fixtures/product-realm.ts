@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 
-import { PRODUCTS, readToken, type ProductDescriptor } from "@workbench/products"
+import { PRODUCTS, readToken, type ProductDescriptor, type RoutineRunnerAddress } from "@workbench/products"
 
 import { ProductRecords } from "./product-records.ts"
 import { placeId, ProductRunner, type FakeRoutine } from "./product-runner.ts"
@@ -111,6 +111,11 @@ export class ProductRealm {
   routines: readonly FakeRoutine[] = []
   /** Which computer runs them, and when. */
   readonly runner: ProductRunner
+  /** The account is one of the product's own administrators. */
+  isAdministrator = false
+  /** The routines that only those have. */
+  adminRoutines: readonly FakeRoutine[] = []
+  readonly adminRunner: ProductRunner
   /** Projects with records, beside those that have routines. */
   projects: readonly FakeProject[] = []
   /** Titles an agent changed, in order. */
@@ -156,6 +161,7 @@ export class ProductRealm {
     this.product = product
     this.records = new ProductRecords(id === "mentat")
     this.runner = new ProductRunner(product.label, product.origin, () => this.routines)
+    this.adminRunner = new ProductRunner(product.label, product.origin, () => this.adminRoutines)
   }
 
   /** The tool that makes an ordinary change, which takes a project and a title. */
@@ -202,8 +208,8 @@ export class ProductRealm {
     const url = new URL(address)
     const { origin, identity, session, membership, toolServer } = this.product
     if (address === toolServer) return this.#mcp(method, address, body, authorization)
-    const [runner] = this.product.runners
-    if (runner && address.startsWith(`${runner.url}/`)) return this.#runs(method, address.slice(runner.url.length + 1), body, authorization)
+    const runner = this.product.runners.find(({ url }) => address.startsWith(`${url}/`))
+    if (runner) return this.#runs(runner, method, address.slice(runner.url.length + 1), body, authorization)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
     if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.account, this.expiresIn) })
@@ -216,12 +222,13 @@ export class ProductRealm {
   }
 
   /** The product's own service for its routines, which takes the same token as every other. */
-  #runs(method: string, path: string, body: string, authorization: string): Answer {
+  #runs({ url, adminOnly }: RoutineRunnerAddress, method: string, path: string, body: string, authorization: string): Answer {
     const person = accountOf(authorization)
-    this.calls.push({ method, url: `${this.product.runners[0]?.url}/${path}`, ...(person && { account: person.id }) })
+    this.calls.push({ method, url: `${url}/${path}`, ...(person && { account: person.id }) })
     if (!person || this.member === "signedOut") return { status: 401 }
     if (this.agent === "noOrganisation") return { status: 403 }
-    const answer = this.runner.answer(method, path, body, person)
+    if (adminOnly && !this.isAdministrator) return { status: 403 }
+    const answer = (adminOnly ? this.adminRunner : this.runner).answer(method, path, body, person)
     if (!answer) return { status: 502 }
     return answer.body === null ? { status: answer.status } : json(answer.body, answer.status)
   }

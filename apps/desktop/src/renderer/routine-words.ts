@@ -19,6 +19,7 @@ export function stateWords(state: RoutineState): string {
     case "running": return `Running since ${CLOCK.format(new Date(state.sinceUtc))}`
     case "runningElsewhere": return `Running on ${state.computer} since ${CLOCK.format(new Date(state.sinceUtc))}`
     case "inSession": return `Running in a session of ${state.member}`
+    case "heldElsewhere": return "Already running elsewhere"
     case "queued": return `Waiting for ${state.routine}`
     case "agentBusy": return `Waiting: ${state.agent} is working on another run`
     case "stillRunning": return "Waiting: the run before it is still going"

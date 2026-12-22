@@ -28,6 +28,7 @@ const routine = (id: string): ProductRoutine => ({
 class FakeSource implements StartSource {
   readonly id = "mentat"
   readonly product = "mentat"
+  adminOnly = false
   routines = [routine("linker")]
   due: string[] = []
   open: { startId: string, state: "Claimed" | "Running" }[] = []
@@ -401,4 +402,22 @@ test("a check that is asked for while one goes on asks the products once more, a
   resolve(undefined)
   await Promise.all([first, second])
   expect(source.contacts).toHaveLength(4)
+})
+
+test.each([
+  ["an administrators' service that refuses the account is forgotten, so nothing of it starts or wakes any more", true, []],
+  ["any other product that refuses one contact keeps its routines", false, ["linker"]],
+])("%s", async (_name, adminOnly, kept) => {
+  source.adminOnly = adminOnly
+  source.due = ["linker"]
+  source.instead.set("contact", { ok: false, error: { code: "denied", reason: "Access denied.", recovery: "review" } })
+  const changed = vi.fn()
+  runner.watch(changed)
+  await runner.check()
+  await settled()
+  expect(jobs).toEqual([])
+  expect(changed).toHaveBeenCalledTimes(adminOnly ? 1 : 0)
+  await vi.advanceTimersByTimeAsync(5 * MINUTE_MS)
+  expect(jobs.map(({ job }) => job.prompt)).toEqual(kept.map(id => `Run ${id}.`))
+  if (adminOnly) expect(wakes.at(-1)).toBeUndefined()
 })

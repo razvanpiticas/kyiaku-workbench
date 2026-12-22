@@ -15,6 +15,8 @@ export const routineStateSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("running"), sinceUtc: z.iso.datetime() }),
   z.strictObject({ kind: z.literal("runningElsewhere"), computer: z.string().min(1), sinceUtc: z.iso.datetime() }),
   z.strictObject({ kind: z.literal("inSession"), member: z.string().min(1) }),
+  /** It runs, and not on a computer that Workbench knows. */
+  z.strictObject({ kind: z.literal("heldElsewhere") }),
   /** Another routine of the same computer goes first. */
   z.strictObject({ kind: z.literal("queued"), routine: z.string().min(1) }),
   z.strictObject({ kind: z.literal("agentBusy"), agent: z.string().min(1) }),

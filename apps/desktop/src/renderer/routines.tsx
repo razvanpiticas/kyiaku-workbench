@@ -153,10 +153,10 @@ function RoutineList({ event: { sources, rows, unsaved }, enabled, panel, finish
   const isEmpty = rows.length === 0 && sources.every(({ reading, problem }) => !reading && !problem)
   return <>
     {isEmpty && <p className="none">No routines yet. Projects in Mentat and Fuseki and channels in Benevox bring their own.</p>}
-    {sources.map(source => {
-      const own = rows.filter(row => row.source === source.id)
+    {byProduct(sources).map(source => {
+      const own = rows.filter(row => sources.some(({ id, product }) => id === row.source && product === source.product))
       return (own.length > 0 || source.problem !== undefined || source.reading) && <SourceRoutines
-        key={source.id} source={source} rows={own} opened={opened} open={setOpened} goToSite={goToSite}
+        key={source.product} source={source} rows={own} opened={opened} open={setOpened} goToSite={goToSite}
         agentOf={row => panel?.routine === row ? panel.agent : undefined} standing={`${enabled} ${source.problem?.recovery}`}
         finishSetup={(need, routine, agent) => finishSetup(need, agent && { routine, agent })}
       />
@@ -166,6 +166,11 @@ function RoutineList({ event: { sources, rows, unsaved }, enabled, panel, finish
       <button type="button" className="outlined" onClick={refresh}>Retry</button>
     </div>}
   </>
+}
+
+/** One entry for each product, however many of its services have routines. The first that has something to say speaks for it. */
+function byProduct(sources: readonly RoutineSource[]): RoutineSource[] {
+  return [...Map.groupBy(sources, ({ product }) => product).values()].flatMap(own => own.find(({ problem }) => problem) ?? own.find(({ reading }) => reading) ?? own.slice(0, 1))
 }
 
 interface SourceRoutinesProps {
@@ -182,8 +187,8 @@ interface SourceRoutinesProps {
 }
 
 /** One product's routines. Those that were read before stay while it doesn't answer. */
-function SourceRoutines({ source: { id, product, label, reading, problem }, rows, opened, open, goToSite, agentOf, standing, finishSetup }: SourceRoutinesProps) {
-  const heading = `routines-${id}`
+function SourceRoutines({ source: { product, label, reading, problem }, rows, opened, open, goToSite, agentOf, standing, finishSetup }: SourceRoutinesProps) {
+  const heading = `routines-${product}`
   const signIn = () => {
     void window.workbench.signIn(product)
     goToSite()

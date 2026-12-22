@@ -358,3 +358,42 @@ test("the last run is said under its routine, and its report opens on the produc
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect.poll(() => products.mentat.calls.map(call => call.url)).toContain(url.split("?")[0])
 })
+
+test("Offer it to administrators: the World scanner stands under Mentat for them alone, and goes with the role", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { mentat } = products
+  mentat.routines = [LINKER]
+  const url = `${mentat.product.origin}/dashboard/platform/opportunity-scanner/scans/1`
+  mentat.adminRoutines = [{
+    name: "World scanner", schedule: "0 6 * * *", timeZone: "Europe/Bucharest", isEnabled: false,
+    last: { startId: "0199f0d0-0000-7000-8000-0000000000d1", kind: "Scheduled", state: "Completed", reason: null, endedBy: null, atUtc: "2026-12-21T04:20:00Z", url },
+  }]
+  mentat.adminRunner.now = () => new Date("2026-12-22T06:10:00Z")
+  const { window } = await signedIn(products, start, turnOn)
+  const label = "Mentat · World scanner"
+  // Members never see it, and nothing says that something was refused.
+  await expect(rowOf(window, "Mentat · Shop · Nightly linker")).toBeVisible()
+  await expect(routineList(window)).not.toContainText(/World scanner|Access denied/)
+
+  mentat.isAdministrator = true
+  await window.evaluate(() => self.workbench.routines({ action: "refresh" }))
+  const mentatGroup = routineList(window).getByRole("group", { name: "Mentat" })
+  await expect(mentatGroup).toHaveCount(1)
+  await expect(mentatGroup.getByRole("listitem")).toHaveCount(2)
+  const row = rowOf(window, label)
+  await expect(row).toContainText("Every day at 06:00, Europe/Bucharest")
+  await expect(row).toContainText(`Next ${shown("2026-12-23T04:00:00Z")}`)
+  await expect(row).toContainText(`Completed ${shown("2026-12-21T04:20:00Z")}`)
+  await tickOf(window, label).click()
+  await expect(panelOf(window, "World scanner")).toContainText("Scans in Mentat's platform area")
+  await window.screenshot({ path: "artifacts/screens/routine-admin.png" })
+  await panelOf(window, "World scanner").getByRole("button", { name: "Turn on" }).click()
+  await expect(row.locator(".state")).toHaveText("On")
+  await expect(row.getByRole("button", { name: "Run now" })).toBeVisible()
+
+  mentat.isAdministrator = false
+  await window.evaluate(() => self.workbench.routines({ action: "refresh" }))
+  await expect(row).toHaveCount(0)
+  await expect(routineList(window)).not.toContainText("Access denied")
+  expect(mentat.adminRunner.starts).toEqual([])
+})

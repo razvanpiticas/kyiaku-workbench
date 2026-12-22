@@ -6,7 +6,8 @@ import { nextTime } from "./next-time.ts"
 
 /** A routine as a person set it up in the product, and what became of it. */
 export interface FakeRoutine {
-  readonly project: string
+  /** Missing for one that belongs to no project. */
+  readonly project?: string
   readonly name: string
   readonly schedule: string
   readonly timeZone: string
@@ -370,7 +371,7 @@ export class ProductRunner {
     return {
       startId: id, state: "Claimed", runId, runUrl: this.#pageOf(start), paidServices: [...routine.paidServices ?? []],
       instructions: [
-        `You run the routine "${routine.name}" on the project "${routine.project}" (projectId ${this.#projectOf(routine)}) in ${this.#label}. ${howItStarted(claim, person)} Nobody is watching.`,
+        `You run the routine "${routine.name}"${routine.project === undefined ? "" : ` on the project "${routine.project}" (projectId ${this.#projectOf(routine)})`} in ${this.#label}. ${howItStarted(claim, person)} Nobody is watching.`,
         `1. The run is open: runId ${runId}. Send it on every write. Don't open another run for the routine itself.`,
         "2. The routine names no agent, so boot none.",
         "3. Then do what the instructions below say, and nothing else.",
@@ -392,8 +393,8 @@ export class ProductRunner {
     return `${this.#origin}/dashboard/runs?runId=${runId}`
   }
 
-  #projectOf({ project }: FakeRoutine): string {
-    return placeId([...new Set(this.#routines().map(other => other.project))].indexOf(project))
+  #projectOf({ project }: FakeRoutine): string | null {
+    return project === undefined ? null : placeId([...new Set(this.#routines().map(other => other.project))].indexOf(project))
   }
 
   #refuse(reason: RefusalReason, detail: string, values: object = {}): RunnerAnswer {
@@ -430,9 +431,9 @@ export class ProductRunner {
     const { project, name, schedule, timeZone, agentName = null, paidServices = [] } = routine
     const { isOn, runner } = this.#standingOf(routine)
     return {
-      id: placeId(index), projectId: this.#projectOf(routine), scope: project, name, schedule, timeZone,
+      id: placeId(index), projectId: this.#projectOf(routine), scope: project ?? null, name, schedule, timeZone,
       isOn, runner, canManage: this.canManage, agentName, paidServices: [...paidServices],
-      reportsTo: `the inbox of ${project} in ${this.#label}`,
+      reportsTo: project === undefined ? `Scans in ${this.#label}'s platform area` : `the inbox of ${project} in ${this.#label}`,
       nextUtc: nextTime(schedule, timeZone, this.now())?.toISOString() ?? null, hasNoProjects: false, ...this.#doing(routine),
     }
   }

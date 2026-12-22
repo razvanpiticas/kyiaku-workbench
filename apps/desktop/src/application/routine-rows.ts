@@ -98,6 +98,8 @@ function stateOf(product: string, routine: ProductRoutine, { computer, isPaused,
   if (isOn && runner && missedSignIn && !isPaused) return { kind: "signedOut", product, account: runner.account.name }
   if (current?.state === "Running" || current?.state === "Claimed") {
     const sinceUtc = utc(current.sinceUtc)
+    // The one routine without a scope has a machine of its own beside the computers, and says no more than that it runs.
+    if (routine.scope === null && current.computerName === null) return { kind: "heldElsewhere" }
     if (current.kind === "Session" || current.computerName === null) return { kind: "inSession", member: current.startedBy }
     // The plugin on this computer has its name too, and so may another computer. Neither is this Workbench's to stop.
     const isOwn = isAtWork || runsHere(routine, computer) && current.computerName === computer.name
