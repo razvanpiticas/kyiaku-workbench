@@ -18,6 +18,16 @@ export const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "Syst
 
 export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-win-x64.exe")
 
+/**
+ * What Windows PowerShell remembers of the modules on this computer, for the installer and the installed program. A new
+ * member has none, so each of their starts of PowerShell looks through every module: about 20 seconds each on GitHub's
+ * runners with their hundreds of modules, and an installation with its removal starts it ten times. The terminals of the
+ * end-to-end tests go without it, because a PowerShell that a test types into ended late with it.
+ */
+export const MODULE_CACHE = process.platform === "win32"
+  ? { PSModuleAnalysisCachePath: process.env["PSModuleAnalysisCachePath"] ?? join(process.env["LOCALAPPDATA"] ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache") }
+  : {}
+
 export function installedFolder(computer: Computer): string {
   return join(computer.home, "AppData", "Local", "Programs", "Workbench Test")
 }
@@ -45,13 +55,13 @@ export function powershell(command: string, env: Record<string, string> = {}) {
 
 /** Starts a program as the throwaway member and leaves it running. */
 export function startAs(computer: Computer, file: string, args: readonly string[] = []): void {
-  spawn(file, [...args], { env: { ...computer.env }, detached: true, stdio: "ignore" }).unref()
+  spawn(file, [...args], { env: { ...computer.env, ...MODULE_CACHE }, detached: true, stdio: "ignore" }).unref()
 }
 
 /** Opens the installed program in a way the test can drive. */
 export async function openInstalled(computer: Computer, args: readonly string[] = []): Promise<Workbench> {
   const app = await _electron.launch({
-    executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`, ...args], env: { ...computer.env },
+    executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`, ...args], env: { ...computer.env, ...MODULE_CACHE },
   })
   return { app, window: await app.firstWindow() }
 }
@@ -62,7 +72,7 @@ export async function openInstalled(computer: Computer, args: readonly string[] 
  */
 export async function install(computer: Computer): Promise<void> {
   // The installer reads the rest of its command line as the folder, so nothing may be quoted.
-  await run(INSTALLER, ["/S", `/D=${installedFolder(computer)}`], { env: { ...computer.env }, windowsVerbatimArguments: true })
+  await run(INSTALLER, ["/S", `/D=${installedFolder(computer)}`], { env: { ...computer.env, ...MODULE_CACHE }, windowsVerbatimArguments: true })
 }
 
 /** Takes away the entry that a stopped run left behind, so the installer chooses the folder by itself again. */
@@ -74,7 +84,7 @@ export async function forgetInstallation(computer: Computer): Promise<void> {
 }
 
 async function runAs(computer: Computer, file: string, args: readonly string[]): Promise<void> {
-  await run(file, [...args], { env: { ...computer.env } })
+  await run(file, [...args], { env: { ...computer.env, ...MODULE_CACHE } })
 }
 
 /** The login tasks with exactly these names. Copies run from source register their own, under longer ones. */

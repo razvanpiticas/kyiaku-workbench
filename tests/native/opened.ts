@@ -9,7 +9,7 @@ import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
 
 import type { Computer } from "../fixtures/computer.ts"
-import { installedFolder } from "./windows.ts"
+import { installedFolder, MODULE_CACHE } from "./windows.ts"
 
 export interface Opened {
   readonly browser: Browser
@@ -39,7 +39,7 @@ export async function openProgram(file: string, args: readonly string[], env: Re
   const port = await freePort()
   const log = await open(appLog(), "a")
   try {
-    spawn(file, [...args, `--remote-debugging-port=${port}`], { env: { ...env }, detached: true, stdio: ["ignore", log.fd, log.fd] }).unref()
+    spawn(file, [...args, `--remote-debugging-port=${port}`], { env: { ...env, ...MODULE_CACHE }, detached: true, stdio: ["ignore", log.fd, log.fd] }).unref()
   } finally {
     await log.close()
   }
