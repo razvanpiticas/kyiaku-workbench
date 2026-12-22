@@ -60,10 +60,10 @@ jobs:
       run:
         shell: bash
     steps:
-      # The runner's screen starts at 1024 by 768. Members' screens, and the sizes the tests expect, are larger.
-      - name: Set the screen to 1920 by 1080
+      # The runner's screen starts at 1024 by 768. The tests open a window of 1440 by 900 at 150% display scale too.
+      - name: Set the screen to 2560 by 1440
         shell: pwsh
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+        run: Set-DisplayResolution -Width 2560 -Height 1440 -Force
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
