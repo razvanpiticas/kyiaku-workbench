@@ -246,7 +246,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The packages, their installers, signatures and removal",
     sources: [
-      "packaging/{package,signing,layout,install,remove,release,release-files}.ts", "packaging/{windows,linux,macos}/**", "packaging/resources/**",
+      "packaging/{package,signing,layout,install,remove,release,release-files,release-plan}.ts", "packaging/{windows,linux,macos}/**", "packaging/resources/**",
     ],
     e2e: ["update", "presence"], native: "all",
   },
