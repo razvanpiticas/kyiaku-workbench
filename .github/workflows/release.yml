@@ -22,6 +22,9 @@ jobs:
   plan:
     if: github.repository == 'razvanpiticas/kyiaku-workbench'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     env:
       WORKBENCH_CHANNEL: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
       ELECTRON_SKIP_BINARY_DOWNLOAD: 1
@@ -31,6 +34,7 @@ jobs:
       title: ${{ steps.plan.outputs.title }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
       base: ${{ steps.plan.outputs.base }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       # The whole history and its tags: the plan reads the last production tag and the commits since it.
       - uses: actions/checkout@v4
@@ -46,16 +50,37 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: plan
         run: node packaging/release-plan.ts
+      # main reaches a commit only by a fast-forward to dev. When this workflow already passed on dev for the same commit,
+      # its tests compared with the same production tag and passed, so main only packages and publishes.
+      - id: tested
+        name: Find a passed dev run of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=0
+          if [ "$GITHUB_REF_NAME" = main ]; then
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=dev&head_sha=$GITHUB_SHA&status=success" --jq .total_count)
+          fi
+          echo "tested=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: release-notes
           path: artifacts/release-notes.md
           if-no-files-found: error
 
+  # The Windows tests run in lanes at the same time: one with everything but the native specs, and eight that each run
+  # an equal part of the native specs, which install Workbench one test at a time. Every lane runs to its end, so one
+  # run names every failure.
   test-windows:
     needs: plan
+    if: needs.plan.outputs.tested != 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [rest, 1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    name: test-windows (${{ matrix.lane }})
     runs-on: windows-latest
-    timeout-minutes: 360
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -81,7 +106,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # The live specs sign in to the real sites. The logins go to a file only this job reads, never to a command line.
-      - name: Write the live test logins
+      - if: matrix.lane == 'rest'
+        name: Write the live test logins
         env:
           MENTAT_UI_USERNAME: ${{ secrets.MENTAT_UI_USERNAME }}
           MENTAT_UI_PASSWORD: ${{ secrets.MENTAT_UI_PASSWORD }}
@@ -111,15 +137,17 @@ jobs:
           # The runner's own TEMP is the short name C:\Users\RUNNER~1, which the app writes out in full. A member's isn't.
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
+          LANE: ${{ matrix.lane }}
         # The end-to-end workers are a quarter of the processors, one on this runner: with two, the tests' own waits ran out.
-        run: pnpm test:affected "$BASE"
+        run: |
+          if [ "$LANE" = rest ]; then pnpm test:affected "$BASE" --no-native; else pnpm test:affected "$BASE" --native-shard "$LANE"; fi
       - if: always()
         run: rm -f "$RUNNER_TEMP/live.env"
       # What a failed end-to-end or native test saw. The live specs' results and screens stay out: they show the real sites' test accounts.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-windows
+          name: test-results-windows-${{ strategy.job-index }}
           path: |
             test-results/*-e2e/
             test-results/*-e2e-alone/
@@ -130,8 +158,9 @@ jobs:
 
   test-linux:
     needs: plan
+    if: needs.plan.outputs.tested != 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -173,6 +202,11 @@ jobs:
 
   package:
     needs: [plan, test-windows, test-linux]
+    # Tests skipped because dev passed this commit count as passed. Any failure or cancellation stops the release.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.test-windows.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.test-linux.result)
     strategy:
       matrix:
         include:
@@ -250,6 +284,8 @@ jobs:
 
   publish:
     needs: [plan, package]
+    # A skipped test job above would otherwise skip this one too, even after the packages passed.
+    if: "!cancelled() && needs.plan.result == 'success' && needs.package.result == 'success'"
     runs-on: ubuntu-24.04
     permissions:
       contents: write

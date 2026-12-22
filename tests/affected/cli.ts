@@ -4,6 +4,8 @@
  * files, the related unit tests and the selected Playwright specs of each project. `--list` only prints.
  * `--workers <n>` sets the end-to-end workers for this run. `--linux` prints only the Linux container's part of the
  * selection made on Windows, on one line: `everything`, `nothing`, or the spec files for `run.sh`.
+ * A release splits its run into lanes that run at the same time: `--no-native` runs everything but the native specs, and
+ * `--native-shard <k>/<n>` runs only the k-th of n equal parts of the native specs, with the build and packages they need.
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
@@ -14,9 +16,14 @@ import { aloneSpecs, changedFields, git, lines, PROJECTS, repositoryFiles, ROOT,
 const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
 const linuxOnly = args.includes("--linux")
-const workersAt = args.indexOf("--workers")
-const workers = workersAt >= 0 ? args[workersAt + 1] : undefined
-const base = args.find((arg, index) => !arg.startsWith("--") && !(workersAt >= 0 && index === workersAt + 1)) ?? mergeBase()
+const withoutNative = args.includes("--no-native")
+const valueOf = (flag: string) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined
+const values = new Set(["--workers", "--native-shard"].filter(flag => args.includes(flag)).map(flag => args.indexOf(flag) + 1))
+const workers = valueOf("--workers")
+const nativeShard = valueOf("--native-shard")
+if (nativeShard !== undefined && !/^[1-9]\d*\/[1-9]\d*$/.test(nativeShard)) throw new Error(`--native-shard takes <k>/<n>, such as 2/6, not ${nativeShard}`)
+if (nativeShard !== undefined && withoutNative) throw new Error("--native-shard and --no-native exclude each other")
+const base = args.find((arg, index) => !arg.startsWith("--") && !values.has(index)) ?? mergeBase()
 
 function mergeBase(): string {
   for (const main of ["main", "origin/main"]) {
@@ -100,24 +107,30 @@ async function step(name: string, ...commands: (readonly string[])[]): Promise<v
 
 const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)} s`
 
-const { e2e, native, live } = selection.specs
+// A lane of a release runs its own part. The checks and unit tests run in the lane without the native specs.
+const { e2e, native, live } = nativeShard !== undefined
+  ? { e2e: [], native: selection.specs.native, live: [] }
+  : withoutNative ? { ...selection.specs, native: [] } : selection.specs
+const checking = nativeShard === undefined
 const typeCheck = [node, bin("typescript/bin/tsc"), "--noEmit"]
 const eslint = [node, bin("eslint/bin/eslint.js")]
-const lint = whole.has("lint") ? [[...eslint, "."]] : lintFiles.length > 0 ? [[...eslint, "--no-warn-ignored", ...lintFiles]] : []
+const lint = !checking ? [] : whole.has("lint") ? [[...eslint, "."]] : lintFiles.length > 0 ? [[...eslint, "--no-warn-ignored", ...lintFiles]] : []
 // The app is built beside the checks, for the Playwright specs.
 const build = e2e.length + native.length + live.length > 0 ? [[node, join(ROOT, "packaging", "build.ts")]] : []
 // Listing loads the config and every spec of every project, which proves that each is still found. The live specs read
 // the test logins as they load, so they are listed only where the logins are.
 const logins = process.env["WORKBENCH_LIVE_ENV"] ?? join(ROOT, ".fuseki", ".env")
-const list = whole.has("list") ? [
+const list = checking && whole.has("list") ? [
   ...["e2e", "e2e-alone", "native"].map(project => [node, ...playwright, "--list", `--project=${project}`]),
   ...existsSync(logins) ? [[node, `--env-file=${logins}`, ...playwright, "--list", "--project=live"]] : [],
 ] : []
-const checks = ["Type check", ...lint.length > 0 ? ["lint"] : [], ...list.length > 0 ? ["the list of specs"] : [], ...build.length > 0 ? ["build"] : []]
-await step(checks.join(", "), typeCheck, ...lint, ...list, ...build)
+const first = [...checking ? [typeCheck] : [], ...lint, ...list, ...build]
+const checks = [...checking ? ["Type check"] : [], ...lint.length > 0 ? ["lint"] : [], ...list.length > 0 ? ["the list of specs"] : [], ...build.length > 0 ? ["build"] : []]
+if (first.length > 0) await step(checks.join(", "), ...first)
 const vitest = [node, bin("vitest/vitest.mjs")]
-if (whole.has("units")) await step("Unit tests", [...vitest, "run"])
-else if (selection.related.length + selection.units.length > 0) {
+// A native lane leaves the unit tests to the lane without the native specs.
+if (checking && whole.has("units")) await step("Unit tests", [...vitest, "run"])
+else if (checking && selection.related.length + selection.units.length > 0) {
   await step("Unit tests", [...vitest, "related", "--run", "--passWithNoTests", ...selection.related, ...selection.units])
 }
 // The native specs install the packages, and the update specs the signed releases of tests/fixtures/package-updates.ts.
@@ -129,7 +142,7 @@ const alone = aloneSpecs(e2e)
 const together = e2e.filter(spec => !alone.includes(spec))
 if (together.length > 0) await step("End-to-end", [node, ...playwright, "--project=e2e", ...(workers ? ["--workers", workers] : []), ...together])
 if (alone.length > 0) await step("End-to-end, one at a time", [node, ...playwright, "--project=e2e-alone", ...alone])
-if (native.length > 0) await step("Native", [node, ...playwright, "--project=native", ...native])
+if (native.length > 0) await step("Native", [node, ...playwright, "--project=native", ...nativeShard ? [`--shard=${nativeShard}`] : [], ...native])
 if (live.length > 0) {
   if (!existsSync(logins)) {
     console.log(`\nThe live specs need the test logins in ${logins}, or another file named by WORKBENCH_LIVE_ENV.`)

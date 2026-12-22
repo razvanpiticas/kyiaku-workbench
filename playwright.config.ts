@@ -24,6 +24,7 @@ export default defineConfig({
     // Run it on its own, after "e2e": a window of another test would take the focus or the input from these.
     { name: "e2e-alone", testDir: "tests/e2e", testMatch: alone, workers: 1 },
     { name: "live", testDir: "tests/live", timeout: 600_000, workers: 1 },
-    { name: "native", testDir: "tests/native", timeout: 900_000, workers: 1 },
+    // One test at a time on a computer. fullyParallel lets --shard split them by test, so a release runs equal parts on several computers.
+    { name: "native", testDir: "tests/native", timeout: 900_000, workers: 1, fullyParallel: true },
   ],
 })
