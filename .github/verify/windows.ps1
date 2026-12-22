@@ -59,6 +59,9 @@ if ($Mode -eq "install") {
   $marked = Join-Path $work "downloaded-workbench-win-$Arch.exe"
   Copy-Item $installer $marked
   # In a job of its own with a time limit: whatever SmartScreen does on this runner can't hold up the checks after it.
+  # The arm64 runner's desktop still shows Windows' first-run privacy screen over everything else.
+  $firstRun = Get-Process | Where-Object { $_.ProcessName -match "^(UserOOBEBroker|CloudExperienceHost|CloudExperienceHostBroker|WWAHost)$" }
+  if ($firstRun) { Write-Host "SMARTSCREEN: ending the first-run screen: $(($firstRun | ForEach-Object ProcessName) -join ', ')"; $firstRun | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
   $check = Start-Job -ArgumentList $marked, (Join-Path $shots "win-$Arch-smartscreen.png"), "$releases/latest/download/workbench-win-$Arch.exe" -ScriptBlock {
     param($file, $shot, $source)
     "$(Get-Date -Format HH:mm:ss) marking as downloaded"
@@ -86,30 +89,44 @@ if ($Mode -eq "install") {
   Receive-Job $check -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
   Stop-Job $check -ErrorAction SilentlyContinue
   $clicked = $false
-  $smartscreen = Get-Process smartscreen -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-  if ($smartscreen) {
-    Step "SmartScreen: More info, then Run anyway"
-    # Only SmartScreen's own window is read, by its handle, in a job with a time limit.
-    $click = Start-Job -ArgumentList ([int64]$smartscreen.MainWindowHandle) -ScriptBlock {
-      param($handle)
-      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-      $element = [System.Windows.Automation.AutomationElement]
-      $window = $element::FromHandle([IntPtr]$handle)
-      function Invoke-Named($name) {
-        $condition = New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $name)
-        $until = (Get-Date).AddSeconds(20)
-        do { $found = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition); if (-not $found) { Start-Sleep -Milliseconds 500 } } until ($found -or (Get-Date) -gt $until)
-        if (-not $found) { throw "No $name in SmartScreen's window" }
-        $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        "pressed $name"
+  Step "SmartScreen: More info, then Run anyway"
+  # Each top window is asked for "More info", in a job with a time limit, so a window that doesn't answer can't hold up the run.
+  $click = Start-Job -ArgumentList (Join-Path $shots "win-$Arch-smartscreen-more-info.png") -ScriptBlock {
+    param($shot)
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+    $element = [System.Windows.Automation.AutomationElement]
+    $descendants = [System.Windows.Automation.TreeScope]::Descendants
+    $any = [System.Windows.Automation.Condition]::TrueCondition
+    function Named($name) { New-Object System.Windows.Automation.PropertyCondition($element::NameProperty, $name) }
+    $until = (Get-Date).AddSeconds(45)
+    $dialog = $null
+    while (-not $dialog -and (Get-Date) -lt $until) {
+      foreach ($top in $element::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $any)) {
+        if ($top.FindFirst($descendants, (Named "More info"))) { $dialog = $top; break }
       }
-      "SmartScreen says: " + (($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join " | ")
-      Invoke-Named "More info"
-      Invoke-Named "Run anyway"
+      if (-not $dialog) { Start-Sleep -Seconds 2 }
     }
-    if (Wait-Job $click -Timeout 60) { Receive-Job $click | ForEach-Object { Write-Host "SMARTSCREEN: $_" }; $clicked = $click.State -eq "Completed" } else { Write-Host "SMARTSCREEN: the clicks didn't finish in 60 seconds" }
-    Stop-Job $click -ErrorAction SilentlyContinue
+    if (-not $dialog) { throw "No window offers More info" }
+    "dialog: " + (($dialog.FindAll($descendants, $any) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join " | ")
+    $dialog.FindFirst($descendants, (Named "More info")).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    "pressed More info"
+    $until = (Get-Date).AddSeconds(20)
+    do { $run = $dialog.FindFirst($descendants, (Named "Run anyway")); if (-not $run) { Start-Sleep -Milliseconds 500 } } until ($run -or (Get-Date) -gt $until)
+    if (-not $run) { throw "No Run anyway after More info" }
+    "after More info: " + (($dialog.FindAll($descendants, $any) | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) -join " | ")
+    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+    [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+    $picture.Save($shot)
+    $run.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    "pressed Run anyway"
   }
+  if (Wait-Job $click -Timeout 120) {
+    Receive-Job $click -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
+    $clicked = $click.State -eq "Completed"
+    if (-not $clicked) { Write-Host "SMARTSCREEN: $($click.ChildJobs[0].JobStateInfo.Reason)" }
+  } else { Write-Host "SMARTSCREEN: the clicks didn't finish in 120 seconds" }
+  Stop-Job $click -ErrorAction SilentlyContinue
   if ($clicked) {
     Step "The installer runs after Run anyway"
     $setup = & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action read -Title "Workbench Setup" -Folder $work -Seconds 180 -Name "Run Workbench"
@@ -119,6 +136,7 @@ if ($Mode -eq "install") {
     & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action press -Title "Workbench Setup" -Folder $work -Seconds 60 -Name "Finish"
     Write-Host "RUN ANYWAY: installed through SmartScreen and the setup's Finish"
   } else {
+    Write-Host "RUN ANYWAY: NOT PROVEN on this runner"
     Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $marked } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 3

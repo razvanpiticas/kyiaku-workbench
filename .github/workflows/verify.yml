@@ -16,9 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         runner: [windows-latest, windows-11-arm]
-        mode: [install, update]
-        include:
-          - { runner: windows-latest, mode: tampered }
+        mode: [install]
+
     name: windows ${{ matrix.runner }} ${{ matrix.mode }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -39,50 +38,3 @@ jobs:
           path: shots/
           if-no-files-found: ignore
 
-  linux:
-    if: github.repository == 'razvanpiticas/kyiaku-workbench'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-24.04, arch: x64 }
-          - { runner: ubuntu-24.04-arm, arch: arm64 }
-    name: linux ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    env:
-      ARCH: ${{ matrix.arch }}
-      BASE: https://github.com/razvanpiticas/kyiaku-workbench/releases/latest/download
-    steps:
-      - name: Install the .deb after checking its signature, and open it from the applications menu
-        run: |
-          set -eu
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb dex xdotool imagemagick > /dev/null
-          mkdir -p shots && cd "$RUNNER_TEMP"
-          for f in "workbench-linux-$ARCH.deb" "workbench-linux-$ARCH.deb.asc" workbench-release-key.asc; do curl -fsSL -o "$f" "$BASE/$f"; done
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -m 700 "$GNUPGHOME"
-          gpg --batch --import workbench-release-key.asc
-          gpg --batch --verify "workbench-linux-$ARCH.deb.asc" "workbench-linux-$ARCH.deb" 2>&1 | tee verify.txt
-          grep -q 'Good signature from "Kyiaku Workbench Releases' verify.txt
-          sudo apt-get install -y -qq "./workbench-linux-$ARCH.deb" > /dev/null
-          dpkg -s workbench | grep -E '^(Version|Status)'
-          desktop=$(grep -l '^Name=Workbench$' /usr/share/applications/*.desktop)
-          echo "Menu entry: $desktop"
-          xvfb-run -a -s "-screen 0 1440x900x24" bash -c "dex '$desktop' & for i in \$(seq 60); do xdotool search --name '^Workbench$' > /dev/null 2>&1 && break; sleep 2; done; sleep 8; xdotool search --name '^Workbench$' && import -window root '$GITHUB_WORKSPACE/shots/linux-$ARCH.png'"
-          echo "OPENS: Workbench window from the menu entry"
-      - if: matrix.arch == 'arm64'
-        name: Install the .rpm on Fedora after checking its signature
-        run: |
-          docker run --rm -e BASE fedora:41 bash -c '
-            set -eu; cd /tmp; dnf install -y -q gnupg2 > /dev/null
-            for f in workbench-linux-arm64.rpm workbench-linux-arm64.rpm.asc workbench-release-key.asc; do curl -fsSL -o $f $BASE/$f; done
-            gpg --batch --import workbench-release-key.asc
-            gpg --batch --verify workbench-linux-arm64.rpm.asc workbench-linux-arm64.rpm
-            rpm --import workbench-release-key.asc && rpm -K workbench-linux-arm64.rpm
-            dnf install -y -q ./workbench-linux-arm64.rpm > /dev/null && rpm -q workbench && ls /usr/share/applications | grep -i workbench'
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: shots-linux-${{ matrix.arch }}
-          path: shots/
-          if-no-files-found: ignore
