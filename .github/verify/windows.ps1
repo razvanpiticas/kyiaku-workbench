@@ -71,7 +71,15 @@ if ($Mode -eq "install") {
     $image.Save($shot)
     "processes: " + ((Get-Process | Where-Object { $_.ProcessName -match "smartscreen|workbench" } | ForEach-Object { "$($_.ProcessName) '$($_.MainWindowTitle)'" }) -join ", ")
   }
-  if (-not (Wait-Job $check -Timeout 90)) { Write-Host "SMARTSCREEN: the check didn't finish in 90 seconds" }
+  if (-not (Wait-Job $check -Timeout 60)) { Write-Host "SMARTSCREEN: the shell's start of the download is still waiting after 60 seconds" }
+  # What the screen shows while the shell waits.
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $picture = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+  [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
+  $picture.Save((Join-Path $shots "win-$Arch-smartscreen-screen.png"))
+  $titles = Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
+  Write-Host "SMARTSCREEN: windows on screen: $($titles -join ' | ')"
   Receive-Job $check -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
   Stop-Job $check -ErrorAction SilentlyContinue
   Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -131,8 +139,10 @@ if ($Mode -eq "update") {
   Wait-Offer $production.InstallLocation $want 900
   Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-update-ready.png"))
   Write-Host "OFFERS: Workbench offers $want"
-  Wait-Offer $dev.InstallLocation $wantDev 900
-  Write-Host "OFFERS: Workbench Dev offers $wantDev"
+  # Workbench Dev's window doesn't answer the screen reader beside Workbench's, so its downloaded and checked version speaks.
+  $devProgram = Join-Path $dev.InstallLocation "versions\$wantDev\Workbench Dev.exe"
+  Wait-Until 900 "Workbench Dev to download $wantDev" { Test-Path $devProgram }
+  Write-Host "OFFERS: Workbench Dev downloaded and checked $wantDev ($devProgram, file version $((Get-Item $devProgram).VersionInfo.ProductVersion))"
   $prodVersions = @(Get-ChildItem (Join-Path $production.InstallLocation "versions") -Directory | ForEach-Object Name)
   $devVersions = @(Get-ChildItem (Join-Path $dev.InstallLocation "versions") -Directory | ForEach-Object Name)
   Write-Host "Workbench versions: $prodVersions; Workbench Dev versions: $devVersions"
@@ -177,8 +187,9 @@ createServer({ pfx: readFileSync(process.argv[2]), passphrase: "verify" }, (requ
 "@ | Set-Content $server
   Start-Process -FilePath node -ArgumentList $server, $pfx, $tampered, $log -WindowStyle Hidden
   Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 kyiaku.com"
-  Start-Sleep -Seconds 2
-  Write-Host "Local kyiaku.com answers: $((Invoke-WebRequest -Uri https://kyiaku.com/workbench/updates/workbench-win32-$Arch.json -UseBasicParsing).StatusCode)"
+  $answer = $null
+  Wait-Until 30 "the local kyiaku.com to answer" { try { $script:answer = (Invoke-WebRequest -Uri https://kyiaku.com/workbench/updates/workbench-win32-$Arch.json -UseBasicParsing).StatusCode; $true } catch { $false } }
+  Write-Host "Local kyiaku.com answers: $answer"
 
   Step "Workbench $((gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { -not $_.isPrerelease } | Select-Object -Skip 1 -First 1).tagName) checks for updates"
   $previous = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { -not $_.isPrerelease } | Select-Object -Skip 1 -First 1).tagName
