@@ -25,17 +25,17 @@ const HOOK = join(import.meta.dirname, "..", "fixtures", "background-world.mjs")
 
 /**
  * Starts this member's helper as the login entry does, but from the test: the entry's own process gets the variables of the
- * real account, and this one those of the test. So the Workbench it starts finds the member's fake agents, and `realm` in
+ * real account, and this one those of the test. So the Workbench it starts finds the member's fake agents, and `realms` in
  * place of the network. `program` is the file that runs Workbench. The member turned background routines on before.
  */
-export async function startHelper(computer: Computer, { server }: Products, realm: ProductRealm, program: string, env: Readonly<Record<string, string | undefined>> = {}): Promise<void> {
+export async function startHelper(computer: Computer, { server }: Products, realms: readonly ProductRealm[], program: string, env: Readonly<Record<string, string | undefined>> = {}): Promise<void> {
   const settings = await computer.settings() as Settings
   await writeFile(join(computer.data, "settings.json"), JSON.stringify({ ...settings, enabled: true }))
   await new HelperFolder(computer.data).enrol(settings.deviceId)
   const publishers = join(computer.temp, "publishers.json")
   await writeFile(publishers, "{}")
-  const { product } = realm
-  const world: WorldLink = { server: server.address, sites: [{ partition: `persist:${product.id}`, landing: product.landing }], tools: ["product-tools", "product-lists"], publishers }
+  const sites = realms.map(({ product: { id, landing } }) => ({ partition: `persist:${id}`, landing }))
+  const world: WorldLink = { server: server.address, sites, tools: ["product-tools", "product-lists"], publishers }
   spawn(program, [DESKTOP, HELPER_SWITCH, HELPER_COMMAND.run, `--user-data-dir=${computer.data}`], {
     env: { ...computer.env, ...env, NODE_OPTIONS: `--require "${HOOK.replaceAll("\\", "/")}"`, WORKBENCH_DEV_WORLD: JSON.stringify(world) }, detached: true, stdio: "ignore",
   }).unref()

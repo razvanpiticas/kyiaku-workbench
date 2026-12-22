@@ -104,7 +104,7 @@ interface Member {
 
 /** The member turns a routine on, closes the window, and it becomes one o'clock. Gives back the start that the product then holds. */
 async function runAtOneOClock({ computer, products, start, startup }: Member, agent: TestAgent, env?: Readonly<Record<string, string | undefined>>): Promise<FakeStart> {
-  const { mentat } = products
+  const { mentat, fuseki } = products
   mentat.routines = [{
     project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false,
     instructions: "End the run with Mentat's own tool end_run at once, with the outcome \"Completed\" and the summary \"Everything is in order.\" Do nothing else.",
@@ -113,7 +113,7 @@ async function runAtOneOClock({ computer, products, start, startup }: Member, ag
   const { app, window } = await start()
   const program = await app.evaluate(() => process.execPath)
   await window.getByRole("button", { name: "Set up later" }).click()
-  await openSite(products, app, window, "mentat")
+  for (const product of ["mentat", "fuseki"] as const) await openSite(products, app, window, product)
   await openRoutines(window)
   await window.getByRole("checkbox", { name: `Run ${LABEL} automatically on this computer` }).click()
   const panel = window.getByRole("region", { name: "Run Nightly linker on this computer?" })
@@ -124,7 +124,7 @@ async function runAtOneOClock({ computer, products, start, startup }: Member, ag
 
   const offset = ONE_O_CLOCK - 45_000 - Date.now()
   mentat.runner.now = () => new Date(Date.now() + offset)
-  await startHelper(computer, products, mentat, program, env)
+  await startHelper(computer, products, [mentat, fuseki], program, env)
   await planWake(computer, new Date())
   await expect.poll(() => mentat.runner.starts.length, { timeout: 45_000 + 2 * WAKE_MS }).toBe(1)
   const [started] = mentat.runner.starts
@@ -161,6 +161,9 @@ test("Run with the window closed: at its time the routine runs without a window,
   await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
   expect((await computer.work("claude"))[0]?.prompt).toContain(`runId ${started.runId}`)
   expect(started.state).toBe("Running")
+  // Nobody asked the site of its other product before. It has the tools of both, and none that sees a page.
+  const { tools = [] } = await computer.ask("claude")
+  expect(new Set(tools.map(({ name }) => name.split("_")[0]))).toEqual(new Set(["mentat", "fuseki"]))
   await computer.ask("claude", "mentat_end_run", { request: { runId: started.runId, outcome: "Completed", summary: "Twelve links typed." } })
   await computer.release("claude")
   await expectResult(member)
