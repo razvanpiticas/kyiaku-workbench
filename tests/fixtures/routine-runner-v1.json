@@ -1,0 +1,623 @@
+{
+  "contract": 1,
+  "about": "The routine-runner interface, version 1: what Workbench asks Mentat, Fuseki and Benevox about routines, and what they answer. Every product keeps this file byte for byte in its API tests.",
+  "rules": {
+    "names": "camelCase. Every member below is always written, null included, unless a rule says otherwise.",
+    "enums": "Written as text, exactly as listed under enums.",
+    "times": "ISO 8601 in UTC. 'Z' and '+00:00' are both read.",
+    "ids": "GUIDs in lower case. An account's id is the subject of the sign-in and may be any text.",
+    "later": "Later versions only add members. A reader leaves out what it does not know, and starts nothing for a contract other than 1.",
+    "nextUtc": "The next scheduled time whether the routine is on or off. Null when it covers no project, or when no date ever matches its line.",
+    "current": "The one start that is not over: a Claimed or Running one before one that waits for a person, and that before one that waits in line.",
+    "last": "The latest start that is over. A Missed one counts at its scheduled time, every other at its end.",
+    "replaces": "The computerId of the computer that the member agreed to take the routine from. Null when nobody was asked. A routine that is off runs nowhere, so any computer takes it without asking."
+  },
+  "enums": {
+    "startKind": ["Scheduled", "CatchUp", "RunNow", "Session"],
+    "currentState": ["Waiting", "Claimed", "Running", "WaitingForYou"],
+    "lastState": ["Completed", "Failed", "Stopped", "Missed"],
+    "openState": ["Claimed", "Running"],
+    "waitReason": ["Queue", "AgentBusy", "StillRunning"],
+    "runnerKind": ["Workbench", "Plugin"],
+    "agent": ["claude-code", "codex"],
+    "dueKind": ["Scheduled", "CatchUp"],
+    "claimKind": ["Scheduled", "CatchUp", "RunNow"],
+    "notStartedReason": ["SignedOut"],
+    "endOutcome": ["Ended", "Failed", "Stopped"],
+    "refusalReason": ["Off", "RunsElsewhere", "AlreadyRunning", "AgentBusy", "AgentPaused", "TimeTaken", "NothingDue", "AlreadyBegun"]
+  },
+  "limits": {
+    "startWindowMinutes": 15,
+    "silentAfterMinutes": 15,
+    "renewalLostMinutes": 10,
+    "missedKeptPerGap": 100
+  },
+  "requests": {
+    "list": { "method": "GET", "path": "routines", "body": null, "answers": { "200": "RunnerList" } },
+    "contact": { "method": "POST", "path": "contact", "body": "Contact", "answers": { "200": "ContactAnswer" } },
+    "setRunner": { "method": "PUT", "path": "routines/{id}/runner", "body": "SetRunner", "answers": { "200": "RunnerRoutine", "409": "Refusal" } },
+    "clearRunner": { "method": "DELETE", "path": "routines/{id}/runner", "body": null, "answers": { "200": "RunnerRoutine" } },
+    "claim": { "method": "POST", "path": "routines/{id}/starts", "body": "Claim", "answers": { "201": "Started", "200": "Started", "409": "Refusal" } },
+    "begin": { "method": "POST", "path": "starts/{id}/begin", "body": "Begin", "answers": { "204": null, "409": "Refusal" } },
+    "end": { "method": "POST", "path": "starts/{id}/end", "body": "EndStart", "answers": { "200": "EndedStart" } }
+  },
+  "shapes": {
+    "RunnerList": [
+      {
+        "name": "nothing to list",
+        "value": { "contract": 1, "nowUtc": "2026-12-22T06:10:00+00:00", "routines": [] }
+      },
+      {
+        "name": "a routine that is off",
+        "value": {
+          "contract": 1,
+          "nowUtc": "2026-12-22T06:10:00+00:00",
+          "routines": [
+            {
+              "id": "0199f0d0-0000-7000-8000-000000000001",
+              "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+              "scope": "Shop",
+              "name": "Nightly linker",
+              "schedule": "0 1 * * *",
+              "timeZone": "Europe/Bucharest",
+              "isOn": false,
+              "canManage": true,
+              "agentName": "Producer",
+              "paidServices": [],
+              "reportsTo": "the inbox of Shop in Mentat",
+              "nextUtc": "2026-12-22T23:00:00+00:00",
+              "hasNoProjects": false,
+              "runner": null,
+              "current": null,
+              "last": null
+            }
+          ]
+        }
+      }
+    ],
+    "RunnerRoutine": [
+      {
+        "name": "on, and Workbench on this computer runs it",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000001",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scope": "Shop",
+          "name": "Nightly linker",
+          "schedule": "0 1 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": true,
+          "agentName": "Producer",
+          "paidServices": [],
+          "reportsTo": "the inbox of Shop in Mentat",
+          "nextUtc": "2026-12-22T23:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": {
+            "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+            "computerName": "DESKTOP-1",
+            "kind": "Workbench",
+            "agent": "claude-code",
+            "account": { "id": "8d1f0d6e-0c55-4a4a-9f0a-3a1f5a1d7b10", "name": "Mara Ionescu" },
+            "lastContactUtc": "2026-12-22T06:08:00+00:00",
+            "pausedSinceUtc": null
+          },
+          "current": null,
+          "last": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d1",
+            "kind": "Scheduled",
+            "state": "Completed",
+            "reason": null,
+            "atUtc": "2026-12-21T23:04:00+00:00",
+            "endedBy": null,
+            "url": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e1"
+          }
+        }
+      },
+      {
+        "name": "on, and a plugin runs it, which last failed",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000002",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scope": "Shop",
+          "name": "Nightly distiller",
+          "schedule": "30 1 * * *",
+          "timeZone": "UTC",
+          "isOn": true,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": ["Treg"],
+          "reportsTo": "the inbox of Shop in Mentat",
+          "nextUtc": "2026-12-23T01:30:00+00:00",
+          "hasNoProjects": false,
+          "runner": {
+            "computerId": "0199f0d0-0000-7000-8000-0000000000c2",
+            "computerName": "DESKTOP-2",
+            "kind": "Plugin",
+            "agent": "codex",
+            "account": { "id": "8d1f0d6e-0c55-4a4a-9f0a-3a1f5a1d7b10", "name": "Mara Ionescu" },
+            "lastContactUtc": null,
+            "pausedSinceUtc": null
+          },
+          "current": null,
+          "last": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d2",
+            "kind": "CatchUp",
+            "state": "Failed",
+            "reason": "DESKTOP-2 stopped answering",
+            "atUtc": "2026-12-22T01:41:00+00:00",
+            "endedBy": null,
+            "url": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e2"
+          }
+        }
+      },
+      {
+        "name": "on, but no computer runs it",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000003",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scope": "Shop",
+          "name": "Heartbeat",
+          "schedule": "0 8,16 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": false,
+          "agentName": "Producer",
+          "paidServices": [],
+          "reportsTo": "the inbox of Shop in Mentat",
+          "nextUtc": "2026-12-22T14:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": null,
+          "current": null,
+          "last": null
+        }
+      },
+      {
+        "name": "running on its computer, whose background routines are paused since",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000001",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scope": "Shop",
+          "name": "Nightly linker",
+          "schedule": "0 1 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": true,
+          "agentName": "Producer",
+          "paidServices": [],
+          "reportsTo": "the inbox of Shop in Mentat",
+          "nextUtc": "2026-12-23T23:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": {
+            "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+            "computerName": "DESKTOP-1",
+            "kind": "Workbench",
+            "agent": "codex",
+            "account": { "id": "8d1f0d6e-0c55-4a4a-9f0a-3a1f5a1d7b10", "name": "Mara Ionescu" },
+            "lastContactUtc": "2026-12-22T23:02:00+00:00",
+            "pausedSinceUtc": "2026-12-22T23:02:00+00:00"
+          },
+          "current": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d3",
+            "kind": "Scheduled",
+            "state": "Running",
+            "sinceUtc": "2026-12-22T23:00:24+00:00",
+            "waitsFor": null,
+            "computerName": "DESKTOP-1",
+            "startedBy": "Mara Ionescu",
+            "url": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3"
+          },
+          "last": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d1",
+            "kind": "RunNow",
+            "state": "Stopped",
+            "reason": null,
+            "atUtc": "2026-12-22T09:12:00+00:00",
+            "endedBy": "Mara Ionescu",
+            "url": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e1"
+          }
+        }
+      },
+      {
+        "name": "waiting in line behind another routine",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000004",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scope": "Shop",
+          "name": "Morning brief",
+          "schedule": "0 1 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": [],
+          "reportsTo": "the inbox of Shop in Mentat",
+          "nextUtc": "2026-12-23T23:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": {
+            "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+            "computerName": "DESKTOP-1",
+            "kind": "Workbench",
+            "agent": "claude-code",
+            "account": { "id": "8d1f0d6e-0c55-4a4a-9f0a-3a1f5a1d7b10", "name": "Mara Ionescu" },
+            "lastContactUtc": "2026-12-22T23:02:00+00:00",
+            "pausedSinceUtc": null
+          },
+          "current": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d4",
+            "kind": "Scheduled",
+            "state": "Waiting",
+            "sinceUtc": "2026-12-22T23:00:24+00:00",
+            "waitsFor": { "reason": "Queue", "name": "Nightly linker" },
+            "computerName": "DESKTOP-1",
+            "startedBy": "Mara Ionescu",
+            "url": "https://mentat.business/dashboard/business-intelligence/projects/0199f0d0-0000-7000-8000-0000000000a1/routines?routine=0199f0d0-0000-7000-8000-000000000004"
+          },
+          "last": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d5",
+            "kind": "Scheduled",
+            "state": "Missed",
+            "reason": "Computer was not available",
+            "atUtc": "2026-12-21T23:00:00+00:00",
+            "endedBy": null,
+            "url": null
+          }
+        }
+      },
+      {
+        "name": "running in a session, and no computer is chosen",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000005",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a2",
+          "scope": "Studio",
+          "name": "Weekly review",
+          "schedule": "0 9 * * 1",
+          "timeZone": "UTC",
+          "isOn": false,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": [],
+          "reportsTo": "the inbox of Studio in Mentat",
+          "nextUtc": "2026-12-28T09:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": null,
+          "current": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000d6",
+            "kind": "Session",
+            "state": "WaitingForYou",
+            "sinceUtc": "2026-12-22T06:02:00+00:00",
+            "waitsFor": null,
+            "computerName": null,
+            "startedBy": "Radu Marin",
+            "url": "https://mentat.business/dashboard/business-intelligence/inbox?item=0199f0d0-0000-7000-8000-0000000000f1"
+          },
+          "last": null
+        }
+      },
+      {
+        "name": "one for all projects that covers none",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000006",
+          "projectId": null,
+          "scope": "All projects",
+          "name": "Environment Scanner",
+          "schedule": "0 6 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": [],
+          "reportsTo": "the inbox of each project in Mentat",
+          "nextUtc": null,
+          "hasNoProjects": true,
+          "runner": null,
+          "current": null,
+          "last": null
+        }
+      },
+      {
+        "name": "one that belongs to no project",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000007",
+          "projectId": null,
+          "scope": null,
+          "name": "World scanner",
+          "schedule": "0 4 * * *",
+          "timeZone": "UTC",
+          "isOn": false,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": [],
+          "reportsTo": "the platform area of Mentat",
+          "nextUtc": "2026-12-23T04:00:00+00:00",
+          "hasNoProjects": false,
+          "runner": null,
+          "current": null,
+          "last": null
+        }
+      }
+    ],
+    "SetRunner": [
+      {
+        "name": "turn on",
+        "value": { "computerId": "0199f0d0-0000-7000-8000-0000000000c1", "computerName": "DESKTOP-1", "agent": "claude-code", "replaces": null }
+      },
+      {
+        "name": "move here",
+        "value": { "computerId": "0199f0d0-0000-7000-8000-0000000000c1", "computerName": "DESKTOP-1", "agent": "codex", "replaces": "0199f0d0-0000-7000-8000-0000000000c2" }
+      }
+    ],
+    "Contact": [
+      {
+        "name": "nothing going on",
+        "value": {
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "workbenchVersion": "0.9.0",
+          "isPaused": false,
+          "running": [],
+          "waiting": [],
+          "notStarted": []
+        }
+      },
+      {
+        "name": "one running, two in line, one that found nobody signed in",
+        "value": {
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "workbenchVersion": "0.9.0",
+          "isPaused": false,
+          "running": ["0199f0d0-0000-7000-8000-0000000000d3"],
+          "waiting": [
+            {
+              "routineId": "0199f0d0-0000-7000-8000-000000000004",
+              "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+              "scheduledForUtc": "2026-12-22T23:00:00Z",
+              "forRoutine": "Nightly linker"
+            },
+            {
+              "routineId": "0199f0d0-0000-7000-8000-000000000002",
+              "projectId": null,
+              "scheduledForUtc": null,
+              "forRoutine": "Nightly linker"
+            }
+          ],
+          "notStarted": [
+            {
+              "routineId": "0199f0d0-0000-7000-8000-000000000001",
+              "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+              "scheduledForUtc": "2026-12-21T23:00:00Z",
+              "reason": "SignedOut"
+            }
+          ]
+        }
+      },
+      {
+        "name": "background routines were turned off",
+        "value": {
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "workbenchVersion": "0.9.0",
+          "isPaused": true,
+          "running": [],
+          "waiting": [],
+          "notStarted": []
+        }
+      }
+    ],
+    "ContactAnswer": [
+      {
+        "name": "nothing due",
+        "value": {
+          "contract": 1,
+          "nowUtc": "2026-12-22T06:10:00+00:00",
+          "due": [],
+          "next": [{ "routineId": "0199f0d0-0000-7000-8000-000000000001", "nextUtc": "2026-12-22T23:00:00+00:00" }],
+          "open": [],
+          "stop": []
+        }
+      },
+      {
+        "name": "a scheduled time and a catch-up due, two starts open and one to stop",
+        "value": {
+          "contract": 1,
+          "nowUtc": "2026-12-22T23:00:24+00:00",
+          "due": [
+            {
+              "routineId": "0199f0d0-0000-7000-8000-000000000001",
+              "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+              "kind": "Scheduled",
+              "scheduledForUtc": "2026-12-22T23:00:00+00:00",
+              "name": "Nightly linker"
+            },
+            {
+              "routineId": "0199f0d0-0000-7000-8000-000000000002",
+              "projectId": null,
+              "kind": "CatchUp",
+              "scheduledForUtc": null,
+              "name": "Nightly distiller"
+            }
+          ],
+          "next": [
+            { "routineId": "0199f0d0-0000-7000-8000-000000000001", "nextUtc": "2026-12-23T23:00:00+00:00" },
+            { "routineId": "0199f0d0-0000-7000-8000-000000000002", "nextUtc": "2026-12-23T01:30:00+00:00" }
+          ],
+          "open": [
+            {
+              "startId": "0199f0d0-0000-7000-8000-0000000000d3",
+              "routineId": "0199f0d0-0000-7000-8000-000000000003",
+              "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+              "state": "Running"
+            },
+            {
+              "startId": "0199f0d0-0000-7000-8000-0000000000d7",
+              "routineId": "0199f0d0-0000-7000-8000-000000000006",
+              "projectId": null,
+              "state": "Claimed"
+            }
+          ],
+          "stop": ["0199f0d0-0000-7000-8000-0000000000d8"]
+        }
+      }
+    ],
+    "Claim": [
+      {
+        "name": "a scheduled time",
+        "value": {
+          "key": "5f0c2f0a-6a0e-4d6f-8f43-2d2a5b1c7e01",
+          "kind": "Scheduled",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scheduledForUtc": "2026-12-22T23:00:00Z",
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "agent": "claude-code"
+        }
+      },
+      {
+        "name": "a catch-up",
+        "value": {
+          "key": "5f0c2f0a-6a0e-4d6f-8f43-2d2a5b1c7e02",
+          "kind": "CatchUp",
+          "projectId": null,
+          "scheduledForUtc": null,
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "agent": "claude-code"
+        }
+      },
+      {
+        "name": "Run now",
+        "value": {
+          "key": "5f0c2f0a-6a0e-4d6f-8f43-2d2a5b1c7e03",
+          "kind": "RunNow",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "scheduledForUtc": null,
+          "computerId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "computerName": "DESKTOP-1",
+          "agent": "codex"
+        }
+      }
+    ],
+    "Started": [
+      {
+        "name": "with a run",
+        "value": {
+          "startId": "0199f0d0-0000-7000-8000-0000000000d3",
+          "state": "Claimed",
+          "runId": "0199f0d0-0000-7000-8000-0000000000e3",
+          "runUrl": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3",
+          "instructions": "You run the routine \"Nightly linker\" on the project \"Shop\".",
+          "paidServices": []
+        }
+      },
+      {
+        "name": "without a run, and one paid service named",
+        "value": {
+          "startId": "0199f0d0-0000-7000-8000-0000000000d9",
+          "state": "Claimed",
+          "runId": null,
+          "runUrl": "https://mentat.business/dashboard/platform",
+          "instructions": "You run the routine \"Nightly distiller\" on the project \"Shop\".",
+          "paidServices": ["Treg"]
+        }
+      }
+    ],
+    "Begin": [
+      { "name": "before the agent is started", "value": { "key": "5f0c2f0a-6a0e-4d6f-8f43-2d2a5b1c7e01" } }
+    ],
+    "EndStart": [
+      { "name": "the agent ended", "value": { "outcome": "Ended", "reason": null } },
+      { "name": "the agent can't work", "value": { "outcome": "Failed", "reason": "Claude Code is signed out." } },
+      { "name": "the member stopped it", "value": { "outcome": "Stopped", "reason": null } }
+    ],
+    "EndedStart": [
+      {
+        "name": "with a report",
+        "value": { "state": "Completed", "reportUrl": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3" }
+      },
+      {
+        "name": "waiting for a person",
+        "value": { "state": "WaitingForYou", "reportUrl": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3" }
+      },
+      { "name": "without a run", "value": { "state": "Stopped", "reportUrl": null } }
+    ]
+  },
+  "refusal": {
+    "status": 409,
+    "typePattern": "^urn:(mentat|fuseki|benevox):[a-z-]+:problem:routine-refusal$",
+    "about": "The detail is the sentence below, word for word. Beside it stand the reason and the members the case names; members that a case doesn't name are left out.",
+    "cases": [
+      { "reason": "Off", "values": {}, "detail": "This routine is off." },
+      { "reason": "RunsElsewhere", "values": { "computerName": "DESKTOP-2" }, "detail": "This routine runs on DESKTOP-2." },
+      {
+        "reason": "AlreadyRunning",
+        "values": { "computerName": "DESKTOP-2", "runUrl": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3" },
+        "routine": "Nightly linker",
+        "detail": "Nightly linker is already running on DESKTOP-2."
+      },
+      {
+        "reason": "AlreadyRunning",
+        "values": { "runUrl": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e3" },
+        "routine": "Nightly linker",
+        "member": "Mara Ionescu",
+        "detail": "Nightly linker is already running in a session of Mara Ionescu."
+      },
+      { "reason": "AgentBusy", "values": { "agentName": "Producer" }, "detail": "Producer is working on another run." },
+      { "reason": "AgentPaused", "values": { "agentName": "Producer" }, "detail": "Producer is paused, so nothing starts for it." },
+      { "reason": "TimeTaken", "values": {}, "detail": "This scheduled time already ran." },
+      { "reason": "NothingDue", "values": {}, "detail": "No scheduled time of this routine is due now." },
+      { "reason": "AlreadyBegun", "values": {}, "detail": "This start already began." }
+    ],
+    "example": {
+      "type": "urn:mentat:business-intelligence:problem:routine-refusal",
+      "title": "The routine can't start or move",
+      "status": 409,
+      "detail": "This routine runs on DESKTOP-2.",
+      "instance": "PUT /routine-runner/routines/0199f0d0-0000-7000-8000-000000000001/runner",
+      "reason": "RunsElsewhere",
+      "computerName": "DESKTOP-2"
+    }
+  },
+  "clock": {
+    "occurrences": {
+      "about": "The scheduled times after afterUtc and up to and including untilUtc. A scheduled time is a minute whose wall clock in the zone is in the line. One that a clock change skips doesn't exist; of one that it shows twice, the first counts. A line that names a day of the month and a day of the week needs both.",
+      "cases": [
+        { "name": "every night", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-12-20T23:00:00Z", "untilUtc": "2026-12-22T23:00:00Z", "timesUtc": ["2026-12-21T23:00:00Z", "2026-12-22T23:00:00Z"] },
+        { "name": "the clock goes back: 03:30 is shown twice", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-10-24T12:00:00Z", "untilUtc": "2026-10-25T12:00:00Z", "timesUtc": ["2026-10-25T00:30:00Z"] },
+        { "name": "the clock goes back, every three hours", "schedule": "30 */3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-10-24T21:00:00Z", "untilUtc": "2026-10-25T05:00:00Z", "timesUtc": ["2026-10-24T21:30:00Z", "2026-10-25T00:30:00Z", "2026-10-25T04:30:00Z"] },
+        { "name": "the clock goes back, every quarter of an hour", "schedule": "*/15 * * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-10-25T00:00:00Z", "untilUtc": "2026-10-25T02:15:00Z", "timesUtc": ["2026-10-25T00:15:00Z", "2026-10-25T00:30:00Z", "2026-10-25T00:45:00Z", "2026-10-25T02:00:00Z", "2026-10-25T02:15:00Z"] },
+        { "name": "the clock jumps ahead: 03:30 doesn't exist", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2027-03-27T12:00:00Z", "untilUtc": "2027-03-28T12:00:00Z", "timesUtc": [] },
+        { "name": "the night after the clock jumped ahead", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2027-03-28T12:00:00Z", "untilUtc": "2027-03-29T12:00:00Z", "timesUtc": ["2027-03-29T00:30:00Z"] },
+        { "name": "the clock jumps ahead, every half hour", "schedule": "*/30 * * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2027-03-28T00:00:00Z", "untilUtc": "2027-03-28T01:30:00Z", "timesUtc": ["2027-03-28T00:30:00Z", "2027-03-28T01:00:00Z", "2027-03-28T01:30:00Z"] },
+        { "name": "a zone without clock changes", "schedule": "0 1 * * *", "timeZone": "UTC", "afterUtc": "2027-01-10T01:00:00Z", "untilUtc": "2027-01-11T01:00:00Z", "timesUtc": ["2027-01-11T01:00:00Z"] },
+        { "name": "a weekday", "schedule": "0 9 * * 1", "timeZone": "Europe/Bucharest", "afterUtc": "2026-12-22T00:00:00Z", "untilUtc": "2027-01-04T23:00:00Z", "timesUtc": ["2026-12-28T07:00:00Z", "2027-01-04T07:00:00Z"] },
+        { "name": "a day of the month and a day of the week", "schedule": "0 0 13 * 5", "timeZone": "UTC", "afterUtc": "2026-12-22T00:00:00Z", "untilUtc": "2027-12-31T00:00:00Z", "timesUtc": ["2027-08-13T00:00:00Z"] },
+        { "name": "a date that never comes", "schedule": "0 0 31 2 *", "timeZone": "UTC", "afterUtc": "2026-12-22T00:00:00Z", "untilUtc": "2027-12-31T00:00:00Z", "timesUtc": [] }
+      ]
+    },
+    "next": {
+      "about": "The first scheduled time after afterUtc, or null when none ever comes.",
+      "cases": [
+        { "name": "asked at a scheduled time", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-12-21T23:00:00Z", "nextUtc": "2026-12-22T23:00:00Z" },
+        { "name": "01:00 UTC, which is 03:00 in Bucharest", "schedule": "0 1 * * *", "timeZone": "UTC", "afterUtc": "2027-01-10T12:00:00Z", "nextUtc": "2027-01-11T01:00:00Z" },
+        { "name": "over the night that 03:30 doesn't exist", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2027-03-27T12:00:00Z", "nextUtc": "2027-03-29T00:30:00Z" },
+        { "name": "between the two showings of 03:30", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "afterUtc": "2026-10-25T01:00:00Z", "nextUtc": "2026-10-26T01:30:00Z" },
+        { "name": "a date that never comes", "schedule": "0 0 31 2 *", "timeZone": "UTC", "afterUtc": "2026-12-22T00:00:00Z", "nextUtc": null }
+      ]
+    },
+    "settling": {
+      "about": "For a routine that is on and has a computer: the latest of the scheduled times after settledUntilUtc and up to nowUtc is current, unless a start holds it or 15 minutes have passed since it. Every other one that no start holds is missed. knownUtc are the times that a start holds.",
+      "cases": [
+        { "name": "nothing came", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-21T23:00:00Z", "nowUtc": "2026-12-22T22:59:00Z", "knownUtc": [], "currentUtc": null, "missedUtc": [] },
+        { "name": "the time just came", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-22T22:59:00Z", "nowUtc": "2026-12-22T23:00:24Z", "knownUtc": [], "currentUtc": "2026-12-22T23:00:00Z", "missedUtc": [] },
+        { "name": "the last moment of the start window", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-22T22:59:00Z", "nowUtc": "2026-12-22T23:14:59Z", "knownUtc": [], "currentUtc": "2026-12-22T23:00:00Z", "missedUtc": [] },
+        { "name": "the start window is over", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-22T22:59:00Z", "nowUtc": "2026-12-22T23:15:00Z", "knownUtc": [], "currentUtc": null, "missedUtc": ["2026-12-22T23:00:00Z"] },
+        { "name": "two nights off", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-20T20:00:00Z", "nowUtc": "2026-12-22T06:10:00Z", "knownUtc": [], "currentUtc": null, "missedUtc": ["2026-12-20T23:00:00Z", "2026-12-21T23:00:00Z"] },
+        { "name": "back just in time for tonight's", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-20T20:00:00Z", "nowUtc": "2026-12-22T23:05:00Z", "knownUtc": [], "currentUtc": "2026-12-22T23:00:00Z", "missedUtc": ["2026-12-20T23:00:00Z", "2026-12-21T23:00:00Z"] },
+        { "name": "a time that already has its start", "schedule": "0 1 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2026-12-22T22:59:00Z", "nowUtc": "2026-12-22T23:05:00Z", "knownUtc": ["2026-12-22T23:00:00Z"], "currentUtc": null, "missedUtc": [] },
+        { "name": "two inside one start window", "schedule": "*/5 * * * *", "timeZone": "UTC", "settledUntilUtc": "2026-12-22T10:00:00Z", "nowUtc": "2026-12-22T10:12:00Z", "knownUtc": [], "currentUtc": "2026-12-22T10:10:00Z", "missedUtc": ["2026-12-22T10:05:00Z"] },
+        { "name": "an earlier one never comes back after a later one started", "schedule": "*/5 * * * *", "timeZone": "UTC", "settledUntilUtc": "2026-12-22T10:00:00Z", "nowUtc": "2026-12-22T10:12:00Z", "knownUtc": ["2026-12-22T10:10:00Z"], "currentUtc": null, "missedUtc": ["2026-12-22T10:05:00Z"] },
+        { "name": "the night that 03:30 doesn't exist", "schedule": "30 3 * * *", "timeZone": "Europe/Bucharest", "settledUntilUtc": "2027-03-27T12:00:00Z", "nowUtc": "2027-03-28T12:00:00Z", "knownUtc": [], "currentUtc": null, "missedUtc": [] }
+      ]
+    }
+  }
+}

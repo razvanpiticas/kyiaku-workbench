@@ -3,7 +3,7 @@ import { readdir, stat, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import type { DeviceEvent } from "@workbench/contracts"
+import type { DeviceEvent, RoutinesEvent } from "@workbench/contracts"
 
 import { Startup } from "../fixtures/startup.ts"
 import { CHECK_IN, consent, helper, openRoutines, turnOn } from "./routines.ts"
@@ -27,7 +27,7 @@ test("#34 the member turns the helper on in Settings, and only that starts", asy
   await openRoutines(window)
   await expect(window.locator(".computer")).toContainText(hostname())
   await expect(helper(window)).toContainText(/Disabled.*Unavailable.*Last check-in.*Never/)
-  await expect(window.getByText("No routines available")).toBeVisible()
+  await expect(window.getByText("Sign in to Mentat to see its routines.")).toBeVisible()
   await window.screenshot({ path: shot("off") })
 
   await window.getByRole("button", { name: "Settings" }).click()
@@ -57,7 +57,7 @@ test("#34 the member turns the helper on in Settings, and only that starts", asy
   await openRoutines(window)
   await expect(helper(window)).toContainText(/Enabled.*Available/)
   await expect(helper(window)).toContainText(CHECK_IN)
-  await expect(window.getByText("No routines available")).toBeVisible()
+  await expect(window.getByText("Sign in to Mentat to see its routines.")).toBeVisible()
   await window.screenshot({ path: shot("on") })
   // Neither agent was asked anything but read-only questions.
   expect(new Set([...await computer.calls("claude"), ...await computer.calls("codex")])).toEqual(new Set([
@@ -302,22 +302,25 @@ test("Routines works from the keyboard at every width, and shows what a product 
   await expect(question).toBeHidden()
   await expect(helper(window).getByRole("button", { name: "Enable" })).toBeFocused()
 
-  // Nothing can choose this computer for a routine yet, so the test sends the host's message itself.
-  const event: DeviceEvent = {
-    type: "device", action: "status", working: false, reading: false, unread: [],
-    device: {
-      id: crypto.randomUUID(), name: hostname(), protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: new Date().toISOString(),
-      routines: [
-        { id: "distiller", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2030-01-02T02:00:00.000Z" },
-        { id: "linker", label: "Fuseki · Weekly linker", selected: false },
-      ],
-    },
+  // Without a sign-in no product tells any, so the test sends the host's messages itself.
+  const device: DeviceEvent = {
+    type: "device", action: "status", working: false,
+    device: { id: crypto.randomUUID(), name: hostname(), protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: new Date().toISOString() },
   }
-  await app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
-  const routines = window.getByRole("region", { name: "Routines on this computer" })
-  await expect(routines.getByRole("listitem").nth(0)).toContainText(/Mentat · Nightly distiller.*Next .*2030.*On/)
-  await expect(routines.getByRole("listitem").nth(1)).toHaveText("Fuseki · Weekly linkerOff")
-  await expect(window.getByText("No routines available")).toBeHidden()
+  const row = { schedule: "0 2 * * *", timeZone: "UTC", nextUtc: "2030-01-02T02:00:00.000Z", canManage: true }
+  const routines: RoutinesEvent = {
+    type: "routines", unsaved: false,
+    sources: [{ id: "mentat", product: "mentat", label: "Mentat", reading: false }, { id: "fuseki", product: "fuseki", label: "Fuseki", reading: false }],
+    rows: [
+      { ...row, id: "mentat/1", source: "mentat", label: "Mentat · Shop · Nightly distiller", name: "Nightly distiller", isTicked: true, state: { kind: "on" } },
+      { ...row, id: "fuseki/1", source: "fuseki", label: "Fuseki · Launch · Weekly linker", name: "Weekly linker", isTicked: false, state: { kind: "off" } },
+    ],
+  }
+  for (const event of [device, routines]) await app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
+  await expect(helper(window)).toContainText("Stop keeps 1 routine on this computer from starting. It starts again once you enable this.")
+  const list = window.getByRole("region", { name: "Routines", exact: true })
+  await expect(list.getByRole("listitem").nth(0)).toContainText(/Mentat · Shop · Nightly distiller\s*On.*Next .*2030/)
+  await expect(list.getByRole("listitem").nth(1)).toContainText(/Fuseki · Launch · Weekly linker\s*Off/)
   for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
     await resize(app, window, width, height)
     await expectToFit(window)

@@ -3,11 +3,12 @@ import { app } from "electron"
 
 import { CatalogueStore } from "../infrastructure/access/catalogue-store.ts"
 import { ProductLine } from "../infrastructure/access/product-line.ts"
+import { RunnerLine } from "../infrastructure/access/runner-line.ts"
 import { SiteAccess } from "../infrastructure/access/site-access.ts"
 import { ownSession } from "../infrastructure/own-session.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
-import { ElectronRealm } from "../infrastructure/views/site-session.ts"
+import { askAs, ElectronRealm } from "../infrastructure/views/site-session.ts"
 
 /** Requests to the tool servers carry nothing of a site's storage but the token of the moment. */
 const TOOLS_PARTITION = "product-tools"
@@ -18,10 +19,12 @@ const RENEWAL_MS = 30 * 60_000
 
 export interface ProductSite extends SignedInSite {
   readonly line: ProductLine
+  /** The product's services that have routines. */
+  readonly runners: readonly RunnerLine[]
 }
 
 /**
- * Who is signed in to each product's site, and the line to its tools as that account. No request leaves before `proven`,
+ * Who is signed in to each product's site, and the lines to its tools and its routines as that account. No request leaves before `proven`,
  * because a version on trial can be stopped at any moment.
  */
 export function createProductSites(folder: string, proven: Promise<unknown>): readonly ProductSite[] {
@@ -40,7 +43,12 @@ export function createProductSites(folder: string, proven: Promise<unknown>): re
       product, access, store, fetch, fetchList, version: app.getVersion(),
       failed: (name, error) => console.error(`using ${name} for an agent failed: ${safeCause(error)}`),
     })
-    return { product, access, line }
+    const runners = product.runners.map(runner => new RunnerLine({
+      product, runner, access,
+      ask: (pass, address, signal, change) => askAs(pass, product, address, signal, change),
+      failed: (source, error) => console.error(`asking ${source} about its routines failed: ${safeCause(error)}`),
+    }))
+    return { product, access, line, runners }
   })
   setInterval(() => {
     for (const { access } of sites) if (access.account) void access.renew()

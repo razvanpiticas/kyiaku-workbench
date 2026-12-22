@@ -1,4 +1,4 @@
-import { ROW_STATUS, TOOL, type ConsoleList, type ConsoleQuestion, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type ConsoleList, type ConsoleQuestion, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RoutinesEvent, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useEffectEvent, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -36,6 +36,8 @@ interface WorkbenchState {
   readonly start: string
   /** The background helper on this computer. */
   readonly device: DeviceEvent | undefined
+  /** The routines of every product, as this computer stands to them. */
+  readonly routines: RoutinesEvent | undefined
   readonly update: UpdateEvent | undefined
   /** One for every product, signed in or not. */
   readonly sites: readonly Site[]
@@ -65,6 +67,7 @@ const INITIAL: WorkbenchState = {
   home: "",
   start: "",
   device: undefined,
+  routines: undefined,
   update: undefined,
   sites: [],
   activeSite: undefined,
@@ -113,6 +116,8 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return state
     case "device":
       return { ...state, device: event }
+    case "routines":
+      return { ...state, routines: event }
     case "update":
       return { ...state, update: event }
     case "sites":

@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net"
 import { PRODUCTS, readToken, type ProductDescriptor } from "@workbench/products"
 
 import { ProductRecords } from "./product-records.ts"
+import { placeId, ProductRunner, type FakeRoutine } from "./product-runner.ts"
 
 /** Whose session the fake site holds, and what the product thinks of it. */
 type Member =
@@ -18,15 +19,6 @@ type Agent = "ready" | "noPermission" | "noOrganisation" | "forbidden"
 export interface FakeAccount {
   readonly id: string
   readonly name: string
-}
-
-/** A routine as a person set it up in the product. */
-export interface FakeRoutine {
-  readonly project: string
-  readonly name: string
-  readonly schedule: string
-  readonly timeZone: string
-  readonly isEnabled: boolean
 }
 
 /** A project with the records that a read of it answers. */
@@ -70,7 +62,6 @@ interface ToolRequest {
   readonly pageNumber?: number
 }
 
-const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`
 /** The signed-in member, by the identifier the product's sign-in realm gave the account. */
 export const MEMBER: FakeAccount = { id: "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21", name: "member@example.test" }
 /** Another account that the member keeps on the same site. */
@@ -79,10 +70,10 @@ export const OTHER_MEMBER: FakeAccount = { id: "0b8e7d52-6a1f-4c43-8f0a-3f1d2c9b
 export const tokenOf = ({ id, name }: FakeAccount, seconds = 300, issued = Date.now()): string =>
   `header.${Buffer.from(JSON.stringify({ sub: id, preferred_username: name, iat: Math.floor(issued / 1000), exp: Math.floor(issued / 1000) + seconds })).toString("base64url")}.signature`
 /** Nobody for a request without a token that still counts. */
-const accountOf = (authorization: string): string | undefined => {
+const accountOf = (authorization: string): FakeAccount | undefined => {
   try {
     const { account, endsAt } = readToken(authorization.slice("Bearer ".length))
-    return endsAt > Date.now() ? account.id : undefined
+    return endsAt > Date.now() ? account : undefined
   } catch {
     return undefined
   }
@@ -112,14 +103,14 @@ export class ProductRealm {
   agent: Agent = "ready"
   /** What every project of the product has scheduled. A project without one isn't listed. */
   routines: readonly FakeRoutine[] = []
+  /** Which computer runs them, and when. */
+  readonly runner: ProductRunner
   /** Projects with records, beside those that have routines. */
   projects: readonly FakeProject[] = []
   /** Titles an agent changed, in order. */
   readonly changed: string[] = []
   /** Projects on one page, which is how Mentat lists them. */
   pageSize = 200
-  /** Name of a project that is archived. Only Fuseki has any. */
-  archived: string | undefined
   /** Name of a tool that fails. */
   brokenTool: string | undefined
   /** Name of a tool that runs, while its answer gets lost on the way. */
@@ -158,6 +149,7 @@ export class ProductRealm {
     if (!product) throw new Error(`Unknown product ${id}`)
     this.product = product
     this.records = new ProductRecords(id === "mentat")
+    this.runner = new ProductRunner(product.label, () => this.routines)
   }
 
   /** The tool that makes an ordinary change, which takes a project and a title. */
@@ -195,6 +187,8 @@ export class ProductRealm {
     const url = new URL(address)
     const { origin, identity, session, membership, toolServer } = this.product
     if (address === toolServer) return this.#mcp(method, address, body, authorization)
+    const [runner] = this.product.runners
+    if (runner && address.startsWith(`${runner.url}/`)) return this.#runs(method, address.slice(runner.url.length + 1), body, authorization)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
     if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.account, this.expiresIn) })
@@ -204,6 +198,16 @@ export class ProductRealm {
     if (url.origin === origin) return this.#site(url)
     if (url.origin === new URL(membership).origin) return this.#record(decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1)), url)
     return { status: 404 }
+  }
+
+  /** The product's own service for its routines, which takes the same token as every other. */
+  #runs(method: string, path: string, body: string, authorization: string): Answer {
+    const person = accountOf(authorization)
+    this.calls.push({ method, url: `${this.product.runners[0]?.url}/${path}`, ...(person && { account: person.id }) })
+    if (!person || this.member === "signedOut") return { status: 401 }
+    if (this.agent === "noOrganisation") return { status: 403 }
+    const answer = this.runner.answer(method, path, body, person)
+    return answer ? json(answer.body, answer.status) : { status: 502 }
   }
 
   /** What the site's own service says about one record. */
@@ -359,10 +363,10 @@ export class ProductRealm {
     if (!this.changes.includes(tool)) return { value: { records: project.records }, isError: false }
     const mentat = this.product.id === "mentat"
     const number = this.records.next
-    const entity = (mentat ? entryId : referenceCode) ?? (mentat ? uuid(number) : `${project.id}-${number}`)
+    const entity = (mentat ? entryId : referenceCode) ?? (mentat ? placeId(number) : `${project.id}-${number}`)
     const name = title ?? this.records.get(entity)?.title ?? ""
     this.changed.push(name)
-    if (tool === "add_comment") return { value: { commentId: uuid(number), bodyMarkdown: "Said" }, isError: false }
+    if (tool === "add_comment") return { value: { commentId: placeId(number), bodyMarkdown: "Said" }, isError: false }
     this.records.set(entity, { title: name })
     const value = mentat
       ? { id: entity, referenceCode: `CS-${number}`, title: name, webUrl: this.addressOf(entity), canvasVersion: number }
@@ -378,19 +382,19 @@ export class ProductRealm {
     const bare = (rows: readonly unknown[]) => ({ result: rows })
     const mentat = this.product.id === "mentat"
     switch (tool) {
-      case "list_portfolios": return page([{ id: uuid(0), name: "Portfolio" }])
+      case "list_portfolios": return page([{ id: placeId(0), name: "Portfolio" }])
       case "list_channels": return bare(this.projects.map(({ id, name }) => ({ id, title: name })))
       case "get_channel": return { records: this.projects.find(({ id }) => id === channelId)?.records }
       case "list_projects":
-        if (mentat) return page([...projects.map((name, index) => ({ id: uuid(index), name })), ...this.projects.map(({ id, name, closed }) => ({ id, name, status: closed ? "Killed" : "Active" }))])
+        if (mentat) return page([...projects.map((name, index) => ({ id: placeId(index), name })), ...this.projects.map(({ id, name, closed }) => ({ id, name, status: closed ? "Killed" : "Active" }))])
         return bare([
-          ...projects.map((name, index) => ({ projectId: uuid(index), key: `P${index}`, name, archivedAtUtc: name === this.archived ? "2026-01-01T00:00:00+00:00" : null })),
-          ...this.projects.map(({ id, name, closed }) => ({ projectId: uuid(0), key: id, name, archivedAtUtc: closed ? "2026-01-01T00:00:00+00:00" : null })),
+          ...projects.map((name, index) => ({ projectId: placeId(index), key: `P${index}`, name, archivedAtUtc: null })),
+          ...this.projects.map(({ id, name, closed }) => ({ projectId: placeId(0), key: id, name, archivedAtUtc: closed ? "2026-01-01T00:00:00+00:00" : null })),
         ])
       case "list_routines": {
-        const project = projects.find((_name, index) => mentat ? projectId === uuid(index) : projectKey === `P${index}`)
+        const project = projects.find((_name, index) => mentat ? projectId === placeId(index) : projectKey === `P${index}`)
         return bare(this.routines.flatMap(({ project: owner, ...routine }, index) =>
-          owner === project ? [{ ...routine, [mentat ? "id" : "routineId"]: uuid(index), instructions: "Do it" }] : []))
+          owner === project ? [{ ...routine, [mentat ? "id" : "routineId"]: placeId(index), instructions: "Do it" }] : []))
       }
       default: throw new Error(`The fake ${this.product.label} has no ${tool}`)
     }
@@ -401,7 +405,7 @@ export class ProductRealm {
       this.calls.push({ method, url })
       return { status: 405 }
     }
-    const account = accountOf(authorization)
+    const account = accountOf(authorization)?.id
     if (account === undefined) return { status: 401 }
     if (this.agent === "noOrganisation") return { status: 403 }
     const message = JSON.parse(body) as { id?: number, method: string, params?: { name?: string, protocolVersion?: string, arguments?: { request?: ToolRequest } } }

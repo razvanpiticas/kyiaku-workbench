@@ -6,6 +6,11 @@ export function helper(window: Page) {
   return window.getByRole("region", { name: "Helper on this computer" })
 }
 
+/** The products' routines on the page. */
+export function routineList(window: Page) {
+  return window.getByRole("region", { name: "Routines", exact: true })
+}
+
 /** Goes to Routines from wherever Workbench opened. */
 export async function openRoutines(window: Page): Promise<void> {
   const later = window.getByRole("button", { name: "Set up later" })

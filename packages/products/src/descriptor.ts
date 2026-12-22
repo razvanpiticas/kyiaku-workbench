@@ -2,6 +2,13 @@ import type { RecordFocus } from "./focus.ts"
 import type { MemberOnlyAddresses } from "./member-only.ts"
 import type { ProductReads } from "./reads.ts"
 
+/** One service of a product that has routines. Every one speaks the contract in `routine-runner.ts`. */
+export interface RoutineRunnerAddress {
+  /** Names the source of its routines on this computer. */
+  readonly id: string
+  readonly url: string
+}
+
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
   readonly id: string
@@ -19,6 +26,8 @@ export interface ProductDescriptor {
   readonly membership: string
   /** Address of the product's own tool server. An agent may have another connection to it in its profile. */
   readonly toolServer: string
+  /** Where the product answers which routines there are and which computer runs them. */
+  readonly runners: readonly RoutineRunnerAddress[]
   /** What Workbench reads there itself. */
   readonly reads: ProductReads
   /** What an agent can't do on this site, beside what it can't do on any. */

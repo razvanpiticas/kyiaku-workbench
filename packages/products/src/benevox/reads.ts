@@ -1,7 +1,7 @@
 import { z } from "zod"
 
+import { listOf } from "../lists.ts"
 import type { ProductReads } from "../reads.ts"
-import { listOf } from "../routines.ts"
 
 const channelsSchema = listOf(z.object({ id: z.uuid(), title: z.string() }))
 

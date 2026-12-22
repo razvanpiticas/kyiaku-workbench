@@ -12,6 +12,7 @@ export const benevox: ProductDescriptor = {
   session: "https://benevox.dev/api/auth/session",
   membership: "https://gateway.benevox.dev/tenancy/me",
   toolServer: "https://mcp.benevox.dev/mcp",
+  runners: [{ id: "benevox", url: "https://gateway.benevox.dev/studio/routine-runner" }],
   reads: benevoxReads,
   memberOnly: {
     platform: ["gateway.benevox.dev/studio/platform/**"],

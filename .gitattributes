@@ -4,3 +4,5 @@ tests/fixtures/publishers/** -text
 *.sh text eol=lf
 # Shells read these, also the ones on Windows.
 apps/desktop/src/launcher/** text eol=lf
+# The products keep the same bytes; its SHA-256 is tested in each repository.
+tests/fixtures/routine-runner-v1.json -text

@@ -9,21 +9,22 @@ const SEARCH_DAYS = 8 * 366 + 1
 const MINUTE_MS = 60_000
 const DAY_MS = 24 * 60 * MINUTE_MS
 
-/** When a routine is due next after this moment, or nothing when its days never come. Throws when the schedule or zone can't be read. */
+/**
+ * When a routine is due next after this moment, by the clock of the fake products, or nothing when its days never come.
+ * The real ones work it out themselves, and `routine-runner-v1.json` holds examples for all of them. Throws when the
+ * schedule or zone can't be read.
+ */
 export function nextTime(schedule: string, timeZone: string, after: Date): Date | undefined {
   const fields = schedule.trim().split(/\s+/)
   if (fields.length !== FIELDS.length) throw new Error("A schedule has five fields")
   const [minutes, hours, days, months, weekdays] = FIELDS.map(([min, max], index) => valuesOf(fields[index] ?? "", min, max))
   if (!minutes || !hours || !days || !months || !weekdays) throw new Error("A schedule has five fields")
-  // Cron's own rule: with both day fields written out, either one is enough.
-  const eitherDay = fields[2] !== "*" && fields[4] !== "*"
   const wall = wallClock(timeZone)
 
   const today = new Date(wall(after.getTime()))
   for (let offset = 0; offset <= SEARCH_DAYS; offset += 1) {
     const day = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + offset))
-    const [inMonth, inWeek] = [days.has(day.getUTCDate()), weekdays.has(day.getUTCDay())]
-    if (!months.has(day.getUTCMonth() + 1) || !(eitherDay ? inMonth || inWeek : inMonth && inWeek)) continue
+    if (!months.has(day.getUTCMonth() + 1) || !days.has(day.getUTCDate()) || !weekdays.has(day.getUTCDay())) continue
     for (const hour of hours) {
       for (const minute of minutes) {
         const time = momentOf(day.getTime() + (hour * 60 + minute) * MINUTE_MS, wall)

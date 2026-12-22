@@ -128,46 +128,20 @@ test("a token names its account and its end, and one that can't be read is refus
   for (const token of ["", "opaque", "header.%%%.signature", `header.${btoa("{}")}.signature`]) expect(() => readToken(token)).toThrow()
 })
 
-const NIGHTLY = { name: "Nightly", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
-const WITH_ROUTINES = PRODUCTS.filter(({ reads }) => reads.routines).map(({ id }) => id)
-
-test("Mentat and Fuseki have routines that Workbench shows", () => {
-  expect(WITH_ROUTINES).toEqual(["mentat", "fuseki"])
-})
-
-test.each(WITH_ROUTINES)("%s: routines come from every project, in order and with reads alone", async id => {
-  const { fake, reads, call } = open(id)
-  expect(await reads.routines?.(call)).toEqual([])
-  // More projects than one page, and than are asked at once.
-  fake.pageSize = 3
-  fake.routines = Array.from({ length: 8 }, (_, index) => ({ ...NIGHTLY, project: `Project ${index}`, isEnabled: index !== 1 }))
-  const found = await reads.routines?.(call) ?? []
-  expect(found.map(({ project }) => project)).toEqual(fake.routines.map(({ project }) => project))
-  expect(new Set(found.map(routine => routine.id)).size).toBe(8)
-  expect(found[1]).toEqual({ ...NIGHTLY, project: "Project 1", isEnabled: false, id: expect.any(String) })
-  expect(new Set(fake.calls.flatMap(({ tool }) => tool ?? []))).toEqual(new Set([...id === "mentat" ? ["list_portfolios"] : [], "list_projects", "list_routines"]))
-})
-
-test("fuseki: an archived project has no routines to run", async () => {
-  const { fake, reads, call } = open("fuseki")
-  fake.routines = [{ ...NIGHTLY, project: "Old" }, { ...NIGHTLY, project: "Current" }]
-  fake.archived = "Old"
-  expect(await reads.routines?.(call)).toMatchObject([{ project: "Current" }])
-})
-
 test.each(IDS)("%s: every project is listed, and one that nobody works in any more as closed", async id => {
   const { fake, reads, call } = open(id)
   const [first, second] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]
   fake.projects = [{ id: first, name: "Open", records: [] }, { id: second, name: "Old", records: [], closed: true }]
-  // Benevox has channels, and closes none.
+  // Mentat has pages, and this one is shorter than its list. Benevox has channels, and closes none.
+  fake.pageSize = 1
   expect(await reads.projects(call)).toEqual([{ id: first, name: "Open" }, { id: second, name: "Old", ...(id !== "benevox" && { closed: true }) }])
 })
 
-test.each(WITH_ROUTINES)("%s: a refused or failed read never looks like an empty list", async id => {
+test.each(IDS)("%s: a refused or failed read never looks like an empty list", async id => {
   const { fake, reads, call } = open(id)
-  fake.routines = [{ ...NIGHTLY, project: "Project" }]
-  fake.brokenTool = "list_routines"
-  await expect(reads.routines?.(call)).rejects.toThrow("list_routines answered UPSTREAM_UNAVAILABLE")
+  const tool = { mentat: "list_portfolios", fuseki: "list_projects", benevox: "list_channels" }[id]
+  fake.brokenTool = tool
+  await expect(reads.projects(call)).rejects.toThrow(`${tool} answered UPSTREAM_UNAVAILABLE`)
   fake.agent = "noOrganisation"
-  await expect(reads.routines?.(call)).rejects.toThrow(Forbidden)
+  await expect(reads.projects(call)).rejects.toThrow(Forbidden)
 })

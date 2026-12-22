@@ -1,5 +1,5 @@
 import {
-  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, questionAnswerSchema, restartEffectSchema, setupRequestSchema,
+  boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, questionAnswerSchema, restartEffectSchema, routineRequestSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, textSizeSchema, toolSchema,
   type Shell, type Tool,
 } from "@workbench/contracts"
@@ -12,6 +12,7 @@ import type { Questions } from "../application/questions.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
 import type { Restart } from "../application/restart.ts"
 import type { RevealChange } from "../application/reveal-change.ts"
+import type { Routines } from "../application/routines.ts"
 import type { Sessions } from "../application/sessions.ts"
 import type { Setup } from "../application/setup.ts"
 import type { Terminals } from "../application/terminals.ts"
@@ -26,6 +27,7 @@ interface IpcDependencies {
   readonly setup: Setup
   readonly preferences: Preferences
   readonly presence: Presence
+  readonly routines: Routines
   readonly realms: RealmAccess
   readonly reveals: RevealChange
   readonly questions: Questions
@@ -56,7 +58,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. They end with the window, and the next one gets its own. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, realms, reveals, questions, updates, sessions, terminals } = deps
+  const { window, setup, preferences, presence, routines, realms, reveals, questions, updates, sessions, terminals } = deps
   const send: HostEvents["publish"] = event => deps.events.publish(event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -90,6 +92,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))
   handle(CHANNEL.instructions, toolSchema, tool => deps.openInstructions(tool))
   handle(CHANNEL.helper, deviceActionSchema, action => presence.run(action))
+  handle(CHANNEL.routines, routineRequestSchema, request => routines.run(request))
   handle(CHANNEL.open, productIdSchema, product => realms.open(product))
   handle(CHANNEL.signIn, productIdSchema, product => realms.signIn(product))
   handle(CHANNEL.reload, productIdSchema, product => realms.reload(product))
@@ -117,6 +120,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send({ type: "shells", shells: [...deps.shells], home: deps.home, start: deps.start })
     send({ type: "sessions", ...sessions.state, sessions: [...sessions.state.sessions] })
     send(presence.state)
+    send(routines.state)
     send(updates?.state ?? { type: "update", version: deps.version })
     send({ type: "sites", ...realms.state })
     for (const receipts of reveals.state) send(receipts)

@@ -2,6 +2,7 @@ import type { ProductDescriptor } from "@workbench/products"
 import { session, type Session } from "electron"
 import { z } from "zod"
 
+import type { ProductChange } from "../access/runner-line.ts"
 import { isSame, type Cookies, type Pass, type SessionAnswer, type SiteRealm } from "../access/site-access.ts"
 
 /** The sites answer null, or a session without a token, when nobody is signed in any more. */
@@ -15,9 +16,14 @@ export function partitionOf(product: string): string {
   return `persist:${product}`
 }
 
-/** Asks a product one question as the member who is signed in to its site. The token goes to the same product only. */
-export function askAs({ accessToken }: Pass, product: ProductDescriptor, address: string, signal: AbortSignal): Promise<Response> {
-  return realmOf(product).fetch(address, { signal, credentials: "omit", cache: "no-store", headers: { authorization: `Bearer ${accessToken}` } })
+/** Asks a product one question as the member who is signed in to its site, or changes one thing there. The token goes to the same product only. */
+export function askAs({ accessToken }: Pass, product: ProductDescriptor, address: string, signal: AbortSignal, change?: ProductChange): Promise<Response> {
+  const { method = "GET", body } = change ?? {}
+  return realmOf(product).fetch(address, {
+    method, signal, credentials: "omit", cache: "no-store",
+    headers: { authorization: `Bearer ${accessToken}`, ...(body !== undefined && { "content-type": "application/json" }) },
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  })
 }
 
 /** The browser storage of one product's site, read from outside its pages. */

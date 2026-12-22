@@ -1,6 +1,6 @@
 import {
   DEVICE_ACTION, HELPER_PROTOCOL, HELPER_REQUEST,
-  type Device, type DeviceAction, type DeviceEvent, type Failure, type HelperRequest, type HelperStatus, type Result, type Routine, type Settings,
+  type Device, type DeviceAction, type DeviceEvent, type Failure, type HelperRequest, type HelperStatus, type Result, type Settings,
 } from "@workbench/contracts"
 
 import { isAvailable, type Contact } from "../domain/presence.ts"
@@ -29,11 +29,6 @@ export interface HelperLink {
   close(): Promise<void>
 }
 
-/** A product's routines and the member's choices for this computer. It can only read them, and ends in its own time. */
-export interface RoutineSource {
-  read(signal: AbortSignal): Promise<Result<readonly Routine[]>>
-}
-
 /** Where the member's consent is kept. */
 interface ConsentStore {
   readonly current: Settings
@@ -46,7 +41,6 @@ interface PresenceDependencies {
   readonly consent: ConsentStore
   readonly registration: LoginRegistration
   readonly link: HelperLink
-  readonly routines: readonly RoutineSource[]
   readonly now: () => Date
   readonly publish: (event: DeviceEvent) => void
   readonly failed: (action: DeviceAction, error: unknown) => void
@@ -76,11 +70,7 @@ const FAILED: Readonly<Record<DeviceAction, string>> = {
 export class Presence {
   readonly #deps: PresenceDependencies
   readonly #leaving = new AbortController()
-  #event: DeviceEvent = { type: "device", action: DEVICE_ACTION.status, working: true, reading: false, unread: [] }
-  #routines: readonly Routine[] = []
-  /** Number of the latest question about routines. An answer to an older one no longer counts. */
-  #asked = 0
-  #reading: Promise<void> = Promise.resolve()
+  #event: DeviceEvent = { type: "device", action: DEVICE_ACTION.status, working: true }
   #queue: Promise<unknown> = Promise.resolve()
   #enabling: Enabling | undefined
   /** Whether the last start turned on a helper that was off. */
@@ -96,9 +86,7 @@ export class Presence {
 
   run(action: DeviceAction): Promise<Result<Device>> {
     switch (action) {
-      case DEVICE_ACTION.status:
-        this.#reading = this.#readRoutines().catch((error: unknown) => this.#deps.failed(action, error))
-        return this.#next(action, this.#leaving.signal, signal => this.#read(signal))
+      case DEVICE_ACTION.status: return this.#next(action, this.#leaving.signal, signal => this.#read(signal))
       case DEVICE_ACTION.enable: return this.enable()
       case DEVICE_ACTION.stop: return this.stop()
     }
@@ -159,7 +147,7 @@ export class Presence {
   async dispose(): Promise<void> {
     this.#leaving.abort()
     this.#enabling?.controller.abort()
-    await Promise.all([this.#queue, this.#reading])
+    await this.#queue
   }
 
   #startEnabling(): Enabling {
@@ -257,7 +245,6 @@ export class Presence {
     return {
       id: consent.current.deviceId, name, protocol: HELPER_PROTOCOL, ...contact,
       enabled: registered && consent.current.enabled,
-      routines: [...this.#routines],
     }
   }
 
@@ -278,16 +265,6 @@ export class Presence {
     return await this.#deps.link.lastCheckIn() ?? (kept === undefined ? undefined : new Date(kept))
   }
 
-  /** Asks every product at once and apart from the helper, so a slow product delays nothing else. */
-  async #readRoutines(): Promise<void> {
-    const asked = ++this.#asked
-    this.#publish({ ...this.#event, reading: true })
-    const lists = await Promise.all(this.#deps.routines.map(source => source.read(this.#leaving.signal)))
-    if (asked !== this.#asked) return
-    this.#routines = lists.flatMap(list => list.ok ? list.value : [])
-    this.#publish({ ...this.#event, reading: false, unread: lists.flatMap(list => list.ok ? [] : list.error) })
-  }
-
   #contactAgain(): void {
     this.#queue = this.#queue.then(async () => {
       const { device } = this.#event
@@ -296,11 +273,9 @@ export class Presence {
     }).catch((error: unknown) => this.#deps.failed(DEVICE_ACTION.status, error))
   }
 
-  /** The list is always the latest one, whichever step read the rest. */
   #publish(event: DeviceEvent): void {
-    const { device } = event
-    this.#event = { ...event, ...(device && { device: { ...device, routines: [...this.#routines] } }) }
-    this.#deps.publish(this.#event)
+    this.#event = event
+    this.#deps.publish(event)
   }
 }
 

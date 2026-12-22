@@ -6,6 +6,7 @@ import { vi } from "vitest"
 
 import { CatalogueStore } from "../../apps/desktop/src/infrastructure/access/catalogue-store.ts"
 import { ProductLine } from "../../apps/desktop/src/infrastructure/access/product-line.ts"
+import { RunnerLine } from "../../apps/desktop/src/infrastructure/access/runner-line.ts"
 import { SiteAccess, type SiteRealm } from "../../apps/desktop/src/infrastructure/access/site-access.ts"
 import { ProductRealm, type FakeAccount } from "./product-realm.ts"
 
@@ -13,6 +14,8 @@ import { ProductRealm, type FakeAccount } from "./product-realm.ts"
 export class TestSite {
   readonly product: ProductRealm
   readonly line: ProductLine
+  /** Workbench's line to the product's routines. */
+  readonly runner: RunnerLine
   readonly access: SiteAccess
   readonly failed = vi.fn()
   online = true
@@ -37,6 +40,15 @@ export class TestSite {
     this.access = new SiteAccess({ realm, ready: Promise.resolve(), failed: this.failed })
     this.access.open()
     this.line = this.#open()
+    const { access, failed, product: { product } } = this
+    const [runner] = product.runners
+    if (!runner) throw new Error(`${id} has no routines`)
+    this.runner = new RunnerLine({
+      product, runner, access, failed,
+      ask: ({ accessToken }, address, signal, change) => this.#fetch(address, {
+        method: change?.method ?? "GET", signal, headers: { authorization: `Bearer ${accessToken}` }, ...(change?.body !== undefined && { body: JSON.stringify(change.body) }),
+      }),
+    })
   }
 
   static async create(id: string): Promise<TestSite> {

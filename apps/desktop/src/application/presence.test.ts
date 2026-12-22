@@ -1,13 +1,13 @@
-import type { DeviceEvent, HelperRequest, Result, Routine, Settings } from "@workbench/contracts"
+import type { DeviceEvent, HelperRequest, Result, Settings } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { CONTACT_INTERVAL_MS, Presence, START_TIMEOUT_MS, type HelperAnswer, type RoutineSource } from "./presence.ts"
+import { CONTACT_INTERVAL_MS, Presence, START_TIMEOUT_MS, type HelperAnswer } from "./presence.ts"
 
 const START = new Date("2026-12-19T10:00:00.000Z")
 const ID = "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11"
 
 /** A computer whose startup entry, helper and settings file are plain values. */
-function computer(options: { routines?: RoutineSource[] } = {}) {
+function computer() {
   const pc = {
     done: [] as string[],
     entry: false,
@@ -33,7 +33,6 @@ function computer(options: { routines?: RoutineSource[] } = {}) {
   const presence = new Presence({
     name: "pc",
     version: "0.1.0",
-    routines: options.routines ?? [],
     now: () => new Date(),
     publish: event => pc.events.push(event),
     failed: (_action, error) => pc.failures.push(error),
@@ -89,7 +88,7 @@ test("consent is saved only after the entry exists and the helper answered", asy
   const result = await presence.enable()
   expect(pc.done).toEqual(["register", "start", "allow"])
   expect(result).toEqual({ ok: true, value: {
-    id: ID, name: "pc", protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: START.toISOString(), routines: [],
+    id: ID, name: "pc", protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: START.toISOString(),
   } })
   expect(pc.events.map(({ action, working }) => [action, working])).toEqual([["enable", true], ["enable", false]])
   expect(last()).toMatchObject({ device: { enabled: true } })
@@ -308,35 +307,4 @@ test("an open window follows the helper only while it is turned on", async () =>
   const ended = pc.events.length
   await vi.advanceTimersByTimeAsync(CONTACT_INTERVAL_MS * 3)
   expect(pc.events).toHaveLength(ended)
-})
-
-const ROWS: Routine[] = [{ id: "1", label: "Mentat · Nightly distiller", selected: true, nextUtc: "2026-12-20T02:00:00.000Z" }, { id: "2", label: "Mentat · New", selected: false }]
-const read = (...answers: Result<readonly Routine[]>[]): RoutineSource => ({ read: () => Promise.resolve(answers.length > 1 ? answers.shift() as never : answers[0] as never) })
-const refused = (reason: string) => ({ ok: false, error: { code: "denied", reason, recovery: "connect" } }) as const
-
-test("routines come from their products when somebody looks, and stopping leaves them as they are", async () => {
-  const { pc, presence, last } = computer({ routines: [read({ ok: true, value: ROWS }), read(refused("Fuseki")), read(refused("Another"))] })
-  expect(await presence.enable()).toMatchObject({ value: { routines: [] } })
-  expect(last()).toMatchObject({ reading: false, unread: [] })
-  await presence.run("status")
-  await vi.waitFor(() => expect(last()).toMatchObject({ reading: false, device: { routines: ROWS } }))
-  expect(last()?.unread.map(({ reason }) => reason)).toEqual(["Fuseki", "Another"])
-  expect(await presence.stop()).toMatchObject({ value: { routines: ROWS } })
-  expect(last()).toMatchObject({ device: { routines: ROWS, enabled: false } })
-  expect(pc.failures).toEqual([])
-})
-
-test("a slow product delays nothing about the helper, and only the newest answer counts", async () => {
-  const answers = [Promise.withResolvers<Result<readonly Routine[]>>(), Promise.withResolvers<Result<readonly Routine[]>>()]
-  let asked = 0
-  const { presence, last } = computer({ routines: [{ read: () => answers[asked++]?.promise ?? Promise.reject(new Error("asked too often")) }] })
-  expect(await presence.run("status")).toMatchObject({ ok: true })
-  expect(last()).toMatchObject({ working: false, reading: true, device: { routines: [] } })
-  expect(await presence.enable()).toMatchObject({ ok: true })
-  await presence.run("status")
-  answers[1]?.resolve({ ok: true, value: ROWS })
-  await vi.waitFor(() => expect(last()?.reading).toBe(false))
-  answers[0]?.resolve({ ok: true, value: [] })
-  await vi.advanceTimersByTimeAsync(10)
-  expect(last()).toMatchObject({ reading: false, device: { routines: ROWS } })
 })

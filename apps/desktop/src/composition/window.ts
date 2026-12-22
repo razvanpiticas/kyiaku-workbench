@@ -4,11 +4,11 @@ import { homedir, hostname } from "node:os"
 import { join } from "node:path"
 
 import { removeLeftDownloads, SETUP_INSTRUCTIONS, type AgentHost } from "@workbench/agents"
-import { HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, WINDOWS_LINK, type HostEvent, type TabKey } from "@workbench/contracts"
+import { FIRST_PROFILE, HELPER_COMMAND, HELPER_SWITCH, RELEASE_TRUST_FILE, releaseTrustSchema, WINDOWS_LINK, type HostEvent, type TabKey } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
-import { PRODUCTS } from "@workbench/products"
+import { mayOpen, PRODUCTS } from "@workbench/products"
 import { app, dialog, shell } from "electron"
 
 import { Metrics } from "../application/metrics.ts"
@@ -17,10 +17,10 @@ import { Questions } from "../application/questions.ts"
 import { RealmAccess } from "../application/realm-access.ts"
 import { Restart } from "../application/restart.ts"
 import { RevealChange } from "../application/reveal-change.ts"
+import { Routines } from "../application/routines.ts"
 import { Sessions } from "../application/sessions.ts"
 import { Setup } from "../application/setup.ts"
 import { Updates } from "../application/updates.ts"
-import { ProductRoutines } from "../infrastructure/access/product-routines.ts"
 import { installApplicationMenu } from "../infrastructure/application-menu.ts"
 import { followFullscreen } from "../infrastructure/fullscreen.ts"
 import { LocalHelperLink } from "../infrastructure/helper-link.ts"
@@ -32,6 +32,7 @@ import { createLoginRegistration } from "../infrastructure/login-registration.ts
 import { createMainWindow, openLocalPage } from "../infrastructure/main-window.ts"
 import { ownSession } from "../infrastructure/own-session.ts"
 import { processes } from "../infrastructure/processes.ts"
+import { RoutineBookFile } from "../infrastructure/routines/routine-book.ts"
 import { PlainError, safeCause } from "../infrastructure/safe-cause.ts"
 import { SessionLinks } from "../infrastructure/session/session-links.ts"
 import { LocalTabDoors } from "../infrastructure/session/tab-doors.ts"
@@ -50,6 +51,8 @@ import { registerIpc } from "../presentation/ipc.ts"
 import type { Core } from "./core.ts"
 import { serveSession } from "./session-server.ts"
 
+/** The longest that a report may take to open. Its page says why it didn't. */
+const PAGE_TIMEOUT_MS = 30_000
 /** Usage events carry nothing of any sign-in. */
 const TRACKING_PARTITION = "tracking"
 
@@ -98,10 +101,6 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
       folder: data,
     }),
     link: new LocalHelperLink(new HelperFolder(data)),
-    routines: sites.flatMap(({ product: { reads }, line }) => reads.routines ? [new ProductRoutines(line, reads.routines, {
-      now: () => new Date(),
-      failed: (product, error) => console.error(`reading the routines of ${product} failed: ${safeCause(error)}`),
-    })] : []),
     now: () => new Date(),
     publish,
     failed: (action, error) => console.error(`background ${action} failed: ${safeCause(error)}`),
@@ -199,6 +198,31 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
   })
 
+  const routines = await Routines.load({
+    computer: { id: preferences.current.deviceId, name: hostname() },
+    sources: sites.flatMap(({ runners }) => runners),
+    book: new RoutineBookFile(data, () => new Date()),
+    agent: () => (preferences.current.selected ?? FIRST_PROFILE).agent,
+    agentAccount: async (tool, signal) => {
+      let account: string | undefined
+      await agents.find(agent => agent.tool === tool)?.ready(signal, row => { account = row.accountLabel })
+      return account
+    },
+    openPage: async (id, address) => {
+      const product = PRODUCTS.find(candidate => candidate.id === id)
+      if (!product || !mayOpen(product, address)) throw new Error(`${id} named a page that isn't its own`)
+      const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS)
+      return realms.visit(id, address, "member", limit).catch((error: unknown) => {
+        // The tab itself says that its page doesn't come.
+        if (limit.aborted) return { ok: true, value: undefined }
+        throw error
+      })
+    },
+    changed: () => void core.routines.check().catch((error: unknown) => console.error(`checking the routines failed: ${safeCause(error)}`)),
+    publish,
+    failed: (step, error) => console.error(`${step} the routines failed: ${safeCause(error)}`),
+  })
+
   const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
 
   const drawn = Promise.withResolvers<true>()
@@ -211,6 +235,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     setup,
     preferences,
     presence,
+    routines,
     realms,
     reveals,
     questions,
@@ -271,7 +296,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     close: async () => {
       metrics.dispose()
       for (const stop of watches) stop()
-      await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), updates?.dispose()])
+      await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), routines.dispose(), updates?.dispose()])
     },
   }
 }

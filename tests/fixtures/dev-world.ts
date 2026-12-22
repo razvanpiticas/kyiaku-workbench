@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { CLAUDE_VERSION, CODEX_VERSION, recordedPublishers } from "./publishers.ts"
 import { Computer } from "./computer.ts"
 import { ProductRealm, RealmServer } from "./product-realm.ts"
+import { DESKTOP_2 } from "./product-runner.ts"
 
 /** Nobody listens there, so a request without a fake answer fails like a lost connection instead of reaching a live site. */
 export const NO_NETWORK = "--proxy-server=http://127.0.0.1:9"
@@ -29,7 +30,9 @@ export const WORLD_HOOK = join(import.meta.dirname, "dev-world.mjs")
 export const WORLD_VARIABLE = "WORKBENCH_DEV_WORLD"
 
 const MENTAT_PROJECT = "11111111-1111-4111-8111-111111111111"
-const NIGHTLY = { schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
+const NIGHTLY = { project: "Workbench", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: false }
+/** The report of a routine's last run. */
+const RAN = { startId: "0199f0d0-0000-7000-8000-0000000000d1", kind: "Scheduled", state: "Completed", reason: null, endedBy: null, atUtc: "2026-12-21T00:04:00Z" } as const
 
 /**
  * The same fakes as the e2e tests, with a member who is signed in everywhere and has something to look at: projects,
@@ -42,13 +45,18 @@ export async function startWorld(within: string): Promise<DevWorld> {
   const realms = { mentat: new ProductRealm("mentat"), fuseki: new ProductRealm("fuseki"), benevox: new ProductRealm("benevox") }
   for (const realm of Object.values(realms)) realm.member = "member"
   realms.mentat.projects = [{ id: MENTAT_PROJECT, name: "Workbench", records: ["Freelance designers", "Small agencies", "Solo founders"] }]
-  realms.mentat.routines = [{ ...NIGHTLY, project: "Workbench", name: "Nightly canvas review" }]
+  realms.mentat.routines = [
+    { ...NIGHTLY, name: "Nightly canvas review", last: { ...RAN, url: "https://mentat.business/dashboard/business-intelligence/runs?runId=1" } },
+    { ...NIGHTLY, name: "Heartbeat", schedule: "0 8,16 * * *", isEnabled: true, runner: DESKTOP_2 },
+    { ...NIGHTLY, name: "Price watch", schedule: "0 7 * * 1-5", isEnabled: true, paidServices: ["Treg"], last: { ...RAN, state: "Missed", reason: "Computer was not available", url: null } },
+  ]
   realms.fuseki.projects = [{ id: "KWB", name: "Workbench", records: ["Dev mode with hot reload", "Fake world for fast looking"] }]
   for (const [code, title] of [["KWB-1", "The nightly payroll export to the bank times out"], ["KWB-2", "Approve the new canteen menu for spring"], ["KWB-3", "Dev mode with hot reload"]] as const) {
     realms.fuseki.records.set(code, { title })
   }
-  realms.fuseki.routines = [{ ...NIGHTLY, project: "Workbench", name: "Weekly linker", schedule: "0 3 * * 1" }]
+  realms.fuseki.routines = [{ ...NIGHTLY, name: "Weekly linker", schedule: "0 3 * * 1" }]
   realms.benevox.projects = [{ id: "builders", name: "Builders", records: ["From first build to first customer"] }]
+  realms.benevox.routines = [{ ...NIGHTLY, project: "Builders", name: "Nightly distiller", schedule: "0 1 * * *", timeZone: "UTC" }]
   realms.benevox.page = "<h1>Videos</h1><p>From first build to first customer</p>"
   const server = await RealmServer.start(Object.values(realms))
   const publishers = join(computer.temp, "publishers.json")

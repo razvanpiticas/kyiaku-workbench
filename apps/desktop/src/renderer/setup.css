@@ -76,8 +76,26 @@
 .helper .review p,.row .review p{margin-top:.5em;color:var(--dim)}
 .problem{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;color:var(--dim)}
 .unread,.none{padding:14px 0;border-top:1px solid var(--rule);color:var(--dim)}
-.routine{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto}
+.sheet section>.about{margin:0 0 .4em;color:var(--dim)}
+.kept{flex:1 0 100%;margin:0;color:var(--quiet)}
+.source>h3{margin:1.3em 0 .45em;font-size:1em;font-weight:600}
+.source>ul{border-top:1px solid var(--rule)}
+.source>.problem+ul{border-top:0}
+.routine{grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;padding:14px 0}
 .routine strong{min-width:0;overflow-wrap:anywhere}
+.routine .state{max-width:22em;white-space:normal}
+.when,.last{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 1.4em;color:var(--dim)}
+.last{color:var(--quiet)}
+.last>span{min-width:0;overflow-wrap:anywhere}
+.tick{display:inline-flex;grid-column:1/-1;justify-self:start;align-items:center;gap:10px;min-height:32px;color:var(--text);cursor:pointer}
+.tick input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--action);cursor:pointer}
+.tick input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.tick:has(input:disabled){color:var(--quiet);cursor:default}
+.tick input:disabled{cursor:default}
+.routine .problem{grid-column:1/-1}
+.plan .picker{margin:0 0 .3em}
+.sheet .plan p{margin:0}
+.review .refused{color:var(--text)}
 [aria-disabled=true],[aria-disabled=true]:hover{cursor:default;color:var(--quiet);background:none}
 .sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}
 .sheet footer p{flex:1 1 20em;margin:0;color:var(--quiet)}

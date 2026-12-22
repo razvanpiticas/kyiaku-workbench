@@ -12,6 +12,7 @@ export const fuseki: ProductDescriptor = {
   session: "https://fuseki.dev/api/auth/session",
   membership: "https://gateway.fuseki.dev/tenancy/me",
   toolServer: "https://mcp.fuseki.dev/mcp",
+  runners: [{ id: "fuseki", url: "https://gateway.fuseki.dev/projectmanagement/routine-runner" }],
   reads: fusekiReads,
   memberOnly: {
     people: ["gateway.fuseki.dev/projectmanagement/projects/*/members/**", "gateway.fuseki.dev/projectmanagement/teams/*/members/**"],

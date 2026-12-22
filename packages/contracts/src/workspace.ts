@@ -6,6 +6,7 @@ import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
+import { routineRowSchema, routineSourceSchema, type RoutinePlan, type RoutineRequest } from "./routines.ts"
 import { agentSchema, failureSchema, profileSchema, rowSchema, setupActionSchema, type Profile, type Result, type Row, type SetupRequest, type Tool } from "./setup.ts"
 
 /** The sizes of the terminal text, from the smallest. */
@@ -148,10 +149,14 @@ export const hostEventSchema = z.discriminatedUnion("type", [
     /** Missing until this computer was read once. */
     device: deviceSchema.optional(),
     failure: failureSchema.optional(),
-    /** The products are still being asked for their routines. */
-    reading: z.boolean(),
-    /** One reason for each product whose routines are missing from the list. */
-    unread: z.array(failureSchema),
+  }),
+  /** Every routine the member can see in the products, in the order of the page. */
+  z.strictObject({
+    type: z.literal("routines"),
+    sources: z.array(routineSourceSchema),
+    rows: z.array(routineRowSchema),
+    /** Workbench couldn't keep them for the next start. */
+    unsaved: z.boolean(),
   }),
   /** The records and lists of the latest agent in one tab, oldest first. */
   z.strictObject({
@@ -166,6 +171,7 @@ export const hostEventSchema = z.discriminatedUnion("type", [
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
 export type DeviceEvent = Extract<HostEvent, { type: "device" }>
+export type RoutinesEvent = Extract<HostEvent, { type: "routines" }>
 
 export const CHANNEL = {
   setup: "workbench:setup",
@@ -184,6 +190,7 @@ export const CHANNEL = {
   fullscreen: "workbench:fullscreen",
   instructions: "workbench:instructions",
   helper: "workbench:helper",
+  routines: "workbench:routines",
   open: "workbench:open",
   signIn: "workbench:sign-in",
   reload: "workbench:reload",
@@ -229,6 +236,8 @@ export interface WorkbenchBridge {
   fullscreen(on: boolean): Promise<void>
   instructions(tool: Tool): Promise<void>
   helper(action: DeviceAction): Promise<Result<Device>>
+  /** Reads the products' routines and chooses which run on this computer. Only a question for a plan is answered with one. */
+  routines(request: RoutineRequest): Promise<Result<RoutinePlan | undefined>>
   /** Selects the tab of a product. Without a sign-in it shows the site's public landing page. */
   open(product: string): Promise<Result<Site>>
   /** Selects the tab of a product, and opens the site's own sign-in there unless somebody is signed in. */

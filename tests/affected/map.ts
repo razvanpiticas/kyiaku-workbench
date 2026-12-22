@@ -67,7 +67,7 @@ export const ALONE: readonly string[] = ["layout", "pointer", "realm", "speed", 
 /** Every end-to-end spec that starts an agent's session in a tab of the console. */
 const SESSIONS = [
   "accounts", "compare", "focus", "layout", "marks", "messages", "metrics", "navigation", "page", "pointer", "realm", "reload",
-  "routine-rows", "session", "setup", "speed", "tabs", "together", "update",
+  "session", "setup", "speed", "tabs", "together", "update",
 ]
 /** What reads the Settings screen and its rows. */
 const SETTINGS = ["accounts", "compare", "focus", "layout", "optional-tools", "page", "pointer", "presence", "realm", "reload", "session", "setup", "tabs", "update"]
@@ -78,7 +78,7 @@ const PAGE = ["page", "marks", "compare", "focus", "navigation", "speed", "tabs"
 /** What shows a record that a tool changed. */
 const SHOWN = ["focus", "metrics", "navigation", "speed", "tabs", "together", "messages", "pointer", "compare"]
 /** What uses a product's tools through the session. */
-const TOOLS = ["accounts", "compare", "focus", "messages", "metrics", "navigation", "page", "pointer", "realm", "routine-rows", "speed", "tabs", "together"]
+const TOOLS = ["accounts", "compare", "focus", "messages", "metrics", "navigation", "page", "pointer", "realm", "speed", "tabs", "together"]
 /** Native specs that start the installed program and read its window through a debugging port. */
 const OPENED = ["full-disk.linux", "overtaken.linux", "restart", "update", "update.linux"]
 /** Native specs of the update and its trial. */
@@ -184,8 +184,8 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "The Routines screen",
-    sources: ["apps/desktop/src/renderer/routines.tsx"],
-    e2e: ["presence", "routine-rows", "setup", "pointer"], native: ["presence", "presence.linux", "pointer.linux"], live: ["sites"],
+    sources: ["apps/desktop/src/renderer/{routines.tsx,routine-row.tsx,routine-panel.tsx,routine-words.ts,schedule-words.ts}"],
+    e2e: ["presence", "routine-rows", "routine-choice", "setup", "pointer"], native: ["presence", "presence.linux", "pointer.linux"], live: ["sites"],
   },
   {
     why: "Setup and Settings: the agents' checklist, its rows and the review of an installation",
@@ -229,22 +229,27 @@ export const MAP: readonly Entry[] = [
     sources: [
       "apps/desktop/src/application/{product-tools,compare,account-news}.ts", "apps/desktop/src/infrastructure/access/{catalogue-store,line-tools,product-line,product-source,site-access}.ts",
       "apps/desktop/src/presentation/{desk,product-desk,bridge}.ts", "packages/products/src/{tool-server,reads,account}.ts",
-      "packages/products/src/*/reads.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
+      "packages/products/src/lists.ts", "packages/products/src/*/{reads,projects}.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
     ],
     e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents"],
   },
   {
-    why: "The products' routines",
+    why: "The products' routines, and which of them run on this computer",
     sources: [
-      "apps/desktop/src/infrastructure/access/product-routines.ts", "packages/products/src/{routines,next-time}.ts", "packages/products/src/*/routines.ts",
-      "packages/contracts/src/device.ts",
+      "apps/desktop/src/application/{routines,routine-rows}.ts", "apps/desktop/src/infrastructure/access/runner-line.ts",
+      "apps/desktop/src/infrastructure/routines/routine-book.ts", "packages/products/src/routine-runner.ts", "packages/contracts/src/routines.ts",
     ],
-    e2e: ["routine-rows", "presence", "pointer"], native: ["presence", "presence.linux"], live: ["sites"],
+    e2e: ["routine-rows", "routine-choice", "presence"], live: ["sites"],
+  },
+  {
+    why: "The contract that the products answer about their routines, with its examples",
+    sources: ["tests/fixtures/routine-runner-v1.json"],
+    unit: ["tests/contracts/routine-runner.test.ts"],
   },
   {
     why: "Routines that run here: the agents at work without anybody there",
     sources: [
-      "apps/desktop/src/application/routine-work.ts", "apps/desktop/src/domain/wake.ts", "apps/desktop/src/infrastructure/routines/**",
+      "apps/desktop/src/application/routine-work.ts", "apps/desktop/src/domain/wake.ts", "apps/desktop/src/infrastructure/routines/wake-file.ts",
       "packages/agents/src/{claude-code,codex}/unattended.ts",
     ],
     native: BACKGROUND,
@@ -266,7 +271,7 @@ export const MAP: readonly Entry[] = [
     why: "The helper, its startup entry and its check-ins",
     sources: [
       "apps/helper/src/**", "apps/desktop/src/application/presence.ts", "apps/desktop/src/domain/presence.ts",
-      "apps/desktop/src/infrastructure/{helper-link,helper-tool,login-registration}.ts", "packages/contracts/src/helper.ts",
+      "apps/desktop/src/infrastructure/{helper-link,helper-tool,login-registration}.ts", "packages/contracts/src/{helper,device}.ts",
     ],
     e2e: ["presence", "routine-rows", "update", "pointer"], native: HELPER,
   },

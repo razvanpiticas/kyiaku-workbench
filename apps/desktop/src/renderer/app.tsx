@@ -80,7 +80,9 @@ export function App() {
     <div className="messages">
       {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
-    {first || screen === "tools" ? checklist : screen === "routines" ? <Routines computer={state.computer} event={state.device} /> : <Workspace
+    {first || screen === "tools" ? checklist : screen === "routines" ? <Routines
+      computer={state.computer} event={state.device} routines={state.routines} goToSite={() => show("workspace")}
+    /> : <Workspace
       products={state.products}
       sites={state.sites}
       active={state.activeSite}

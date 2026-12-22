@@ -1,7 +1,7 @@
 import { z } from "zod"
 
+import { fromEach } from "../lists.ts"
 import type { ProductProject } from "../reads.ts"
-import { fromEach, listOf, type ProductRoutine } from "../routines.ts"
 import type { CallTool } from "../tool-server.ts"
 
 /** The most rows Mentat puts on one page. */
@@ -12,21 +12,12 @@ const CLOSED: readonly (string | undefined)[] = ["Killed", "Archived"]
 
 /** Portfolios come in the same pages, without a status. */
 const pageSchema = z.object({ items: z.array(z.object({ id: z.uuid(), name: z.string(), status: z.string().optional() })), totalCount: z.int() })
-const routinesSchema = listOf(z.object({ id: z.uuid(), name: z.string(), schedule: z.string(), timeZone: z.string(), isEnabled: z.boolean() }))
 
 /** Mentat lists projects one portfolio at a time. */
 export async function readMentatProjects(call: CallTool): Promise<ProductProject[]> {
   const portfolios = await allPages(call, "list_portfolios", {})
   const projects = await fromEach(portfolios, ({ id }) => allPages(call, "list_projects", { portfolioId: id }))
   return projects.map(({ id, name, status }) => ({ id, name, ...(CLOSED.includes(status) && { closed: true }) }))
-}
-
-/** Mentat lists routines one project at a time. */
-export async function readMentatRoutines(call: CallTool): Promise<ProductRoutine[]> {
-  return fromEach(await readMentatProjects(call), async ({ id, name }) => {
-    const routines = routinesSchema.parse(await call("list_routines", { request: { projectId: id } }))
-    return routines.map(routine => ({ ...routine, project: name }))
-  })
 }
 
 async function allPages(call: CallTool, tool: string, request: Readonly<Record<string, string>>) {

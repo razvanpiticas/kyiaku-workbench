@@ -103,18 +103,18 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
   })
 
-  await test.step("#34 Routines reads what Mentat and Fuseki have scheduled", async () => {
+  await test.step("#34 Routines reads what the products have scheduled", async () => {
     await window.getByRole("button", { name: "Routines", exact: true }).click()
-    const list = window.getByRole("region", { name: "Routines on this computer" })
+    const list = window.getByRole("region", { name: "Routines", exact: true })
     const rows = list.getByRole("listitem")
     await expect(list.getByText("Checking…")).toBeHidden({ timeout: 30_000 })
-    await expect(rows.first().or(list.getByText("No routines available"))).toBeVisible()
+    await expect(rows.first().or(list.getByText("No routines yet."))).toBeVisible()
     // Neither product failed, refused the account or counts as signed out.
     await expect(list.getByRole("alert")).toHaveCount(0)
     await expect(list.getByText("to see its routines.")).toHaveCount(0)
     const names = await rows.evaluateAll(items => items.map(item => item.querySelector("strong")?.textContent ?? ""))
-    expect(names.every(name => /^(Mentat|Fuseki) · .+ · .+/.test(name))).toBe(true)
-    test.info().annotations.push(...[MENTAT, FUSEKI].map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
+    expect(names.every(name => /^(Mentat|Fuseki|Benevox) · .+ · .+/.test(name))).toBe(true)
+    test.info().annotations.push(...LIVE_PRODUCTS.map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
     await picture(browser, app, window, undefined, "34-routines")
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
   })
