@@ -2,6 +2,7 @@ import { DEVICE_ACTION, SETUP_ACTION, TOOL, TOOL_LABEL, type RestartEffect } fro
 
 import type { Presence } from "./presence.ts"
 import type { RevealChange } from "./reveal-change.ts"
+import type { RoutineRunner } from "./routine-runner.ts"
 import type { Sessions } from "./sessions.ts"
 import type { Setup } from "./setup.ts"
 
@@ -10,6 +11,7 @@ interface RestartDependencies {
   readonly reveals: Pick<RevealChange, "saved">
   readonly setup: Pick<Setup, "steps">
   readonly presence: Pick<Presence, "state">
+  readonly routines: Pick<RoutineRunner, "running">
   readonly restart: () => void
 }
 
@@ -34,7 +36,7 @@ export class Restart {
   }
 
   #effects(): RestartEffect[] {
-    const { sessions: { state: { sessions }, starting, updating }, reveals: { saved }, setup, presence } = this.#deps
+    const { sessions: { state: { sessions }, starting, updating }, reveals: { saved }, setup, presence, routines: { running } } = this.#deps
     const { action, working } = presence.state
     const steps = setup.steps.map((step): RestartEffect => ({ kind: "step", ...step }))
     const enabling: RestartEffect = { kind: "step", tool: TOOL.routines, action: SETUP_ACTION.enable }
@@ -42,6 +44,7 @@ export class Restart {
       ...sessions.filter(({ exitCode }) => exitCode === undefined).map(({ id, shell, folder, agent }) =>
         ({ kind: "session", id, folder, ...agent ? { name: TOOL_LABEL[agent.tool], agent: agent.tool } : { name: shell.label } } as const)),
       ...starting.map(agent => ({ kind: "starting", agent } as const)),
+      ...running !== undefined ? [{ kind: "routine", name: running } as const] : [],
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),
       ...steps,

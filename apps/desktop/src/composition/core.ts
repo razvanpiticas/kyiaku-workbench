@@ -9,9 +9,9 @@ import { PRODUCTS } from "@workbench/products"
 import { app, shell } from "electron"
 
 import { Preferences } from "../application/preferences.ts"
+import type { RoutineBook } from "../application/routine-book.ts"
 import { RoutineRunner } from "../application/routine-runner.ts"
 import type { ThisComputer } from "../application/routine-rows.ts"
-import type { RoutineBook } from "../application/routines.ts"
 import { Terminals } from "../application/terminals.ts"
 import { ownSession } from "../infrastructure/own-session.ts"
 import { inShell, startProgram } from "../infrastructure/pty.ts"
@@ -63,6 +63,8 @@ export interface Core extends AgentTools {
   /** What each product listed last about its routines. */
   readonly book: RoutineBook
   readonly routines: RoutineRunner
+  /** The member's agents as a routine uses them. */
+  readonly unattended: UnattendedAgents
   /** Keeps what the sites changed meanwhile. The window's own parts have ended by then. */
   dispose(): Promise<void>
 }
@@ -112,33 +114,36 @@ export async function createCore(): Promise<Core> {
   // Windows has a small program of its own for the link. Elsewhere this program is the link, without a window.
   const link = process.platform === "win32" ? { file: join(launcher, WINDOWS_LINK), args: [] } : program
   const computer = { id: preferences.current.deviceId, name: hostname() }
-  const book = new RoutineBookFile(data, () => new Date())
+  const book = await RoutineBookFile.open(data, () => new Date())
+  const unattended = new UnattendedAgents({
+    agents: agentTools.agents,
+    folder: sessionFolder,
+    open: async (job, signal) => {
+      // Its agent may also read what the member's other products hold.
+      for (const { product, access } of sites) if (preferences.current.products.includes(product.id)) access.open()
+      const desks = await serveRun(job, sites, app.getVersion(), signal)
+      return new SessionLinks({
+        folder: sessionFolder, program: link, desks: () => desks,
+        failed: error => console.error(`the link of a routine failed: ${safeCause(error)}`),
+      }).open("routine")
+    },
+  })
   const routines = new RoutineRunner({
     computer, book,
     version: app.getVersion(),
     sources: sites.flatMap(({ runners }) => runners),
-    agents: new UnattendedAgents({
-      agents: agentTools.agents,
-      folder: sessionFolder,
-      open: async (job, signal) => {
-        // Its agent may also read what the member's other products hold.
-        for (const { product, access } of sites) if (preferences.current.products.includes(product.id)) access.open()
-        const desks = await serveRun(job, sites, app.getVersion(), signal)
-        return new SessionLinks({
-          folder: sessionFolder, program: link, desks: () => desks,
-          failed: error => console.error(`the link of a routine failed: ${safeCause(error)}`),
-        }).open("routine")
-      },
-    }),
+    agents: unattended,
     wake: new WakeFile(new HelperFolder(data)),
     isPaused: () => !preferences.current.enabled,
     now: () => new Date(),
     failed: (step, error) => console.error(`${step} the routines of this computer failed: ${safeCause(error)}`),
   })
-  const check = () => void routines.check().catch((error: unknown) => console.error(`checking the routines failed: ${safeCause(error)}`))
+  const report = (error: unknown) => console.error(`checking the routines failed: ${safeCause(error)}`)
+  const check = () => void routines.check().catch(report)
+  for (const { product, access } of sites) access.watch(account => { if (account) void routines.signedIn(product.id).catch(report) })
   return {
     ...agentTools,
-    data, sessionFolder, onTrial, proven, events, host, terminals, preferences, sites, program, launcher, link, computer, book, routines,
+    data, sessionFolder, onTrial, proven, events, host, terminals, preferences, sites, program, launcher, link, computer, book, routines, unattended,
     dispose: async () => {
       await Promise.all(sites.map(({ access }) => access.keep()))
     },

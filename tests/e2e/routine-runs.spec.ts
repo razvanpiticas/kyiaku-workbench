@@ -1,26 +1,9 @@
-import type { Page } from "@playwright/test"
-
-import type { FakeRoutine } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
-import { Startup } from "../fixtures/startup.ts"
 import { openSite } from "./agent-session.ts"
-import { routineList, turnOn } from "./routines.ts"
-import { expect, test as base } from "./workbench.ts"
+import { LINKER, LINKER_LABEL, panelOf, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
+import { expect } from "./workbench.ts"
 
-/** Entries and helpers of a test are real. They carry its own data folder in their name and go when it ends. */
-const test = base.extend<{ startup: Startup }>({
-  startup: [async ({ computer }, use) => {
-    const startup = new Startup(computer)
-    await use(startup)
-    await startup.clear()
-  }, { auto: true }],
-})
-
-const LINKER: FakeRoutine = { project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false, agentName: "Producer" }
 const ONE_O_CLOCK = Date.parse("2026-12-22T23:00:00Z")
-/** A moment as this computer's clock shows it. */
-const shown = (at: Date) => at.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })
-const rowOf = (window: Page, label: string) => routineList(window).getByRole("listitem", { name: label })
 
 test("See the result: a routine runs at its time beside the member's window, and its row says what came of it and leads to the report", async ({ computer, products, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true, work: "held" })
@@ -35,10 +18,9 @@ test("See the result: a routine runs at its time beside the member's window, and
   await turnOn(window)
   const offset = ONE_O_CLOCK - Date.now() - 20_000
   mentat.runner.now = () => new Date(Date.now() + offset)
-  const label = "Mentat · Shop · Nightly linker"
-  const row = rowOf(window, label)
-  await window.getByRole("checkbox", { name: `Run ${label} automatically on this computer` }).click()
-  await window.getByRole("region", { name: "Run Nightly linker on this computer?" }).getByRole("button", { name: "Turn on" }).click()
+  const row = rowOf(window, LINKER_LABEL)
+  await tickOf(window, LINKER_LABEL).click()
+  await panelOf(window, "Nightly linker").getByRole("button", { name: "Turn on" }).click()
   await expect(row.locator(".state")).toHaveText("On")
 
   await expect(row.locator(".state")).toHaveText(/^Running since \d{1,2}:\d{2}/, { timeout: 60_000 })

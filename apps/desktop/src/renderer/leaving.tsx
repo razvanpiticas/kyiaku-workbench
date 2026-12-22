@@ -72,6 +72,7 @@ function effectText(effect: RestartEffect): string {
       return effect.agent ? `Restarting ends ${tab} and whatever it is doing.` : `Restarting closes ${tab}.`
     }
     case "starting": return `The start of ${TOOL_LABEL[effect.agent]} is cancelled.`
+    case "routine": return `Restarting stops ${effect.name}. What it saved stays, and its next time still runs.`
     case "changes": return effect.count === 1 ? "The console’s list of one change goes away. The change stays saved." : `The console’s list of ${effect.count} changes goes away. The changes stay saved.`
     case "agentUpdate": return `${TOOL_LABEL[effect.agent]} is updating itself. That goes on, but it can look missing until it is done.`
     case "step": return `${stepText(effect)} is cancelled.`

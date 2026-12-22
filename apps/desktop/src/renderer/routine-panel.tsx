@@ -1,4 +1,4 @@
-import { AGENT, TOOL_LABEL, type Agent, type Failure, type RoutinePlan, type RoutineRow } from "@workbench/contracts"
+import { AGENT, needWords, TOOL_LABEL, type Agent, type Failure, type RoutineNeed, type RoutinePlan, type RoutineRow } from "@workbench/contracts"
 import { useEffect, useState } from "react"
 
 import { Review } from "./review.tsx"
@@ -7,16 +7,24 @@ import { scheduleWords } from "./schedule-words.ts"
 
 interface RoutinePanelProps {
   readonly row: RoutineRow
+  /** The agent that was chosen before the member left to finish setup. */
+  readonly agent: Agent | undefined
+  /** Changes whenever something that the routine needs may have become ready. */
+  readonly standing: string
+  readonly finishSetup: (need: RoutineNeed, agent: Agent) => void
   readonly close: () => void
 }
 
-/** Everything the member should know before a routine runs on this computer. Nothing changes until they turn it on. */
-export function RoutinePanel({ row, close }: RoutinePanelProps) {
-  const { id, name, schedule, timeZone, nextUtc } = row
-  const [chosen, choose] = useState<Agent>()
+/** Everything the member should know before a routine runs on this computer, or moves to it. Nothing changes until they say so. */
+export function RoutinePanel({ row, agent: before, standing, finishSetup, close }: RoutinePanelProps) {
+  const { id, name, schedule, timeZone, nextUtc, state } = row
+  const [chosen, choose] = useState(before)
   const [plan, setPlan] = useState<RoutinePlan>()
   const [failure, setFailure] = useState<Failure>()
-  const [isTurningOn, setTurningOn] = useState(false)
+  const [isWorking, setWorking] = useState(false)
+  // Somebody may have changed it since the page asked last. The row says so, and then the plan is read again.
+  useEffect(() => { void window.workbench.routines({ action: "refresh" }) }, [])
+  const runs = JSON.stringify(state)
   useEffect(() => {
     let isCurrent = true
     void window.workbench.routines({ action: "plan", id, ...(chosen && { agent: chosen }) }).then(answer => {
@@ -25,19 +33,26 @@ export function RoutinePanel({ row, close }: RoutinePanelProps) {
       else setFailure(answer.error)
     })
     return () => { isCurrent = false }
-  }, [id, chosen])
+  }, [id, chosen, standing, runs])
 
   const agent = chosen ?? plan?.agent
-  const turnOn = async () => {
-    if (agent === undefined || isTurningOn) return
-    setTurningOn(true)
-    const answer = await window.workbench.routines({ action: "turnOn", id, agent })
-    setTurningOn(false)
-    if (answer.ok) close()
-    else setFailure(answer.error)
+  const isChecked = plan !== undefined && plan.agent === agent
+  const from = plan?.runsOn
+  const other = plan ? from?.name : state.kind === "elsewhere" ? state.computer : undefined
+  const isOff = !isChecked || plan.needs.length > 0 || isWorking
+  const runHere = async () => {
+    if (isOff || agent === undefined) return
+    setWorking(true)
+    const answer = await window.workbench.routines(from ? { action: "move", id, agent, from: from.id } : { action: "turnOn", id, agent })
+    setWorking(false)
+    if (!answer.ok) return setFailure(answer.error)
+    if (!answer.value) return close()
+    // Another computer was faster, so the member reads about that one.
+    setFailure(undefined)
+    setPlan(answer.value)
   }
 
-  return <Review id="routine-panel" question={`Run ${name} on this computer?`} close={close}>
+  return <Review id="routine-panel" question={other === undefined ? `Run ${name} on this computer?` : `${other} runs this now`} close={close}>
     {plan && agent !== undefined ? <dl className="plan">
       <div><dt>When</dt><dd>{scheduleWords(schedule, timeZone)}.{nextUtc !== undefined && ` Next ${moment(nextUtc)} on this computer’s clock.`}</dd></div>
       <div><dt>Computer</dt><dd>{plan.computer}</dd></div>
@@ -46,18 +61,24 @@ export function RoutinePanel({ row, close }: RoutinePanelProps) {
           setFailure(undefined)
           choose(next)
         }} />
-        <p>{plan.agent === agent ? allowance(plan) : "Checking…"}</p>
+        <p>{isChecked ? allowance(plan) : "Checking…"}</p>
       </dd></div>
       <div><dt>Works in {plan.product} as</dt><dd>{plan.account}. It keeps this account until you turn it off.</dd></div>
       <div><dt>May use</dt><dd>{mayUse(plan, agent)}</dd></div>
       <div><dt>Report arrives in</dt><dd>{plan.reportsTo}</dd></div>
     </dl> : !failure && <p>Checking…</p>}
     <p>It never touches your tabs, page or terminal.</p>
-    {failure && <p className="refused" role="alert">Couldn’t turn this on. {failure.reason}</p>}
+    {other !== undefined && <p>Its instructions, schedule and earlier runs stay as they are. {other} stops starting it.</p>}
+    {isChecked && plan.needs.length > 0 && <ul className="missing">{plan.needs.map(need => <li key={need.kind}>
+      <span>{needWords(need)}</span>
+      <button type="button" className="outlined" aria-label={`Finish setup: ${needWords(need)}`} onClick={() => finishSetup(need, plan.agent)}>Finish setup</button>
+    </li>)}</ul>}
+    {failure && <p className="refused" role="alert">{from ? `Couldn’t move this routine. ${from.name} still runs it.` : `Couldn’t turn this on. ${failure.reason}`}</p>}
     <div className="choices">
+      {isChecked && plan.needs.length > 0 && <p id="routine-needs">Finish setup first.</p>}
       <button type="button" className="outlined" onClick={close}>Cancel</button>
-      <button type="button" className="primary" aria-disabled={agent === undefined || isTurningOn} onClick={() => void turnOn()}>
-        {isTurningOn ? "Turning on…" : failure ? "Retry" : "Turn on"}
+      <button type="button" className="primary" aria-disabled={isOff} aria-describedby={isChecked && plan.needs.length > 0 ? "routine-needs" : undefined} onClick={() => void runHere()}>
+        {isWorking ? from ? "Moving…" : "Turning on…" : failure ? "Retry" : other === undefined ? "Turn on" : "Move here"}
       </button>
     </div>
   </Review>

@@ -21,6 +21,7 @@ test.each<[RoutineState, string]>([
   [{ kind: "stillRunning" }, "Waiting: the run before it is still going"],
   [{ kind: "question" }, "Waiting for you"],
   [{ kind: "paused", computer: "DESKTOP-1" }, "Paused: background routines are off on DESKTOP-1"],
+  [{ kind: "signedOut", product: "Mentat", account: "member@example.test" }, "Missed: sign in to Mentat as member@example.test"],
 ])("%o reads: %s", (state, words) => {
   expect(stateWords(state)).toBe(words)
 })

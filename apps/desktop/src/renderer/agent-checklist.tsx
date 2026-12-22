@@ -2,9 +2,10 @@ import {
   AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
   type Agent, type Product, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
 } from "@workbench/contracts"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { rowKey } from "./bridge.ts"
+import type { SetupRow } from "./finish-setup.ts"
 import type { Restarting } from "./leaving.tsx"
 import { ProductRow } from "./product-row.tsx"
 import type { Opening } from "./start.ts"
@@ -25,8 +26,12 @@ interface AgentChecklistProps {
   readonly sites: readonly Site[]
   readonly sessions: readonly Session[]
   readonly starting: Opening
+  /** The row that a routine waits for. The list opens there. */
+  readonly needed: SetupRow | undefined
   /** Goes to Workspace. */
   readonly leave: () => void
+  /** Goes to Workspace for a step that the list still waits for. */
+  readonly goToSite: () => void
   /** Goes to a tab of the console. */
   readonly goTo: (session: string) => void
 }
@@ -41,10 +46,21 @@ const AGENTS: readonly Agent[] = [AGENT.claudeCode, AGENT.codex]
 const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 
-export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, sessions, starting, leave, goTo }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, sessions, starting, needed, leave, goToSite, goTo }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
+
+  const sheet = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!needed) return
+    const row = sheet.current?.querySelector<HTMLElement>("tool" in needed ? `[data-tool="${needed.tool}"]` : `[data-product="${needed.product}"]`)
+    if (!row) return
+    // The keyboard goes on from this row. Its button may not be there before the check ended.
+    row.tabIndex = -1
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: "center" })
+  }, [needed])
 
   // The computer may have changed since the last visit, so every visit reads it again.
   const { agent, profileId } = profile
@@ -98,7 +114,7 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
   const spoken = announced && rows.get(rowKey(announced, profile.agent))
 
   return <main className="setup">
-    <div className="sheet">
+    <div className="sheet" ref={sheet}>
       <h1>{first ? "Set up your workspace" : "Agents and tools"}</h1>
       <p className="computer">This computer <b>{computer}</b></p>
       <div className="picker">
@@ -121,7 +137,7 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
       <section aria-labelledby="optional"><h2 id="optional">Optional tools for {TOOL_LABEL[profile.agent]}</h2>{list(OPTIONAL)}</section>
       {!first && <section aria-labelledby="products">
         <h2 id="products">Products</h2>
-        <ul>{products.map(({ id, label }) => <ProductRow key={id} label={label} site={sites.find(({ product }) => product === id)} leave={leave} />)}</ul>
+        <ul>{products.map(({ id, label }) => <ProductRow key={id} label={label} site={sites.find(({ product }) => product === id)} goToSite={goToSite} />)}</ul>
         <p className="needs">Claude Code and Codex work as the account that is signed in on the product’s tab.</p>
       </section>}
       <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER, !first && update && <UpdateRow event={update} restarting={restarting} />)}</section>

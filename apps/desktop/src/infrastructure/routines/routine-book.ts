@@ -5,7 +5,7 @@ import { writeWhole } from "@workbench/helper/whole-file"
 import { runnerRoutineSchema } from "@workbench/products"
 import { z } from "zod"
 
-import type { RoutineBook, RoutineReading } from "../../application/routines.ts"
+import type { BookedRoutines, RoutineBook } from "../../application/routine-book.ts"
 
 /** The file as Workbench reads it. */
 const fileSchema = z.object({
@@ -14,6 +14,7 @@ const fileSchema = z.object({
     account: z.object({ id: z.string().min(1), name: z.string().min(1) }),
     readAtUtc: z.iso.datetime(),
     routines: z.array(runnerRoutineSchema),
+    notStarted: z.array(z.object({ routineId: z.uuid(), projectId: z.uuid().nullable(), scheduledForUtc: z.iso.datetime({ offset: true }), reason: z.literal("SignedOut") })),
   })),
 })
 type Book = z.infer<typeof fileSchema>
@@ -22,29 +23,31 @@ type Book = z.infer<typeof fileSchema>
 export class RoutineBookFile implements RoutineBook {
   readonly #file: string
   readonly #now: () => Date
-  #sources: Promise<Book["sources"]> | undefined
+  #sources: Book["sources"]
+  #writing: Promise<unknown> = Promise.resolve()
 
-  constructor(folder: string, now: () => Date) {
-    this.#file = join(folder, "routines", "book.json")
+  private constructor(file: string, now: () => Date, sources: Book["sources"]) {
+    this.#file = file
     this.#now = now
-  }
-
-  async read(): Promise<ReadonlyMap<string, RoutineReading>> {
-    return new Map(Object.entries(await this.#known()))
-  }
-
-  /** What was written counts from now on, also when the disk refuses it. */
-  async write(source: string, { account, routines }: RoutineReading): Promise<void> {
-    const sources = { ...await this.#known(), [source]: { account, readAtUtc: this.#now().toISOString(), routines: z.array(runnerRoutineSchema).parse(routines) } }
-    this.#sources = Promise.resolve(sources)
-    const book: Book = { schema: 1, sources }
-    await writeWhole(this.#file, `${JSON.stringify(book, undefined, 2)}\n`)
+    this.#sources = sources
   }
 
   /** The file is this program's alone, so it is read once. */
-  #known(): Promise<Book["sources"]> {
+  static async open(folder: string, now: () => Date): Promise<RoutineBookFile> {
+    const file = join(folder, "routines", "book.json")
     // The products say it again, so a missing or damaged file costs little: the rows of a signed-out page, and starts until the page is read again.
-    this.#sources ??= readFile(this.#file, "utf8").then(text => fileSchema.parse(JSON.parse(text)).sources).catch(() => ({}))
-    return this.#sources
+    return new RoutineBookFile(file, now, await readFile(file, "utf8").then(text => fileSchema.parse(JSON.parse(text)).sources).catch(() => ({})))
+  }
+
+  read(): ReadonlyMap<string, BookedRoutines> {
+    return new Map(Object.entries(this.#sources))
+  }
+
+  /** The page and the runner write by turns, each time the whole book as it is then. */
+  write(source: string, { account, routines, notStarted }: BookedRoutines): Promise<void> {
+    this.#sources = { ...this.#sources, [source]: { account, readAtUtc: this.#now().toISOString(), routines: z.array(runnerRoutineSchema).parse(routines), notStarted: [...notStarted] } }
+    const written = this.#writing.catch(() => undefined).then(() => writeWhole(this.#file, `${JSON.stringify({ schema: 1, sources: this.#sources } satisfies Book, undefined, 2)}\n`))
+    this.#writing = written
+    return written
   }
 }

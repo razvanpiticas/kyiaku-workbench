@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useTabKeys, useWorkbench } from "./bridge.ts"
+import { useFinishingSetup } from "./finish-setup.ts"
 import { RestartNotice, useRestart } from "./leaving.tsx"
 import kyiaku from "./marks/kyiaku.svg"
 import { Routines } from "./routines.tsx"
@@ -19,11 +20,13 @@ export function App() {
   const [screen, setScreen] = useState<Screen>("workspace")
   const restarting = useRestart()
   const starting = useOpening(() => setScreen("workspace"))
+  const { settings, sessions, activeSession, fullscreen } = state
+  const finishing = useFinishingSetup(state.rows, state.sites, () => setScreen("routines"))
   const show = (next: Screen) => {
     starting.dismiss()
+    finishing.forget()
     setScreen(next)
   }
-  const { settings, sessions, activeSession, fullscreen } = state
   const { tabs, hear } = useTabs(sessions, activeSession, () => show("workspace"))
   useTabKeys(key => {
     // Before the first agent there is no console.
@@ -59,7 +62,9 @@ export function App() {
     sites={state.sites}
     sessions={sessions}
     starting={starting}
+    needed={finishing.row}
     leave={() => show("workspace")}
+    goToSite={() => setScreen("workspace")}
     goTo={session => {
       show("workspace")
       tabs.select(session)
@@ -81,7 +86,11 @@ export function App() {
       {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines
-      computer={state.computer} event={state.device} routines={state.routines} goToSite={() => show("workspace")}
+      computer={state.computer} event={state.device} routines={state.routines} panel={finishing.panel} goToSite={() => show("workspace")}
+      finishSetup={(need, panel) => {
+        finishing.begin(need, panel)
+        setScreen("tools")
+      }}
     /> : <Workspace
       products={state.products}
       sites={state.sites}

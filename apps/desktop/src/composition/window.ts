@@ -194,16 +194,13 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
   })
 
-  const routines = await Routines.load({
+  const routines = new Routines({
     computer,
     sources: sites.flatMap(({ runners }) => runners),
     book: core.book,
     agent: () => (preferences.current.selected ?? FIRST_PROFILE).agent,
-    agentAccount: async (tool, signal) => {
-      let account: string | undefined
-      await agents.find(agent => agent.tool === tool)?.ready(signal, row => { account = row.accountLabel })
-      return account
-    },
+    standing: (agent, signal) => core.unattended.standing(agent, signal),
+    isPaused: () => !preferences.current.enabled,
     openPage: async (id, address) => {
       const product = PRODUCTS.find(candidate => candidate.id === id)
       if (!product) throw new Error(`Unknown product ${id}`)
@@ -220,8 +217,9 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     failed: (step, error) => console.error(`${step} the routines failed: ${safeCause(error)}`),
   })
 
-  // What runs here changed, so the rows that the page shows are older than that.
-  const unwatchRuns = core.routines.watch(() => { void routines.refresh() })
+  // What runs here changed, or who is signed in, so the rows that the page shows are older than that.
+  const refresh = () => { void routines.refresh() }
+  watches.push(core.routines.watch(refresh), ...sites.map(({ access }) => access.watch(refresh)))
 
   const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
 
@@ -241,7 +239,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     questions,
     version: app.getVersion(),
     updates,
-    restart: new Restart({ sessions, reveals, setup, presence, restart: restartWorkbench }),
+    restart: new Restart({ sessions, reveals, setup, presence, routines: core.routines, restart: restartWorkbench }),
     drawn: () => drawn.resolve(true),
     sessions,
     shells: shells.all,
@@ -295,7 +293,6 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
     close: async () => {
       metrics.dispose()
-      unwatchRuns()
       for (const stop of watches) stop()
       await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), routines.dispose(), updates?.dispose()])
     },

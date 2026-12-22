@@ -4,17 +4,17 @@ interface ProductRowProps {
   readonly label: string
   readonly site: Site | undefined
   /** Goes to Workspace, where the product's tab is. */
-  readonly leave: () => void
+  readonly goToSite: () => void
 }
 
 /** Says who is signed in on a product's own site. Workbench has no other sign-in to it, so the way on is its tab. */
-export function ProductRow({ label, site, leave }: ProductRowProps) {
+export function ProductRow({ label, site, goToSite }: ProductRowProps) {
   if (!site) return null
   const { product, access, account } = site
   const isSignedIn = access === "member" && account !== undefined
   const go = () => {
     void (isSignedIn ? window.workbench.open(product) : window.workbench.signIn(product))
-    leave()
+    goToSite()
   }
   return <li className="row" data-product={product} data-status={isSignedIn ? ROW_STATUS.ready : ROW_STATUS.disconnected}>
     <strong>{label}</strong>

@@ -4,8 +4,10 @@ import {
   type Claim, type Contact, type ContactAnswer, type EndedStart, type EndStart, type ProductDescriptor, type RefusalReason, type RoutineRunnerAddress, type RunnerRoutine, type Started,
 } from "@workbench/products"
 
-import type { ProductAnswer, StartSource } from "../../application/routine-runner.ts"
-import type { RoutineReading, RunnerChoice, RunnerSource } from "../../application/routines.ts"
+import type { ProductAnswer } from "../../application/product-answer.ts"
+import type { RoutineReading } from "../../application/routine-book.ts"
+import type { StartSource } from "../../application/routine-runner.ts"
+import type { RunnerChoice, RunnerSource } from "../../application/routines.ts"
 import { SignInUnread, type Pass, type SiteAccess } from "./site-access.ts"
 
 /** A change of something in the product. A request without one only reads. */
@@ -34,13 +36,13 @@ const CONFLICT = 409
 /** Why a request came to nothing, in words for the member. */
 class Refused extends Error {
   readonly failure: Failure
-  /** The rule of the product that said no. */
-  readonly refusal: RefusalReason | undefined
+  /** The rule of the product that said no, or the account that it doesn't let in. */
+  readonly beside: { readonly refusal?: RefusalReason, readonly denied?: Pass["account"] }
 
-  constructor(code: Failure["code"], reason: string, recovery: Failure["recovery"], refusal?: RefusalReason) {
+  constructor(code: Failure["code"], reason: string, recovery: Failure["recovery"], beside: Refused["beside"] = {}) {
     super(reason)
     this.failure = { code, reason, recovery }
-    this.refusal = refusal
+    this.beside = beside
   }
 }
 
@@ -62,7 +64,7 @@ export class RunnerLine implements RunnerSource, StartSource {
     return this.#settle(signal, async limit => {
       const { pass, response } = await this.#send("routines", limit)
       if (response.status === MISSING) throw this.#older()
-      const answer: unknown = await (await this.#accepted(response)).json()
+      const answer: unknown = await (await this.#accepted(response, pass)).json()
       if (runnerContractSchema.parse(answer).contract !== RUNNER_CONTRACT) throw this.#older()
       return { account: pass.account, routines: runnerListSchema.parse(answer).routines }
     })
@@ -96,18 +98,18 @@ export class RunnerLine implements RunnerSource, StartSource {
 
   #post<T>(path: string, body: unknown, account: string, signal: AbortSignal, read: (response: Response) => Promise<T>): Promise<ProductAnswer<T>> {
     return this.#settle(signal, async limit => {
-      const { response } = await this.#send(path, limit, { method: "POST", body }, account)
+      const { pass, response } = await this.#send(path, limit, { method: "POST", body }, account)
       if (response.status === MISSING) throw new Refused("stale", `${this.label} doesn't know this routine any more.`, "retry")
-      return read(await this.#accepted(response))
+      return read(await this.#accepted(response, pass))
     })
   }
 
   #change(routine: string, change: ProductChange, account: string, signal: AbortSignal): Promise<ProductAnswer<RunnerRoutine>> {
     return this.#settle(signal, async limit => {
-      const { response } = await this.#send(`routines/${encodeURIComponent(routine)}/runner`, limit, change, account)
+      const { pass, response } = await this.#send(`routines/${encodeURIComponent(routine)}/runner`, limit, change, account)
       if (response.status === MISSING) throw new Refused("stale", "This routine isn't there any more.", "retry")
       if (response.status === FORBIDDEN) throw new Refused("denied", "You need permission to manage this project's routines.", "review")
-      return runnerRoutineSchema.parse(await (await this.#accepted(response)).json())
+      return runnerRoutineSchema.parse(await (await this.#accepted(response, pass)).json())
     })
   }
 
@@ -117,7 +119,7 @@ export class RunnerLine implements RunnerSource, StartSource {
     for (let isLast = false; ; isLast = true) {
       const pass = await access.pass(signal)
       if (!pass) throw new Refused("invalid", `Sign in to ${this.label} to see its routines.`, "signIn")
-      if (account !== undefined && pass.account.id !== account) throw new Refused("stale", `Another account is signed in to ${this.label} now.`, "retry")
+      if (account !== undefined && pass.account.id !== account) throw new Refused("stale", `Another account is signed in to ${this.label} now.`, "signIn")
       const response = await ask(pass, `${runner.url}/${path}`, signal, change).catch((error: unknown) => {
         if (signal.aborted) throw error
         throw new Refused("offline", `Connection failed. ${this.label} didn't answer.`, "retry")
@@ -129,11 +131,11 @@ export class RunnerLine implements RunnerSource, StartSource {
   }
 
   /** Lets a good answer through. A refusal of the product comes as its own sentence. */
-  async #accepted(response: Response): Promise<Response> {
+  async #accepted(response: Response, { account }: Pass): Promise<Response> {
     if (response.ok) return response
-    if (response.status === FORBIDDEN) throw new Refused("denied", `Access denied. ${this.label} doesn't let this account use its routines.`, "review")
+    if (response.status === FORBIDDEN) throw new Refused("denied", `Access denied. ${this.label} doesn't let this account use its routines.`, "review", { denied: account })
     const refusal = response.status === CONFLICT ? refusalSchema.safeParse(await response.json()) : undefined
-    if (refusal?.success) throw new Refused("invalid", refusal.data.detail, "retry", refusal.data.reason)
+    if (refusal?.success) throw new Refused("invalid", refusal.data.detail, "retry", { refusal: refusal.data.reason })
     throw new Error(`${this.id} answered ${response.status} about its routines`)
   }
 
@@ -147,7 +149,7 @@ export class RunnerLine implements RunnerSource, StartSource {
     try {
       return { ok: true, value: await work(limit) }
     } catch (error) {
-      if (error instanceof Refused) return { ok: false, error: error.failure, ...(error.refusal && { refusal: error.refusal }) }
+      if (error instanceof Refused) return { ok: false, error: error.failure, ...error.beside }
       if (signal.aborted) throw error
       if (limit.aborted) return { ok: false, error: { code: "timeout", reason: `${this.label} didn't answer in time.`, recovery: "retry" } }
       if (error instanceof SignInUnread) return { ok: false, error: { code: "stale", reason: `${this.label} didn't say who is signed in there.`, recovery: "retry" } }

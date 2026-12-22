@@ -8,6 +8,8 @@ export const restartEffectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("session"), id: z.uuid(), name: z.string().min(1), folder: z.string().min(1), agent: agentSchema.optional() }),
   /** An agent that is still checked before its session opens. Its start is cancelled. */
   z.strictObject({ kind: z.literal("starting"), agent: agentSchema }),
+  /** A routine that runs on this computer. Its agent ends in the middle of its work. */
+  z.strictObject({ kind: z.literal("routine"), name: z.string().min(1) }),
   /** The lists of what the agents changed. The changes themselves are saved in their products. */
   z.strictObject({ kind: z.literal("changes"), count: z.int().positive() }),
   /** The agent replaces its own program, which goes on without Workbench. Until then the agent can look missing. */

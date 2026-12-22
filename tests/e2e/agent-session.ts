@@ -56,8 +56,16 @@ export async function openSite(products: Products, app: ElectronApplication, win
 
 /** Signs the member in the long way, from the landing page that a tab without a sign-in shows. */
 export async function signInFromLanding(app: ElectronApplication, realm: ProductRealm): Promise<void> {
-  for (const [page, control] of [["Public page", "signIn"], ["Sign in", "continue"]] as const) {
-    await expect.poll(() => siteOf(app, realm)?.getByRole("heading").textContent()).toBe(page)
-    await siteOf(app, realm)?.evaluate(id => document.getElementById(id)?.click(), control)
-  }
+  await press(app, realm, "Public page", "signIn")
+  await signInOnItsPage(app, realm)
+}
+
+/** Signs the member in on the sign-in page that the tab shows. */
+export function signInOnItsPage(app: ElectronApplication, realm: ProductRealm): Promise<void> {
+  return press(app, realm, "Sign in", "continue")
+}
+
+async function press(app: ElectronApplication, realm: ProductRealm, page: string, control: string): Promise<void> {
+  await expect.poll(() => siteOf(app, realm)?.getByRole("heading").textContent()).toBe(page)
+  await siteOf(app, realm)?.evaluate(id => document.getElementById(id)?.click(), control)
 }

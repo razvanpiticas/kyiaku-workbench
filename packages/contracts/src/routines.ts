@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { agentSchema, failureSchema } from "./setup.ts"
+import { agentSchema, failureSchema, TOOL_LABEL } from "./setup.ts"
 
 /** What a routine is doing or waiting for, by the first reason that applies. */
 export const routineStateSchema = z.discriminatedUnion("kind", [
@@ -23,6 +23,8 @@ export const routineStateSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("question") }),
   /** Background routines are off on the computer that runs it. */
   z.strictObject({ kind: z.literal("paused"), computer: z.string().min(1) }),
+  /** It was due here while the account it works as wasn't signed in to its product. */
+  z.strictObject({ kind: z.literal("signedOut"), product: z.string().min(1), account: z.string().min(1) }),
 ])
 export type RoutineState = z.infer<typeof routineStateSchema>
 
@@ -56,6 +58,30 @@ export const routineRowSchema = z.strictObject({
 })
 export type RoutineRow = z.infer<typeof routineRowSchema>
 
+/** What has to be ready before a routine can run on this computer. Each has a row in Settings. */
+export const routineNeedSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("background") }),
+  z.strictObject({ kind: z.literal("missing"), agent: agentSchema }),
+  z.strictObject({ kind: z.literal("signedOut"), agent: agentSchema }),
+  z.strictObject({ kind: z.literal("tooOld"), agent: agentSchema, version: z.string().min(1), least: z.string().min(1) }),
+  /** The agent is there and couldn't be checked. */
+  z.strictObject({ kind: z.literal("unread"), agent: agentSchema, reason: z.string().min(1) }),
+  z.strictObject({ kind: z.literal("signIn"), product: z.string().min(1), label: z.string().min(1) }),
+])
+export type RoutineNeed = z.infer<typeof routineNeedSchema>
+
+/** The member reads it before the routine runs here, and its product hears it when an agent can't start. */
+export function needWords(need: RoutineNeed): string {
+  switch (need.kind) {
+    case "background": return "Background routines are off."
+    case "missing": return `${TOOL_LABEL[need.agent]} isn't installed.`
+    case "signedOut": return `${TOOL_LABEL[need.agent]} is signed out.`
+    case "tooOld": return `${TOOL_LABEL[need.agent]} ${need.version} is too old. It needs ${need.least} or later.`
+    case "unread": return need.reason
+    case "signIn": return `Nobody is signed in to ${need.label}.`
+  }
+}
+
 /** What the member reads before a routine runs on this computer. */
 export const routinePlanSchema = z.strictObject({
   id: z.string().min(1),
@@ -70,6 +96,10 @@ export const routinePlanSchema = z.strictObject({
   paidServices: z.array(z.string().min(1)),
   /** Where the report arrives, in words that go on from "Report arrives in". */
   reportsTo: z.string().min(1),
+  /** The computer that runs it now, and stops when the member moves it here. */
+  runsOn: z.strictObject({ id: z.uuid(), name: z.string().min(1) }).optional(),
+  /** It can't be turned on here before each of them is ready. */
+  needs: z.array(routineNeedSchema),
 })
 export type RoutinePlan = z.infer<typeof routinePlanSchema>
 
@@ -79,7 +109,10 @@ export const routineRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("refresh") }),
   /** Collects what the member has to know. Without an agent it takes the one that they used last. */
   z.strictObject({ action: z.literal("plan"), id: routineIdSchema, agent: agentSchema.optional() }),
+  /** The answer holds a new plan when another computer took the routine meanwhile, and nothing changed. */
   z.strictObject({ action: z.literal("turnOn"), id: routineIdSchema, agent: agentSchema }),
+  /** Takes it from the computer that the member read about. Answers like `turnOn`. */
+  z.strictObject({ action: z.literal("move"), id: routineIdSchema, agent: agentSchema, from: z.uuid() }),
   z.strictObject({ action: z.literal("turnOff"), id: routineIdSchema }),
   /** Opens what came of it last on its product's tab. */
   z.strictObject({ action: z.literal("openReport"), id: routineIdSchema }),

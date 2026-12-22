@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { HELPER_COMMAND, HELPER_SWITCH, type Settings } from "@workbench/contracts"
+import { HELPER_COMMAND, HELPER_SWITCH } from "@workbench/contracts"
 
 import { WakeFile } from "../../apps/desktop/src/infrastructure/routines/wake-file.ts"
 import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
@@ -26,12 +26,10 @@ const HOOK = join(import.meta.dirname, "..", "fixtures", "background-world.mjs")
 /**
  * Starts this member's helper as the login entry does, but from the test: the entry's own process gets the variables of the
  * real account, and this one those of the test. So the Workbench it starts finds the member's fake agents, and `realms` in
- * place of the network. `program` is the file that runs Workbench. The member turned background routines on before.
+ * place of the network. `program` is the file that runs Workbench. The member turned background routines on before, and the
+ * helper of that is gone.
  */
 export async function startHelper(computer: Computer, { server }: Products, realms: readonly ProductRealm[], program: string, env: Readonly<Record<string, string | undefined>> = {}): Promise<void> {
-  const settings = await computer.settings() as Settings
-  await writeFile(join(computer.data, "settings.json"), JSON.stringify({ ...settings, enabled: true }))
-  await new HelperFolder(computer.data).enrol(settings.deviceId)
   const publishers = join(computer.temp, "publishers.json")
   await writeFile(publishers, "{}")
   const sites = realms.map(({ product: { id, landing } }) => ({ partition: `persist:${id}`, landing }))

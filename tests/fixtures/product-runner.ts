@@ -36,16 +36,22 @@ interface Standing {
   readonly since: Date
 }
 
-/** One start of a routine, with the one run it opens. */
+/** One start of a routine, with the one run it opens. A scheduled time that waits, or that nothing ran, is one too. */
 export interface FakeStart {
   readonly id: string
   readonly runId: string
   readonly routine: FakeRoutine
-  readonly claim: Claim
+  /** Who asked for it, or who should have. */
+  claim: Claim
   readonly person: Person
   /** Whoever claims it again brings a new one. */
   key: string
-  state: "Claimed" | "Running" | "WaitingForYou" | "Completed" | "Failed" | "Stopped"
+  state: "Waiting" | "Claimed" | "Running" | "WaitingForYou" | "Completed" | "Failed" | "Stopped" | "Missed"
+  waitsFor?: NonNullable<NonNullable<RunnerRoutine["current"]>["waitsFor"]>
+  /** When its computer last said that it works on it. */
+  renewed: Date
+  /** A later start made up for this missed time. */
+  isCovered?: boolean
   /** Since when it is in this state. */
   at: Date
   /** What the agent wrote at the end of its run. */
@@ -55,7 +61,11 @@ export interface FakeStart {
 }
 
 const START_WINDOW_MS = 15 * 60_000
+const RENEWAL_LOST_MS = 10 * 60_000
 const OPEN: readonly FakeStart["state"][] = ["Claimed", "Running"]
+const NOT_AVAILABLE = "Computer was not available"
+/** What a routine does now, the most telling first. In every other state a start is over. */
+const NOW: readonly FakeStart["state"][] = ["Running", "Claimed", "WaitingForYou", "Waiting"]
 
 export interface RunnerAnswer {
   readonly status: number
@@ -82,8 +92,8 @@ export class ProductRunner {
   canManage = true
   /** The version it says. Without one the server is older than the contract and has no such address. */
   contract: number | undefined = 1
-  /** Every change is made, and its answer gets lost on the way. */
-  losesAnswers = false
+  /** The next change whose address matches is made, and its answer gets lost on the way. */
+  losesAnswer: RegExp | undefined
   /** Every start of every routine, the earliest first. */
   readonly starts: FakeStart[] = []
   readonly #label: string
@@ -131,11 +141,12 @@ export class ProductRunner {
   answer(method: string, path: string, body: string, person: Person): RunnerAnswer | undefined {
     if (this.contract === undefined) return { status: 404, body: null }
     if (method === "GET" && path === "routines") {
+      for (const routine of this.#routines()) this.#settle(routine)
       return { status: 200, body: { contract: this.contract, nowUtc: this.now().toISOString(), routines: this.#routines().map((_routine, index) => this.#row(index)) } }
     }
     if (method === "POST") {
       const answer = this.#post(path, JSON.parse(body), person)
-      return this.losesAnswers ? undefined : answer
+      return this.#isLost(path) ? undefined : answer
     }
     const id = /^routines\/([^/]+)\/runner$/.exec(path)?.[1]
     const index = this.#routines().findIndex((_routine, place) => placeId(place) === id)
@@ -143,8 +154,14 @@ export class ProductRunner {
     if (!routine || (method !== "PUT" && method !== "DELETE")) return { status: 404, body: null }
     if (!this.canManage) return { status: 403, body: null }
     const refusal = method === "PUT" ? this.#set(routine, JSON.parse(body) as SetRunner, person) : this.#clear(routine)
-    if (this.losesAnswers) return undefined
+    if (this.#isLost(path)) return undefined
     return refusal ?? { status: 200, body: this.#row(index) }
+  }
+
+  #isLost(path: string): boolean {
+    if (!this.losesAnswer?.test(path)) return false
+    this.losesAnswer = undefined
+    return true
   }
 
   #set(routine: FakeRoutine, { computerId, computerName, agent, replaces }: SetRunner, account: Person): RunnerAnswer | undefined {
@@ -184,11 +201,15 @@ export class ProductRunner {
     return { status: 200, body: { state: start.state, reportUrl: this.#pageOf(start) } }
   }
 
-  #contact({ computerId, computerName, isPaused, running }: Contact, person: Person): ContactAnswer {
+  #contact({ computerId, computerName, isPaused, running, waiting, notStarted }: Contact, person: Person): ContactAnswer {
     const now = this.now()
+    for (const start of this.starts) if (running.includes(start.id)) start.renewed = now
     const here = this.#routines().flatMap((routine, index) => {
       const { isOn, runner, since } = this.#standingOf(routine)
       if (runner?.kind !== "Workbench" || runner.computerId !== computerId || runner.account.id !== person.id) return []
+      this.#settle(routine, notStarted.filter(({ routineId }) => routineId === placeId(index)))
+      const queued = waiting.find(({ routineId }) => routineId === placeId(index))
+      if (queued?.scheduledForUtc) this.#wait(routine, queued.scheduledForUtc, { reason: "Queue", name: queued.forRoutine })
       this.#standings.set(routine, { isOn, since, runner: { ...runner, computerName, lastContactUtc: now.toISOString(), pausedSinceUtc: isPaused ? runner.pausedSinceUtc ?? now.toISOString() : null } })
       return isOn ? [{ routine, id: placeId(index), projectId: this.#projectOf(routine) }] : []
     })
@@ -197,8 +218,8 @@ export class ProductRunner {
       contract: 1,
       nowUtc: now.toISOString(),
       due: isPaused ? [] : here.flatMap(({ routine, id, projectId }) => {
-        const time = this.#dueTime(routine)
-        return time ? [{ routineId: id, projectId, kind: "Scheduled" as const, scheduledForUtc: time.toISOString(), name: routine.name }] : []
+        const due = this.#dueOf(routine)
+        return due ? [{ routineId: id, projectId, ...due, name: routine.name }] : []
       }),
       next: here.flatMap(({ routine: { schedule, timeZone }, id }) => {
         const next = nextTime(schedule, timeZone, now)
@@ -209,17 +230,74 @@ export class ProductRunner {
     }
   }
 
-  /** The time that may still start: the latest one, unless a start has it that began. */
-  #dueTime(routine: FakeRoutine): Date | undefined {
-    const now = this.now()
-    let time: Date | undefined
-    for (let after = new Date(Math.max(this.#standingOf(routine).since.getTime(), now.getTime() - START_WINDOW_MS)); ;) {
+  /** What a computer may start of a routine that is on: a time that is current or waits, else one catch-up for all that were missed. */
+  #dueOf(routine: FakeRoutine): Pick<Claim, "scheduledForUtc"> & { readonly kind: "Scheduled" | "CatchUp" } | undefined {
+    const own = this.starts.filter(start => start.routine === routine)
+    const held = own.find(({ state, claim }) => state === "Claimed" || state === "Waiting" && claim.scheduledForUtc !== null)
+    if (held) return { kind: held.claim.kind === "CatchUp" ? "CatchUp" : "Scheduled", scheduledForUtc: held.claim.scheduledForUtc }
+    const time = this.#timesOf(routine).at(-1)
+    if (time && this.now().getTime() - time.getTime() < START_WINDOW_MS && !this.#startOf(routine, time.toISOString())) return { kind: "Scheduled", scheduledForUtc: time.toISOString() }
+    return own.some(({ state, isCovered }) => state === "Missed" && !isCovered) ? { kind: "CatchUp", scheduledForUtc: null } : undefined
+  }
+
+  /** Every scheduled time since the routine runs on its computer. */
+  #timesOf(routine: FakeRoutine): Date[] {
+    const times: Date[] = []
+    for (let after = this.#standingOf(routine).since; ;) {
       const next = nextTime(routine.schedule, routine.timeZone, after)
-      if (!next || next > now) break
-      time = after = next
+      if (!next || next > this.now()) return times
+      times.push(next)
+      after = next
     }
-    const start = this.#startOf(routine, time?.toISOString())
-    return start && start.state !== "Claimed" ? undefined : time
+  }
+
+  /**
+   * Gives up the start of a computer that went silent, and records every time that nothing ran, as the product does by
+   * itself each minute. What a computer says about a time replaces that it was not available.
+   */
+  #settle(routine: FakeRoutine, told: Contact["notStarted"] = []): void {
+    const now = this.now()
+    for (const start of this.starts) {
+      if (start.routine === routine && OPEN.includes(start.state) && now.getTime() - start.renewed.getTime() >= RENEWAL_LOST_MS) {
+        this.#close(start, "Failed", { reason: `${start.claim.computerName} stopped answering. What it had saved stays.` })
+      }
+    }
+    const { isOn, runner } = this.#standingOf(routine)
+    if (!isOn || !runner) return
+    const times = this.#timesOf(routine)
+    for (const [index, time] of times.entries()) {
+      const isLatest = index === times.length - 1
+      const known = this.#startOf(routine, time.toISOString())
+      if (known ? known.state === "Waiting" && !isLatest : !isLatest || now.getTime() - time.getTime() >= START_WINDOW_MS) {
+        const missed = known ?? this.#record(routine, time.toISOString(), runner)
+        this.#close(missed, "Missed", { reason: missed.waitsFor ? missedAfter(missed.waitsFor) : NOT_AVAILABLE })
+      }
+      const start = this.#startOf(routine, time.toISOString())
+      if (start?.reason === NOT_AVAILABLE && told.some(({ scheduledForUtc }) => Date.parse(scheduledForUtc) === time.getTime())) start.reason = `Nobody was signed in to ${this.#label} on ${runner.computerName}`
+      if (isLatest && !start && this.#heldBy(routine)) this.#wait(routine, time.toISOString(), { reason: "StillRunning", name: routine.name })
+    }
+  }
+
+  /** A time that is due and can't start yet. */
+  #wait(routine: FakeRoutine, scheduledForUtc: string, waitsFor: NonNullable<FakeStart["waitsFor"]>): void {
+    const { runner } = this.#standingOf(routine)
+    const start = this.#startOf(routine, scheduledForUtc) ?? (runner && this.#record(routine, scheduledForUtc, runner))
+    if (start?.state === "Waiting") start.waitsFor = waitsFor
+  }
+
+  /** The row of a scheduled time that nobody has yet. */
+  #record(routine: FakeRoutine, scheduledForUtc: string, { computerId, computerName, agent, account }: Runner): FakeStart {
+    const key = randomUUID()
+    const start: FakeStart = {
+      id: randomUUID(), runId: randomUUID(), routine, person: account, key, state: "Waiting", at: this.now(), renewed: this.now(),
+      claim: { key, kind: "Scheduled", projectId: this.#projectOf(routine), scheduledForUtc, computerId, computerName, agent: agent ?? "claude-code" },
+    }
+    this.starts.push(start)
+    return start
+  }
+
+  #heldBy(routine: FakeRoutine): FakeStart | undefined {
+    return this.starts.find(start => start.routine === routine && OPEN.includes(start.state))
   }
 
   #startOf(routine: FakeRoutine, scheduledForUtc: string | undefined): FakeStart | undefined {
@@ -227,8 +305,9 @@ export class ProductRunner {
   }
 
   #claim(routine: FakeRoutine, claim: Claim, person: Person): RunnerAnswer {
+    this.#settle(routine)
     const { isOn, runner } = this.#standingOf(routine)
-    const known = this.#startOf(routine, claim.scheduledForUtc ?? undefined)
+    const known = claim.scheduledForUtc === null ? this.starts.find(start => start.routine === routine && start.claim.kind === claim.kind && OPEN.includes(start.state)) : this.#startOf(routine, claim.scheduledForUtc)
     if (known && known.claim.computerId === claim.computerId && known.person.id === person.id && OPEN.includes(known.state)) {
       if (known.state === "Running" && known.key !== claim.key) return this.#refuse("AlreadyBegun", "This start already began.")
       known.key = claim.key
@@ -236,15 +315,19 @@ export class ProductRunner {
     }
     if (!isOn) return this.#refuse("Off", "This routine is off.")
     if (runner && (runner.computerId !== claim.computerId || runner.account.id !== person.id)) return this.#refuse("RunsElsewhere", `This routine runs on ${runner.computerName}.`, { computerName: runner.computerName })
-    if (known) return this.#refuse("TimeTaken", "This scheduled time already ran.")
-    if (this.#dueTime(routine)?.toISOString() !== claim.scheduledForUtc) return this.#refuse("NothingDue", "No scheduled time of this routine is due now.")
-    const held = this.starts.find(start => start.routine === routine && OPEN.includes(start.state))
+    if (known && known.state !== "Waiting" && known.state !== "Missed") return this.#refuse("TimeTaken", "This scheduled time already ran.")
+    const due = this.#dueOf(routine)
+    if (due?.kind !== claim.kind || due.scheduledForUtc !== claim.scheduledForUtc) return this.#refuse("NothingDue", "No scheduled time of this routine is due now.")
+    const held = this.#heldBy(routine)
     if (held) return this.#refuse("AlreadyRunning", `${routine.name} is already running on ${held.claim.computerName}.`, { computerName: held.claim.computerName })
     if (routine.agentName !== undefined && this.starts.some(start => start.routine.agentName === routine.agentName && OPEN.includes(start.state))) {
+      if (claim.scheduledForUtc !== null) this.#wait(routine, claim.scheduledForUtc, { reason: "AgentBusy", name: routine.agentName })
       return this.#refuse("AgentBusy", `${routine.agentName} is working on another run.`, { agentName: routine.agentName })
     }
-    const start: FakeStart = { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now() }
-    this.starts.push(start)
+    const start: FakeStart = known ?? { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
+    if (!known) this.starts.push(start)
+    Object.assign(start, { claim, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now(), waitsFor: undefined })
+    for (const missed of this.starts) if (missed.routine === routine && missed.state === "Missed") missed.isCovered = true
     return { status: 201, body: this.#started(start) }
   }
 
@@ -253,7 +336,7 @@ export class ProductRunner {
     return {
       startId: id, state: "Claimed", runId, runUrl: this.#pageOf(start), paidServices: [...routine.paidServices ?? []],
       instructions: [
-        `You run the routine "${routine.name}" on the project "${routine.project}" (projectId ${this.#projectOf(routine)}) in ${this.#label}. It started on its schedule on ${claim.computerName}. Nobody is watching.`,
+        `You run the routine "${routine.name}" on the project "${routine.project}" (projectId ${this.#projectOf(routine)}) in ${this.#label}. ${claim.kind === "CatchUp" ? `It started on ${claim.computerName} to catch up on the scheduled times it missed.` : `It started on its schedule on ${claim.computerName}.`} Nobody is watching.`,
         `1. The run is open: runId ${runId}. Send it on every write. Don't open another run for the routine itself.`,
         "2. The routine names no agent, so boot none.",
         "3. Then do what the instructions below say, and nothing else.",
@@ -266,7 +349,7 @@ export class ProductRunner {
     }
   }
 
-  #close(start: FakeStart, state: "Completed" | "Failed" | "Stopped", rest: Pick<FakeStart, "report" | "reason" | "endedBy">): void {
+  #close(start: FakeStart, state: "Completed" | "Failed" | "Stopped" | "Missed", rest: Pick<FakeStart, "report" | "reason" | "endedBy">): void {
     Object.assign(start, { state, at: this.now(), ...rest })
   }
 
@@ -291,14 +374,19 @@ export class ProductRunner {
   /** What the routine does now, or what came of it last. A test may give either itself. */
   #doing(routine: FakeRoutine): Pick<RunnerRoutine, "current" | "last"> {
     const { current = null, last = null } = routine
-    const start = this.starts.findLast(candidate => candidate.routine === routine)
-    if (!start) return { current, last }
-    const { id: startId, claim: { kind, computerName }, person, state, at, reason = null, endedBy = null } = start
-    const url = this.#pageOf(start)
-    if (state === "Claimed" || state === "Running" || state === "WaitingForYou") {
-      return { last, current: { startId, kind, state, sinceUtc: at.toISOString(), waitsFor: null, computerName, startedBy: person.name, url } }
+    const own = this.starts.filter(start => start.routine === routine)
+    const [first] = NOW.flatMap(state => own.filter(start => start.state === state))
+    const latest = own.filter(({ state }) => !NOW.includes(state)).sort((one, other) => whenOf(one) - whenOf(other)).at(-1)
+    return {
+      current: first ? {
+        startId: first.id, kind: first.claim.kind, state: first.state as "Running", sinceUtc: first.at.toISOString(), waitsFor: first.waitsFor ?? null,
+        computerName: first.claim.computerName, startedBy: first.person.name, url: this.#pageOf(first),
+      } : current,
+      last: latest ? {
+        startId: latest.id, kind: latest.claim.kind, state: latest.state as "Completed", reason: latest.reason ?? null, atUtc: new Date(whenOf(latest)).toISOString(),
+        endedBy: latest.endedBy ?? null, url: latest.state === "Missed" ? null : this.#pageOf(latest),
+      } : last,
     }
-    return { current, last: { startId, kind, state, reason, atUtc: at.toISOString(), endedBy, url } }
   }
 
   #row(index: number): RunnerRoutine {
@@ -312,5 +400,19 @@ export class ProductRunner {
       reportsTo: `the inbox of ${project} in ${this.#label}`,
       nextUtc: nextTime(schedule, timeZone, this.now())?.toISOString() ?? null, hasNoProjects: false, ...this.#doing(routine),
     }
+  }
+}
+
+/** A missed time counts when it passed, and not when somebody noticed. */
+function whenOf({ state, claim: { scheduledForUtc }, at }: FakeStart): number {
+  return state === "Missed" && scheduledForUtc !== null ? Date.parse(scheduledForUtc) : at.getTime()
+}
+
+/** Why a time that waited never came to its turn. */
+function missedAfter({ reason, name }: NonNullable<FakeStart["waitsFor"]>): string {
+  switch (reason) {
+    case "AgentBusy": return `${name} was working on another run`
+    case "StillRunning": return "The run before it was still going"
+    case "Queue": return NOT_AVAILABLE
   }
 }

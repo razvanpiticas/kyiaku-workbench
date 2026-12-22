@@ -2,10 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import { PAID_SERVERS, type AgentAdapter } from "@workbench/agents"
-import type { Agent, Result } from "@workbench/contracts"
+import { needWords, ROW_STATUS, type Agent, type Result, type Row } from "@workbench/contracts"
 
 import type { RoutineAgents, RoutineJob } from "../../application/routine-runner.ts"
+import type { AgentStanding } from "../../application/routines.ts"
 import type { OpenSessionTools } from "../../application/sessions.ts"
+import { isNewer } from "../../domain/versions.ts"
 
 interface UnattendedAgentsDependencies {
   readonly agents: readonly AgentAdapter[]
@@ -23,8 +25,23 @@ export class UnattendedAgents implements RoutineAgents {
     this.#deps = deps
   }
 
-  ready(agent: Agent, signal: AbortSignal): Promise<Result<undefined>> {
-    return this.#adapter(agent).ready(signal, () => undefined)
+  async ready(agent: Agent, signal: AbortSignal): Promise<Result<undefined>> {
+    const { need } = await this.standing(agent, signal)
+    return need ? { ok: false, error: { code: "unsupported", reason: needWords(need), recovery: "review" } } : { ok: true, value: undefined }
+  }
+
+  /** Checks the agent, which may ask more of it than a session does where somebody is there. */
+  async standing(agent: Agent, signal: AbortSignal): Promise<AgentStanding> {
+    const adapter = this.#adapter(agent)
+    const { leastAlone } = adapter
+    let row: Row | undefined
+    const ready = await adapter.ready(signal, found => { row = found })
+    const { status, version, accountLabel } = row ?? {}
+    const standing = accountLabel === undefined ? {} : { account: accountLabel }
+    if (status === ROW_STATUS.missing) return { need: { kind: "missing", agent } }
+    if (version !== undefined && leastAlone !== undefined && isNewer(leastAlone, version)) return { ...standing, need: { kind: "tooOld", agent, version, least: leastAlone } }
+    if (ready.ok) return standing
+    return { need: status === ROW_STATUS.installed ? { kind: "signedOut", agent } : { kind: "unread", agent, reason: ready.error.reason } }
   }
 
   async work(job: RoutineJob, signal: AbortSignal): Promise<Result<undefined>> {

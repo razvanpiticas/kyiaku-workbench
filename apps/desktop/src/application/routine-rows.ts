@@ -3,6 +3,7 @@ import type { Agent, RoutineRow, RoutineState } from "@workbench/contracts"
 /** A routine as its product tells it. */
 export interface ProductRoutine {
   readonly id: string
+  readonly projectId: string | null
   /** What it works on by name. Null for one that belongs to no project. */
   readonly scope: string | null
   readonly name: string
@@ -45,17 +46,28 @@ export interface ThisComputer {
   readonly name: string
 }
 
+/** What this computer knows about itself and a routine, and the product may not. */
+export interface OwnStanding {
+  readonly computer: ThisComputer
+  /** Background routines are off here. */
+  readonly isPaused: boolean
+  /** It was due while its account wasn't signed in, and still isn't. */
+  readonly missedSignIn: boolean
+}
+
 /** The row of one routine on this computer. */
-export function rowOf(source: { readonly id: string, readonly label: string }, routine: ProductRoutine, computer: ThisComputer): RoutineRow {
+export function rowOf(source: { readonly id: string, readonly label: string }, routine: ProductRoutine, own: OwnStanding): RoutineRow {
   const { id, scope, name, schedule, timeZone, nextUtc, canManage, last } = routine
+  const state = stateOf(source.label, routine, own)
   return {
     id: `${source.id}/${id}`,
     source: source.id,
     label: [source.label, ...scope === null ? [] : [scope], name].join(" · "),
     name, schedule, timeZone, canManage,
-    ...(nextUtc !== null && { nextUtc: utc(nextUtc) }),
-    isTicked: routine.isOn && runsHere(routine, computer),
-    state: stateOf(routine, computer),
+    // What was next came while nobody could ask for the time after it.
+    ...(nextUtc !== null && state.kind !== "signedOut" && { nextUtc: utc(nextUtc) }),
+    isTicked: routine.isOn && runsHere(routine, own.computer),
+    state,
     ...(last && { last: {
       outcome: last.state,
       atUtc: utc(last.atUtc),
@@ -72,8 +84,10 @@ export function runsHere({ runner }: ProductRoutine, computer: ThisComputer): bo
 }
 
 /** What it does now comes first, then why it wouldn't start, then where it runs. */
-function stateOf(routine: ProductRoutine, computer: ThisComputer): RoutineState {
+function stateOf(product: string, routine: ProductRoutine, { computer, isPaused, missedSignIn }: OwnStanding): RoutineState {
   const { isOn, hasNoProjects, runner, current } = routine
+  // What the product said before the account left may be long over.
+  if (isOn && runner && missedSignIn && !isPaused) return { kind: "signedOut", product, account: runner.account.name }
   if (current?.state === "Running" || current?.state === "Claimed") {
     const sinceUtc = utc(current.sinceUtc)
     if (current.kind === "Session" || current.computerName === null) return { kind: "inSession", member: current.startedBy }
@@ -83,7 +97,7 @@ function stateOf(routine: ProductRoutine, computer: ThisComputer): RoutineState 
   if (!isOn) return { kind: "off" }
   if (hasNoProjects) return { kind: "noProjects" }
   if (!runner) return { kind: "noComputer" }
-  if (runner.pausedSinceUtc !== null) return { kind: "paused", computer: runner.computerName }
+  if (runner.pausedSinceUtc !== null || isPaused && runsHere(routine, computer)) return { kind: "paused", computer: runner.computerName }
   switch (current?.waitsFor?.reason) {
     case "Queue": return { kind: "queued", routine: current.waitsFor.name }
     case "AgentBusy": return { kind: "agentBusy", agent: current.waitsFor.name }

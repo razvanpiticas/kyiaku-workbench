@@ -1,9 +1,10 @@
 import type { Failure, Result } from "@workbench/contracts"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import type { ProductAnswer } from "./product-answer.ts"
+import type { BookedRoutines, RoutineReading } from "./routine-book.ts"
 import type { ProductRoutine } from "./routine-rows.ts"
-import { RoutineRunner, type ComputerContact, type ProductAnswer, type RoutineJob, type StartEnding, type StartSource } from "./routine-runner.ts"
-import type { RoutineReading } from "./routines.ts"
+import { RoutineRunner, type ComputerContact, type RoutineJob, type StartEnding, type StartSource } from "./routine-runner.ts"
 
 const COMPUTER = { id: "computer-1", name: "DESKTOP-1" }
 const ACCOUNT = { id: "member", name: "member@example.test" }
@@ -11,11 +12,12 @@ const ONE_O_CLOCK = "2026-12-22T23:00:00.000Z"
 const TOMORROW = "2026-12-23T23:00:00.000Z"
 const MINUTE_MS = 60_000
 const OFFLINE: { ok: false, error: Failure } = { ok: false, error: { code: "offline", reason: "Connection failed. Mentat didn't answer.", recovery: "retry" } }
+const SIGNED_OUT: { ok: false, error: Failure } = { ok: false, error: { code: "invalid", reason: "Sign in to Mentat to see its routines.", recovery: "signIn" } }
 const refused = (refusal: string): ProductAnswer<never> => ({ ok: false, refusal, error: { code: "invalid", reason: refusal, recovery: "retry" } })
 const done: Result<undefined> = { ok: true, value: undefined }
 
 const routine = (id: string): ProductRoutine => ({
-  id, scope: "Shop", name: `Nightly ${id}`, schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isOn: true, canManage: true, paidServices: [],
+  id, projectId: null, scope: "Shop", name: `Nightly ${id}`, schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isOn: true, canManage: true, paidServices: [],
   reportsTo: "the inbox of Shop in Mentat", nextUtc: ONE_O_CLOCK, hasNoProjects: false, current: null, last: null,
   runner: { computerId: COMPUTER.id, computerName: COMPUTER.name, kind: "Workbench", agent: "codex", account: ACCOUNT, pausedSinceUtc: null },
 })
@@ -32,6 +34,8 @@ class FakeSource implements StartSource {
   readonly instead = new Map<"contact" | "claim" | "begin" | "end", ProductAnswer<never>>()
   readonly heard: string[] = []
   readonly contacts: ComputerContact[] = []
+  /** Everybody else gets no answer. */
+  signedIn = true
   readonly endings: (StartEnding & { start: string })[] = []
 
   list(): Promise<Result<RoutineReading>> {
@@ -40,7 +44,9 @@ class FakeSource implements StartSource {
   }
 
   contact(contact: ComputerContact) {
+    if (!this.signedIn) return Promise.resolve(SIGNED_OUT)
     this.contacts.push(contact)
+    this.routines = this.routines.map(known => ({ ...known, runner: known.runner && { ...known.runner, pausedSinceUtc: contact.isPaused ? new Date().toISOString() : null } }))
     return this.#answer("contact", {
       nowUtc: new Date().toISOString(), open: this.open, stop: this.stop,
       due: this.due.map(id => ({ routineId: id, projectId: null, kind: "Scheduled" as const, scheduledForUtc: ONE_O_CLOCK, name: `Nightly ${id}` })),
@@ -78,10 +84,12 @@ let isPaused: boolean
 const ready = vi.fn(() => Promise.resolve(done))
 const failed = vi.fn()
 let runner: RoutineRunner
+let booked: Map<string, BookedRoutines>
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2026-12-22T22:59:00Z") })
   source = new FakeSource()
+  booked = new Map([["mentat", { account: ACCOUNT, routines: source.routines, notStarted: [] }]])
   jobs = []
   wakes = []
   isPaused = false
@@ -94,17 +102,13 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-/** The next start of Workbench, with nothing in its memory. */
+/** The next start of Workbench, with nothing in its memory but the book. */
 function start(): RoutineRunner {
-  let reading: RoutineReading = { account: ACCOUNT, routines: source.routines }
   return new RoutineRunner({
     computer: COMPUTER, version: "0.9.0", sources: [source], failed,
     book: {
-      read: () => Promise.resolve(new Map([["mentat", reading]])),
-      write: (_source, kept) => {
-        reading = kept
-        return Promise.resolve()
-      },
+      read: () => booked,
+      write: (id, kept) => Promise.resolve(void booked.set(id, kept)),
     },
     agents: {
       ready,
@@ -151,6 +155,7 @@ test("a due routine is claimed, begun and then run with the product's own text, 
 
 test("a second routine waits for the first, says for what, and starts as soon as that ended", async () => {
   source.routines = [routine("linker"), routine("distiller")]
+  booked.set("mentat", { account: ACCOUNT, routines: source.routines, notStarted: [] })
   source.due = ["linker", "distiller"]
   await runner.check()
   await vi.advanceTimersByTimeAsync(MINUTE_MS)
@@ -164,12 +169,10 @@ test("a second routine waits for the first, says for what, and starts as soon as
 test.each([
   ["AgentBusy", MINUTE_MS, 2],
   ["AlreadyRunning", MINUTE_MS, 2],
-  // The answer was lost, so the product may hold the start already.
-  [undefined, MINUTE_MS, 2],
   ["RunsElsewhere", 4 * MINUTE_MS, 1],
 ])("a claim that comes to nothing because of %s is made again after a minute only when that passes", async (refusal, wait, claims) => {
   source.due = ["linker"]
-  source.instead.set("claim", refusal === undefined ? OFFLINE : refused(refusal))
+  source.instead.set("claim", refused(refusal))
   await runner.check()
   // Its product doesn't offer it any more.
   if (claims === 1) source.due = []
@@ -177,6 +180,46 @@ test.each([
   await vi.advanceTimersByTimeAsync(wait)
   expect(source.heard.filter(line => line.startsWith("claim"))).toHaveLength(claims)
   expect(jobs).toHaveLength(claims - 1)
+})
+
+test("a claim whose answer was lost is made again at once, with the same key, so the product gives the same start", async () => {
+  source.due = ["linker"]
+  source.instead.set("claim", OFFLINE)
+  const claim = vi.spyOn(source as StartSource, "claim")
+  await runner.check()
+  await settled()
+  expect(new Set(claim.mock.calls.map(([, { key }]) => key)).size).toBe(1)
+  expect(source.heard).toEqual(["claim linker", "claim linker", "begin start of linker"])
+  expect(jobs).toHaveLength(1)
+})
+
+test("a time that comes while nobody is signed in is kept, also over a restart, and told after the sign-in", async () => {
+  await runner.check()
+  source.signedIn = false
+  await vi.advanceTimersByTimeAsync(MINUTE_MS)
+  const missed = [{ routineId: "linker", projectId: null, scheduledForUtc: ONE_O_CLOCK, reason: "SignedOut" }]
+  expect(booked.get("mentat")?.notStarted).toEqual(missed)
+  expect(wakes.at(-1)).toEqual(new Date("2026-12-22T23:04:00Z"))
+  await runner.idle()
+
+  await runner.dispose()
+  runner = start()
+  await runner.check()
+  expect(booked.get("mentat")?.notStarted).toEqual(missed)
+  source.signedIn = true
+  source.due = ["linker"]
+  await runner.signedIn("mentat")
+  await settled()
+  expect(source.contacts.at(-1)?.notStarted).toEqual(missed)
+  expect(jobs).toHaveLength(1)
+  expect(booked.get("mentat")?.notStarted).toEqual([])
+  // The book knows the next time, for a start that can't ask.
+  expect(booked.get("mentat")?.routines[0]?.nextUtc).toBe(TOMORROW)
+
+  // Nobody was missing, so nobody is asked.
+  const asked = source.contacts.length
+  await runner.signedIn("mentat")
+  expect(source.contacts).toHaveLength(asked)
 })
 
 test("an agent that can't work is told to the product with its own reason, and never begun", async () => {
@@ -268,8 +311,22 @@ test("while background routines are off here the product hears that, and nothing
   source.due = ["linker"]
   await runner.check()
   expect(source.contacts).toMatchObject([{ isPaused: true }])
-  expect(source.heard).toEqual([])
+  // The page shows what the product says of it.
+  expect(source.heard).toEqual(["list"])
+  expect(booked.get("mentat")?.routines[0]?.runner?.pausedSinceUtc).not.toBeNull()
   expect(wakes).toEqual([undefined])
+  await vi.advanceTimersByTimeAsync(10 * MINUTE_MS)
+  expect(source.contacts).toHaveLength(1)
+})
+
+test("a product that doesn't hear that background routines are off is told again", async () => {
+  isPaused = true
+  source.instead.set("contact", OFFLINE)
+  await runner.check()
+  await runner.idle()
+  await vi.advanceTimersByTimeAsync(MINUTE_MS)
+  expect(source.contacts).toHaveLength(2)
+  expect(wakes.at(-1)).toBeUndefined()
 })
 
 test("a check that is asked for while one goes on asks the products once more", async () => {

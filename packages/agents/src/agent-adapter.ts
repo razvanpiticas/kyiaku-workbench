@@ -52,6 +52,8 @@ export interface LaunchRequest {
 export interface UnattendedWork {
   /** They go behind the ones of its connection. */
   readonly args: readonly string[]
+  /** The first version that knows them. Missing when every version does that Workbench can use. */
+  readonly least?: string
   /** Why the work failed, in the agent's own words. Nothing comes back when it didn't fail. */
   failureOf(end: Completed): string | undefined
 }
@@ -142,6 +144,11 @@ export class AgentAdapter {
           throw new Error(`${this.tool} was asked to ${request.action}`)
       }
     })
+  }
+
+  /** The first version that works without anybody there. Nothing comes back when each of them does. */
+  get leastAlone(): string | undefined {
+    return this.#provider.unattended().least
   }
 
   /** Checks the agent again and reports what it found. Refuses one that isn't installed or signed in. */

@@ -1,9 +1,10 @@
-import type { Agent, Failure, Result } from "@workbench/contracts"
+import type { Agent, Result } from "@workbench/contracts"
 
-import { nextContact, onThisClock } from "../domain/wake.ts"
-import { runsHere, type ThisComputer } from "./routine-rows.ts"
+import { CONTACT_MS, nextContact, onThisClock } from "../domain/wake.ts"
+import { isLost, needsSignIn, type ProductAnswer } from "./product-answer.ts"
+import { isDutyOf, relisted, type Account, type BookedRoutines, type NotStarted, type RoutineBook, type RoutineReading } from "./routine-book.ts"
+import { runsHere, type ProductRoutine, type ThisComputer } from "./routine-rows.ts"
 import type { RoutineWork, WakePlan } from "./routine-work.ts"
-import type { RoutineBook, RoutineReading } from "./routines.ts"
 
 /** What a product told about a scheduled time that this computer may start. */
 interface DueStart {
@@ -22,7 +23,7 @@ export interface ComputerContact {
   readonly isPaused: boolean
   readonly running: readonly string[]
   readonly waiting: readonly { readonly routineId: string, readonly projectId: string | null, readonly scheduledForUtc: string | null, readonly forRoutine: string }[]
-  readonly notStarted: readonly []
+  readonly notStarted: readonly NotStarted[]
 }
 
 interface ContactAnswer {
@@ -56,14 +57,11 @@ export interface StartEnding {
   readonly reason: string | null
 }
 
-/** A product's answer. A refusal by its own rules has a reason beside the sentence. */
-export type ProductAnswer<T> = { readonly ok: true, readonly value: T } | { readonly ok: false, readonly error: Failure, readonly refusal?: string }
-
 /** The starts of one service of a product. Nothing is sent once another account than the given one is signed in there. */
 export interface StartSource {
   readonly id: string
   readonly product: string
-  list(signal: AbortSignal): Promise<Result<RoutineReading>>
+  list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>>
   contact(contact: ComputerContact, account: string, signal: AbortSignal): Promise<ProductAnswer<ContactAnswer>>
   claim(routine: string, claim: StartClaim, account: string, signal: AbortSignal): Promise<ProductAnswer<ClaimedStart>>
   /** Said before the agent is started, so one start never has two. */
@@ -103,10 +101,18 @@ interface RunnerDependencies {
   readonly failed: (step: "checking" | "keeping" | "running", error: unknown) => void
 }
 
-/** A source with routines of this computer, and what is known of them. */
+/** The routines of one source that this computer runs as one account. */
 interface Here {
   readonly source: StartSource
-  readonly reading: RoutineReading
+  readonly account: Account
+  readonly routines: readonly ProductRoutine[]
+}
+
+/** The next scheduled time of a routine: the product's own, and when that is by this computer's clock. */
+interface NextTime {
+  readonly routineId: string
+  readonly utc: string
+  readonly at: Date
 }
 
 interface Due extends DueStart {
@@ -125,6 +131,8 @@ interface Job {
 
 /** What stands in the way of a start and passes. The product keeps the time, so it is asked for again. */
 const PASSING: readonly (string | undefined)[] = ["AgentBusy", "AlreadyRunning"]
+/** How long a product that didn't hear that nothing starts here any more waits to be told again. */
+const SAY_AGAIN_MS = CONTACT_MS.waiting
 /** Whoever leaves Workbench doesn't wait longer than this for a product. */
 const LEAVING_MS = 5000
 
@@ -136,8 +144,10 @@ export class RoutineRunner implements RoutineWork {
   readonly #deps: RunnerDependencies
   readonly #leaving = new AbortController()
   readonly #watchers = new Set<() => void>()
-  /** The next times of each source, by this computer's clock. */
-  readonly #next = new Map<string, readonly Date[]>()
+  /** The next times of each account's routines. */
+  readonly #next = new Map<string, readonly NextTime[]>()
+  /** The products that couldn't be asked, because the account of a routine isn't signed in there. */
+  readonly #signedOut = new Set<string>()
   /** How starts ended, for a product that may not have heard it. */
   readonly #endings = new Map<string, StartEnding>()
   #checking: Promise<void> | undefined
@@ -152,7 +162,17 @@ export class RoutineRunner implements RoutineWork {
     this.#deps = deps
   }
 
-  /** Reports that a routine began or ended here, until the returned function runs. */
+  /** The routine that runs here, by name. */
+  get running(): string | undefined {
+    return this.#job?.due.name
+  }
+
+  /** Somebody signed in to a product. What was due there meanwhile doesn't wait for the clock. */
+  async signedIn(product: string): Promise<void> {
+    if (this.#signedOut.has(product)) await this.check()
+  }
+
+  /** Reports that a routine began or ended here, or that something else about them changed, until the returned function runs. */
   watch(watcher: () => void): () => void {
     this.#watchers.add(watcher)
     return () => this.#watchers.delete(watcher)
@@ -185,77 +205,130 @@ export class RoutineRunner implements RoutineWork {
   async #check(): Promise<void> {
     const { signal } = this.#leaving
     let here: readonly Here[] = []
+    let isHeard = true
     try {
       while (this.#asked && !signal.aborted) {
         this.#asked = false
-        here = await this.#here()
-        const due = (await Promise.all(here.map(source => this.#contact(source)))).flat().sort(byTime)
-        this.#waiting = this.#deps.isPaused() ? [] : due
+        here = this.#here()
+        this.#signedOut.clear()
+        const answers = await Promise.all(here.map(routines => this.#contact(routines)))
+        isHeard = answers.every(answer => answer !== undefined)
+        this.#waiting = this.#deps.isPaused() ? [] : answers.flatMap(due => due ?? []).sort(byTime)
         await this.#startNext()
       }
     } catch (error) {
       if (!signal.aborted) throw error
     } finally {
-      if (!signal.aborted) await this.#plan(here.length > 0 && !this.#deps.isPaused())
+      if (!signal.aborted) await this.#plan(here.length > 0, isHeard)
     }
   }
 
-  /** The sources that have a routine of this computer, on or off, as they said last. */
-  async #here(): Promise<Here[]> {
+  /** What runs on this computer, on or off, as the products said last. A routine keeps the account that turned it on. */
+  #here(): Here[] {
     const { sources, book, computer } = this.#deps
-    const booked = await book.read()
+    const booked = book.read()
     return sources.flatMap(source => {
-      const reading = booked.get(source.id)
-      return reading?.routines.some(routine => runsHere(routine, computer)) ? [{ source, reading }] : []
+      const own = booked.get(source.id)?.routines.filter(routine => runsHere(routine, computer)) ?? []
+      const accounts = new Map(own.flatMap(({ runner }) => runner ? [[runner.account.id, runner.account] as const] : []))
+      return [...accounts.values()].map(account => ({ source, account, routines: own.filter(({ runner }) => runner?.account.id === account.id) }))
     })
   }
 
-  /** Asks one product what is due here. Nothing is when it can't be asked. */
-  async #contact({ source, reading }: Here): Promise<Due[]> {
+  /** Asks one product what is due here. Nothing comes back when it can't be asked. */
+  async #contact(here: Here): Promise<Due[] | undefined> {
     const { computer, version, isPaused, now } = this.#deps
     const { signal } = this.#leaving
-    const { account: { id: account } } = reading
-    const job = this.#job?.due.source === source ? this.#job : undefined
+    const { source, account: { id: account }, routines } = here
+    const key = `${source.id}/${account}`
+    const isOwn = (due: Due) => due.source === source && due.account === account
+    const job = this.#job && isOwn(this.#job.due) ? this.#job : undefined
     const answer = await source.contact({
       computerId: computer.id, computerName: computer.name, workbenchVersion: version, isPaused: isPaused(),
       running: job ? [job.start.startId] : [],
-      waiting: this.#waitingFor(source),
-      notStarted: [],
+      waiting: this.#waitingFor(isOwn),
+      notStarted: this.#notStarted(here),
     }, account, signal)
     if (!answer.ok) {
-      if (!this.#next.has(source.id)) this.#next.set(source.id, reading.routines.flatMap(({ isOn, nextUtc }) => isOn && nextUtc !== null ? [new Date(nextUtc)] : []))
-      return []
+      const times = this.#next.get(key) ?? routines.flatMap(({ id, isOn, nextUtc }) => isOn && nextUtc !== null ? [{ routineId: id, utc: nextUtc, at: new Date(nextUtc) }] : [])
+      this.#next.set(key, times)
+      if (needsSignIn(answer)) await this.#noteMissed(here, times)
+      return undefined
     }
     const { nowUtc, due, next, open, stop } = answer.value
-    this.#next.set(source.id, next.map(({ nextUtc }) => onThisClock(new Date(nextUtc), new Date(nowUtc), now())))
+    this.#next.set(key, next.map(({ routineId, nextUtc }) => ({ routineId, utc: nextUtc, at: onThisClock(new Date(nextUtc), new Date(nowUtc), now()) })))
     if (job && stop.includes(job.start.startId)) job.stop.abort()
     // Its agent ended with the Workbench that started it, or the product never heard how it ended.
     for (const { startId } of open.filter(({ startId, state }) => state === "Running" && startId !== this.#job?.start.startId)) {
       await source.end(startId, this.#endings.get(startId) ?? this.#cutOff(), account, signal)
     }
-    const { routines } = await this.#bringUpToDate(source, reading, next.map(({ routineId }) => routineId))
+    await this.#bringUpToDate(here, next)
+    if (this.#notStarted(here).length > 0) {
+      await this.#book(source, booked => ({ ...booked, notStarted: booked.notStarted.filter(({ routineId }) => !routines.some(({ id }) => id === routineId)) }))
+      this.#tell()
+    }
+    const known = this.#booked(source)?.routines
     return due.filter(({ routineId }) => routineId !== job?.due.routineId).flatMap(time => {
-      const agent = routines.find(({ id }) => id === time.routineId)?.runner?.agent
+      const agent = known?.find(({ id }) => id === time.routineId)?.runner?.agent
       return agent ? [{ ...time, source, account, agent }] : []
     })
   }
 
-  #waitingFor(source: StartSource): ComputerContact["waiting"] {
-    const job = this.#job
-    if (!job) return []
-    return this.#waiting.filter(due => due.source === source).map(({ routineId, projectId, scheduledForUtc }) => ({ routineId, projectId, scheduledForUtc, forRoutine: job.due.name }))
+  #booked(source: StartSource): BookedRoutines | undefined {
+    return this.#deps.book.read().get(source.id)
   }
 
-  /** Reads the routines again when the product runs others here than the book says: somebody changed that elsewhere. */
-  async #bringUpToDate(source: StartSource, reading: RoutineReading, onHere: readonly string[]): Promise<RoutineReading> {
-    const { computer, book, failed } = this.#deps
-    const booked = reading.routines.filter(routine => routine.isOn && routine.nextUtc !== null && runsHere(routine, computer)).map(({ id }) => id)
-    if (booked.length === onHere.length && booked.every(id => onHere.includes(id))) return reading
-    const list = await source.list(this.#leaving.signal)
-    if (!list.ok || list.value.account.id !== reading.account.id) return reading
-    // Only the next start of Workbench needs it from the disk.
-    await book.write(source.id, list.value).catch((error: unknown) => failed("keeping", error))
-    return list.value
+  /** The times of these routines that their product couldn't even be asked for. */
+  #notStarted({ source, routines }: Here): readonly NotStarted[] {
+    return this.#booked(source)?.notStarted.filter(({ routineId }) => routines.some(({ id }) => id === routineId)) ?? []
+  }
+
+  /** Keeps the times that came while the account isn't signed in, also for a start of Workbench after this one. */
+  async #noteMissed(here: Here, times: readonly NextTime[]): Promise<void> {
+    const { now, isPaused } = this.#deps
+    const { source, routines } = here
+    this.#signedOut.add(source.product)
+    if (isPaused()) return
+    const noted = this.#notStarted(here)
+    const missed = times.filter(({ at, utc, routineId }) => at <= now() && !noted.some(known => known.routineId === routineId && known.scheduledForUtc === utc)).flatMap(({ routineId, utc }) => {
+      const routine = routines.find(({ id }) => id === routineId)
+      return routine?.isOn ? [{ routineId, projectId: routine.projectId, scheduledForUtc: utc, reason: "SignedOut" } as const] : []
+    })
+    if (missed.length === 0) return
+    await this.#book(source, booked => ({ ...booked, notStarted: [...booked.notStarted, ...missed] }))
+    this.#tell()
+  }
+
+  #waitingFor(isOwn: (due: Due) => boolean): ComputerContact["waiting"] {
+    const job = this.#job
+    if (!job) return []
+    return this.#waiting.filter(isOwn).map(({ routineId, projectId, scheduledForUtc }) => ({ routineId, projectId, scheduledForUtc, forRoutine: job.due.name }))
+  }
+
+  /**
+   * Reads the routines again when the product runs others here than the book says, because somebody changed that
+   * elsewhere, or when it just heard that nothing starts here, or that something does again. Otherwise only their next
+   * times are kept, for a start that can't ask.
+   */
+  async #bringUpToDate({ source, account, routines }: Here, next: readonly { readonly routineId: string, readonly nextUtc: string }[]): Promise<void> {
+    const { computer, isPaused } = this.#deps
+    const times = new Map(next.map(({ routineId, nextUtc }) => [routineId, nextUtc]))
+    const booked = routines.filter(routine => isDutyOf(routine, computer) && routine.nextUtc !== null)
+    const wasPaused = routines.some(({ runner }) => runner?.pausedSinceUtc != null)
+    if (booked.length !== times.size || booked.some(({ id }) => !times.has(id)) || wasPaused !== isPaused()) {
+      const list = await source.list(this.#leaving.signal)
+      if (!list.ok || list.value.account.id !== account.id) return
+      await this.#book(source, before => relisted(before, list.value, computer))
+      this.#tell()
+    } else if (booked.some(({ id, nextUtc }) => Date.parse(nextUtc ?? "") !== Date.parse(times.get(id) ?? ""))) {
+      await this.#book(source, before => ({ ...before, routines: before.routines.map(routine => ({ ...routine, nextUtc: times.get(routine.id) ?? routine.nextUtc })) }))
+    }
+  }
+
+  /** Only the next start of Workbench needs it from the disk. */
+  async #book(source: StartSource, change: (booked: BookedRoutines) => BookedRoutines): Promise<void> {
+    const { book, failed } = this.#deps
+    const booked = this.#booked(source)
+    if (booked) await book.write(source.id, change(booked)).catch((error: unknown) => failed("keeping", error))
   }
 
   /** One routine at a time. One whose agent is busy elsewhere lets the next one go first. */
@@ -266,8 +339,10 @@ export class RoutineRunner implements RoutineWork {
     for (const due of this.#waiting) {
       const { source, account, routineId, kind, projectId, scheduledForUtc, agent } = due
       const key = crypto.randomUUID()
-      const claimed = await source.claim(routineId, { key, kind, projectId, scheduledForUtc, computerId: computer.id, computerName: computer.name, agent }, account, signal)
-      // Without an answer the product may hold the start for this computer. It offers it again, and it is the same one.
+      const claim = () => source.claim(routineId, { key, kind, projectId, scheduledForUtc, computerId: computer.id, computerName: computer.name, agent }, account, signal)
+      let claimed = await claim()
+      // Without an answer the product may hold the start for this computer. With the same key it is the same start, now or when it is offered again.
+      if (isLost(claimed)) claimed = await claim()
       const passes = !claimed.ok && (claimed.refusal === undefined || PASSING.includes(claimed.refusal))
       if (!passes) this.#waiting = this.#waiting.filter(other => other !== due)
       if (!claimed.ok) continue
@@ -291,7 +366,7 @@ export class RoutineRunner implements RoutineWork {
       const ready = await agents.ready(agent, signal)
       if (!ready.ok) return await this.#end(job, { outcome: "Failed", reason: ready.error.reason })
       let began = await source.begin(start.startId, key, account, signal)
-      if (!began.ok && began.refusal === undefined) began = await source.begin(start.startId, key, account, signal)
+      if (isLost(began)) began = await source.begin(start.startId, key, account, signal)
       // Refused, another claim has it. Unanswered twice, nobody knows, so no agent starts.
       if (!began.ok) return began.refusal === undefined ? await this.#end(job, { outcome: "Failed", reason: began.error.reason }) : undefined
       this.#tell()
@@ -315,13 +390,15 @@ export class RoutineRunner implements RoutineWork {
     return { outcome: "Failed", reason: `Workbench stopped during the run on ${this.#deps.computer.name}.` }
   }
 
-  /** The helper keeps the same time, for when this program is gone by then. */
-  async #plan(on: boolean): Promise<void> {
+  /** The helper keeps the same time, for when this program is gone by then. While routines are off it has nothing to wake for. */
+  async #plan(hasRoutines: boolean, isHeard: boolean): Promise<void> {
     const now = this.#deps.now()
-    const due = [...this.#next.values()].flat().filter(time => time > now)
+    const on = hasRoutines && !this.#deps.isPaused()
+    const due = on ? [...this.#next.values()].flat().map(({ at }) => at).filter(time => time > now) : []
     const at = nextContact({ on, running: this.#job !== undefined, waiting: this.#waiting.length > 0, due }, now)
+    const again = at ?? (hasRoutines && !isHeard ? new Date(now.getTime() + SAY_AGAIN_MS) : undefined)
     clearTimeout(this.#timer)
-    if (at) this.#timer = setTimeout(() => void this.check().catch((error: unknown) => this.#deps.failed("checking", error)), at.getTime() - now.getTime())
+    if (again) this.#timer = setTimeout(() => void this.check().catch((error: unknown) => this.#deps.failed("checking", error)), again.getTime() - now.getTime())
     await this.#deps.wake.set(at)
   }
 

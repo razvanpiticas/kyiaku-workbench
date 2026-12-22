@@ -23,6 +23,7 @@ export function stateWords(state: RoutineState): string {
     case "agentBusy": return `Waiting: ${state.agent} is working on another run`
     case "stillRunning": return "Waiting: the run before it is still going"
     case "question": return "Waiting for you"
+    case "signedOut": return `Missed: sign in to ${state.product} as ${state.account}`
     case "paused": return `Paused: background routines are off on ${state.computer}`
   }
 }

@@ -141,3 +141,18 @@ test("a routine works in a folder of its own that goes with it, and without the 
   expect((await readdir(computer.temp)).filter(name => name.startsWith("work-"))).toEqual([])
   expect(closed).toBe(2)
 })
+
+test("what keeps an agent from working is told by its kind, and to the product in the agent's own words", async () => {
+  const agents = new UnattendedAgents({ agents: adapters.tools.agents, folder: computer.temp, open: () => Promise.reject(new Error("Nothing starts here")) })
+  const signal = new AbortController().signal
+  expect(await agents.standing("claude-code", signal)).toEqual({ need: { kind: "missing", agent: "claude-code" } })
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: false })
+  expect(await agents.standing("claude-code", signal)).toEqual({ need: { kind: "signedOut", agent: "claude-code" } })
+  expect(await agents.ready("claude-code", signal)).toMatchObject({ ok: false, error: { reason: "Claude Code is signed out." } })
+  // A session would still take it, because somebody is there to answer its questions.
+  await computer.install("claude", { version: "2.1.258", signedIn: true, email: "payer@example.test" })
+  expect(await agents.standing("claude-code", signal)).toEqual({ account: "payer@example.test", need: { kind: "tooOld", agent: "claude-code", version: "2.1.258", least: "2.1.259" } })
+  expect(await agents.ready("claude-code", signal)).toMatchObject({ ok: false, error: { reason: "Claude Code 2.1.258 is too old. It needs 2.1.259 or later." } })
+  await computer.install("claude", { version: "2.1.259", signedIn: true })
+  expect(await agents.standing("claude-code", signal)).not.toHaveProperty("need")
+})

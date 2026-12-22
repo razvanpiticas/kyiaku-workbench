@@ -130,7 +130,7 @@ describe.each(["mentat", "fuseki", "benevox"])("the line to the routines of %s",
     expect(await list()).toEqual({ ok: false, error: { code: "offline", reason: `Connection failed. ${label} didn't answer.`, recovery: "retry" } })
     site.online = true
     expect(site.failed).not.toHaveBeenCalled()
-    site.product.runner.losesAnswers = true
+    site.product.runner.losesAnswer = /runner$/
     expect(await site.runner.setRunner(placeId(0), HERE, site.product.account.id, signal)).toMatchObject({ error: { code: "uncertain", recovery: "retry" } })
     expect(site.failed).toHaveBeenCalledOnce()
   })

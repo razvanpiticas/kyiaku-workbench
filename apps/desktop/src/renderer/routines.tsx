@@ -1,6 +1,7 @@
-import { DEVICE_ACTION, type Device, type DeviceAction, type DeviceEvent, type RoutineRow as Row, type RoutinesEvent, type RoutineSource } from "@workbench/contracts"
+import { DEVICE_ACTION, type Agent, type Device, type DeviceAction, type DeviceEvent, type RoutineNeed, type RoutineRow as Row, type RoutinesEvent, type RoutineSource } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
 
+import type { OpenPanel } from "./finish-setup.ts"
 import { Review } from "./review.tsx"
 import { RoutineRow } from "./routine-row.tsx"
 import { moment } from "./routine-words.ts"
@@ -9,6 +10,10 @@ interface RoutinesProps {
   readonly computer: string
   readonly event: DeviceEvent | undefined
   readonly routines: RoutinesEvent | undefined
+  /** The panel that the member left to finish setup. It opens again. */
+  readonly panel: OpenPanel | undefined
+  /** Goes to the row in Settings that the routine needs. */
+  readonly finishSetup: (need: RoutineNeed, panel: OpenPanel) => void
   /** Goes to the products' sites. */
   readonly goToSite: () => void
 }
@@ -29,15 +34,17 @@ const WORKING: Readonly<Record<DeviceAction, string>> = {
 }
 
 /** Turns the helper on this computer on and off, and chooses which of the products' routines run here. */
-export function Routines({ computer, event, routines, goToSite }: RoutinesProps) {
+export function Routines({ computer, event, routines, panel, finishSetup, goToSite }: RoutinesProps) {
   const [consenting, setConsenting] = useState(false)
   const change = useRef<HTMLButtonElement>(null)
   useEffect(() => ask(DEVICE_ACTION.status), [])
+  // Turning the helper on or off changes what the rows say.
+  const enabled = event?.device?.enabled
   useEffect(() => {
     refresh()
     const timer = setInterval(() => { if (document.visibilityState === "visible") refresh() }, REFRESH_MS)
     return () => clearInterval(timer)
-  }, [])
+  }, [enabled])
   const device = event?.device
   const closeConsent = () => {
     setConsenting(false)
@@ -62,7 +69,7 @@ export function Routines({ computer, event, routines, goToSite }: RoutinesProps)
       <section aria-labelledby="routines">
         <h2 id="routines">Routines</h2>
         <p className="about">Tick a routine and this computer runs it at its times, also while this window is closed. The computer has to be on and signed in.</p>
-        {routines && <RoutineList event={routines} goToSite={goToSite} />}
+        {routines && <RoutineList event={routines} enabled={enabled} panel={panel} finishSetup={finishSetup} goToSite={goToSite} />}
       </section>
       <p className="spoken" role="status">{event && spoken(event)}</p>
     </div>
@@ -134,9 +141,15 @@ function Kept({ count }: { count: number }) {
     : `Stop keeps ${count} routines on this computer from starting. They start again once you enable this.`}</p>
 }
 
+interface RoutineListProps extends Pick<RoutinesProps, "panel" | "finishSetup" | "goToSite"> {
+  readonly event: RoutinesEvent
+  /** Background routines are on. Unknown until the helper was looked at. */
+  readonly enabled: boolean | undefined
+}
+
 /** The routines under their products. A product without any is left out, unless it has something to say. */
-function RoutineList({ event: { sources, rows, unsaved }, goToSite }: { event: RoutinesEvent, goToSite: () => void }) {
-  const [opened, setOpened] = useState<string>()
+function RoutineList({ event: { sources, rows, unsaved }, enabled, panel, finishSetup, goToSite }: RoutineListProps) {
+  const [opened, setOpened] = useState(panel?.routine)
   const isEmpty = rows.length === 0 && sources.every(({ reading, problem }) => !reading && !problem)
   return <>
     {isEmpty && <p className="none">No routines yet. Projects in Mentat and Fuseki and channels in Benevox bring their own.</p>}
@@ -144,6 +157,8 @@ function RoutineList({ event: { sources, rows, unsaved }, goToSite }: { event: R
       const own = rows.filter(row => row.source === source.id)
       return (own.length > 0 || source.problem !== undefined || source.reading) && <SourceRoutines
         key={source.id} source={source} rows={own} opened={opened} open={setOpened} goToSite={goToSite}
+        agentOf={row => panel?.routine === row ? panel.agent : undefined} standing={`${enabled} ${source.problem?.recovery}`}
+        finishSetup={(need, routine, agent) => finishSetup(need, { routine, agent })}
       />
     })}
     {unsaved && <div className="problem unread" role="alert">
@@ -160,10 +175,14 @@ interface SourceRoutinesProps {
   readonly opened: string | undefined
   readonly open: (row: string | undefined) => void
   readonly goToSite: () => void
+  /** The agent that the row's panel had before. */
+  readonly agentOf: (row: string) => Agent | undefined
+  readonly standing: string
+  readonly finishSetup: (need: RoutineNeed, row: string, agent: Agent) => void
 }
 
 /** One product's routines. Those that were read before stay while it doesn't answer. */
-function SourceRoutines({ source: { id, product, label, reading, problem }, rows, opened, open, goToSite }: SourceRoutinesProps) {
+function SourceRoutines({ source: { id, product, label, reading, problem }, rows, opened, open, goToSite, agentOf, standing, finishSetup }: SourceRoutinesProps) {
   const heading = `routines-${id}`
   const signIn = () => {
     void window.workbench.signIn(product)
@@ -177,7 +196,8 @@ function SourceRoutines({ source: { id, product, label, reading, problem }, rows
       {problem.recovery === "retry" && <button type="button" className="outlined" aria-disabled={reading} onClick={() => !reading && refresh()}>Retry</button>}
     </div>}
     {rows.length > 0 && <ul>{rows.map(row => <RoutineRow
-      key={row.id} row={row} isOpen={opened === row.id} open={isOpen => open(isOpen ? row.id : undefined)} goToSite={goToSite}
+      key={row.id} row={row} isOpen={opened === row.id} open={isOpen => open(isOpen ? row.id : undefined)} goToSite={goToSite} signIn={signIn}
+      agent={agentOf(row.id)} standing={standing} finishSetup={(need, agent) => finishSetup(need, row.id, agent)}
     />)}</ul>}
     {reading && rows.length === 0 && !problem && <p className="none">{WORKING.status}</p>}
   </div>

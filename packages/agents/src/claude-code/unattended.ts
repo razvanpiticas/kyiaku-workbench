@@ -7,6 +7,8 @@ const endSchema = z.object({ is_error: z.boolean(), result: z.string().optional(
 
 /** In its automatic mode Claude Code decides about each call itself, and what it would still ask is denied at once. */
 export const unattendedClaude: UnattendedWork = {
+  // Earlier ones still ask for permissions.
+  least: "2.1.259",
   args: ["-p", "--permission-mode", "auto", "--permission-prompts", "none", "--output-format", "json", "--no-session-persistence"],
   failureOf: ({ code, stdout }) => {
     const end = read(stdout)

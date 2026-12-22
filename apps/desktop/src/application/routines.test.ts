@@ -1,13 +1,15 @@
-import type { Agent, Result, RoutinesEvent } from "@workbench/contracts"
+import type { Agent, RoutinesEvent } from "@workbench/contracts"
 import { expect, test, vi } from "vitest"
 
+import type { ProductAnswer } from "./product-answer.ts"
+import type { BookedRoutines, RoutineReading } from "./routine-book.ts"
 import type { ProductRoutine } from "./routine-rows.ts"
-import { Routines, type RoutineReading, type RunnerChoice, type RunnerSource } from "./routines.ts"
+import { Routines, type AgentStanding, type RunnerChoice, type RunnerSource } from "./routines.ts"
 
 const COMPUTER = { id: "computer-1", name: "DESKTOP-1" }
 const ACCOUNT = { id: "member", name: "member@example.test" }
 const ROUTINE: ProductRoutine = {
-  id: "linker", scope: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isOn: false, canManage: true, paidServices: [],
+  id: "linker", projectId: null, scope: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isOn: false, canManage: true, paidServices: [],
   reportsTo: "the inbox of Shop in Mentat", nextUtc: "2026-12-22T23:00:00+00:00", hasNoProjects: false, runner: null, current: null, last: null,
 }
 const HERE = { computerId: COMPUTER.id, computerName: COMPUTER.name, kind: "Workbench", agent: "codex", account: ACCOUNT, pausedSinceUtc: null } as const
@@ -20,46 +22,56 @@ class FakeSource implements RunnerSource {
   readonly product = "mentat"
   readonly label = "Mentat"
   routine: ProductRoutine = ROUTINE
-  refusal: Result<never> | undefined
+  refusal: ProductAnswer<never> | undefined
+  account = ACCOUNT
   readonly asked: unknown[] = []
   /** Holds the next list back. */
   held: Promise<unknown> | undefined
 
-  async list(): Promise<Result<RoutineReading>> {
+  async list(): Promise<ProductAnswer<RoutineReading>> {
     this.asked.push("list")
-    const { routine, refusal } = this
+    const { routine, refusal, account } = this
     await this.held
-    return refusal ?? { ok: true, value: { account: ACCOUNT, routines: [routine] } }
+    return refusal ?? { ok: true, value: { account, routines: [routine] } }
   }
 
-  setRunner(routine: string, choice: RunnerChoice, account: string): Promise<Result<ProductRoutine>> {
+  setRunner(routine: string, choice: RunnerChoice, account: string): Promise<ProductAnswer<ProductRoutine>> {
     this.asked.push({ routine, choice, account })
     if (this.refusal) return Promise.resolve(this.refusal)
     this.routine = { ...this.routine, isOn: true, runner: { ...HERE, agent: choice.agent } }
     return Promise.resolve({ ok: true, value: this.routine })
   }
 
-  clearRunner(): Promise<Result<ProductRoutine>> {
+  clearRunner(): Promise<ProductAnswer<ProductRoutine>> {
     if (this.refusal) return Promise.resolve(this.refusal)
     this.routine = { ...this.routine, isOn: false, runner: null }
     return Promise.resolve({ ok: true, value: this.routine })
   }
 }
 
-async function page(options: { booked?: RoutineReading, writes?: () => Promise<void> } = {}) {
+async function page(options: { booked?: BookedRoutines, writes?: () => Promise<void> } = {}) {
   const source = new FakeSource()
   const events: RoutinesEvent[] = []
   const changed = vi.fn()
   const openPage = vi.fn(() => Promise.resolve({ ok: true, value: undefined } as const))
   const failed = vi.fn()
-  const routines = await Routines.load({
+  const here = { isPaused: false, standing: { account: "payer@example.test" } as AgentStanding }
+  const booked = new Map(options.booked && [["mentat", options.booked]])
+  const routines = new Routines({
     computer: COMPUTER, sources: [source], changed, openPage, failed,
-    book: { read: () => Promise.resolve(new Map(options.booked && [["mentat", options.booked]])), write: options.writes ?? (() => Promise.resolve()) },
+    book: {
+      read: () => booked,
+      write: (id, kept) => {
+        booked.set(id, kept)
+        return options.writes?.() ?? Promise.resolve()
+      },
+    },
     agent: () => "claude-code",
-    agentAccount: agent => Promise.resolve(agent === "codex" ? undefined : "payer@example.test"),
+    standing: agent => Promise.resolve(agent === "codex" ? {} : here.standing),
+    isPaused: () => here.isPaused,
     publish: event => events.push(event),
   })
-  return { source, events, changed, openPage, failed, routines, row: () => routines.state.rows[0] }
+  return { source, here, booked, events, changed, openPage, failed, routines, row: () => routines.state.rows[0] }
 }
 
 test("something unexpected is told like any other failure, so the page never waits for it", async () => {
@@ -73,7 +85,7 @@ test("something unexpected is told like any other failure, so the page never wai
   expect(await routines.run({ action: "openReport", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
 })
 
-const refused = (reason: string, recovery: "retry" | "signIn" | "review"): Result<never> => ({ ok: false, error: { code: "invalid", reason, recovery } })
+const refused = (reason: string, recovery: "retry" | "signIn" | "review") => ({ ok: false, error: { code: "invalid", reason, recovery } }) as const
 
 test("a routine is off until the member turns it on here, with the account that they read", async () => {
   const { source, changed, routines, row } = await page()
@@ -85,7 +97,7 @@ test("a routine is off until the member turns it on here, with the account that 
 
   expect(await routines.plan("mentat/linker")).toEqual({ ok: true, value: {
     id: "mentat/linker", computer: "DESKTOP-1", agent: "claude-code", agentAccount: "payer@example.test", product: "Mentat", account: "member@example.test",
-    paidServices: [], reportsTo: "the inbox of Shop in Mentat",
+    paidServices: [], reportsTo: "the inbox of Shop in Mentat", needs: [],
   } })
   expect((await routines.plan("mentat/linker", "codex")).ok).toBe(true)
   expect(row()?.isTicked).toBe(false)
@@ -133,14 +145,14 @@ test("a list that was asked for before a change never undoes it", async () => {
 })
 
 test("rows of before stay while nobody is signed in, and go when the product refuses the account", async () => {
-  const { source, routines, events } = await page({ booked: { account: ACCOUNT, routines: [ROUTINE] } })
+  const { source, routines, events } = await page({ booked: { account: ACCOUNT, routines: [ROUTINE], notStarted: [] } })
   expect(routines.state.rows).toHaveLength(1)
   source.refusal = refused("Sign in to Mentat to see its routines.", "signIn")
   await routines.refresh()
   // The rows are only brought up to date, which nobody has to see.
   expect(events[0]?.sources[0]).toMatchObject({ reading: false })
   expect(routines.state).toMatchObject({ rows: [{ id: "mentat/linker" }], sources: [{ reading: false, problem: { reason: "Sign in to Mentat to see its routines." } }] })
-  source.refusal = refused("Access denied.", "review")
+  source.refusal = { ...refused("Access denied.", "review"), denied: ACCOUNT }
   const again = routines.refresh()
   expect(routines.state.sources[0]?.reading).toBe(true)
   await again
@@ -171,6 +183,80 @@ test("the report of the last run opens on the product's own tab", async () => {
   expect(row()?.last).toEqual({ outcome: "Completed", atUtc: AT, hasReport: true })
   expect(await routines.openReport("mentat/linker")).toEqual({ ok: true, value: undefined })
   expect(openPage).toHaveBeenCalledWith("mentat", "https://mentat.business/run")
+})
+
+test("what is missing is named with the plan, and the routine can't be turned on while background routines are off", async () => {
+  const { source, here, routines } = await page()
+  await routines.refresh()
+  here.isPaused = true
+  here.standing = { need: { kind: "tooOld", agent: "claude-code", version: "2.1.200", least: "2.1.259" } }
+  source.refusal = refused("Sign in to Mentat to see its routines.", "signIn")
+  await routines.refresh()
+  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { needs: [{ kind: "background" }, here.standing.need, { kind: "signIn", product: "mentat", label: "Mentat" }] } })
+  expect(await routines.turnOn("mentat/linker", "claude-code")).toMatchObject({ ok: false, error: { reason: "Background routines are off." } })
+  expect(source.asked).not.toContainEqual(expect.objectContaining({ routine: "linker" }))
+})
+
+test("a routine moves only from the computer that the member read about, and whoever was faster is read about anew", async () => {
+  const { source, changed, routines, row } = await page()
+  source.routine = { ...ROUTINE, isOn: true, runner: THERE }
+  await routines.refresh()
+  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { runsOn: { id: "computer-2", name: "DESKTOP-2" } } })
+
+  source.refusal = { ...refused("This routine runs on DESKTOP-3.", "retry"), refusal: "RunsElsewhere" }
+  const third = routines.move("mentat/linker", "codex", "computer-2")
+  await vi.waitFor(() => expect(source.asked.at(-1)).toBe("list"))
+  source.refusal = undefined
+  source.routine = { ...ROUTINE, isOn: true, runner: { ...THERE, computerId: "computer-3", computerName: "DESKTOP-3" } }
+  await third
+  await routines.refresh()
+  expect(await routines.plan("mentat/linker", "codex")).toMatchObject({ value: { runsOn: { name: "DESKTOP-3" } } })
+  expect(changed).not.toHaveBeenCalled()
+
+  expect(await routines.move("mentat/linker", "codex", "computer-3")).toEqual({ ok: true, value: undefined })
+  expect(source.asked).toContainEqual({ routine: "linker", account: "member", choice: { computerId: "computer-1", computerName: "DESKTOP-1", agent: "codex", replaces: "computer-3" } })
+  expect(row()).toMatchObject({ isTicked: true, state: { kind: "on" } })
+})
+
+test.each([
+  ["counts as done when the list says that it runs here", { ...ROUTINE, isOn: true, runner: HERE }, { ok: true }],
+  ["failed when the other computer still runs it", { ...ROUTINE, isOn: true, runner: THERE }, { ok: false, error: { code: "timeout" } }],
+])("a move without an answer %s", async (_name, after, expected) => {
+  const { source, routines } = await page()
+  source.routine = { ...ROUTINE, isOn: true, runner: THERE }
+  await routines.refresh()
+  vi.spyOn(source, "setRunner").mockImplementation(() => {
+    source.routine = after
+    return Promise.resolve({ ok: false, error: { code: "timeout", reason: "Mentat didn't answer in time.", recovery: "retry" } })
+  })
+  expect(await routines.move("mentat/linker", "codex", "computer-2")).toMatchObject(expected)
+})
+
+const DUE = { routineId: "linker", projectId: null, scheduledForUtc: "2026-12-22T23:00:00Z", reason: "SignedOut" } as const
+const SIGN_IN = { kind: "signedOut", product: "Mentat", account: ACCOUNT.name }
+
+test("a routine that was due while its account was away says so until that account is back", async () => {
+  const { source, here, booked, routines, row } = await page({ booked: { account: ACCOUNT, routines: [{ ...ROUTINE, isOn: true, runner: HERE }], notStarted: [DUE] } })
+  source.refusal = refused("Sign in to Mentat to see its routines.", "signIn")
+  await routines.refresh()
+  expect(row()).toMatchObject({ isTicked: true, state: SIGN_IN })
+  here.isPaused = true
+  expect(row()?.state).toEqual({ kind: "paused", computer: "DESKTOP-1" })
+  here.isPaused = false
+
+  // Another account sees projects of its own. The routine goes on here as the one that turned it on.
+  source.refusal = undefined
+  source.account = { id: "other", name: "other@example.test" }
+  source.routine = { ...ROUTINE, id: "theirs", name: "Heartbeat" }
+  await routines.refresh()
+  expect(routines.state.rows.map(({ name, state }) => [name, state])).toEqual([["Heartbeat", { kind: "off" }], ["Nightly linker", SIGN_IN]])
+
+  source.account = ACCOUNT
+  source.routine = { ...ROUTINE, isOn: true, runner: HERE }
+  await routines.refresh()
+  expect(routines.state.rows.map(({ state }) => state)).toEqual([{ kind: "on" }])
+  // Its product hasn't heard of it yet.
+  expect(booked.get("mentat")?.notStarted).toEqual([DUE])
 })
 
 const RUNNING = { kind: "Scheduled", state: "Running", sinceUtc: AT, waitsFor: null, computerName: "DESKTOP-1", startedBy: "Mara" } as const

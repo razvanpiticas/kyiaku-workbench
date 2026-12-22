@@ -1,17 +1,8 @@
-import type { Agent, Failure, Result, RoutinePlan, RoutineRequest, RoutinesEvent } from "@workbench/contracts"
+import type { Agent, Failure, Result, RoutineNeed, RoutinePlan, RoutineRequest, RoutinesEvent } from "@workbench/contracts"
 
+import { isLost, type ProductAnswer } from "./product-answer.ts"
+import { isDutyOf, relisted, type BookedRoutines, type RoutineBook, type RoutineReading } from "./routine-book.ts"
 import { rowOf, runsHere, type ProductRoutine, type ThisComputer } from "./routine-rows.ts"
-
-interface Account {
-  readonly id: string
-  readonly name: string
-}
-
-/** What a product listed, and to whom. */
-export interface RoutineReading {
-  readonly account: Account
-  readonly routines: readonly ProductRoutine[]
-}
 
 export interface RunnerChoice {
   readonly computerId: string
@@ -26,17 +17,19 @@ export interface RunnerSource {
   readonly id: string
   readonly product: string
   readonly label: string
-  list(signal: AbortSignal): Promise<Result<RoutineReading>>
+  list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>>
   /** Turns the routine on, on the computer of the choice. */
-  setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<Result<ProductRoutine>>
+  setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<ProductAnswer<ProductRoutine>>
   /** Turns the routine off and takes it off its computer. */
-  clearRunner(routine: string, account: string, signal: AbortSignal): Promise<Result<ProductRoutine>>
+  clearRunner(routine: string, account: string, signal: AbortSignal): Promise<ProductAnswer<ProductRoutine>>
 }
 
-/** Keeps what the products listed last, so that the page has its rows while nobody is signed in. */
-export interface RoutineBook {
-  read(): Promise<ReadonlyMap<string, RoutineReading>>
-  write(source: string, kept: RoutineReading): Promise<void>
+/** An agent as a routine would find it here. */
+export interface AgentStanding {
+  /** The account that it works on. Missing when it isn't known. */
+  readonly account?: string
+  /** What keeps it from working without anybody there. */
+  readonly need?: RoutineNeed
 }
 
 interface RoutinesDependencies {
@@ -45,8 +38,9 @@ interface RoutinesDependencies {
   readonly book: RoutineBook
   /** The agent that the member uses. */
   readonly agent: () => Agent
-  /** The account that an agent works on. Nothing comes back when it isn't known. */
-  readonly agentAccount: (agent: Agent, signal: AbortSignal) => Promise<string | undefined>
+  readonly standing: (agent: Agent, signal: AbortSignal) => Promise<AgentStanding>
+  /** Background routines are off on this computer. */
+  readonly isPaused: () => boolean
   /** Opens a page of a product on its tab. */
   readonly openPage: (product: string, address: string) => Promise<Result<unknown>>
   /** Another routine runs here than before, or one less. */
@@ -55,7 +49,7 @@ interface RoutinesDependencies {
   readonly failed: (step: "keeping" | "listing" | "changing", error: unknown) => void
 }
 
-/** What is known of one source. */
+/** What goes on with one source. What it said is in the book. */
 interface Known {
   readonly source: RunnerSource
   reading: Promise<void> | undefined
@@ -63,12 +57,20 @@ interface Known {
   changing: Promise<unknown>
   /** Rises with every change. A list that was asked for before it is out of date. */
   changes: number
-  kept: RoutineReading | undefined
   problem: Failure | undefined
+}
+
+interface Found {
+  readonly known: Known
+  readonly kept: BookedRoutines
+  readonly routine: ProductRoutine
 }
 
 const FAILED: Failure = { code: "uncertain", reason: "Something in Workbench went wrong.", recovery: "retry" }
 const GONE: Failure = { code: "stale", reason: "This routine isn't there any more.", recovery: "retry" }
+const PAUSED: Failure = { code: "unsupported", reason: "Background routines are off.", recovery: "review" }
+/** How long a product that lost its answer to a move is asked who runs the routine now. */
+const ASK_AGAIN_MS = 5000
 
 /** The routines of every product, and which of them run on this computer. The products decide. This only asks them. */
 export class Routines {
@@ -79,23 +81,26 @@ export class Routines {
   #unsaved = false
   #writing: Promise<void> = Promise.resolve()
 
-  private constructor(deps: RoutinesDependencies, booked: ReadonlyMap<string, RoutineReading>) {
+  constructor(deps: RoutinesDependencies) {
     this.#deps = deps
-    this.#known = deps.sources.map(source => ({
-      source, reading: undefined, changing: Promise.resolve(), changes: 0, kept: booked.get(source.id), problem: undefined,
-    }))
-  }
-
-  static async load(deps: RoutinesDependencies): Promise<Routines> {
-    return new Routines(deps, await deps.book.read())
+    this.#known = deps.sources.map(source => ({ source, reading: undefined, changing: Promise.resolve(), changes: 0, problem: undefined }))
   }
 
   get state(): RoutinesEvent {
+    const { computer, isPaused, book } = this.#deps
+    const booked = book.read()
     return {
       type: "routines",
-      sources: this.#known.map(({ source: { id, product, label }, reading, kept, problem }) =>
-        ({ id, product, label, reading: reading !== undefined && (!kept || problem !== undefined), ...(problem && { problem }) })),
-      rows: this.#known.flatMap(({ source, kept }) => kept?.routines.map(routine => rowOf(source, routine, this.#deps.computer)) ?? []),
+      sources: this.#known.map(({ source: { id, product, label }, reading, problem }) =>
+        ({ id, product, label, reading: reading !== undefined && (!booked.has(id) || problem !== undefined), ...(problem && { problem }) })),
+      rows: this.#known.flatMap(({ source, problem }) => {
+        const kept = booked.get(source.id)
+        const signedIn = problem?.recovery === "signIn" ? undefined : kept?.account.id
+        return kept?.routines.map(routine => rowOf(source, routine, {
+          computer, isPaused: isPaused(),
+          missedSignIn: routine.runner?.account.id !== signedIn && kept.notStarted.some(({ routineId }) => routineId === routine.id),
+        })) ?? []
+      }),
       unsaved: this.#unsaved,
     }
   }
@@ -117,6 +122,7 @@ export class Routines {
         return { ok: true, value: undefined }
       case "plan": return this.plan(request.id, request.agent)
       case "turnOn": return this.turnOn(request.id, request.agent)
+      case "move": return this.move(request.id, request.agent, request.from)
       case "turnOff": return this.turnOff(request.id)
       case "openReport": return this.openReport(request.id)
     }
@@ -131,27 +137,45 @@ export class Routines {
 
   /** What the member reads before the routine runs here. Nothing changes. */
   async plan(id: string, asked?: Agent): Promise<Result<RoutinePlan>> {
-    const { computer, agent: usual, agentAccount } = this.#deps
+    const { computer, agent: usual, standing, isPaused } = this.#deps
     const found = this.#find(id)
     if (!found) return { ok: false, error: GONE }
-    const { known: { source, kept }, routine } = found
-    const agent = asked ?? (runsHere(routine, computer) ? routine.runner?.agent : undefined) ?? usual()
-    const account = await agentAccount(agent, this.#leaving.signal)
+    const { known: { source, problem }, kept, routine } = found
+    const isHere = runsHere(routine, computer)
+    const agent = asked ?? (isHere ? routine.runner?.agent : undefined) ?? usual()
+    const { account, need } = await standing(agent, this.#leaving.signal)
     return { ok: true, value: {
       id, agent, computer: computer.name, product: source.label, account: kept.account.name,
       ...(account !== undefined && { agentAccount: account }),
       paidServices: [...routine.paidServices], reportsTo: routine.reportsTo,
+      ...(routine.isOn && routine.runner && !isHere && { runsOn: { id: routine.runner.computerId, name: routine.runner.computerName } }),
+      needs: [
+        ...isPaused() ? [{ kind: "background" } as const] : [],
+        ...need ? [need] : [],
+        ...problem?.recovery === "signIn" ? [{ kind: "signIn", product: source.product, label: source.label } as const] : [],
+      ],
     } }
   }
 
-  turnOn(id: string, agent: Agent): Promise<Result<undefined>> {
-    const { id: computerId, name: computerName } = this.#deps.computer
-    return this.#change(id, (source, routine, account) =>
-      source.setRunner(routine, { computerId, computerName, agent, replaces: null }, account, this.#leaving.signal))
+  turnOn(id: string, agent: Agent): Promise<Result<RoutinePlan | undefined>> {
+    return this.#choose(id, agent, null)
   }
 
-  turnOff(id: string): Promise<Result<undefined>> {
-    return this.#change(id, (source, routine, account) => source.clearRunner(routine, account, this.#leaving.signal))
+  /** Until the product says so, the other computer runs it. An answer that got lost is looked for in the list. */
+  async move(id: string, agent: Agent, from: string): Promise<Result<RoutinePlan | undefined>> {
+    const moved = await this.#choose(id, agent, from)
+    if (!isLost(moved)) return moved
+    const known = this.#find(id)?.known
+    if (known) await Promise.race([this.#read(known), new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))])
+    const routine = this.#find(id)?.routine
+    if (!routine || !isDutyOf(routine, this.#deps.computer)) return moved
+    this.#deps.changed()
+    return { ok: true, value: undefined }
+  }
+
+  async turnOff(id: string): Promise<Result<undefined>> {
+    const changed = await this.#change(id, (source, routine, account) => source.clearRunner(routine, account, this.#leaving.signal))
+    return changed.ok ? { ok: true, value: undefined } : { ok: false, error: changed.error }
   }
 
   async openReport(id: string): Promise<Result<undefined>> {
@@ -168,6 +192,17 @@ export class Routines {
     await this.#writing
   }
 
+  /** Runs the routine here. Somebody who was faster gets a plan of their own, so that the member can decide anew. */
+  async #choose(id: string, agent: Agent, replaces: string | null): Promise<Result<RoutinePlan | undefined>> {
+    const { computer: { id: computerId, name: computerName }, isPaused } = this.#deps
+    if (isPaused()) return { ok: false, error: PAUSED }
+    const chosen = await this.#change(id, (source, routine, account) => source.setRunner(routine, { computerId, computerName, agent, replaces }, account, this.#leaving.signal))
+    if (chosen.ok) return { ok: true, value: undefined }
+    if (chosen.refusal !== "RunsElsewhere") return { ok: false, error: chosen.error }
+    await this.refresh()
+    return this.plan(id, agent)
+  }
+
   #read(known: Known): Promise<void> {
     known.reading ??= this.#list(known)
       .catch((error: unknown) => { if (!this.#leaving.signal.aborted) this.#deps.failed("listing", error) })
@@ -179,23 +214,25 @@ export class Routines {
   }
 
   async #list(known: Known): Promise<void> {
+    const { source } = known
     for (;;) {
       const { changes } = known
-      const list = await known.source.list(this.#leaving.signal)
+      const list = await source.list(this.#leaving.signal)
       if (changes !== known.changes) continue
       known.problem = list.ok ? undefined : list.error
-      if (list.ok) await this.#keep(known, list.value)
+      const kept = this.#deps.book.read().get(source.id)
+      if (list.ok) await this.#keep(source, relisted(kept, list.value, this.#deps.computer))
       // Rows stay while nobody is signed in or the product doesn't answer. One that refuses them has none for this account.
-      else if (list.error.recovery === "review" && known.kept) await this.#keep(known, { ...known.kept, routines: [] })
+      else if (kept && list.error.recovery === "review") await this.#keep(source, relisted(kept, { account: list.denied ?? kept.account, routines: [] }, this.#deps.computer))
       return
     }
   }
 
-  async #change(id: string, ask: (source: RunnerSource, routine: string, account: string) => Promise<Result<ProductRoutine>>): Promise<Result<undefined>> {
+  async #change(id: string, ask: (source: RunnerSource, routine: string, account: string) => Promise<ProductAnswer<ProductRoutine>>): Promise<ProductAnswer<undefined>> {
     const found = this.#find(id)
     if (!found) return { ok: false, error: GONE }
-    const { known, routine } = found
-    const answer = known.changing.then(() => ask(known.source, routine.id, found.known.kept.account.id))
+    const { known, known: { source }, routine } = found
+    const answer = known.changing.then(() => ask(source, routine.id, found.kept.account.id))
     known.changing = answer.catch(() => undefined)
     const changed = await answer
     if (!changed.ok) {
@@ -205,26 +242,26 @@ export class Routines {
     }
     known.changes += 1
     // Meanwhile the list may have been read again.
-    const { kept } = known
-    if (kept) await this.#keep(known, { ...kept, routines: kept.routines.map(other => other.id === routine.id ? changed.value : other) })
+    const kept = this.#deps.book.read().get(source.id)
+    if (kept) await this.#keep(source, relisted(kept, { ...kept, routines: kept.routines.map(other => other.id === routine.id ? changed.value : other) }, this.#deps.computer))
     this.#publish()
     this.#deps.changed()
     return { ok: true, value: undefined }
   }
 
-  #find(id: string): { known: Known & { kept: RoutineReading }, routine: ProductRoutine } | undefined {
+  #find(id: string): Found | undefined {
+    const booked = this.#deps.book.read()
     for (const known of this.#known) {
-      const { source, kept } = known
-      const routine = kept?.routines.find(candidate => `${source.id}/${candidate.id}` === id)
-      if (kept && routine) return { known: known as Known & { kept: RoutineReading }, routine }
+      const kept = booked.get(known.source.id)
+      const routine = kept?.routines.find(candidate => `${known.source.id}/${candidate.id}` === id)
+      if (kept && routine) return { known, kept, routine }
     }
     return undefined
   }
 
   /** The products stay right when this fails. Only the rows of a signed-out page are older then. */
-  async #keep(known: Known, reading: RoutineReading): Promise<void> {
-    known.kept = reading
-    this.#writing = this.#writing.then(() => this.#deps.book.write(known.source.id, reading)).then(() => { this.#unsaved = false }, (error: unknown) => {
+  async #keep(source: RunnerSource, kept: BookedRoutines): Promise<void> {
+    this.#writing = this.#deps.book.write(source.id, kept).then(() => { this.#unsaved = false }, (error: unknown) => {
       this.#unsaved = true
       this.#deps.failed("keeping", error)
     })

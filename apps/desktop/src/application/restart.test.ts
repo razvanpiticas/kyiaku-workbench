@@ -12,13 +12,14 @@ function workbench() {
     starting: [] as Agent[],
     updating: [] as Agent[],
     saved: 0,
+    running: undefined as string | undefined,
     steps: [] as { tool: Tool, action: SetupAction }[],
     state: { type: "device", action: "status", working: false, reading: false, unread: [] } as DeviceEvent,
   }
   const leave = vi.fn()
   return { now, leave, restart: new Restart({ sessions: {
     get state() { return { sessions: now.sessions } }, get starting() { return now.starting }, get updating() { return now.updating },
-  }, reveals: now, setup: now, presence: now, restart: leave }) }
+  }, reveals: now, setup: now, presence: now, routines: now, restart: leave }) }
 }
 
 test("a restart that ends nothing begins at once, and only once", () => {
@@ -36,6 +37,7 @@ test("whatever a restart would end is named first, and the member accepts exactl
   now.sessions = [SESSION, { ...SHELL, id: "22222222-5f0e-4a53-9a39-3f2a4f0f6a11" }]
   now.starting = ["codex"]
   now.saved = 2
+  now.running = "Nightly linker"
   now.updating = ["claude-code"]
   now.steps = [{ tool: "codex", action: "install" }]
   now.state = { ...now.state, action: "enable", working: true }
@@ -44,6 +46,7 @@ test("whatever a restart would end is named first, and the member accepts exactl
     { kind: "session", id: SESSION.id, folder: "/work", name: "Claude Code", agent: "claude-code" },
     { kind: "session", id: "22222222-5f0e-4a53-9a39-3f2a4f0f6a11", folder: "/work", name: "bash" },
     { kind: "starting", agent: "codex" },
+    { kind: "routine", name: "Nightly linker" },
     { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
     { kind: "step", tool: "codex", action: "install" },
