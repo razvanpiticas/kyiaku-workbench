@@ -19,6 +19,7 @@ jobs:
         mode: [install, update]
         include:
           - { runner: windows-latest, mode: tampered }
+          - { runner: windows-11-arm, mode: tampered }
     name: windows ${{ matrix.runner }} ${{ matrix.mode }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
