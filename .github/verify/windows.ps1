@@ -1,5 +1,5 @@
 # Proves KWB-6's Windows scenarios on a clean GitHub runner with the published releases. Run with Windows PowerShell or pwsh.
-param([Parameter(Mandatory)][ValidateSet("install", "update")][string]$Mode, [Parameter(Mandatory)][string]$Arch)
+param([Parameter(Mandatory)][ValidateSet("install", "update", "tampered")][string]$Mode, [Parameter(Mandatory)][string]$Arch)
 $ErrorActionPreference = "Stop"
 $releases = "https://github.com/razvanpiticas/kyiaku-workbench/releases"
 $work = Join-Path $env:RUNNER_TEMP "verify"; New-Item -ItemType Directory -Force $work | Out-Null
@@ -17,7 +17,9 @@ function Invoke-Window($action, $folder, [string[]]$more) {
 function Get-Installed($pattern) {
   $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $pattern }
   if (-not $entry) { throw "No installed program matches $pattern" }
-  $entry
+  # The installer names its uninstaller, in quotes and followed by switches, but not always its folder.
+  $folder = if ($entry.InstallLocation) { $entry.InstallLocation } else { Split-Path -Parent ([regex]::Match($entry.UninstallString, '^"([^"]+)"').Groups[1].Value) }
+  [pscustomobject]@{ DisplayName = $entry.DisplayName; InstallLocation = $folder.TrimEnd("\") }
 }
 function Install-Silently($file) { $p = Start-Process -FilePath $file -ArgumentList "/S" -Wait -PassThru; if ($p.ExitCode) { throw "$file /S ended with $($p.ExitCode)" } }
 function Get-Running($folder) { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$folder\", "OrdinalIgnoreCase") }) }
@@ -128,4 +130,49 @@ if ($Mode -eq "update") {
   Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-updated.png"))
   $exe = (Get-Running $versionFolder | Select-Object -First 1).ExecutablePath
   Write-Host "UPDATED: Workbench runs $exe, file version $((Get-Item $exe).VersionInfo.ProductVersion)"
+}
+
+if ($Mode -eq "tampered") {
+  Step "Serve kyiaku.com from this computer, with Workbench's real manifest changed by one character"
+  $cert = New-SelfSignedCertificate -DnsName "kyiaku.com" -CertStoreLocation Cert:\LocalMachine\My -NotAfter (Get-Date).AddDays(1)
+  $password = ConvertTo-SecureString -String "verify" -Force -AsPlainText
+  $pfx = Join-Path $work "kyiaku.pfx"; Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $password | Out-Null
+  $cer = Join-Path $work "kyiaku.cer"; Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+  Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+  $pem = Join-Path $work "kyiaku.pem"
+  "-----BEGIN CERTIFICATE-----`n$([Convert]::ToBase64String($cert.RawData, 'InsertLineBreaks'))`n-----END CERTIFICATE-----" | Set-Content $pem
+  $manifest = Invoke-RestMethod "$releases/latest/download/workbench-win32-$Arch.json"
+  $manifest.digest = ($manifest.digest.Substring(0, 63) + $(if ($manifest.digest[63] -eq "0") { "1" } else { "0" }))
+  $tampered = Join-Path $work "tampered.json"; $manifest | ConvertTo-Json | Set-Content $tampered
+  $log = Join-Path $work "server.log"
+  $server = Join-Path $work "server.mjs"
+  @"
+import { createServer } from "node:https"
+import { readFileSync, appendFileSync } from "node:fs"
+createServer({ pfx: readFileSync(process.argv[2]), passphrase: "verify" }, (request, response) => {
+  appendFileSync(process.argv[4], request.method + " " + request.url + "\n")
+  if (request.url.endsWith(".json")) { response.writeHead(200, { "content-type": "application/json" }); response.end(readFileSync(process.argv[3])) }
+  else { response.writeHead(404); response.end() }
+}).listen(443, "127.0.0.1")
+"@ | Set-Content $server
+  Start-Process -FilePath node -ArgumentList $server, $pfx, $tampered, $log -WindowStyle Hidden
+  Add-Content -Path "$env:SystemRoot\System32\drivers\etc\hosts" -Value "`n127.0.0.1 kyiaku.com"
+  Start-Sleep -Seconds 2
+  Write-Host "Local kyiaku.com answers: $((Invoke-WebRequest -Uri https://kyiaku.com/workbench/updates/workbench-win32-$Arch.json -UseBasicParsing).StatusCode)"
+
+  Step "Workbench $((gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { -not $_.isPrerelease } | Select-Object -Skip 1 -First 1).tagName) checks for updates"
+  $previous = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { -not $_.isPrerelease } | Select-Object -Skip 1 -First 1).tagName
+  Install-Silently (Get-Release "$releases/download/$previous/workbench-win-$Arch.exe" "old.exe")
+  $production = Get-Installed '^Workbench \d'
+  $env:NODE_EXTRA_CA_CERTS = $pem
+  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  Invoke-Window read $production.InstallLocation @("-Name", "Update failed") | Select-Object -First 3
+  Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-tampered.png"))
+  Write-Host "Requests the local kyiaku.com answered:"; Get-Content $log
+  if (-not (Select-String -Path $log -Pattern "GET /workbench/updates/workbench-win32-$Arch.json" -Quiet)) { throw "Workbench never fetched the manifest, so its failure says nothing about the signature" }
+  if (Select-String -Path $log -Pattern "\.zip" -Quiet) { throw "Workbench went on to download the archive of a manifest whose signature doesn't match" }
+  Invoke-Window read $production.InstallLocation @("-Name", "Retry") | Out-Null
+  if (Test-Path (Join-Path $production.InstallLocation "versions\$($manifest.version)")) { throw "A version folder was made for the tampered release" }
+  if ((Get-Running $production.InstallLocation).Count -eq 0) { throw "Workbench stopped" }
+  Write-Host "TAMPERED: Update failed with Retry, nothing downloaded, $($production.DisplayName) keeps running"
 }
