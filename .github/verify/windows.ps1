@@ -1,0 +1,131 @@
+# Proves KWB-6's Windows scenarios on a clean GitHub runner with the published releases. Run with Windows PowerShell or pwsh.
+param([Parameter(Mandatory)][ValidateSet("install", "update")][string]$Mode, [Parameter(Mandatory)][string]$Arch)
+$ErrorActionPreference = "Stop"
+$releases = "https://github.com/razvanpiticas/kyiaku-workbench/releases"
+$work = Join-Path $env:RUNNER_TEMP "verify"; New-Item -ItemType Directory -Force $work | Out-Null
+$shots = Join-Path $env:GITHUB_WORKSPACE "shots"; New-Item -ItemType Directory -Force $shots | Out-Null
+$windowScript = Join-Path $env:GITHUB_WORKSPACE "tests\native\window.ps1"
+$classic = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+
+function Step($text) { Write-Host "`n=== $text" }
+function Get-Release($url, $name) { $file = Join-Path $work $name; Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing; $file }
+function Invoke-Window($action, $folder, [string[]]$more) {
+  $out = & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action $action -Title Workbench -Folder $folder -Seconds 300 @more
+  if ($LASTEXITCODE) { throw "window.ps1 $action $more failed: $out" }
+  $out
+}
+function Get-Installed($pattern) {
+  $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match $pattern }
+  if (-not $entry) { throw "No installed program matches $pattern" }
+  $entry
+}
+function Install-Silently($file) { $p = Start-Process -FilePath $file -ArgumentList "/S" -Wait -PassThru; if ($p.ExitCode) { throw "$file /S ended with $($p.ExitCode)" } }
+function Get-Running($folder) { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$folder\", "OrdinalIgnoreCase") }) }
+function Wait-Until($seconds, $what, [scriptblock]$test) {
+  $until = (Get-Date).AddSeconds($seconds)
+  while (-not (& $test)) { if ((Get-Date) -gt $until) { throw "Timed out waiting for $what" }; Start-Sleep -Seconds 2 }
+}
+$newestDev = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { $_.isPrerelease -and $_.tagName -match '-dev\.' } | Select-Object -First 1).tagName
+$latest = (gh release view -R razvanpiticas/kyiaku-workbench --json tagName | ConvertFrom-Json).tagName
+Write-Host "Latest: $latest, newest dev: $newestDev, arch: $Arch"
+$startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"
+
+if ($Mode -eq "install") {
+  Step "SmartScreen: run the downloaded installer the way a browser leaves it"
+  $installer = Get-Release "$releases/latest/download/workbench-win-$Arch.exe" "workbench-win-$Arch.exe"
+  Set-Content -Path $installer -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nHostUrl=$releases/latest/download/workbench-win-$Arch.exe"
+  $launched = Start-Process -FilePath $installer -PassThru
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $root = [System.Windows.Automation.AutomationElement]::RootElement
+  $found = $null
+  $until = (Get-Date).AddSeconds(45)
+  while (-not $found -and (Get-Date) -lt $until) {
+    $named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Windows protected your PC")
+    $found = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
+    if (-not $found) { Start-Sleep -Seconds 2 }
+  }
+  $titles = ($root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join " | "
+  Write-Host "Top windows: $titles"
+  if ($found) { Write-Host "SMARTSCREEN: Windows protected your PC is shown" } else { Write-Host "SMARTSCREEN: not shown on this runner" }
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $image = New-Object System.Drawing.Bitmap($screen.Width, $screen.Height)
+  [System.Drawing.Graphics]::FromImage($image).CopyFromScreen(0, 0, 0, 0, $image.Size)
+  $image.Save((Join-Path $shots "win-$Arch-smartscreen.png"))
+  Get-Process | Where-Object { $_.Path -eq $installer -or $_.ProcessName -match "smartscreen|workbench-win" } | Stop-Process -Force -ErrorAction SilentlyContinue
+  if (-not $launched.HasExited) { $launched | Stop-Process -Force -ErrorAction SilentlyContinue }
+  Start-Sleep -Seconds 3
+
+  Step "Install Workbench $latest"
+  Install-Silently $installer
+  $production = Get-Installed '^Workbench \d'
+  Write-Host "Installed: $($production.DisplayName) in $($production.InstallLocation)"
+  if (-not (Test-Path (Join-Path $startMenu "Workbench.lnk"))) { throw "No Start menu entry Workbench.lnk" }
+  Write-Host "START MENU: Workbench.lnk"
+  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  Invoke-Window read $production.InstallLocation @("-Name", "Set up your workspace") | Select-Object -First 8
+  Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-production.png"))
+  Write-Host "OPENS: Workbench on Set up your workspace"
+
+  Step "Install Workbench Dev $newestDev beside it"
+  $devInstaller = Get-Release "$releases/download/$newestDev/workbench-dev-win-$Arch.exe" "workbench-dev-win-$Arch.exe"
+  Install-Silently $devInstaller
+  $dev = Get-Installed '^Workbench Dev '
+  Write-Host "Installed: $($dev.DisplayName) in $($dev.InstallLocation)"
+  if (-not (Test-Path (Join-Path $startMenu "Workbench Dev.lnk"))) { throw "No Start menu entry Workbench Dev.lnk" }
+  Start-Process (Join-Path $dev.InstallLocation "Workbench Dev.exe")
+  Invoke-Window read $dev.InstallLocation @("-Name", "Set up your workspace") | Select-Object -First 3
+  Invoke-Window save $dev.InstallLocation @("-File", (Join-Path $shots "win-$Arch-dev.png"))
+  if ((Get-Running $production.InstallLocation).Count -eq 0) { throw "Workbench stopped when Workbench Dev opened" }
+  foreach ($data in "Workbench", "Workbench Dev") { if (-not (Test-Path (Join-Path $env:APPDATA $data))) { throw "No data folder $data" } }
+  Write-Host "BESIDE: both run, from $($production.InstallLocation) and $($dev.InstallLocation), with data in %APPDATA%\Workbench and %APPDATA%\Workbench Dev"
+
+  Step "Remove Workbench Dev; Workbench keeps working"
+  Invoke-Window close $dev.InstallLocation
+  Install-Silently (Join-Path $dev.InstallLocation "Uninstall Workbench Dev.exe")
+  Wait-Until 300 "Workbench Dev's folder to go" { -not (Test-Path (Join-Path $dev.InstallLocation "Workbench Dev.exe")) }
+  if (-not (Test-Path (Join-Path $startMenu "Workbench.lnk"))) { throw "Removing Workbench Dev took Workbench's Start menu entry" }
+  if (Test-Path (Join-Path $startMenu "Workbench Dev.lnk")) { throw "Workbench Dev's Start menu entry stayed" }
+  Invoke-Window close $production.InstallLocation
+  Wait-Until 60 "Workbench to close" { (Get-Running $production.InstallLocation | Where-Object { $_.CommandLine -notmatch '--helper' }).Count -eq 0 }
+  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  Invoke-Window read $production.InstallLocation @("-Name", "Set up your workspace") | Select-Object -First 3
+  Write-Host "REMOVED: Workbench Dev is gone and Workbench opens again"
+}
+
+if ($Mode -eq "update") {
+  $previous = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { -not $_.isPrerelease } | Select-Object -Skip 1 -First 1).tagName
+  $previousDev = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { $_.isPrerelease -and $_.tagName -match '-dev\.' } | Select-Object -Skip 1 -First 1).tagName
+  Step "Install Workbench $previous and Workbench Dev $previousDev; newer: $latest and $newestDev"
+  Install-Silently (Get-Release "$releases/download/$previous/workbench-win-$Arch.exe" "old.exe")
+  Install-Silently (Get-Release "$releases/download/$previousDev/workbench-dev-win-$Arch.exe" "old-dev.exe")
+  $production = Get-Installed '^Workbench \d'
+  $dev = Get-Installed '^Workbench Dev '
+  Write-Host "Installed: $($production.DisplayName), $($dev.DisplayName)"
+  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  Start-Process (Join-Path $dev.InstallLocation "Workbench Dev.exe")
+  $want = $latest.TrimStart("v")
+  $wantDev = $newestDev.TrimStart("v")
+  Invoke-Window read $production.InstallLocation @("-Name", "$want is ready") | Select-Object -First 3
+  Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-update-ready.png"))
+  Write-Host "OFFERS: Workbench offers $want"
+  Invoke-Window read $dev.InstallLocation @("-Name", "$wantDev is ready") | Select-Object -First 3
+  Write-Host "OFFERS: Workbench Dev offers $wantDev"
+  $prodVersions = @(Get-ChildItem (Join-Path $production.InstallLocation "versions") -Directory | ForEach-Object Name)
+  $devVersions = @(Get-ChildItem (Join-Path $dev.InstallLocation "versions") -Directory | ForEach-Object Name)
+  Write-Host "Workbench versions: $prodVersions; Workbench Dev versions: $devVersions"
+  if ($prodVersions -match '-dev\.') { throw "Workbench downloaded a dev version" }
+  if ($devVersions | Where-Object { $_ -notmatch '-dev\.' }) { throw "Workbench Dev downloaded a production version" }
+  Write-Host "CHANNELS: each downloaded only its own channel"
+
+  Step "Restart Workbench into $want"
+  Invoke-Window close $production.InstallLocation
+  Wait-Until 60 "Workbench to close" { (Get-Running $production.InstallLocation | Where-Object { $_.CommandLine -notmatch '--helper' }).Count -eq 0 }
+  Start-Process (Join-Path $production.InstallLocation "Workbench.exe")
+  $versionFolder = Join-Path $production.InstallLocation "versions\$want"
+  Wait-Until 120 "Workbench $want to run" { (Get-Running $versionFolder).Count -gt 0 }
+  Invoke-Window read $production.InstallLocation @("-Name", "Set up your workspace") | Select-Object -First 3
+  Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-updated.png"))
+  $exe = (Get-Running $versionFolder | Select-Object -First 1).ExecutablePath
+  Write-Host "UPDATED: Workbench runs $exe, file version $((Get-Item $exe).VersionInfo.ProductVersion)"
+}
