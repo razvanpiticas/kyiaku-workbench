@@ -17,6 +17,8 @@ class FakeRealm implements SiteRealm {
   /** Runs while the site works on an answer. */
   meanwhile: (() => void) | undefined
   broken = false
+  /** Holds the site's answers back. */
+  held: Promise<unknown> | undefined
   #issued = 0
   #listener: () => void = () => undefined
 
@@ -31,7 +33,7 @@ class FakeRealm implements SiteRealm {
   async ask(): Promise<SessionAnswer> {
     this.asked += 1
     const [sent, account] = [this.jar, this.account]
-    await Promise.resolve()
+    await this.held
     if (this.broken) throw new TypeError("offline")
     this.meanwhile?.()
     const at = Date.now() + this.ahead
@@ -228,4 +230,38 @@ test("the cookies of a site that is in use reach the disk before the program end
   const unused = new FakeRealm()
   await new SiteAccess({ realm: unused, ready: Promise.resolve(), failed }).keep()
   expect(unused.keep).not.toHaveBeenCalled()
+})
+
+test("leaving waits for a renewal that is on its way, and asks the site no more", async () => {
+  realm.signIn(MEMBER)
+  const answered = Promise.withResolvers<undefined>()
+  realm.held = answered.promise
+  const waiting = expect(access.pass(AbortSignal.timeout(1000))).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(1000)
+  await waiting
+  const before = realm.jar
+  let kept: Cookies | undefined
+  realm.keep.mockImplementation(() => {
+    kept = realm.jar
+    return Promise.resolve()
+  })
+  const leaving = access.keep()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(kept).toBeUndefined()
+  answered.resolve(undefined)
+  await leaving
+  expect(kept).toBe(realm.jar)
+  expect(kept).not.toBe(before)
+  realm.signIn(OTHER_MEMBER)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(realm.asked).toBe(1)
+})
+
+test("leaving doesn't wait for a question that Workbench never sent, because this version isn't proven", async () => {
+  access = new SiteAccess({ realm, ready: new Promise(() => undefined), failed })
+  access.open()
+  realm.signIn(MEMBER)
+  void access.pass(signal)
+  await access.keep()
+  expect(realm.keep).toHaveBeenCalledOnce()
 })

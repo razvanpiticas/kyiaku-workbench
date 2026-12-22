@@ -55,6 +55,7 @@ const PAUSE_MS = 100
 /** A site sets several cookies for one change. */
 const CALM_MS = 250
 const CHECK_TIMEOUT_MS = 15_000
+const CLOSING = "Workbench is closing"
 
 /** The site didn't say who is signed in, or couldn't renew the sign-in. Nothing was done with it. */
 export class SignInUnread extends Error {
@@ -72,6 +73,8 @@ export class SiteAccess {
   #isOpen = false
   #kept: Kept | undefined
   #asking: Promise<boolean> | undefined
+  /** The site's answer to the question that is under way. */
+  #answer: Promise<SessionAnswer> | undefined
   #account: Account | undefined
   #calm: NodeJS.Timeout | undefined
 
@@ -105,6 +108,7 @@ export class SiteAccess {
     if (!this.#isOpen) return undefined
     const until = Date.now() + CHECK_TIMEOUT_MS
     for (;;) {
+      if (!this.#isOpen) throw new SignInUnread(CLOSING)
       const kept = this.#kept
       if (kept && Date.now() < kept.until && isSame(kept.cookies, await this.#deps.realm.cookies())) return kept.pass
       if (Date.now() >= until) throw new SignInUnread("The sign-in of the site keeps changing")
@@ -124,9 +128,17 @@ export class SiteAccess {
     await this.#look()
   }
 
-  /** Before the program ends: the site may have renewed its sign-in a moment ago, and the one before it no longer counts there. */
+  /**
+   * Before the program ends: the site may have renewed its sign-in a moment ago, or be about to, and the one before it
+   * no longer counts there. So this waits for an answer that is on its way, and the site isn't asked again.
+   */
   async keep(): Promise<void> {
-    if (this.#isOpen) await this.#deps.realm.keep()
+    if (!this.#isOpen) return
+    this.#isOpen = false
+    clearTimeout(this.#calm)
+    // Whoever asked hears of a failure.
+    await this.#answer?.catch(() => undefined)
+    await this.#deps.realm.keep()
   }
 
   async #look(): Promise<void> {
@@ -147,7 +159,9 @@ export class SiteAccess {
       this.#keep({ cookies: before, until: Infinity, pass: undefined })
       return true
     }
-    const { cookies, accessToken, at } = await this.#deps.realm.ask(AbortSignal.timeout(CHECK_TIMEOUT_MS)).catch((error: unknown) => {
+    if (!this.#isOpen) throw new SignInUnread(CLOSING)
+    this.#answer = this.#deps.realm.ask(AbortSignal.timeout(CHECK_TIMEOUT_MS))
+    const { cookies, accessToken, at } = await this.#answer.catch((error: unknown) => {
       throw new SignInUnread("The site gave no answer", { cause: error })
     })
     if (!cookies) return false
