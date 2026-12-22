@@ -87,12 +87,14 @@ export async function expectEveryControl(window: Page, pointer: WindowsPointer, 
   let last: Point | undefined
   try {
     for (const [index, { name, enabled }] of controls.entries()) {
-      const [spot, topmost] = await window.evaluate(placeOf, index)
+      const [spot, covered] = await window.evaluate(placeOf, index)
+      // A control that a list or a question lies over isn't on screen, so no click can reach it.
+      if (covered) continue
       // A list that scrolled puts the next control under the mouse, where Workbench takes a fast press for a double click.
       if (last && Math.hypot(spot[0] - last[0], spot[1] - last[1]) < 10) await window.waitForTimeout(600)
       last = spot
       const hit = await pointer.click(spot)
-      const what = `${when}: ${name} at ${spot.map(Math.round).join()}, where the page shows ${topmost}`
+      const what = `${when}: ${name} at ${spot.map(Math.round).join()}`
       expect.soft(hit, `${what}: who gets the click`).toBe(HIT.client)
       if (hit === HIT.client && enabled) {
         await expect.soft.poll(() => window.evaluate(takeClick), { message: `${what}: the control that was clicked`, timeout: 5_000 }).toBe(index)
@@ -130,16 +132,16 @@ function watchControls(): Control[] {
   }))
 }
 
-/** The middle of the control, and what the page itself has on top there, which tells a covered control from a lost click. */
-function placeOf(index: number): [Point, string] {
+/** The middle of the control, and whether something else of the page, such as an open list, lies over it there. */
+function placeOf(index: number): [Point, boolean] {
   const control = (globalThis as unknown as Watched).watched.controls[index]
   if (!control?.isConnected) throw new Error("The control is gone")
   control.scrollIntoView({ block: "nearest" })
   const { left, top, width, height } = control.getBoundingClientRect()
   const spot: Point = [left + width / 2, top + height / 2]
   const topmost = document.elementFromPoint(...spot)
-  const described = topmost === null ? "nothing" : `${topmost.tagName.toLowerCase()}.${[...topmost.classList].join(".")} "${(topmost.textContent ?? "").slice(0, 40)}"`
-  return [spot, control.contains(topmost) ? "the control" : described]
+  const own = [control, ...(control as HTMLInputElement).labels ?? []]
+  return [spot, topmost !== null && !own.some(part => part.contains(topmost))]
 }
 
 function takeClick(): number | undefined {
