@@ -38,6 +38,15 @@ test("starts nothing while no routine runs on this computer", async () => {
   expect(run).not.toHaveBeenCalled()
 })
 
+test("a time that can't be read at this moment is read at the next look, and the helper stays", async () => {
+  next.mockRejectedValueOnce(new Error("EPERM"))
+  await look()
+  expect(run).not.toHaveBeenCalled()
+  expect(failed).toHaveBeenCalledOnce()
+  await look()
+  expect(run).toHaveBeenCalledOnce()
+})
+
 test("never starts a second one while the first lives, however often its time is read again", async () => {
   const first = Promise.withResolvers<undefined>()
   run.mockReturnValueOnce(first.promise)

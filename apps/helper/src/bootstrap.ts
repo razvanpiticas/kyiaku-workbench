@@ -67,7 +67,7 @@ async function serve(folder: HelperFolder, enrolment: Enrolment, version: string
   const presence = new Presence({ deviceId: enrolment.deviceId, version, now: () => new Date(), heartbeat })
   const wake = new Wake({
     times: new WakeFile(folder.wakeFile), program: new InstalledProgram(program), now: () => new Date(),
-    failed: error => console.error("starting Workbench without its window failed", error),
+    failed: error => console.error("waking Workbench failed", error),
   })
   const control = new Control({ secret: enrolment.secret, presence, stop })
   const address = folder.address(enrolment)

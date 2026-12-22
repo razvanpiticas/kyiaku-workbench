@@ -43,7 +43,11 @@ export class Wake {
   async look(): Promise<void> {
     if (this.#failures >= MAX_FAILURES) throw new Error("Workbench can't be started any more")
     if (this.#isRunning) return
-    const at = await this.#deps.times.next()
+    // Windows refuses to read a file at the moment in which it is replaced. The next look finds the time.
+    const at = await this.#deps.times.next().catch((error: unknown) => {
+      this.#deps.failed(error)
+      return undefined
+    })
     // Another look can have come first while this one was reading.
     if (at === undefined || at > this.#deps.now() || this.#isRunning) return
     this.#isRunning = true
