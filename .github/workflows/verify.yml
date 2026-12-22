@@ -21,7 +21,7 @@ jobs:
           - { runner: windows-latest, mode: tampered }
     name: windows ${{ matrix.runner }} ${{ matrix.mode }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

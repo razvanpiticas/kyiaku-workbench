@@ -27,6 +27,22 @@ function Wait-Until($seconds, $what, [scriptblock]$test) {
   $until = (Get-Date).AddSeconds($seconds)
   while (-not (& $test)) { if ((Get-Date) -gt $until) { throw "Timed out waiting for $what" }; Start-Sleep -Seconds 2 }
 }
+
+# Waits until the window offers the version or says the update failed, and says what it shows and what was downloaded.
+function Wait-Offer($folder, $version, $seconds) {
+  $until = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $until) {
+    $lines = @(& $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action read -Title Workbench -Folder $folder -Seconds 30 -Name Workspace 2>$null)
+    $versions = Join-Path $folder "versions"
+    $downloaded = if (Test-Path $versions) { (Get-ChildItem $versions -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } else { 0 }
+    $notice = $lines | Where-Object { $_ -match "is ready|Update failed|Downloading|Checking" }
+    Write-Host "  $(Get-Date -Format HH:mm:ss) $folder shows: $($notice -join ', ') | versions: $(if (Test-Path $versions) { (Get-ChildItem $versions -Directory | ForEach-Object Name) -join ',' }) $([math]::Round($downloaded / 1MB)) MB"
+    if ($lines -contains "$version is ready") { return }
+    if ($lines -contains "Update failed") { throw "$folder says Update failed: $($lines -join ' | ')" }
+    Start-Sleep -Seconds 30
+  }
+  throw "$folder didn't offer $version within $seconds seconds"
+}
 $newestDev = (gh release list -R razvanpiticas/kyiaku-workbench --limit 30 --json tagName,isPrerelease | ConvertFrom-Json | Where-Object { $_.isPrerelease -and $_.tagName -match '-dev\.' } | Select-Object -First 1).tagName
 $latest = (gh release view -R razvanpiticas/kyiaku-workbench --json tagName | ConvertFrom-Json).tagName
 Write-Host "Latest: $latest, newest dev: $newestDev, arch: $Arch"
@@ -115,10 +131,10 @@ if ($Mode -eq "update") {
   Start-Process (Join-Path $dev.InstallLocation "Workbench Dev.exe")
   $want = $latest.TrimStart("v")
   $wantDev = $newestDev.TrimStart("v")
-  Invoke-Window read $production.InstallLocation @("-Name", "$want is ready") | Select-Object -First 3
+  Wait-Offer $production.InstallLocation $want 900
   Invoke-Window save $production.InstallLocation @("-File", (Join-Path $shots "win-$Arch-update-ready.png"))
   Write-Host "OFFERS: Workbench offers $want"
-  Invoke-Window read $dev.InstallLocation @("-Name", "$wantDev is ready") | Select-Object -First 3
+  Wait-Offer $dev.InstallLocation $wantDev 900
   Write-Host "OFFERS: Workbench Dev offers $wantDev"
   $prodVersions = @(Get-ChildItem (Join-Path $production.InstallLocation "versions") -Directory | ForEach-Object Name)
   $devVersions = @(Get-ChildItem (Join-Path $dev.InstallLocation "versions") -Directory | ForEach-Object Name)
