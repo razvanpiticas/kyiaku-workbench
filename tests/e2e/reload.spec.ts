@@ -53,10 +53,12 @@ test("#29 a page that was interrupted on the way opens again at its own address"
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 
   // A page whose program ended is gone too. Every page of the site ends, so the one on screen is among them.
-  await app.evaluate(({ webContents }) => {
-    for (const contents of webContents.getAllWebContents().filter(each => each.getURL().startsWith("https://fuseki"))) contents.forcefullyCrashRenderer()
-  })
-  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+  const ended = await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(each => each.getURL().startsWith("https://fuseki")).map(contents => {
+    contents.forcefullyCrashRenderer()
+    return contents.getURL()
+  }))
+  const crashed = () => app.evaluate(({ webContents }) => webContents.getAllWebContents().map(each => `${each.getURL()} ${each.isCrashed() ? "crashed" : "running"}`))
+  await expect(window.getByText(INTERRUPTED), `Ended ${ended.join()}, now ${(await crashed()).join(", ")}`).toBeVisible()
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect.poll(async () => (await views(app)).find(({ visible }) => visible)).toMatchObject({ visible: true, url: "https://fuseki.dev/dashboard/items/FUS-1" })
 })
