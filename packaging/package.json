@@ -9,6 +9,7 @@
     "./install": "./install.ts",
     "./layout": "./layout.ts",
     "./release": "./release.ts",
+    "./release-files": "./release-files.ts",
     "./remove": "./remove.ts"
   },
   "dependencies": { "@workbench/contracts": "workspace:*" }

@@ -2,13 +2,14 @@ import { createPublicKey } from "node:crypto"
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { basename, join } from "node:path"
 
-import { RELEASE_TRUST_FILE, type ReleaseTrust } from "@workbench/contracts"
+import { RELEASE_TRUST_FILE, type Release, type ReleaseTrust } from "@workbench/contracts"
 import { build, type Configuration, type FileSet } from "electron-builder"
 
 import { currentChannel } from "./channel.ts"
 import { currentLayout } from "./install.ts"
 import { linuxAppArmorProfile } from "./linux/install.ts"
 import { latestManifest, signRelease } from "./release.ts"
+import { fileStem } from "./release-files.ts"
 import { linuxBeforeRemove, windowsInstallerHooks } from "./remove.ts"
 import { loadSigning, type Signing } from "./signing.ts"
 
@@ -31,7 +32,9 @@ interface Package {
   readonly program?: { readonly files: readonly FileSet[], readonly main: string }
 }
 
-function configuration({ windowsCertificate }: Signing, { version, output, installers, program }: Package): Configuration {
+function configuration(
+  { windowsCertificate }: Signing, { version, output, installers, program }: Package, os: Release["os"], arch: Release["arch"],
+): Configuration {
   const { appId, productName, executable, released } = currentChannel
   const update = currentLayout(currentChannel).archive
   return {
@@ -51,7 +54,8 @@ function configuration({ windowsCertificate }: Signing, { version, output, insta
     // Shells start the files of the launcher themselves.
     asarUnpack: ["**/node-pty/**", "dist/launcher/**"],
     extraResources: [{ from: join(import.meta.dirname, "resources", "licenses"), to: "licenses" }],
-    artifactName: `${executable}-\${version}-\${os}-\${arch}.\${ext}`,
+    // electron-builder's own arch is amd64 or x86_64 in Linux packages, so the build's arch is written in.
+    artifactName: `${fileStem(currentChannel, os, arch)}.\${ext}`,
     npmRebuild: false,
     electronFuses: {
       runAsNode: false,
@@ -104,6 +108,10 @@ function linuxPackage(...libraries: string[]): string[] {
 
 /** Packages the built app. Every result gets a signed manifest, and the update also the one members look for. */
 export async function packageWorkbench(options: Package): Promise<void> {
+  const { platform: os, arch } = process
+  if ((os !== "win32" && os !== "darwin" && os !== "linux") || (arch !== "x64" && arch !== "arm64")) {
+    throw new Error(`Workbench has no package for ${os}-${arch}`)
+  }
   const signing = await loadSigning(currentChannel, join(artifacts, "signing"))
   // The container's released build sets its own address, so its test never reaches the network.
   const downloads = process.env["WORKBENCH_DOWNLOADS_URL"] ?? currentChannel.updates
@@ -122,15 +130,11 @@ export async function packageWorkbench(options: Package): Promise<void> {
   // electron-builder reuses the last Windows program, which holds the integrity hash of the last app.asar.
   await rm(join(options.output, ".cache"), { recursive: true, force: true })
 
-  const { platform: os, arch } = process
-  if ((os !== "win32" && os !== "darwin" && os !== "linux") || (arch !== "x64" && arch !== "arm64")) {
-    throw new Error(`Workbench has no package for ${os}-${arch}`)
-  }
   const { version, output } = options
   const programs: string[] = []
   const files = await build({
     projectDir: desktop, publish: "never",
-    config: { ...configuration(signing, options), afterPack: ({ appOutDir }) => { programs.push(appOutDir) } },
+    config: { ...configuration(signing, options, os, arch), afterPack: ({ appOutDir }) => { programs.push(appOutDir) } },
   })
   const [program, ...others] = programs
   if (program === undefined || others.length > 0) throw new Error("The packager didn't make exactly one program")

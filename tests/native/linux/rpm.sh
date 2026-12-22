@@ -2,7 +2,7 @@
 # Installs and removes the rpm on Fedora. Run as root with the packages folder mounted at /packages.
 set -eu
 entry=com.kyiaku.workbench.test.helper.desktop
-dnf install -y -q /packages/workbench-test-0.1.0-linux-x86_64.rpm util-linux xorg-x11-server-Xvfb
+dnf install -y -q /packages/workbench-test-linux-x64.rpm util-linux xorg-x11-server-Xvfb
 useradd -m member
 runuser -u member -- mkdir -p /home/member/.config/autostart /home/member/.local/bin
 runuser -u member -- touch "/home/member/.config/autostart/$entry" /home/member/.config/autostart/independent.desktop /home/member/.local/bin/claude

@@ -29,7 +29,7 @@ done
 
 if want install.linux; then $TESTS --project=native install.linux --grep @package; fi
 apt-get update -qq
-apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb > /dev/null
+apt-get install -y -qq ./artifacts/packages/workbench-test-linux-x64.deb > /dev/null
 if want install.linux; then as_member --project=native install.linux --grep @clean; fi
 # The built app needs the libraries the package brought.
 # Nothing after it depends on these tests, so a failure is told at the end.
@@ -74,13 +74,13 @@ if want shells.linux; then
 fi
 if want overtaken.linux; then
   # A newer package installed by hand wins over an older update that still waits in the member's home.
-  apt-get install -y -qq ./artifacts/packages/workbench-test-0.1.0-linux-amd64.deb > /dev/null
+  apt-get install -y -qq ./artifacts/packages/workbench-test-linux-x64.deb > /dev/null
   as_member --project=native overtaken.linux --grep @waiting
-  apt-get install -y -qq ./artifacts/updates/0.7.0/workbench-test-0.7.0-linux-amd64.deb > /dev/null
+  apt-get install -y -qq ./artifacts/updates/0.7.0/workbench-test-linux-x64.deb > /dev/null
   as_member --project=native overtaken.linux --grep @overtaken
 fi
 if want released.linux; then
-  apt-get install -y -qq ./artifacts/packages/workbench-0.1.0-linux-amd64.deb > /dev/null
+  apt-get install -y -qq ./artifacts/packages/workbench-linux-x64.deb > /dev/null
   as_member --project=native released.linux
 fi
 exit $failed

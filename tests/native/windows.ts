@@ -16,7 +16,7 @@ const run = promisify(execFile)
 const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
 export const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
-export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-0.1.0-win-x64.exe")
+export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-win-x64.exe")
 
 export function installedFolder(computer: Computer): string {
   return join(computer.home, "AppData", "Local", "Programs", "Workbench Test")

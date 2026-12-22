@@ -12,7 +12,7 @@ import { verifyRelease } from "@workbench/packaging/release"
 import { leave, openTab, recordBrowser, row, screen } from "../e2e/workbench.ts"
 
 const PROGRAM = "/opt/Workbench Test/workbench-test"
-const PACKAGE = "artifacts/packages/workbench-test-0.1.0-linux-amd64.deb"
+const PACKAGE = "artifacts/packages/workbench-test-linux-x64.deb"
 const shot = (name: string) => `artifacts/screens/linux-${name}.png`
 
 test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
