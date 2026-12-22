@@ -54,19 +54,26 @@
     "feature": "KWB-2",
     "recent": [
       {
-        "atUtc": "2026-12-21T03:13:18.495Z",
+        "atUtc": "2026-12-22T16:26:05.595Z",
         "skill": "map-story",
-        "item": "KWB-5",
-        "note": "Mapped KWB-5: architecture and testing updated, 4 owner points named open"
+        "item": "KWB-6",
+        "note": "Mapped KWB-6: 3 documents updated (testing, architecture, structure), 0 written"
       },
       {
-        "atUtc": "2026-12-18T18:27:07.236Z",
+        "atUtc": "2026-12-22T12:13:49.555Z",
         "skill": "plan-story",
-        "item": "KWB-5",
-        "note": "Planned KWB-5 as one dynamic /goal story with 40 scenarios, approved Focus mocks and test signing on three OSes. Ready."
+        "item": "KWB-9",
+        "note": "Planned KWB-9: product routines on this computer or in a session, 4 repos, 67 scenarios, Ready"
+      },
+      {
+        "atUtc": "2026-12-22T08:07:13.088Z",
+        "skill": "plan-story",
+        "item": "KWB-6",
+        "note": "Planned KWB-6: Windows and Linux releases from GitHub and four sites, 18 scenarios, Ready"
       }
     ],
     "implemented": [
+      "KWB-6",
       "KWB-5"
     ]
   },
@@ -82,9 +89,11 @@
       "repository": "razvanpiticas/kyiaku-workbench"
     },
     "cicd": {
-      "provider": "none",
-      "workflows": [],
-      "checkedAtUtc": "2026-12-18T09:46:40.986Z"
+      "provider": "github-actions",
+      "workflows": [
+        ".github/workflows/release.yml"
+      ],
+      "checkedAtUtc": "2026-12-22T11:23:53.470Z"
     }
   }
 }
