@@ -205,6 +205,8 @@ test("a refusal of the product stays apart from a missing sign-in", async () => 
 
 test("a confirmed change names its record from the product's own answer, and a refused one, a read or a delete names none", async () => {
   const address = "https://fuseki.dev/dashboard/items/KWB-1"
+  // No agent uses a tool before it read the list.
+  await site.line.catalogue(signal)
   await call("create_work_item", { projectKey: "KWB", title: "KWB-5 test", descriptionMarkdown: null })
   await call("add_comment", { referenceCode: "KWB-1", bodyMarkdown: "Said" })
   expect(saved.mock.calls.flat()).toEqual([

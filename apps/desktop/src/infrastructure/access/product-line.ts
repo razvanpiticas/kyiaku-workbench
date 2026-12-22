@@ -50,6 +50,7 @@ export class ProductLine {
   /** For what nobody waits for. */
   readonly #always = new AbortController().signal
   #kept: KeptCatalogue | undefined
+  #stored: Promise<void> | undefined
   #reading: { readonly account: string, readonly done: Promise<void> } | undefined
   #projects: { readonly account: string, readonly list: readonly ProductProject[] } | undefined
 
@@ -57,7 +58,7 @@ export class ProductLine {
     this.product = deps.product
     this.#deps = deps
     // Nobody has to wait for a long list once they ask.
-    deps.access.watch(account => { if (account) void this.#refresh(account.id) })
+    deps.access.watch(account => { if (account) void this.catalogue(this.#always) })
   }
 
   /** The account that is signed in now, as far as Workbench knows. */
@@ -73,14 +74,15 @@ export class ProductLine {
 
   /**
    * Works as the account of this moment from the first request to the last. The work gets a signal that also ends it when
-   * the product takes too long. It rejects only when whoever asked gave up.
+   * the product takes too long. It rejects only when whoever asked gave up. With `as` nothing is sent as another account.
    */
-  async visit<T>(signal: AbortSignal, work: (visit: Visit, limit: AbortSignal) => Promise<T>): Promise<Result<T>> {
+  async visit<T>(signal: AbortSignal, work: (visit: Visit, limit: AbortSignal) => Promise<T>, as?: string): Promise<Result<T>> {
     const { access, failed, product: { id, label } } = this.#deps
     const limit = AbortSignal.any([signal, AbortSignal.timeout(WORK_TIMEOUT_MS)])
     try {
       const pass = await access.pass(limit)
       if (!pass) return { ok: false, error: signedOut(label) }
+      if (as !== undefined && pass.account.id !== as) throw new AccountChanged()
       return { ok: true, value: await work(this.#visitAs(pass.account, limit), limit) }
     } catch (error) {
       const expected = expectedFailure(error, label)
@@ -98,7 +100,9 @@ export class ProductLine {
    */
   async catalogue(signal: AbortSignal): Promise<Catalogue | undefined> {
     const { access, store, failed, product: { id } } = this.#deps
-    this.#kept ??= await store.read(id)
+    // Read once: a second one could end after the product answered, and must not undo that.
+    this.#stored ??= store.read(id).then(stored => { this.#kept ??= stored })
+    await this.#stored
     const pass = await access.pass(signal).catch((error: unknown) => {
       if (!signal.aborted) failed(id, error)
     })
