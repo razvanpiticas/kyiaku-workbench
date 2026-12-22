@@ -63,6 +63,10 @@ export class ElectronRealm implements SiteRealm {
       if (httpOnly) listener()
     })
   }
+
+  keep(): Promise<void> {
+    return realmOf(this.#product).cookies.flushStore()
+  }
 }
 
 /** The cookies after an answer set some. One without a value is deleted. */

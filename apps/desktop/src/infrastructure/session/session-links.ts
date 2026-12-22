@@ -43,11 +43,6 @@ export class SessionLinks implements SessionTools {
     this.#deps = deps
   }
 
-  /** Removes what a crash left. No session runs at that moment. */
-  async clear(): Promise<void> {
-    await rm(this.#deps.folder, { recursive: true, force: true })
-  }
-
   async open(session: string): Promise<OpenSessionTools> {
     const { program, desks, failed } = this.#deps
     const id = randomUUID()

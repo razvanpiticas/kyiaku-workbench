@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import { promisify } from "node:util"
 
+import { BACKGROUND_SWITCH, HELPER_COMMAND, HELPER_SWITCH } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 
 import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
@@ -45,17 +46,27 @@ export class Startup {
   }
 
   /** Process numbers of this member's running helpers. */
-  async helpers(): Promise<number[]> {
+  helpers(): Promise<number[]> {
+    return this.#programs(`${HELPER_SWITCH} ${HELPER_COMMAND.run}`, HELPER_SWITCH)
+  }
+
+  /** Process numbers of this member's Workbench that the helper started. */
+  background(): Promise<number[]> {
+    return this.#programs(BACKGROUND_SWITCH, BACKGROUND_SWITCH)
+  }
+
+  /** Those with these words in their command line. Chromium puts its switches first on Linux, so one of them has to do there. */
+  async #programs(words: string, only: string): Promise<number[]> {
     if (windows) {
       return this.#powershell(`@(Get-CimInstance Win32_Process | Where-Object {
-        $_.CommandLine -and $_.CommandLine.Contains('--helper run') -and $_.CommandLine.Contains($env:DATA) -and -not $_.CommandLine.Contains('--type=') -and $_.Name -notlike 'powershell*'
+        $_.CommandLine -and $_.CommandLine.Contains('${words}') -and $_.CommandLine.Contains($env:DATA) -and -not $_.CommandLine.Contains('--type=') -and $_.Name -notlike 'powershell*'
       } | ForEach-Object { $_.ProcessId })`)
     }
     const pids = (await readdir("/proc")).filter(name => /^\d+$/.test(name))
     const found = await Promise.all(pids.map(async pid => {
       // Chromium rewrites its own command line into one text, with the switches first.
       const command = (await readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")).replaceAll("\0", " ")
-      return command.includes(" --helper ") && command.includes(`--user-data-dir=${this.#computer.data} `) && !command.includes("--type=") ? [Number(pid)] : []
+      return command.includes(` ${only} `) && command.includes(`--user-data-dir=${this.#computer.data} `) && !command.includes("--type=") ? [Number(pid)] : []
     }))
     return found.flat()
   }

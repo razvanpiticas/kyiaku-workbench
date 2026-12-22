@@ -23,6 +23,8 @@ export interface SiteRealm {
   ask(signal: AbortSignal): Promise<SessionAnswer>
   /** Reports that some cookie of the site changed. */
   onCookies(listener: () => void): void
+  /** Resolves once every cookie of the site is on the disk. */
+  keep(): Promise<void>
 }
 
 /** The right to act as the account that is signed in on a product's site, for one request. */
@@ -120,6 +122,11 @@ export class SiteAccess {
   async renew(): Promise<void> {
     this.#kept = undefined
     await this.#look()
+  }
+
+  /** Before the program ends: the site may have renewed its sign-in a moment ago, and the one before it no longer counts there. */
+  async keep(): Promise<void> {
+    if (this.#isOpen) await this.#deps.realm.keep()
   }
 
   async #look(): Promise<void> {

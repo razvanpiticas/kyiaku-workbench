@@ -21,6 +21,9 @@ export const HELPER_COMMAND = {
   launch: "launch",
 } as const
 
+/** Starts the bundled program for the member's routines, without opening the window. */
+export const BACKGROUND_SWITCH = "--background"
+
 /** What a running helper does when the desktop asks. It never starts work for a caller. */
 export const HELPER_REQUEST = {
   status: "status",
@@ -46,6 +49,13 @@ export const enrolmentSchema = z.strictObject({
   secret: token,
 })
 export type Enrolment = z.infer<typeof enrolmentSchema>
+
+/** When the helper starts the program with `BACKGROUND_SWITCH`. The desktop writes it. Without it the helper starts nothing. */
+export const wakeSchema = z.strictObject({
+  schema: z.literal(1),
+  wakeAtUtc: z.iso.datetime(),
+})
+export type Wake = z.infer<typeof wakeSchema>
 
 /** The four messages of one conversation, in order. Both sides prove that they hold the enrolment's secret. */
 export const helperHelloSchema = z.strictObject({ protocol: z.literal(HELPER_PROTOCOL), nonce: token })

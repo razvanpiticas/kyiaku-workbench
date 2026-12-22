@@ -44,6 +44,8 @@ class FakeRealm implements SiteRealm {
   onCookies(listener: () => void): void {
     this.#listener = listener
   }
+
+  keep = vi.fn(() => Promise.resolve())
 }
 
 let realm: FakeRealm
@@ -218,4 +220,12 @@ test("nothing leaves before Workbench is proven, and waiting can be given up", a
   expect(realm.asked).toBe(0)
   ready.resolve(undefined)
   expect(await name()).toBe(MEMBER.name)
+})
+
+test("the cookies of a site that is in use reach the disk before the program ends, and another site isn't touched", async () => {
+  await access.keep()
+  expect(realm.keep).toHaveBeenCalledOnce()
+  const unused = new FakeRealm()
+  await new SiteAccess({ realm: unused, ready: Promise.resolve(), failed }).keep()
+  expect(unused.keep).not.toHaveBeenCalled()
 })

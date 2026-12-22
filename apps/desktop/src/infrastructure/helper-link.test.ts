@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer, connect, type Server } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -10,6 +10,7 @@ import { HelperFolder } from "@workbench/helper/folder"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import { LocalHelperLink } from "./helper-link.ts"
+import { WakeFile } from "./routines/wake-file.ts"
 
 // The real helper on a real pipe or socket. Only its process is this one.
 const DEVICE = "8d7f0c3e-5f0e-4a53-9a39-3f2a4f0f6a11"
@@ -34,7 +35,11 @@ afterEach(async () => {
 })
 
 function startHelper(): Promise<void> {
-  const helper = runHelper({ command: "run", version: "0.1.0", data: () => data, write: () => Promise.reject(new Error("The helper prints nothing")) })
+  const helper = runHelper({
+    command: "run", version: "0.1.0", data: () => data, write: () => Promise.reject(new Error("The helper prints nothing")),
+    // Stands in for Workbench without its window: says that it was started and goes on for a while.
+    background: own => ({ file: process.execPath, args: ["-e", "require('node:fs').appendFileSync(process.argv[1], process.pid + ' '); setTimeout(() => {}, 60_000)", join(own, "started")] }),
+  })
   running.push(helper)
   return helper
 }
@@ -185,4 +190,25 @@ test("somebody else at the helper's address is never believed", async () => {
   if (process.platform === "win32") await expect(startHelper()).rejects.toThrow("EADDRINUSE")
   running.length = 0
   await new Promise(resolve => impostor.close(resolve))
+})
+
+test("the helper starts Workbench at the time that Workbench left, and that goes on when the helper ends", async () => {
+  const started = async () => (await readFile(join(data, "started"), "utf8").catch(() => "")).split(" ").filter(Boolean).map(Number)
+  await link.open(DEVICE)
+  await new WakeFile(folder).set(new Date(Date.now() + 60_000))
+  const early = startHelper()
+  await available()
+  await link.end()
+  await early
+  expect(await started()).toEqual([])
+
+  await new WakeFile(folder).set(new Date(Date.now() - 1000))
+  const helper = startHelper()
+  await expect.poll(started, { timeout: 10_000 }).toHaveLength(1)
+  await available()
+  await link.end()
+  await helper
+  const [pid = 0] = await started()
+  expect(process.kill(pid, 0)).toBe(true)
+  process.kill(pid)
 })

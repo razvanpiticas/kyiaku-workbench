@@ -13,11 +13,14 @@ export function tell(app: ElectronApplication, update: UpdateEvent["update"]): P
 
 /** Answers the window's wish to restart in place of the host, and records what the member accepted. */
 export async function answerRestart(app: ElectronApplication, effects: readonly RestartEffect[]): Promise<() => Promise<RestartEffect[][]>> {
-  await app.evaluate(({ ipcMain }, open) => {
+  await app.evaluate(({ BrowserWindow }, open) => {
+    const [window] = BrowserWindow.getAllWindows()
+    if (!window) throw new Error("There is no window")
+    const { ipc } = window.webContents
     const accepted: unknown[] = []
     Object.assign(globalThis, { accepted })
-    ipcMain.removeHandler("workbench:restart")
-    ipcMain.handle("workbench:restart", (_event, agreed: unknown[]) => {
+    ipc.removeHandler("workbench:restart")
+    ipc.handle("workbench:restart", (_event, agreed: unknown[]) => {
       accepted.push(agreed)
       return agreed.length === open.length ? [] : open
     })

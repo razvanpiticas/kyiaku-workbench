@@ -65,6 +65,7 @@ export class RealmViews implements SiteViews {
   readonly #onKey: (key: TabKey) => void
   #shown: string | undefined
   #bounds: Bounds | undefined
+  #isGone = false
 
   /** `onKey` hears the keys of the console's tabs while a site has the keyboard, and F6 there. */
   constructor(window: BrowserWindow, products: readonly ProductDescriptor[], onKey: (key: TabKey) => void) {
@@ -76,6 +77,8 @@ export class RealmViews implements SiteViews {
   open(id: string, start: Start, onChange: Listener, onHeld: (held: boolean) => void): void {
     const product = this.#products.find(candidate => candidate.id === id)
     if (!product) throw new Error(`Unknown product ${id}`)
+    // An answer of the product can come after the window closed.
+    if (this.#isGone) return
     this.close(id)
     const view = new WebContentsView({
       webPreferences: {
@@ -109,10 +112,21 @@ export class RealmViews implements SiteViews {
   close(id: string): void {
     const entry = this.#views.get(id)
     if (!entry) return
-    this.#views.delete(id)
-    clearTimeout(entry.wait)
     this.#window.contentView.removeChildView(entry.view)
-    entry.view.webContents.close()
+    this.#end(id, entry)
+  }
+
+  /** The window is gone. The pages of its sites would go on without it as long as the program runs. */
+  dispose(): void {
+    this.#isGone = true
+    for (const [id, entry] of this.#views) this.#end(id, entry)
+  }
+
+  #end(id: string, { wait, moving, view: { webContents } }: OpenView): void {
+    this.#views.delete(id)
+    clearTimeout(wait)
+    clearTimeout(moving)
+    webContents.close()
   }
 
   async forget(id: string): Promise<void> {

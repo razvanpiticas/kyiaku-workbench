@@ -14,6 +14,7 @@ const MAX_SOCKET_PATH = 103
 export class HelperFolder {
   readonly checkInFile: string
   readonly lockFile: string
+  readonly wakeFile: string
   readonly #folder: string
   readonly #enrolmentFile: string
 
@@ -23,6 +24,7 @@ export class HelperFolder {
     this.#enrolmentFile = join(this.#folder, "enrolment.json")
     this.checkInFile = join(this.#folder, "check-in")
     this.lockFile = join(this.#folder, "lock")
+    this.wakeFile = join(this.#folder, "wake.json")
   }
 
   /** A damaged one holds no secret that anybody could prove, so it counts as none, and the next consent writes another. */

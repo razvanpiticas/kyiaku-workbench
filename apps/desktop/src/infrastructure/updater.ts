@@ -4,7 +4,7 @@ import { readFile, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import { stopTree } from "@workbench/agents"
-import { INSTALLED_SWITCH, UPDATE_PROBLEM } from "@workbench/contracts"
+import { BACKGROUND_SWITCH, INSTALLED_SWITCH, UPDATE_PROBLEM } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { currentChannel } from "@workbench/packaging/channel"
@@ -32,13 +32,22 @@ export function createBundleStore(): BundleStore {
   return new BundleStore(installedProgram, currentLayout(currentChannel))
 }
 
+/** What a start of Workbench itself is for: its window, or the member's routines without one. */
+export type StartMode = "desktop" | "background"
+
 let returning = false
 
-/** Starts again at the installed program once this one is gone, which then picks the version to run. Asking twice starts one. */
+/**
+ * Starts again at the installed program once this one is gone, which then picks the version to run. Asking twice starts
+ * one. It comes back for its window, also when this one began without.
+ */
 export function comeBack(): void {
   if (returning) return
   returning = true
-  app.relaunch({ execPath: installedProgram, args: process.argv.slice(1).filter(argument => !argument.startsWith(INSTALLED)) })
+  app.relaunch({
+    execPath: installedProgram,
+    args: process.argv.slice(1).filter(argument => !argument.startsWith(INSTALLED) && argument !== BACKGROUND_SWITCH),
+  })
 }
 
 export function restartWorkbench(): void {
@@ -49,14 +58,18 @@ export function restartWorkbench(): void {
 /**
  * Runs before anything else in the installed program. Returns true once another version does what this start was
  * for, so this one has to end. A version that waits for a restart is tried here first, and only a desktop start
- * may do that: the helper starts unseen. Whatever goes wrong here, the installed version still starts.
+ * may do that: the others start unseen. Whatever goes wrong here, the installed version still starts.
  */
-export async function passOn(mode: "desktop" | "helper"): Promise<boolean> {
+export async function passOn(mode: StartMode | "helper"): Promise<boolean> {
   if (!app.isPackaged || startedByInstalled) return false
   try {
     const store = createBundleStore()
     if (Object.keys(await store.read()).length === 0) return false
-    return mode === "desktop" ? await passOnDesktop(store) : await passOnHelper(store)
+    switch (mode) {
+      case "desktop": return await passOnDesktop(store)
+      case "background": return await passOnBackground(store)
+      case "helper": return await passOnHelper(store)
+    }
   } catch (error) {
     report("choosing the version", error)
     return false
@@ -72,6 +85,30 @@ async function passOnHelper(store: BundleStore): Promise<boolean> {
   return start(lock ? await chosen(store) : store.program(trial))
 }
 
+/** A version that is being tried needs this member's place for itself, so this start gives way. The helper asks again. */
+async function passOnBackground(store: BundleStore): Promise<boolean> {
+  const lock = await store.lock()
+  if (!lock) return true
+  lock.release()
+  return start(await chosen(store))
+}
+
+/**
+ * Makes this the one copy that runs for this member, or tells the one that does what this start was for and returns
+ * false. A start without a window can fall into the moment in which another one hands the place to a version it tries,
+ * so it asks for the place only as the holder of the store's lock.
+ */
+export async function takePlace(mode: StartMode): Promise<boolean> {
+  if (mode === "desktop" || !app.isPackaged) return app.requestSingleInstanceLock()
+  const lock = await createBundleStore().lock()
+  if (!lock) return false
+  try {
+    return app.requestSingleInstanceLock()
+  } finally {
+    lock.release()
+  }
+}
+
 /**
  * Only the holder of the store's lock asks for the single-instance lock. A new version needs that one for itself
  * during its trial, and any other start that held it for a moment would turn the new version away.
@@ -85,7 +122,7 @@ async function passOnDesktop(store: BundleStore): Promise<boolean> {
     lock = await store.lock()
   }
   try {
-    // An open window comes forward by itself.
+    // The copy that runs brings its window forward, or opens one.
     if (!app.requestSingleInstanceLock()) return true
     const { trial } = await store.read()
     // The computer stopped in the middle of a trial.

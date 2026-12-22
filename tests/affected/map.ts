@@ -83,10 +83,13 @@ const TOOLS = ["accounts", "compare", "focus", "messages", "metrics", "navigatio
 const OPENED = ["full-disk.linux", "overtaken.linux", "restart", "update", "update.linux"]
 /** Native specs of the update and its trial. */
 const UPDATES = [...OPENED, "released.linux", "remove"]
+/** Native specs of the Workbench that the helper starts without its window. */
+const BACKGROUND = ["background"]
 /** Native specs of the helper and its startup entry. */
-const HELPER = ["presence", "presence.linux", "login-task", "remove", "remove.linux", "update", "update.linux", "full-disk.linux", "restart", "install"]
+const HELPER = [...BACKGROUND, "presence", "presence.linux", "login-task", "remove", "remove.linux", "update", "update.linux", "full-disk.linux", "restart", "install"]
 /** Native specs that start Workbench itself. The others check the test tools or a startup entry with a program of their own. */
 const STARTS_WORKBENCH = [
+  ...BACKGROUND,
   "agents", "full-disk.linux", "install", "install.linux", "overtaken.linux", "pointer.linux", "presence", "presence.linux", "released.linux",
   "remove", "remove.linux", "restart", "session", "shells.linux", "tabs", "tools.linux", "update", "update.linux",
 ]
@@ -240,7 +243,11 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "Routines that run here: the agents at work without anybody there",
-    sources: ["packages/agents/src/{claude-code,codex}/unattended.ts"],
+    sources: [
+      "apps/desktop/src/application/routine-work.ts", "apps/desktop/src/domain/wake.ts", "apps/desktop/src/infrastructure/routines/**",
+      "packages/agents/src/{claude-code,codex}/unattended.ts",
+    ],
+    native: BACKGROUND,
   },
   {
     why: "Installing the agents from their publishers and signing them in",

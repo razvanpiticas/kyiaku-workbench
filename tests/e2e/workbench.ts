@@ -43,6 +43,8 @@ interface Fixtures {
   readonly before: string | undefined
   /** How many of the screen's pixels one pixel of a page takes. Undefined leaves it to the screen. */
   readonly scale: number | undefined
+  /** Starts the app and waits for no window. */
+  readonly launch: (env?: Readonly<Record<string, string>>, switches?: readonly string[]) => Promise<ElectronApplication>
   /** Starts the app, with other variables and Chromium switches for this start if the test names some. */
   readonly start: (env?: Readonly<Record<string, string>>, switches?: readonly string[]) => Promise<Workbench>
   readonly products: Products
@@ -74,14 +76,20 @@ export const test = base.extend<Fixtures>({
     await use(computer)
     await computer.dispose()
   },
-  start: async ({ computer, network, before, scale }, use) => {
+  launch: async ({ computer, network, before, scale }, use) => {
     const running: ElectronApplication[] = []
     await use(async (env, switches = []) => {
       const app = await _electron.launch({ args: [...(before !== undefined ? ["-r", before] : []), DESKTOP, `--user-data-dir=${computer.data}`, ...ALWAYS_DRAWN, ...(network ? [] : [NO_NETWORK]), ...(scale ? [`--force-device-scale-factor=${scale}`] : []), ...switches], env: { ...computer.env, ...devPage(), ...env }, chromiumSandbox: true })
       running.push(app)
-      return { app, window: await app.firstWindow() }
+      return app
     })
     for (const app of running) await app.close()
+  },
+  start: async ({ launch }, use) => {
+    await use(async (env, switches) => {
+      const app = await launch(env, switches)
+      return { app, window: await app.firstWindow() }
+    })
   },
   // eslint-disable-next-line no-empty-pattern -- Playwright reads the fixture's dependencies from this pattern.
   products: async ({}, use) => {

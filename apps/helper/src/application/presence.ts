@@ -1,5 +1,7 @@
 import { HELPER_PROTOCOL, type HelperStatus } from "@workbench/contracts"
 
+import { repeat } from "./repeat.ts"
+
 export const CHECK_IN_INTERVAL_MS = 30_000
 
 /** Remembers the last check-in where the desktop finds it when the helper doesn't run. */
@@ -14,7 +16,7 @@ interface PresenceDependencies {
   readonly now: () => Date
 }
 
-/** The idle helper. It checks in and waits. It has no way to start an agent, a schedule or a job. */
+/** The idle helper. It checks in and waits. It has no way to start an agent or a routine. */
 export class Presence {
   readonly #deps: PresenceDependencies
 
@@ -29,18 +31,7 @@ export class Presence {
   }
 
   /** Checks in until it is stopped. A check-in that can't be recorded ends the helper instead of pretending it is there. */
-  async stay(stopped: AbortSignal): Promise<void> {
-    await this.checkIn()
-    if (stopped.aborted) return
-    await new Promise<void>((resolve, reject) => {
-      const timer = setInterval(() => void this.checkIn().catch((error: unknown) => {
-        clearInterval(timer)
-        reject(error)
-      }), CHECK_IN_INTERVAL_MS)
-      stopped.addEventListener("abort", () => {
-        clearInterval(timer)
-        resolve()
-      }, { once: true })
-    })
+  stay(stopped: AbortSignal): Promise<void> {
+    return repeat(() => this.checkIn(), CHECK_IN_INTERVAL_MS, stopped)
   }
 }

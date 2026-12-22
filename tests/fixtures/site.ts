@@ -32,6 +32,7 @@ export class TestSite {
         return { cookies: await realm.cookies(), accessToken: (await answer.json() as { accessToken?: string } | null)?.accessToken, at: Date.now() }
       },
       onCookies: listener => { this.#changed = listener },
+      keep: () => Promise.resolve(),
     }
     this.access = new SiteAccess({ realm, ready: Promise.resolve(), failed: this.failed })
     this.access.open()

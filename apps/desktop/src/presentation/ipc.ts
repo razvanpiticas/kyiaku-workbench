@@ -1,9 +1,9 @@
 import {
   boundsSchema, CHANNEL, deviceActionSchema, linkSchema, openTabSchema, productIdSchema, profileSchema, questionAnswerSchema, restartEffectSchema, setupRequestSchema,
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, textSizeSchema, toolSchema,
-  type HostEvent, type Shell, type TabKey, type Tool,
+  type Shell, type Tool,
 } from "@workbench/contracts"
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron"
+import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
 import type { Preferences } from "../application/preferences.ts"
@@ -16,9 +16,11 @@ import type { Sessions } from "../application/sessions.ts"
 import type { Setup } from "../application/setup.ts"
 import type { Terminals } from "../application/terminals.ts"
 import type { Updates } from "../application/updates.ts"
+import type { HostEvents } from "./host-events.ts"
 
 interface IpcDependencies {
   readonly window: BrowserWindow
+  readonly events: HostEvents
   readonly origin: string
   readonly computer: string
   readonly setup: Setup
@@ -52,13 +54,13 @@ interface IpcDependencies {
   readonly browse: (product: string) => Promise<void>
 }
 
-/** Connects the trusted window's named operations to the use cases. */
+/** Connects the trusted window's named operations to the use cases. They end with the window, and the next one gets its own. */
 export function registerIpc(deps: IpcDependencies): void {
   const { window, setup, preferences, presence, realms, reveals, questions, updates, sessions, terminals } = deps
-  const send = (event: HostEvent) => sendEvent(window, event)
+  const send: HostEvents["publish"] = event => deps.events.publish(event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
-    ipcMain.handle(channel, (event, input: unknown) => {
+    window.webContents.ipc.handle(channel, (event, input: unknown) => {
       requireTrustedSender(event, window, deps.origin)
       return run(schema.parse(input))
     })
@@ -125,14 +127,6 @@ export function registerIpc(deps: IpcDependencies): void {
 function supported(updates: Updates | undefined): Updates {
   if (!updates) throw new Error("This copy of Workbench can't update itself")
   return updates
-}
-
-export function sendEvent(window: BrowserWindow, event: HostEvent): void {
-  if (!window.isDestroyed()) window.webContents.send(CHANNEL.event, event)
-}
-
-export function sendKey(window: BrowserWindow, key: TabKey): void {
-  if (!window.isDestroyed()) window.webContents.send(CHANNEL.key, key)
 }
 
 function requireTrustedSender({ senderFrame }: IpcMainInvokeEvent, window: BrowserWindow, origin: string): void {
