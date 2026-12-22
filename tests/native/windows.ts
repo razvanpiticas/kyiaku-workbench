@@ -121,6 +121,37 @@ export async function running(folder: string): Promise<string> {
   return stdout.trim()
 }
 
+export interface SeenProgram {
+  readonly pid: number
+  readonly file: string
+  /** It showed a window at some moment. */
+  readonly window: boolean
+}
+
+/** Every program of this name that ran while the work went on, however short. */
+export async function programsDuring(name: string, work: () => Promise<void>): Promise<SeenProgram[]> {
+  const watch = `while ($true) {
+    Get-Process -Name '${name}' -ErrorAction Ignore | Where-Object Path | ForEach-Object { "$($_.Id)|$($_.MainWindowHandle)|$($_.Path)" }
+    "seen"
+    Start-Sleep -Milliseconds 20
+  }`
+  const watcher = spawn(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${watch}`], { stdio: ["ignore", "pipe", "ignore"] })
+  let output = ""
+  watcher.stdout.setEncoding("utf8").on("data", (text: string) => { output += text })
+  try {
+    await expect.poll(() => output, { timeout: 60_000 }).toContain("seen")
+    await work()
+  } finally {
+    watcher.kill()
+  }
+  const seen = new Map<number, SeenProgram>()
+  for (const [, pid, window, file = ""] of output.matchAll(/^(\d+)\|(-?\d+)\|(.+?)\r?$/gm)) {
+    const known = seen.get(Number(pid))
+    seen.set(Number(pid), { pid: Number(pid), file, window: known?.window === true || Number(window) !== 0 })
+  }
+  return [...seen.values()]
+}
+
 /**
  * Removes an installed Workbench without a window and waits until it is gone. The uninstaller starts a copy of
  * itself and ends at once with code 0, so its exit says only that the removal began.

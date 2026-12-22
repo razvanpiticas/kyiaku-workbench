@@ -7,15 +7,10 @@ import { join } from "node:path"
 import type { ElectronApplication } from "@playwright/test"
 import { BACKGROUND_SWITCH } from "@workbench/contracts"
 
-import { WakeFile } from "../../apps/desktop/src/infrastructure/routines/wake-file.ts"
-import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import { turnOn } from "../e2e/routines.ts"
 import { closeWindow, DESKTOP, expect, leave, test as base } from "../e2e/workbench.ts"
-import type { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-
-/** The helper looks every 30 seconds, and a busy computer takes a while to start Workbench. */
-const WAKE_MS = 60_000
+import { planWake, WAKE_MS } from "./background.ts"
 
 /** Entries and helpers of a test are real. They carry its own data folder in their name and go when it ends. */
 const test = base.extend<{ startup: Startup }>({
@@ -67,13 +62,6 @@ test.describe("while a Workbench without a window is at work", () => {
     await expect.poll(() => program.exitCode).toBe(0)
   })
 })
-
-/** Plans a start the way Workbench does before it ends. */
-async function planWake(computer: Computer, at: Date): Promise<string> {
-  const folder = new HelperFolder(computer.data)
-  await new WakeFile(folder).set(at)
-  return folder.wakeFile
-}
 
 test("the helper starts Workbench without its window at the planned time, and that ends by itself", async ({ computer, start, startup }) => {
   const { app, window } = await start()

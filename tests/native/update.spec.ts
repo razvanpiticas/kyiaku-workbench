@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { existsSync } from "node:fs"
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 
 import { expect, test, type Page } from "@playwright/test"
+import { BACKGROUND_SWITCH, INSTALLED_SWITCH } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
 
@@ -17,8 +19,9 @@ import { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
+import { planWake, WAKE_MS } from "./background.ts"
 import { appLog, connectTo, inUse, notice, openProgram, programOf, said, versionsOf, type Opened } from "./opened.ts"
-import { endPrograms, install, installedFolder, place, removeSilently } from "./windows.ts"
+import { endPrograms, install, installedFolder, place, programsDuring, removeSilently } from "./windows.ts"
 
 const windows = process.platform === "win32"
 /** Faster than anybody clicks, so that one of them falls into every moment of the handover. */
@@ -392,6 +395,52 @@ test("#38 an updated version whose program is gone gives way to the installed on
   expect(host.downloads).toBe(2)
   expect(await record()).toEqual({ schema: 1, next: "0.2.0" })
   await expectPreviousPair(third.window)
+})
+
+test("the helper starts the updated version without its window, and none while another version is tried", async () => {
+  host.publish("0.2.0")
+  const first = await openWorkbench()
+  await turnOn(first.window)
+  await expect(notice(first.window)).toContainText("0.2.0 is ready", { timeout: 120_000 })
+
+  // A version that only waits is nothing for a start that nobody sees.
+  await first.leave()
+  const wakes = async () => {
+    const wake = await planWake(computer, new Date())
+    await expect.poll(() => existsSync(wake), { timeout: WAKE_MS }).toBe(false)
+    await expect.poll(() => startup.background(), { timeout: WAKE_MS }).toEqual([])
+  }
+  const started = async () => {
+    const helpers = await startup.helpers()
+    const seen = await programsDuring("Workbench Test", wakes)
+    expect(seen.filter(({ window }) => window)).toEqual([])
+    expect(await startup.helpers()).toEqual(helpers)
+    return [...new Set(seen.filter(({ pid }) => !helpers.includes(pid)).map(({ file }) => file))].sort()
+  }
+  if (windows) expect(await started()).toEqual([program])
+  else await wakes()
+  expect(await record()).toEqual({ schema: 1, next: "0.2.0" })
+
+  const second = await openWorkbench()
+  await inUse(versionsFolder(), "0.2.0")
+  await second.leave()
+  if (windows) expect(await started()).toEqual([program, versionProgram("0.2.0")].sort())
+  else await wakes()
+
+  // Whoever tries a version holds this lock, and that version needs the place of the one copy for itself.
+  await startup.signOut()
+  const lock = takeLock(join(versionsFolder(), "lock"))
+  try {
+    const wake = await planWake(computer, new Date())
+    // The installed program gives way before it starts the version, and so does a version that it started a moment ago.
+    for (const [file, ...own] of [[program], [versionProgram("0.2.0"), `${INSTALLED_SWITCH}=${program}`]] as const) {
+      const [code] = await once(spawn(file, [BACKGROUND_SWITCH, ...programArguments(), ...own], { env: { ...computer.env }, stdio: "ignore" }), "exit") as [number]
+      expect(code).toBe(0)
+      expect(existsSync(wake)).toBe(true)
+    }
+  } finally {
+    lock?.release()
+  }
 })
 
 test("#39 removing an updated Workbench takes every version, its helper and its entry", async () => {
