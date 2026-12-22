@@ -197,7 +197,7 @@ The installed program is never changed. Each newer version is a whole app with i
 
 ### Background helper
 
-The helper only waits and checks in. `apps/helper` has no code that starts an agent, a schedule or a job.
+The helper only waits, checks in and starts Workbench without its window when a routine may be due. `apps/helper` has no code that starts an agent or knows a routine.
 
 - **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back, even when Cancel arrives just after the start ended. A helper that was on before stays on. Why it failed stays on the page until the member asks again, also when Settings checks the helper in the meantime.
 - **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
@@ -208,12 +208,20 @@ The helper only waits and checks in. `apps/helper` has no code that starts an ag
 - **Conversation** — Node can't name the account behind a pipe or socket. Both sides prove that they know the secret with a fresh random number each. A stranger gets one random number.
 - **Availability** — An answer means available, a closed address means unavailable. A helper that says nothing counts as available for 90 seconds after its last check-in. It checks in every 30 seconds.
 - **No window** — `main.ts` never lets Electron get ready in helper mode, so Chromium doesn't start. An idle helper takes about 55 MB.
-- **Routines** — `ProductRoutines` in `apps/desktop/src/infrastructure/access/` fills the read-only port `RoutineSource` for Mentat and Fuseki. It reads as the account that is signed in on the product's tab, with free reads alone. Workbench shows no routines of Benevox yet.
-- **When routines are read** — Each visit to the page asks the products, apart from the helper's state, for at most 15 seconds. A product that fails is named beside the other's rows.
-- **Next time** — Products store a cron line and a time zone. `nextTime` in `packages/products` works out the time, and leaves it out for a routine that its product switched off.
-- **Off on this computer** — Every routine shows as off, because nothing can choose a computer for a routine yet. The product's own switch is for everyone, so it never counts as that choice.
+- **Waking** — `wake.json` in the private folder holds one time, and nothing about a routine. `apps/helper/src/application/wake.ts` looks at it every 30 seconds and then starts the installed program with `--background`. It never starts a second one while the first lives, and ends after three failed starts in a row.
 
 On Linux, package removal looks only in `~/.config/autostart`. A member with another `XDG_CONFIG_HOME` keeps an entry that starts nothing, because `TryExec` finds no program.
+
+### Routines on this computer
+
+The products say what is due, hold every start and keep the history. Workbench asks, runs the member's agent and tells what became of it.
+
+- **Without a window** — `createCore` in `apps/desktop/src/composition/core.ts` holds what works without one: the sign-ins, the lines to the products, the agents and the routines. `openWindow` in `window.ts` beside it adds the rest. `Lifetime` in `apps/desktop/src/infrastructure/lifetime.ts` keeps one program. It opens the window in the same process when the member asks, and ends once neither a window nor a routine needs it.
+- **Contract** — `RunnerLine` in `apps/desktop/src/infrastructure/access/runner-line.ts` speaks the `routine-runner` contract with each product, as the account on its tab. `tests/fixtures/routine-runner-v1.json` holds every shape and refusal, and the products keep the same bytes. A product whose server is older is named, and starts nothing here.
+- **Choosing** — `Routines` in `apps/desktop/src/application/routines.ts` lists every product's routines and asks the product to run one here, or nowhere. The product decides, so one routine runs on one computer. The page asks when it opens and every 30 seconds. What each product listed last is kept in the data folder, so the rows stay while nobody is signed in.
+- **Running** — `RoutineRunner` in `apps/desktop/src/application/routine-runner.ts` asks each product with a routine of this computer what is due: every 4 minutes, every 2 while one runs, every minute while one waits, and at the next due time. It claims a start, says that it begins, starts the agent and reports the end. One routine runs at a time. The next contact goes into `wake.json`.
+- **The agent** — `UnattendedAgents` in `apps/desktop/src/infrastructure/routines/` starts the member's Claude Code or Codex in an empty folder. `serveRun` in `apps/desktop/src/composition/run-server.ts` gives it the tools of each product that the member is signed in to, each as one account for the whole run, and none that sees or moves the page, the tabs or the terminal.
+- **Leaving** — The running agent ends and its product hears why. Then each site's cookies are written to the disk, after an answer that is still on its way, because it may renew the sign-in.
 
 ### Product sites and the account in use
 

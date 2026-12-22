@@ -6,11 +6,11 @@
 | --- | --- |
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, an agent's link to its session with `--session` on Linux and macOS, or the question of a typed agent with `--join` on Linux and macOS. The last two are never passed on |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root, and the only one |
-| `apps/desktop/src/composition/` | Two parts of that root: the sign-in and tool server of each product, and the tools of one session |
+| `apps/desktop/src/composition/` | The parts of that root: what works without a window, the window, the sign-in and tool server of each product, the tools of one session and those of one routine's run |
 | `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, the scripts that each shell reads after the member's own, and `link.cs`, the link of an agent's tool servers on Windows. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
-| `apps/helper/src/` | The idle helper in the same layers. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
+| `apps/helper/src/` | The helper in the same layers. It waits, and starts Workbench without its window at the time in `wake.json`. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/agents/src/` | Detection, verified installation, sign-in and the connection of a session for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects and routines that Workbench reads, and how a record is addressed and found on a page |
