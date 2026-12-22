@@ -9,7 +9,7 @@ DESKTOP=""
 WANTED=" $* "
 failed=0
 as_member() {
-  install -d artifacts/screens
+  install -d test-results artifacts/screens
   chown -R member test-results artifacts/screens
   runuser -u member -- env -i HOME=/home/member USER=member LOGNAME=member SHELL=/bin/bash PATH="$PATH" LANG=C.UTF-8 CI=1 \
     xvfb-run -a -s "-screen 0 1600x1000x24" $DESKTOP $TESTS "$@"
@@ -61,11 +61,13 @@ if want install.linux tools.linux; then
 fi
 if want tools.linux; then as_member --project=native tools.linux; fi
 if want install.linux; then as_member --project=native install.linux --grep @sessions; fi
-# dex runs a desktop's autostart entries the way a sign-in does. Its helper is updated next, and then there for the removal.
-if want presence.linux update.linux remove.linux; then
+# dex runs a desktop's autostart entries the way a sign-in does.
+if want background.linux presence.linux update.linux remove.linux; then
   apt-get install -y -qq --no-install-recommends dex > /dev/null
-  as_member --project=native presence.linux
 fi
+if want background.linux; then as_member --project=native background.linux; fi
+# Its helper is updated next, and then there for the removal.
+if want presence.linux update.linux remove.linux; then as_member --project=native presence.linux; fi
 if want update.linux remove.linux; then as_member --project=native update.linux; fi
 if want remove.linux; then $TESTS --project=native remove.linux; fi
 if want shells.linux; then

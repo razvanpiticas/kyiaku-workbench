@@ -84,7 +84,7 @@ const OPENED = ["full-disk.linux", "overtaken.linux", "restart", "update", "upda
 /** Native specs of the update and its trial. */
 const UPDATES = [...OPENED, "released.linux", "remove"]
 /** Native specs of the Workbench that the helper starts without its window. */
-const BACKGROUND = ["background"]
+const BACKGROUND = ["background", "background.linux"]
 /** Native specs of the helper and its startup entry. */
 const HELPER = [...BACKGROUND, "presence", "presence.linux", "login-task", "remove", "remove.linux", "update", "update.linux", "full-disk.linux", "restart", "install"]
 /** Native specs that start Workbench itself. The others check the test tools or a startup entry with a program of their own. */
