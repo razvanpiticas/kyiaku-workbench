@@ -18,8 +18,6 @@ const artifacts = join(root, "artifacts")
 const packages = join(artifacts, "packages")
 const generated = join(artifacts, "generated")
 
-/** Reserved by RFC 2606, so a test manifest can never point at a real download. */
-const TEST_DOWNLOADS = "https://release.test"
 const RELEASED = /\.(exe|deb|rpm|dmg|zip|tar\.gz)$/
 
 /** What one run of the packager makes. */
@@ -34,7 +32,7 @@ interface Package {
 }
 
 function configuration({ windowsCertificate }: Signing, { version, output, installers, program }: Package): Configuration {
-  const { name, appId, productName, executable } = currentChannel
+  const { appId, productName, executable, released } = currentChannel
   const update = currentLayout(currentChannel).archive
   return {
     appId,
@@ -60,7 +58,7 @@ function configuration({ windowsCertificate }: Signing, { version, output, insta
       enableCookieEncryption: true,
       enableNodeOptionsEnvironmentVariable: false,
       // Playwright starts test packages through the inspector. A released package refuses it.
-      enableNodeCliInspectArguments: name === "test",
+      enableNodeCliInspectArguments: !released,
       enableEmbeddedAsarIntegrityValidation: true,
       onlyLoadAppFromAsar: true,
       grantFileProtocolExtraPrivileges: false,
@@ -107,8 +105,8 @@ function linuxPackage(...libraries: string[]): string[] {
 /** Packages the built app. Every result gets a signed manifest, and the update also the one members look for. */
 export async function packageWorkbench(options: Package): Promise<void> {
   const signing = await loadSigning(currentChannel, join(artifacts, "signing"))
-  const downloads = currentChannel.name === "test" ? TEST_DOWNLOADS : process.env["WORKBENCH_DOWNLOADS_URL"]
-  if (!downloads) throw new Error("A production package needs WORKBENCH_DOWNLOADS_URL")
+  // The container's released build sets its own address, so its test never reaches the network.
+  const downloads = process.env["WORKBENCH_DOWNLOADS_URL"] ?? currentChannel.updates
 
   await mkdir(generated, { recursive: true })
   await writeFile(join(generated, "installer.nsh"), windowsInstallerHooks(currentChannel))

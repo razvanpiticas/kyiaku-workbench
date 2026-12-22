@@ -12,7 +12,7 @@ const sessionAt = process.argv.indexOf(SESSION_SWITCH)
 const joinAt = process.argv.indexOf(JOIN_SWITCH)
 
 // Chromium's own reading of the command line, which takes more spellings than process.argv shows.
-const refused = remoteControl(currentChannel.name, name => app.commandLine.hasSwitch(name))
+const refused = remoteControl(currentChannel.released, name => app.commandLine.hasSwitch(name))
 
 if (refused !== undefined) {
   // Chromium opens the connection only after this module, and no other start gets these arguments passed on.

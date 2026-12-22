@@ -20,12 +20,12 @@ export interface Signing {
   readonly signer?: NonNullable<ReleaseTrust["signer"]>
 }
 
-/** Production keys come from the release environment only. The test channel makes its own throwaway pair. */
-export async function loadSigning({ name }: Channel, folder: string): Promise<Signing> {
-  return name === "production" ? productionSigning() : testSigning(folder)
+/** A released channel's keys come from the release environment only. The test channel makes its own throwaway pair. */
+export async function loadSigning({ released }: Channel, folder: string): Promise<Signing> {
+  return released ? releasedSigning() : testSigning(folder)
 }
 
-async function productionSigning(): Promise<Signing> {
+async function releasedSigning(): Promise<Signing> {
   const releaseKey = createPrivateKey(await readFile(required("WORKBENCH_RELEASE_KEY_FILE")))
   if (process.platform === "darwin") return { releaseKey, signer: appleTeam() }
   if (process.platform !== "win32") return { releaseKey }
@@ -43,7 +43,7 @@ function appleTeam(): NonNullable<Signing["signer"]> {
 
 function required(name: string): string {
   const value = process.env[name]
-  if (!value) throw new Error(`A production package needs ${name}`)
+  if (!value) throw new Error(`A released package needs ${name}`)
   return value
 }
 

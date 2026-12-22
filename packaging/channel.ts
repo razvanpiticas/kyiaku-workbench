@@ -7,15 +7,22 @@ export interface Channel {
   readonly executable: string
   /** Name of the one login-startup entry the helper may register. */
   readonly startupEntry: string
+  /** A released channel refuses remote control and Node's inspector, and signs with keys from the release environment. */
+  readonly released: boolean
+  /** Where an installed app reads its newest manifest, without a trailing slash. */
+  readonly updates: string
 }
 
-const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
+export const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
   test: {
     name: "test",
     appId: "com.kyiaku.workbench.test",
     productName: "Workbench Test",
     executable: "workbench-test",
     startupEntry: "com.kyiaku.workbench.test.helper",
+    released: false,
+    // Reserved by RFC 2606, so a test manifest can never point at a real download.
+    updates: "https://release.test",
   },
   production: {
     name: "production",
@@ -23,13 +30,15 @@ const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
     productName: "Workbench",
     executable: "workbench",
     startupEntry: "com.kyiaku.workbench.helper",
+    released: true,
+    updates: "https://kyiaku.com/workbench/updates",
   },
 }
 
 /** The build replaces this variable with the chosen channel, so a program can't change channel at run time. */
 export const currentChannel: Channel = readChannel(process.env["WORKBENCH_CHANNEL"])
 
-function readChannel(name: string | undefined): Channel {
+export function readChannel(name: string | undefined): Channel {
   switch (name) {
     case undefined:
     case "test":

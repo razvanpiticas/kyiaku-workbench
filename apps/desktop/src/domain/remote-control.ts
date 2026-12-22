@@ -5,6 +5,6 @@ const SWITCHES = ["remote-debugging-port", "remote-debugging-pipe", "remote-debu
  * The switch that would open this start to another program, if a released build was given one. Such a program could
  * press anything in the member's place and read what their product sessions hold.
  */
-export function remoteControl(channel: "test" | "production", isSet: (name: string) => boolean): string | undefined {
-  return channel === "production" ? SWITCHES.find(isSet) : undefined
+export function remoteControl(released: boolean, isSet: (name: string) => boolean): string | undefined {
+  return released ? SWITCHES.find(isSet) : undefined
 }
