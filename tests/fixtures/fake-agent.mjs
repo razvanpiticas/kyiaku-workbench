@@ -16,7 +16,7 @@ const taking = new Set()
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
-const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real, interactive = false } = state()
+const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real, interactive = false, work = "done" } = state()
 
 if (holds) {
   appendFileSync(`${stateFile}.held`, `${process.pid}\n`)
@@ -46,6 +46,7 @@ function listed() {
 
 async function claude() {
   if (args[0] === "--mcp-config" && updates && JSON.parse(readFileSync(args[3], "utf8")).env?.DISABLE_AUTOUPDATER !== "1") setTimeout(replaceProgram, 500)
+  if (args[0] === "--mcp-config" && args.includes("-p")) return claudeEnd(await unattended(claudeServers()))
   if (args[0] === "--mcp-config" && interactive) return realSession()
   if (args[0] === "--mcp-config") return session("Claude Code", process.env.CLAUDE_CONFIG_DIR, claudeServers())
   switch (command) {
@@ -61,6 +62,7 @@ async function claude() {
 }
 
 async function codex() {
+  if (args[0] === "--no-daemon" && args.includes("exec")) return codexEnd(await unattended(codexServers()))
   if (args[0] === "--no-daemon") return session("Codex", process.env.CODEX_HOME, codexServers())
   if (args[0] === "-c" && command.endsWith(" mcp list --json")) return mixed() ? { text: "Error: url is not supported for stdio", code: 1 } : tools.codex("mcp list --json")
   switch (command) {
@@ -167,6 +169,33 @@ async function session(name, profile, servers) {
     lines.prompt()
   }
   return {}
+}
+
+/** One piece of work without anybody there: the prompt is its input. Says whether it was done. */
+async function unattended(servers) {
+  let prompt = ""
+  for await (const text of process.stdin.setEncoding("utf8")) prompt += text
+  appendFileSync(`${stateFile}.work`, `${JSON.stringify({ pid: process.pid, folder: process.cwd(), args, prompt })}\n`)
+  if (work === "held") {
+    const tools = connectTools(servers)
+    const asked = setInterval(() => void answerTest(tools), 50)
+    await released()
+    clearInterval(asked)
+    await (await tools).close()
+  }
+  return work !== "failed"
+}
+
+/** What the real Claude Code 2.1.355 prints at its end, in short. It calls a failure a success too. */
+function claudeEnd(done) {
+  return { text: JSON.stringify({ type: "result", subtype: "success", is_error: !done, result: done ? "Done." : "Not logged in · Please run /login" }), code: done ? 0 : 1 }
+}
+
+/** What the real Codex 0.179.0 says at its end. Its log goes to the same place. */
+function codexEnd(done) {
+  process.stderr.write("codex\nDone.\n2026-12-22T12:27:36.018421Z ERROR codex_core::tools::router: error=exec_command failed\n")
+  if (!done) process.stderr.write("Error: Not logged in. Run `codex login` or set CODEX_API_KEY.\n")
+  return done ? { text: "Done." } : { code: 1 }
 }
 
 /** Like both real agents, it tells its terminal what it does. */

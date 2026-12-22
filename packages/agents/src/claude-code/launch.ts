@@ -61,8 +61,9 @@ export function startsClaudeSession(args: readonly string[]): boolean {
  * arguments, for example after /tui. It hands its whole environment to every tool server and shell command, so each link
  * reads its secret from a file of its own. Everything in the member's profile counts as it is, such as the status line.
  */
-export async function connectClaude({ host, command, typed, link, signal }: LaunchRequest): Promise<Connection> {
-  const known = await knownServers(command, host.productServers, signal)
+export async function connectClaude({ host, command, typed, link, without, signal }: LaunchRequest): Promise<Connection> {
+  const denied = [...host.productServers, ...without]
+  const known = await knownServers(command, denied, signal)
   const names = namesFor(host.productServers, known)
   const member = await settingsIn(typed, command.cwd)
   const [servers, settings] = [join(link.folder, "servers.json"), join(link.folder, "settings.json")]
@@ -70,7 +71,7 @@ export async function connectClaude({ host, command, typed, link, signal }: Laun
     [names.get(server) ?? server, { type: "stdio", command: link.file, args, env: { [SESSION_FILE_VARIABLE]: await secretFile() } }] as const))
   await writePrivate(servers, { mcpServers: Object.fromEntries(mcpServers) })
   const deniedMcpServers: DeniedServer[] = [
-    ...host.productServers.map(({ origin }) => ({ serverUrl: `${origin}/*` })),
+    ...denied.map(({ origin }) => ({ serverUrl: `${origin}/*` })),
     ...[...known.own, ...known.elsewhere].flatMap(({ server }) => "command" in server ? [{ serverCommand: [server.command, ...server.args] }] : []),
     // A plugin's arguments hold a folder that only Claude Code fills in, so its servers go by name.
     ...known.plugins.flatMap(({ name, server }) => "command" in server ? [{ serverName: name }] : []),

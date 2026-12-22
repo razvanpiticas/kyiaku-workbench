@@ -5,6 +5,7 @@ import { CLAUDE_SIGN_IN, signInToClaude } from "./auth.ts"
 import { claudePrerequisites, prepareClaude } from "./install.ts"
 import { connectClaude, startsClaudeSession } from "./launch.ts"
 import { probeClaude } from "./probe.ts"
+import { unattendedClaude } from "./unattended.ts"
 import { updateClaude } from "./update.ts"
 
 export const claudeCode: AgentProvider = {
@@ -16,5 +17,6 @@ export const claudeCode: AgentProvider = {
   signIn: signInToClaude,
   startsSession: startsClaudeSession,
   connect: connectClaude,
+  unattended: () => unattendedClaude,
   update: updateClaude,
 }

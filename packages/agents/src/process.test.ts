@@ -21,6 +21,13 @@ test("returns the program's output and exit code", async () => {
   expect(result).toMatchObject({ code: 3, stdout: "out\n", stderr: "err\n" })
 })
 
+test("a program that says more than anybody keeps is known by its last words", async () => {
+  const { stdout, stderr } = await run(node("for (let line = 0; line < 40_000; line += 1) console.log('x'.repeat(60)); console.log('the end'); console.error('err')"), new AbortController().signal)
+  expect(stdout.length).toBeLessThanOrEqual(1024 * 1024)
+  expect(stdout.endsWith("x\nthe end\n")).toBe(true)
+  expect(stderr).toBe("err\n")
+})
+
 test("cancelling stops the whole tree it started", async () => {
   const controller = new AbortController()
   const script = `

@@ -44,15 +44,22 @@ export function startsCodexSession(args: readonly string[]): boolean {
  * Settings on the command line count for this session only and leave Codex's own file alone. Codex gives a tool server
  * just the variables it is told to, by name, so no secret stands in an argument. Its shell commands get every variable,
  * so these are emptied for them.
+ *
+ * Without anybody there Codex refuses every tool that its server marks as destructive, because it would ask first. The
+ * products' own tools are what the work is for, so they need no approval then.
  */
-export async function connectCodex({ host, command, link, signal }: LaunchRequest): Promise<Connection> {
+export async function connectCodex({ host, command, link, without, attended, signal }: LaunchRequest): Promise<Connection> {
   const listed = await listServers({ ...command, args: LIST }, signal)
-  const connections = connectionsIn(listed, host.productServers)
+  const connections = connectionsIn(listed, [...host.productServers, ...without])
   const names = await namesFor(host.productServers, { listed, connections, signal, command, file: link.file })
-  const servers = link.doors.map(door => ({
-    ...settingsFor(names.get(door.server) ?? door.server, link.file, door),
-    ...door.server === SESSION_SERVER && { [`mcp_servers.${SESSION_SERVER}.tool_timeout_sec`]: String(QUESTION_LIMIT_S) },
-  }))
+  const servers = link.doors.map(door => {
+    const name = names.get(door.server) ?? door.server
+    return {
+      ...settingsFor(name, link.file, door),
+      ...door.server === SESSION_SERVER && { [`mcp_servers.${SESSION_SERVER}.tool_timeout_sec`]: String(QUESTION_LIMIT_S) },
+      ...!attended && { [`mcp_servers.${name}.default_tools_approval_mode`]: text("approve") },
+    }
+  })
   const settings: Settings = {
     ...turnedOff(connections.filter(({ name }) => ![...names.values()].includes(name))),
     ...Object.assign({}, ...servers),
@@ -109,7 +116,7 @@ async function namesFor(products: readonly ProductServer[], { listed, connection
   return new Map(products.map(({ id }) => [id, (usable ? wanted.get(id) : undefined) ?? freeName(id, taken)]))
 }
 
-function argumentsOf(settings: Settings): string[] {
+export function argumentsOf(settings: Settings): string[] {
   return Object.entries(settings).flatMap(([name, value]) => ["-c", `${name}=${value}`])
 }
 
@@ -129,7 +136,7 @@ function connectionsIn(servers: readonly Server[], products: readonly ProductSer
 }
 
 /** A text value in Codex's own notation that needs no double quote and no backslash, which shells would read themselves. */
-function text(value: string): string {
+export function text(value: string): string {
   const plain = process.platform === "win32" ? value.replaceAll("\\", "/") : value
   if (/'''|'$|[\r\n]/.test(plain)) throw new Error("Unsafe setting for Codex")
   return `'''${plain}'''`

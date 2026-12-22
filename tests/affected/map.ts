@@ -239,6 +239,10 @@ export const MAP: readonly Entry[] = [
     e2e: ["routine-rows", "presence", "pointer"], native: ["presence", "presence.linux"], live: ["sites"],
   },
   {
+    why: "Routines that run here: the agents at work without anybody there",
+    sources: ["packages/agents/src/{claude-code,codex}/unattended.ts"],
+  },
+  {
     why: "Installing the agents from their publishers and signing them in",
     sources: [
       "packages/agents/src/{claude-code,codex}/{install,auth,update}.ts", "packages/agents/src/{publisher,reviewed-install,platform-signature}.ts",

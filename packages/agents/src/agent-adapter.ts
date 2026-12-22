@@ -4,9 +4,9 @@ import {
 } from "@workbench/contracts"
 
 import { settle, SetupFailure, unsupported } from "./failure.ts"
-import { currentPlatform, type AgentHost, type Environment, type Platform } from "./host.ts"
+import { currentPlatform, type AgentHost, type Environment, type Platform, type ProductServer } from "./host.ts"
 import type { InstalledAgents } from "./installed-agents.ts"
-import type { AgentCommand, Command } from "./process.ts"
+import { run, type AgentCommand, type Command, type Completed } from "./process.ts"
 import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
 import { runInTerminal } from "./terminal-step.ts"
 
@@ -41,7 +41,27 @@ export interface LaunchRequest {
   readonly command: AgentCommand
   readonly typed: readonly string[]
   readonly link: SessionLink
+  /** Servers beside the products' that the agent may not use here, whatever its profile says. */
+  readonly without: readonly ProductServer[]
+  /** False when nobody is there to approve what the agent does with the products' tools. */
+  readonly attended: boolean
   readonly signal: AbortSignal
+}
+
+/** How an agent does one piece of work without anybody there. It reads what to do from its input. */
+export interface UnattendedWork {
+  /** They go behind the ones of its connection. */
+  readonly args: readonly string[]
+  /** Why the work failed, in the agent's own words. Nothing comes back when it didn't fail. */
+  failureOf(end: Completed): string | undefined
+}
+
+export interface UnattendedJob {
+  readonly prompt: string
+  /** Leads to the products' tools alone. */
+  readonly link: SessionLink
+  readonly folder: string
+  readonly without: readonly ProductServer[]
 }
 
 /** What connects an agent to its session. */
@@ -79,6 +99,7 @@ export interface AgentProvider {
   startsSession(args: readonly string[]): boolean
   /** The link to the session's own tools, and no other connection to the products. The profile stays as it is, and counts as it is. */
   connect(request: LaunchRequest): Promise<Connection>
+  unattended(): UnattendedWork
   /** Brings the agent up to date apart from its sessions, for one that would otherwise do it inside them. Resolves at the end. */
   update?(host: AgentHost, signal: AbortSignal, began: () => void): Promise<void>
 }
@@ -129,9 +150,7 @@ export class AgentAdapter {
       const row = await this.#probe(signal)
       report(row)
       const { status } = row
-      if (status === ROW_STATUS.missing) {
-        throw new SetupFailure("unsupported", `${TOOL_LABEL[this.tool]} isn't installed any more.`, "review")
-      }
+      if (status === ROW_STATUS.missing) throw missing(this.tool)
       if (status !== ROW_STATUS.ready) {
         throw signedOut(this.tool)
       }
@@ -151,8 +170,26 @@ export class AgentAdapter {
     const link = await openLink()
     if (!link.ok) return { file, problem: link.error.reason }
     const connected = await settle(() =>
-      this.#provider.connect({ host: this.#host, command: { ...command, cwd: folder }, typed: args, link: link.value, signal }))
+      this.#provider.connect({ host: this.#host, command: { ...command, cwd: folder }, typed: args, link: link.value, without: [], attended: true, signal }))
     return connected.ok ? { file, connection: connected.value } : { file, problem: connected.error.reason }
+  }
+
+  /**
+   * Starts the agent once for one piece of work, in the member's own profile, and waits until it ended by itself. Aborting
+   * ends it with everything it started, and rejects.
+   */
+  work({ prompt, link, folder, without }: UnattendedJob, signal: AbortSignal): Promise<Result<undefined>> {
+    return settle(async () => {
+      const found = await this.#agents.find(this.tool, signal)
+      if (!found) throw missing(this.tool)
+      const command = { ...found, cwd: folder }
+      const connection = await this.#provider.connect({ host: this.#host, command, typed: [], link, without, attended: false, signal })
+      const { args, failureOf } = this.#provider.unattended()
+      const end = await run({ ...command, args: [...connection.args, ...args], env: { ...command.env, ...connection.env } }, signal, prompt)
+      const failure = failureOf(end)
+      if (failure !== undefined) throw new SetupFailure("uncertain", failure, "retry")
+      return undefined
+    })
   }
 
   /** The signal gives up only the question whether there is an update to make, and `began` hears that there is one. */
@@ -208,6 +245,10 @@ function requirePlatform(): Platform {
   const platform = currentPlatform()
   if (!platform) throw unsupported("Unsupported platform")
   return platform
+}
+
+function missing(tool: Agent): SetupFailure {
+  return new SetupFailure("unsupported", `${TOOL_LABEL[tool]} isn't installed any more.`, "review")
 }
 
 function signedOut(tool: Agent): SetupFailure {

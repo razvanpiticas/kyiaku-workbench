@@ -45,6 +45,8 @@ export interface FakeAgent {
   readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>>, readonly plugin?: boolean }[]
   /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does, or until `release`. */
   readonly updates?: boolean | "held"
+  /** How unattended work ends. "held" goes on until `release`, and uses the tools that a test asks for meanwhile. */
+  readonly work?: "done" | "failed" | "held"
   /** Requests `codex app-server` never answers. */
   readonly ignores?: readonly string[]
 }
@@ -73,6 +75,14 @@ export interface SessionServer {
   readonly command: string
   readonly args: readonly string[]
   readonly secret: string
+}
+
+/** A piece of work that an agent got without anybody there. */
+export interface UnattendedStart {
+  readonly pid: number
+  readonly folder: string
+  readonly args: readonly string[]
+  readonly prompt: string
 }
 
 /** An answer as the agent got it. */
@@ -223,6 +233,12 @@ export class Computer {
   async sessions(command: Command): Promise<{ pid: number, folder: string, args: string[] }[]> {
     const lines = await readFile(`${this.#state(command)}.sessions`, "utf8").catch(() => "")
     return lines.split("\n").filter(Boolean).map(line => JSON.parse(line) as { pid: number, folder: string, args: string[] })
+  }
+
+  /** Every piece of unattended work so far. */
+  async work(command: Command): Promise<UnattendedStart[]> {
+    const lines = await readFile(`${this.#state(command)}.work`, "utf8").catch(() => "")
+    return lines.split("\n").filter(Boolean).map(line => JSON.parse(line) as UnattendedStart)
   }
 
   /** A new folder in the member's home. */

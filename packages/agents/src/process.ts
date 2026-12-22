@@ -126,7 +126,7 @@ export async function stopTree(child: ChildProcess): Promise<void> {
   await exited
 }
 
-/** Runs a program to the end, after giving it the input. Aborting stops its whole tree before the promise rejects. */
+/** Runs a program to the end, after giving it the input, and keeps the last part of what it said. Aborting stops its whole tree before the promise rejects. */
 export async function run(command: Command, signal: AbortSignal, input = ""): Promise<Completed> {
   signal.throwIfAborted()
   const child = start(command)
@@ -153,7 +153,8 @@ function collect(child: ChildProcess, name: "stdout" | "stderr"): () => string {
   let size = 0
   child[name]?.on("data", (chunk: Buffer) => {
     size += chunk.length
-    if (size <= MAX_OUTPUT) chunks.push(chunk)
+    chunks.push(chunk)
+    while (size > MAX_OUTPUT && chunks.length > 1) size -= chunks.shift()?.length ?? 0
   })
   return () => Buffer.concat(chunks).toString("utf8")
 }
