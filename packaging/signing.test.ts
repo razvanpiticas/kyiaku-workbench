@@ -47,3 +47,14 @@ test("a released build takes its release key from the environment only", async (
   vi.stubEnv("WORKBENCH_RELEASE_KEY_FILE", undefined)
   await expect(loadSigning(CHANNELS.dev, folder)).rejects.toThrow("A released package needs WORKBENCH_RELEASE_KEY_FILE")
 })
+
+test("a released Linux build signs with the GPG key the release environment names, and needs its passphrase file", async () => {
+  vi.spyOn(process, "platform", "get").mockReturnValue("linux")
+  vi.stubEnv("WORKBENCH_GPG_KEY", "EEE6CE9DB8A6124CA5A09790B445C9F0F6AF08F0")
+  vi.stubEnv("WORKBENCH_GPG_PASSPHRASE_FILE", undefined)
+  await expect(loadSigning(CHANNELS.dev, folder)).rejects.toThrow("A released package needs WORKBENCH_GPG_PASSPHRASE_FILE")
+  vi.stubEnv("WORKBENCH_GPG_PASSPHRASE_FILE", join(folder, "passphrase"))
+  const signing = await loadSigning(CHANNELS.production, folder)
+  expect(signing.gpg).toEqual({ key: "EEE6CE9DB8A6124CA5A09790B445C9F0F6AF08F0", passphraseFile: join(folder, "passphrase") })
+  expect(signing).not.toHaveProperty("signer")
+})

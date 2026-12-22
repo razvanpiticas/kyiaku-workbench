@@ -18,6 +18,8 @@ export interface Signing {
   readonly windowsCertificate?: { readonly file: string, readonly password: string }
   /** Whom an update's program must be signed by. Linux programs, and Windows programs without a certificate, carry no signature of their own. */
   readonly signer?: NonNullable<ReleaseTrust["signer"]>
+  /** Released Linux builds only: the GPG key that signs each rpm and every Linux file's detached .asc, and its passphrase's file. */
+  readonly gpg?: { readonly key: string, readonly passphraseFile: string }
 }
 
 /** A released channel's keys come from the release environment only. The test channel makes its own throwaway pair. */
@@ -25,11 +27,14 @@ export async function loadSigning({ released }: Channel, folder: string): Promis
   return released ? releasedSigning() : testSigning(folder)
 }
 
-/** A released Windows build is signed only when the release environment holds a certificate in CSC_LINK. */
+/** A released Linux build always signs with GPG. A released Windows build is signed only when the release environment holds a certificate in CSC_LINK. */
 async function releasedSigning(): Promise<Signing> {
   const releaseKey = createPrivateKey(await readFile(required("WORKBENCH_RELEASE_KEY_FILE")))
   if (process.platform === "darwin") return { releaseKey, signer: appleTeam() }
-  if (process.platform !== "win32" || !process.env["CSC_LINK"]) return { releaseKey }
+  if (process.platform === "linux") {
+    return { releaseKey, gpg: { key: required("WORKBENCH_GPG_KEY"), passphraseFile: required("WORKBENCH_GPG_PASSPHRASE_FILE") } }
+  }
+  if (!process.env["CSC_LINK"]) return { releaseKey }
   return {
     releaseKey,
     windowsCertificate: { file: required("CSC_LINK"), password: required("CSC_KEY_PASSWORD") },

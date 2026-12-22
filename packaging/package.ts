@@ -8,6 +8,7 @@ import { build, type Configuration, type FileSet } from "electron-builder"
 import { currentChannel } from "./channel.ts"
 import { currentLayout } from "./install.ts"
 import { linuxAppArmorProfile } from "./linux/install.ts"
+import { detachSign, signRpms } from "./linux/sign.ts"
 import { latestManifest, signRelease } from "./release.ts"
 import { fileStem } from "./release-files.ts"
 import { linuxBeforeRemove, windowsInstallerHooks } from "./remove.ts"
@@ -139,13 +140,18 @@ export async function packageWorkbench(options: Package): Promise<void> {
   const [program, ...others] = programs
   if (program === undefined || others.length > 0) throw new Error("The packager didn't make exactly one program")
   const unpacked = await sizeOf(program)
-  for (const file of files.filter(candidate => RELEASED.test(candidate))) {
+  const released = files.filter(candidate => RELEASED.test(candidate))
+  // Signing an rpm changes its bytes, so it comes before the manifest that holds its digest.
+  if (signing.gpg) await signRpms(released.filter(file => file.endsWith(".rpm")), signing.gpg)
+  const latest = join(output, latestManifest(currentChannel, os, arch))
+  for (const file of released) {
     const release = await signRelease({ file, version, os, arch, url: `${downloads}/${basename(file)}`, unpacked }, signing.releaseKey)
     const manifest = `${JSON.stringify(release, undefined, 2)}\n`
     await writeFile(`${file}.release.json`, manifest)
-    if (file.endsWith(`.${currentLayout(currentChannel).archive}`)) await writeFile(join(output, latestManifest(currentChannel, os, arch)), manifest)
+    if (file.endsWith(`.${currentLayout(currentChannel).archive}`)) await writeFile(latest, manifest)
     console.log(`Packaged ${file}`)
   }
+  if (signing.gpg) await detachSign([...released, latest], signing.gpg)
 }
 
 async function sizeOf(folder: string): Promise<number> {

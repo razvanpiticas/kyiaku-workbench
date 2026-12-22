@@ -16,9 +16,18 @@ RUN pnpm install --frozen-lockfile && pnpm exec install-electron
 
 FROM packages AS build
 COPY . .
-# The released channel with a throwaway key. It comes first, because the test build that the other tests use takes its place.
+# The released channel with throwaway keys. It comes first, because the test build that the other tests use takes its place.
+# Every Linux file it makes must carry a good detached signature, and the rpm its own one.
 RUN openssl genpkey -algorithm ed25519 -out /tmp/release.pem \
-  && WORKBENCH_CHANNEL=production WORKBENCH_RELEASE_KEY_FILE=/tmp/release.pem WORKBENCH_DOWNLOADS_URL=https://release.test pnpm package
+  && gpg --batch --passphrase '' --quick-gen-key "Workbench Container Releases" ed25519 sign never \
+  && touch /tmp/gpg-passphrase \
+  && WORKBENCH_CHANNEL=production WORKBENCH_RELEASE_KEY_FILE=/tmp/release.pem WORKBENCH_DOWNLOADS_URL=https://release.test \
+    WORKBENCH_GPG_KEY="Workbench Container Releases" WORKBENCH_GPG_PASSPHRASE_FILE=/tmp/gpg-passphrase pnpm package \
+  && for signature in artifacts/packages/workbench-linux-*.asc; do gpg --verify "$signature" "${signature%.asc}"; done \
+  && test "$(ls artifacts/packages/workbench-linux-*.asc | wc -l)" -eq 4 \
+  && gpg --armor --export "Workbench Container Releases" > /tmp/release-key.asc \
+  && rpmkeys --import /tmp/release-key.asc \
+  && rpmkeys --checksig artifacts/packages/workbench-linux-*.rpm | grep "signatures OK"
 RUN pnpm package && pnpm package:updates
 
 FROM node:24-bookworm-slim
