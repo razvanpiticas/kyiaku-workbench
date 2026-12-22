@@ -1,7 +1,7 @@
 import type { WorkbenchBridge } from "@workbench/contracts"
 
 import { signInFromLanding } from "./agent-session.ts"
-import { expect, siteOf, test, views } from "./workbench.ts"
+import { expect, shorten, siteOf, test, views } from "./workbench.ts"
 
 const INTERRUPTED = "The connection was interrupted. Try loading the page again."
 
@@ -67,10 +67,12 @@ test("#29 a page that never answers counts as interrupted after half a minute", 
   const { app, window } = await start()
   await products.serve(app, "benevox")
   products.server.silent = /benevox\.dev\/dashboard/
+  const restore = await shorten(app, 30_000)
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Benevox", exact: true }).click()
   await expect(window.getByText("Loading Benevox…")).toBeVisible()
-  await expect(window.getByText(INTERRUPTED)).toBeVisible({ timeout: 60_000 })
+  await expect(window.getByText(INTERRUPTED)).toBeVisible()
+  await restore()
   products.server.silent = undefined
   await window.getByRole("button", { name: "Reload", exact: true }).click()
   await expect(window.locator(".status .connected")).toHaveText("Signed in to 1 of 3 sites")

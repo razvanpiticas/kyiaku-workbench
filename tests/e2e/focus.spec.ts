@@ -1,7 +1,7 @@
 import type { Computer } from "../fixtures/computer.ts"
 import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
-import { acrossLine, areDrawn, changes, expectLine, expectNoLine, messages, path } from "./line.ts"
-import { expect, resize, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
+import { acrossLine, areDrawn, changes, expectLine, expectNoLine, MARK_WAIT_MS, messages, path } from "./line.ts"
+import { expect, resize, shorten, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const WORKBENCH = "11111111-1111-4111-8111-111111111111"
 const TITLE = "Solo developers launching their first SaaS"
@@ -412,7 +412,9 @@ test("#28 a missing, ambiguous, denied, unmarked or untrusted target marks nothi
   await expect(site.getByRole("heading")).toHaveText("There is no such record")
   await expectNoLine(app, window)
 
+  const restore = await shorten(app, MARK_WAIT_MS)
   const bare = textOf(await show(id(4)))
+  await restore()
   expect(bare).toBe("The record is open, but it can’t be marked on this page.")
   await expect(last).toContainText(bare)
   await expectNoLine(app, window)

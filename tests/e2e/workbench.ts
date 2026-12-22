@@ -237,6 +237,24 @@ export async function expectToFit(window: Page): Promise<void> {
   })).toEqual({ sideways: 0, down: 0 })
 }
 
+const SHORT_MS = 2000
+
+/**
+ * Lets the program give up after two seconds wherever it waits exactly `limit` milliseconds, until the returned function
+ * runs. A test of what happens then needn't wait as long as a member, and one with another limit in mind still does.
+ */
+export async function shorten(app: ElectronApplication, limit: number): Promise<() => Promise<void>> {
+  await app.evaluate((_electron, [long, short]) => {
+    const { setTimeout: wait } = globalThis
+    const expire = AbortSignal.timeout.bind(AbortSignal)
+    const cut = (ms?: number) => ms === long ? short : ms
+    globalThis.setTimeout = Object.assign(((run: () => void, ms?: number, ...values: []) => wait(run, cut(ms), ...values)) as typeof wait, wait)
+    AbortSignal.timeout = ms => expire(cut(ms) ?? ms)
+    Object.assign(globalThis, { restoreLimits: () => { Object.assign(globalThis, { setTimeout: wait }); AbortSignal.timeout = expire } })
+  }, [limit, SHORT_MS] as const)
+  return () => app.evaluate(() => { (globalThis as unknown as { restoreLimits: () => void }).restoreLimits() })
+}
+
 let asked = 0
 
 /**

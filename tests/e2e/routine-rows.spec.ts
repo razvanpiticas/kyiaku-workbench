@@ -1,6 +1,6 @@
 import { openSite } from "./agent-session.ts"
 import { openRoutines } from "./routines.ts"
-import { expect, resize, test } from "./workbench.ts"
+import { expect, resize, shorten, test } from "./workbench.ts"
 
 const NIGHTLY = { name: "Nightly distiller", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
 
@@ -76,6 +76,7 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   await expect(list.getByRole("alert")).toHaveCount(0)
 
   // Products that never answer are each named, and hold nothing else up.
+  const restore = await shorten(app, 15_000)
   products.server.silent = /mcp\./
   await window.getByRole("button", { name: "Workspace", exact: true }).click()
   await openRoutines(window)
@@ -83,6 +84,7 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   await expect(list.getByRole("alert")).toContainText("Mentat didn't answer in time.")
   await expect(list.getByRole("alert")).toContainText("Fuseki didn't answer in time.")
   await window.screenshot({ path: "artifacts/screens/routines-timeout.png" })
+  await restore()
   products.server.silent = undefined
   await list.getByRole("button", { name: "Retry" }).click()
   await expect(rows).toHaveCount(3)

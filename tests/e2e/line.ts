@@ -2,6 +2,8 @@ import type { ElectronApplication, Page } from "@playwright/test"
 
 import { expect, slotOf } from "./workbench.ts"
 
+/** How long Workbench looks for a record on its page before it says that it can't be marked. */
+export const MARK_WAIT_MS = 15_000
 /** What the agent put into the console of the tab on screen. */
 export const messages = (window: Page) => window.getByRole("list", { name: /^Messages of / })
 /** One for each message: a record, a list or a question. The rows of a list stand inside its message. */

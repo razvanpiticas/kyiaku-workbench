@@ -11,8 +11,8 @@ import type { Computer } from "../fixtures/computer.ts"
 import { MEMBER } from "../fixtures/product-realm.ts"
 import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { AGENTS, connectAgent, dataOf, signInFromLanding } from "./agent-session.ts"
-import { changes } from "./line.ts"
-import { expect, leave, row, screen, siteOf, test as workbench } from "./workbench.ts"
+import { changes, MARK_WAIT_MS } from "./line.ts"
+import { expect, leave, row, screen, shorten, siteOf, test as workbench } from "./workbench.ts"
 
 const REPORT = join(import.meta.dirname, "..", "..", "apps", "desktop", "src", "usage-report.ts")
 const shot = (name: string) => `artifacts/screens/metrics-${name}.png`
@@ -140,8 +140,10 @@ test("#40 a change counts as saved, as shown once its own record is outlined, an
 
   // Its page opens, and nothing on it can be outlined.
   const rename = { request: { referenceCode: "KWB-1", title: "Bigger spenders" } }
+  const restore = await shorten(app, MARK_WAIT_MS)
   await ask("fuseki_update_work_item", rename)
   await expect(changes(window).last()).toContainText("can’t be marked")
+  await restore()
   // Looking at a record changes nothing, and a delete leaves nothing to show.
   expect((await ask("show", { webUrl: products.fuseki.addressOf("KWB-2") })).isError).toBeFalsy()
   expect(dataOf(await ask("fuseki_delete_work_item", { request: { referenceCode: "KWB-2" } }))).toMatchObject({ body: { referenceCode: "KWB-2" } })
