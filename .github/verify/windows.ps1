@@ -87,7 +87,7 @@ if ($Mode -eq "install") {
   $titles = Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { "$($_.ProcessName): $($_.MainWindowTitle)" }
   Write-Host "SMARTSCREEN: windows on screen: $($titles -join ' | ')"
   Receive-Job $check -ErrorAction Continue | ForEach-Object { Write-Host "SMARTSCREEN: $_" }
-  Stop-Job $check -ErrorAction SilentlyContinue
+  # The shell call stays open: it starts the installer once Run anyway is pressed.
   $clicked = $false
   Step "SmartScreen: More info, then Run anyway"
   # Each top window is asked for "More info", in a job with a time limit, so a window that doesn't answer can't hold up the run.
@@ -135,8 +135,10 @@ if ($Mode -eq "install") {
     & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action save -Title "Workbench Setup" -Folder $work -Seconds 60 -File (Join-Path $shots "win-$Arch-setup-finish.png")
     & $classic -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $windowScript -Action press -Title "Workbench Setup" -Folder $work -Seconds 60 -Name "Finish"
     Write-Host "RUN ANYWAY: installed through SmartScreen and the setup's Finish"
+    Stop-Job $check -ErrorAction SilentlyContinue
   } else {
     Write-Host "RUN ANYWAY: NOT PROVEN on this runner"
+    Stop-Job $check -ErrorAction SilentlyContinue
     Get-Process | Where-Object { $_.ProcessName -match "smartscreen|downloaded-workbench" } | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -eq $marked } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Start-Sleep -Seconds 3
