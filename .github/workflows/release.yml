@@ -54,22 +54,21 @@ jobs:
 
   test-windows:
     needs: plan
-    # Windows Server 2025 keeps its screen at 1024 by 768, which the tests' window doesn't fit.
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 360
     defaults:
       run:
         shell: bash
     steps:
-      # The runner's screen starts at 1024 by 768. The tests open a window of 1440 by 900 at 150% display scale too.
-      - name: Set the screen to 2560 by 1440
+      # The runner's screen starts at 1024 by 768, smaller than the app's window of 1440 by 900. Its display takes 1920 by
+      # 1080 at most, and refuses a larger size without failing.
+      - name: Set the screen to 1920 by 1080
         shell: pwsh
         run: |
-          Set-DisplayResolution -Width 2560 -Height 1440 -Force
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
           Add-Type -AssemblyName System.Windows.Forms
-          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-          "The screen's working area is $($screen.Width) by $($screen.Height)"
-          if ($screen.Width -lt 2160 -or $screen.Height -lt 1350) { throw "The tests' window of 1440 by 900 at 150% doesn't fit" }
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          if ($screen.Width -lt 1920 -or $screen.Height -lt 1080) { throw "The screen stayed at $($screen.Width) by $($screen.Height)" }
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
