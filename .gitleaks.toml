@@ -6,3 +6,7 @@ useDefault = true
 [[allowlists]]
 description = "Anthropic's published Claude Code release key: a PGP public key and its fingerprint, public by design (https://downloads.claude.ai/keys/claude-code.asc)"
 paths = ['''^packages/agents/src/claude-code/release-key\.ts$''']
+
+[[allowlists]]
+description = "The fingerprint of the public GPG key \"Kyiaku Workbench Releases\", which signs every Linux file; it is published beside every release as workbench-release-key.asc"
+regexes = ['''EEE6CE9DB8A6124CA5A09790B445C9F0F6AF08F0''']
