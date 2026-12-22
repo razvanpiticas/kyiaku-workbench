@@ -3,7 +3,7 @@ import { test } from "@playwright/test"
 import { expect, leave, screen } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
-import { cleanUp, install, openInstalled, powershell } from "./windows.ts"
+import { cleanUp, openInstalled, place, powershell } from "./windows.ts"
 
 test.skip(process.platform !== "win32", "Windows package")
 
@@ -11,7 +11,7 @@ test("#10 the installed Workbench brings its own terminal and closes it cleanly"
   const computer = await Computer.create()
   try {
     await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-    await install(computer)
+    await place(computer)
     const { app, window } = await openInstalled(computer)
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, "Claude Code terminal")).toContainText(`Claude Code ${CLAUDE_VERSION}`)

@@ -1,4 +1,4 @@
-import { copyFile, mkdir, open, readFile } from "node:fs/promises"
+import { copyFile, mkdir, open, readdir, readFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join, resolve } from "node:path"
 
@@ -7,7 +7,7 @@ import { currentChannel } from "@workbench/packaging/channel"
 import { verifyRelease } from "@workbench/packaging/release"
 
 import { Computer } from "../fixtures/computer.ts"
-import { authenticode, cleanUp, forgetInstallation, INSTALLER, installedFolder, NativeWindow, powershell, registerAtLogin, signerThumbprint, startAs, tasksNamed, trustRoot } from "./windows.ts"
+import { authenticode, cleanUp, forgetInstallation, INSTALLER, installedFolder, NativeWindow, powershell, PROGRAM, registerAtLogin, signerThumbprint, startAs, tasksNamed, trustRoot } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 
@@ -42,6 +42,9 @@ test("#1 the signed installer opens setup when it finishes", async () => {
   const setup = NativeWindow.setup()
   expect(await setup.read("Run Workbench Test")).toContain("Workbench Test has been installed")
   await setup.save(join(SCREENS, "win-installer-finish.png"))
+  // The other specs start a copy of the packaged program, which has to be what the installer leaves.
+  const files = async (folder: string) => (await readdir(folder, { recursive: true })).sort()
+  expect((await files(installedFolder(computer))).filter(file => !file.startsWith("Uninstall "))).toEqual(await files(PROGRAM))
   await setup.press("Finish")
 
   const workbench = NativeWindow.workbench(computer)

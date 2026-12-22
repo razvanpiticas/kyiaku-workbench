@@ -12,7 +12,7 @@ import { CLAUDE_VERSION, CODEX_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
 import { appLog, connectTo, inUse, notice, openProgram, programOf, versionsOf, type Opened } from "./opened.ts"
-import { endPrograms, install, removeSilently } from "./windows.ts"
+import { endPrograms, place, removeSilently } from "./windows.ts"
 
 const windows = process.platform === "win32"
 const PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -37,7 +37,7 @@ test.beforeEach(async () => {
   mentat.records.set(SEGMENT, { title: "Solo developers" })
   host.products = [mentat]
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
-  if (windows) await install(computer)
+  if (windows) await place(computer)
 })
 test.afterEach(async () => {
   const { status, expectedStatus } = test.info()

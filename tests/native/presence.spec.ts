@@ -8,7 +8,7 @@ import { CHECK_IN, helper, openRoutines, turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { cleanUp, install, installedFolder, openInstalled, powershell } from "./windows.ts"
+import { cleanUp, installedFolder, openInstalled, place, powershell } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 
@@ -20,7 +20,7 @@ test.beforeEach(async () => {
   await mkdir(SCREENS, { recursive: true })
   computer = await Computer.create()
   startup = new Startup(computer)
-  await install(computer)
+  await place(computer)
 })
 test.afterEach(async () => {
   await startup.clear()

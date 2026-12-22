@@ -18,7 +18,7 @@ import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
 import { appLog, connectTo, inUse, notice, openProgram, programOf, said, versionsOf, type Opened } from "./opened.ts"
-import { endPrograms, install, installedFolder, removeSilently } from "./windows.ts"
+import { endPrograms, install, installedFolder, place, removeSilently } from "./windows.ts"
 
 const windows = process.platform === "win32"
 /** Faster than anybody clicks, so that one of them falls into every moment of the handover. */
@@ -45,7 +45,7 @@ test.beforeEach(async () => {
   computer = await Computer.create("Ștefan")
   startup = new Startup(computer)
   host = await ReleaseHost.start()
-  if (windows) await install(computer)
+  if (windows) await place(computer)
   program = programOf(computer)
 })
 test.afterEach(async () => {
@@ -396,6 +396,8 @@ test("#38 an updated version whose program is gone gives way to the installed on
 
 test("#39 removing an updated Workbench takes every version, its helper and its entry", async () => {
   test.skip(!windows, "The package's own removal runs in remove.linux.spec.ts")
+  // Only the installer brings an uninstaller.
+  await install(computer)
   host.publish("0.2.0")
   const first = await openWorkbench()
   await turnOn(first.window)

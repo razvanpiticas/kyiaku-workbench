@@ -1,7 +1,7 @@
 import { execFile, spawn } from "node:child_process"
 import { createPublicKey, type KeyObject } from "node:crypto"
 import { existsSync } from "node:fs"
-import { readFile } from "node:fs/promises"
+import { cp, readFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 
@@ -17,6 +17,18 @@ const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
 export const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-win-x64.exe")
+/** The packaged program, whose files the installer puts into its folder. */
+export const PROGRAM = join(ARTIFACTS, "packages", "win-unpacked")
+
+/**
+ * What Windows PowerShell remembers of the modules on this computer, for the installer and the installed program. A new
+ * member has none, so each of their starts of PowerShell looks through every module: about 20 seconds each on GitHub's
+ * runners with their hundreds of modules, and an installation with its removal starts it ten times. The terminals of the
+ * end-to-end tests go without it, because a PowerShell that a test types into ended late with it.
+ */
+export const MODULE_CACHE = process.platform === "win32"
+  ? { PSModuleAnalysisCachePath: process.env["PSModuleAnalysisCachePath"] ?? join(process.env["LOCALAPPDATA"] ?? "", "Microsoft", "Windows", "PowerShell", "ModuleAnalysisCache") }
+  : {}
 
 /**
  * What Windows PowerShell remembers of the modules on this computer, for the installer and the installed program. A new
@@ -64,6 +76,15 @@ export async function openInstalled(computer: Computer, args: readonly string[] 
     executablePath: join(installedFolder(computer), "Workbench Test.exe"), args: [`--user-data-dir=${computer.data}`, ...args], env: { ...computer.env, ...MODULE_CACHE },
   })
   return { app, window: await app.firstWindow() }
+}
+
+/**
+ * Puts the packaged program where the installer would, without running it. `install.spec.ts` proves that both leave the
+ * same files. The program belongs to this member alone and goes with the member's folder, so nothing is uninstalled.
+ * Only a test of the installer, the uninstaller or what they register needs `install`.
+ */
+export async function place(computer: Computer): Promise<void> {
+  await cp(PROGRAM, installedFolder(computer), { recursive: true })
 }
 
 /**
