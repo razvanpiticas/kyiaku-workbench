@@ -99,7 +99,8 @@
 .sheet .review>.missing{margin:.4em 0 0;padding:0;border-top:1px solid var(--rule);list-style:none;color:var(--text)}
 .missing li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:8px 0;border-bottom:1px solid var(--rule)}
 .review .choices p{flex:1 1 10em;align-self:center;margin:0;color:var(--quiet)}
-.way{grid-column:1/-1;justify-self:end}
+.way{grid-column:2;grid-row:2/span 2;align-self:start;justify-self:end}
+.way~.when,.way~.last{grid-column:1}
 [aria-disabled=true],[aria-disabled=true]:hover{cursor:default;color:var(--quiet);background:none}
 .sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}
 .sheet footer p{flex:1 1 20em;margin:0;color:var(--quiet)}

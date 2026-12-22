@@ -103,7 +103,9 @@ const redirect = (location: string): Answer => ({ status: 302, headers: { locati
 /** Stands in for one product: its site, its sign-in realm and its agent server. */
 export class ProductRealm {
   readonly product: ProductDescriptor
-  member: Member = "signedOut"
+  #member: Member = "signedOut"
+  /** How often somebody signed in. */
+  #signIns = 0
   agent: Agent = "ready"
   /** What every project of the product has scheduled. A project without one isn't listed. */
   routines: readonly FakeRoutine[] = []
@@ -181,10 +183,19 @@ export class ProductRealm {
 
   /**
    * The cookie in which a browser keeps the sign-in of this moment. Nothing stands there while nobody is signed in, and
-   * another value for every account, as on the real sites.
+   * another value for every account and every sign-in, as on the real sites.
    */
   get cookie(): string {
-    return this.member === "signedOut" ? "" : this.account.id
+    return this.member === "signedOut" ? "" : `${this.account.id}.${this.#signIns}`
+  }
+
+  get member(): Member {
+    return this.#member
+  }
+
+  set member(next: Member) {
+    if (this.#member === "signedOut" && next !== "signedOut") this.#signIns += 1
+    this.#member = next
   }
 
   async answer(method: string, address: string, body: string, authorization = ""): Promise<Answer> {
