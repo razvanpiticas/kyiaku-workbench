@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test"
 import { stopTree } from "@workbench/agents"
 import { BACKGROUND_SWITCH } from "@workbench/contracts"
 
+import { isRunning } from "../../apps/desktop/src/infrastructure/processes.ts"
 import type { FakeStart, ProductRunner } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite, signInOnItsPage } from "./agent-session.ts"
@@ -83,9 +84,13 @@ test("Catch up once, Restart during a run: two nights are made up for by one run
   expect(runner.starts.map(({ isCovered }) => isCovered)).toEqual([true, true, undefined])
   await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
 
+  // The agent is at work with its tools. Once Workbench is killed, nothing of it goes on.
+  await computer.ask("claude")
+  const [agent] = await computer.work("claude")
   await startup.signOut()
-  // A power cut takes the agent along.
-  await stopTree(second.app.process())
+  const killed = stopTree(second.app.process())
+  await expect.poll(() => isRunning(agent?.pid ?? 0)).toBe(false)
+  await killed
   const third = await startAgain(products, start)
   await expect.poll(() => told(runner).slice(2), { timeout: 60_000 }).toEqual([["CatchUp", "Failed", `Workbench stopped during the run on ${hostname()}.`]])
   await expect(stateOf(third.window)).toHaveText("On")

@@ -183,7 +183,7 @@ export class AgentAdapter {
 
   /**
    * Starts the agent once for one piece of work, in the member's own profile, and waits until it ended by itself. Aborting
-   * ends it with everything it started, and rejects.
+   * ends it with everything it started, and rejects. It doesn't outlive Workbench, whose tools it needs.
    */
   work({ prompt, link, folder, without }: UnattendedJob, signal: AbortSignal): Promise<Result<undefined>> {
     return settle(async () => {
@@ -192,7 +192,7 @@ export class AgentAdapter {
       const command = { ...found, cwd: folder }
       const connection = await this.#provider.connect({ host: this.#host, command, typed: [], link, without, attended: false, signal })
       const { args, failureOf } = this.#provider.unattended()
-      const end = await run({ ...command, args: [...connection.args, ...args], env: { ...command.env, ...connection.env } }, signal, prompt)
+      const end = await run({ ...command, args: [...connection.args, ...args], env: { ...command.env, ...connection.env }, endsWithUs: true }, signal, prompt)
       const failure = failureOf(end)
       if (failure !== undefined) throw new SetupFailure("uncertain", failure, "retry")
       return undefined

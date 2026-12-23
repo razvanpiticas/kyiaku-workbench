@@ -1,4 +1,5 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process"
+import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
+import type { Writable } from "node:stream"
 
 import { readVariable } from "./executable.ts"
 import type { Environment } from "./host.ts"
@@ -10,12 +11,22 @@ const DRAIN_MS = 1000
 const PLAIN_ARGUMENT = /^[\w@./:=#-]+$/
 /** What cmd.exe reads even inside quotes, or what would end them. */
 const UNQUOTABLE = /["%\r\n]|\\$/
+/**
+ * Becomes the program, and leaves a watch in its process group. The watch reads a pipe that only this process holds: a
+ * line means that the program ended by itself, and an end without one that this process is gone, however it went.
+ */
+const WATCHED = "{ read -r ended || kill -KILL 0; } <&3 >/dev/null 2>&1 & exec \"$@\" 3<&-"
 
 export interface Command {
   readonly file: string
   readonly args: readonly string[]
   /** The name the program sees as its own, when that isn't its file. */
   readonly argv0?: string
+  /**
+   * Ends the program and its tree also when Workbench is killed. Elsewhere than on Windows the others go on until they
+   * are done. Windows ends every program that Workbench started, but not one behind a command file.
+   */
+  readonly endsWithUs?: true
   readonly env: Environment
   readonly cwd: string
 }
@@ -51,11 +62,21 @@ function launch(command: Command): ChildProcess {
     detached: process.platform !== "win32",
     stdio: "pipe" as const,
   }
+  if (command.endsWithUs && process.platform !== "win32") return launchWatched(command, options)
   if (process.platform !== "win32" || !/\.(cmd|bat)$/i.test(command.file)) {
     return spawn(command.file, [...command.args], { ...options, argv0: command.argv0 })
   }
   const { file, args } = windowsShell(command)
   return spawn(file, [args], { ...options, windowsVerbatimArguments: true })
+}
+
+function launchWatched({ file, args }: Command, options: SpawnOptions): ChildProcess {
+  const child = spawn("/bin/sh", ["-c", WATCHED, "sh", file, ...args], { ...options, stdio: ["pipe", "pipe", "pipe", "pipe"] })
+  const watch = child.stdio[3] as Writable
+  // The watch is gone already when the whole tree was stopped.
+  watch.on("error", () => undefined)
+  child.once("exit", () => watch.end("\n"))
+  return child
 }
 
 /** How cmd.exe starts a program. npm installs agents as .cmd files, which nothing else can start. */
