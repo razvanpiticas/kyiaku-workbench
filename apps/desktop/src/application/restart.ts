@@ -44,7 +44,7 @@ export class Restart {
       ...sessions.filter(({ exitCode }) => exitCode === undefined).map(({ id, shell, folder, agent }) =>
         ({ kind: "session", id, folder, ...agent ? { name: TOOL_LABEL[agent.tool], agent: agent.tool } : { name: shell.label } } as const)),
       ...starting.map(agent => ({ kind: "starting", agent } as const)),
-      ...running !== undefined ? [{ kind: "routine", name: running } as const] : [],
+      ...running.map(name => ({ kind: "routine", name } as const)),
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),
       ...steps,

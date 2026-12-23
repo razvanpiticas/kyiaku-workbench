@@ -13,7 +13,8 @@ export interface OpenPanel {
 export type SetupRow = { readonly tool: Tool } | { readonly product: string }
 
 interface Unfinished {
-  readonly panel: OpenPanel
+  /** Missing when they wanted to run it once. Nothing starts by itself then. */
+  readonly panel: OpenPanel | undefined
   readonly row: SetupRow
   /** What the row said when the member left. It may be older than the need. */
   readonly before: RowEvent | undefined
@@ -27,7 +28,7 @@ export interface FinishingSetup {
   readonly row: SetupRow | undefined
   /** The panel that is open again. */
   readonly panel: OpenPanel | undefined
-  readonly begin: (need: RoutineNeed, panel: OpenPanel) => void
+  readonly begin: (need: RoutineNeed, panel: OpenPanel | undefined) => void
   /** Whoever goes elsewhere by hand comes back to nothing. */
   readonly forget: () => void
 }

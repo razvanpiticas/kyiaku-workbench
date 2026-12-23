@@ -48,6 +48,8 @@ export interface FakeStart {
   key: string
   state: "Waiting" | "Claimed" | "Running" | "WaitingForYou" | "Completed" | "Failed" | "Stopped" | "Missed"
   waitsFor?: NonNullable<NonNullable<RunnerRoutine["current"]>["waitsFor"]>
+  /** What its agent asked a person, for as long as nobody answered. */
+  question?: string
   /** When its computer last said that it works on it. */
   renewed: Date
   /** A later start made up for this missed time. */
@@ -94,6 +96,8 @@ export class ProductRunner {
   contract: number | undefined = 1
   /** The next change whose address matches is made, and its answer gets lost on the way. */
   losesAnswer: RegExp | undefined
+  /** The agents that work on a run of somebody else, by name. */
+  readonly busy = new Set<string>()
   /** Every start of every routine, the earliest first. */
   readonly starts: FakeStart[] = []
   readonly #label: string
@@ -129,6 +133,15 @@ export class ProductRunner {
     if (outcome === "Failed") this.#close(start, "Failed", { reason: reason ?? "It didn't say why." })
     else this.#close(start, "Completed", { report: summary ?? "" })
     return { value: { runId, status: start.state }, isError: false }
+  }
+
+  /** The agent asks a person what it may not decide, and puts its run down. */
+  askPerson({ runId, title }: { readonly runId?: string, readonly title?: string | null }): { value: unknown, isError: boolean } {
+    const start = this.starts.find(candidate => candidate.runId === runId)
+    if (start?.state !== "Running") return { value: { code: "CONFLICT", message: `Run ${runId} is not running` }, isError: true }
+    const question = randomUUID()
+    Object.assign(start, { question, state: "WaitingForYou", at: this.now() })
+    return { value: { id: question, title }, isError: false }
   }
 
   /** A member stops the run on the product's own page. */
@@ -233,7 +246,7 @@ export class ProductRunner {
   /** What a computer may start of a routine that is on: a time that is current or waits, else one catch-up for all that were missed. */
   #dueOf(routine: FakeRoutine): Pick<Claim, "scheduledForUtc"> & { readonly kind: "Scheduled" | "CatchUp" } | undefined {
     const own = this.starts.filter(start => start.routine === routine)
-    const held = own.find(({ state, claim }) => state === "Claimed" || state === "Waiting" && claim.scheduledForUtc !== null)
+    const held = own.find(({ state, claim }) => state === "Claimed" && claim.kind !== "RunNow" || state === "Waiting" && claim.scheduledForUtc !== null)
     if (held) return { kind: held.claim.kind === "CatchUp" ? "CatchUp" : "Scheduled", scheduledForUtc: held.claim.scheduledForUtc }
     const time = this.#timesOf(routine).at(-1)
     if (time && this.now().getTime() - time.getTime() < START_WINDOW_MS && !this.#startOf(routine, time.toISOString())) return { kind: "Scheduled", scheduledForUtc: time.toISOString() }
@@ -304,7 +317,28 @@ export class ProductRunner {
     return this.starts.find(start => start.routine === routine && scheduledForUtc !== undefined && start.claim.scheduledForUtc === scheduledForUtc)
   }
 
+  /** On or off, on whatever computer it runs. While something is in its way it leaves no row. */
+  #runNow(routine: FakeRoutine, claim: Claim, person: Person): RunnerAnswer {
+    const known = this.starts.find(({ key }) => key === claim.key)
+    if (known) return { status: 200, body: this.#started(known) }
+    const held = this.#heldBy(routine)
+    if (held) return this.#refuse("AlreadyRunning", `${routine.name} is already running on ${held.claim.computerName}.`, { computerName: held.claim.computerName })
+    if (this.#isBusy(routine)) return this.#refuseBusy(routine)
+    const start: FakeStart = { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
+    this.starts.push(start)
+    return { status: 201, body: this.#started(start) }
+  }
+
+  #isBusy({ agentName }: FakeRoutine): boolean {
+    return agentName !== undefined && (this.busy.has(agentName) || this.starts.some(start => start.routine.agentName === agentName && OPEN.includes(start.state)))
+  }
+
+  #refuseBusy({ agentName = "" }: FakeRoutine): RunnerAnswer {
+    return this.#refuse("AgentBusy", `${agentName} is working on another run.`, { agentName })
+  }
+
   #claim(routine: FakeRoutine, claim: Claim, person: Person): RunnerAnswer {
+    if (claim.kind === "RunNow") return this.#runNow(routine, claim, person)
     this.#settle(routine)
     const { isOn, runner } = this.#standingOf(routine)
     const known = claim.scheduledForUtc === null ? this.starts.find(start => start.routine === routine && start.claim.kind === claim.kind && OPEN.includes(start.state)) : this.#startOf(routine, claim.scheduledForUtc)
@@ -320,9 +354,9 @@ export class ProductRunner {
     if (due?.kind !== claim.kind || due.scheduledForUtc !== claim.scheduledForUtc) return this.#refuse("NothingDue", "No scheduled time of this routine is due now.")
     const held = this.#heldBy(routine)
     if (held) return this.#refuse("AlreadyRunning", `${routine.name} is already running on ${held.claim.computerName}.`, { computerName: held.claim.computerName })
-    if (routine.agentName !== undefined && this.starts.some(start => start.routine.agentName === routine.agentName && OPEN.includes(start.state))) {
-      if (claim.scheduledForUtc !== null) this.#wait(routine, claim.scheduledForUtc, { reason: "AgentBusy", name: routine.agentName })
-      return this.#refuse("AgentBusy", `${routine.agentName} is working on another run.`, { agentName: routine.agentName })
+    if (this.#isBusy(routine)) {
+      if (claim.scheduledForUtc !== null) this.#wait(routine, claim.scheduledForUtc, { reason: "AgentBusy", name: routine.agentName ?? "" })
+      return this.#refuseBusy(routine)
     }
     const start: FakeStart = known ?? { id: randomUUID(), runId: randomUUID(), routine, claim, person, key: claim.key, state: "Claimed", at: this.now(), renewed: this.now() }
     if (!known) this.starts.push(start)
@@ -332,11 +366,11 @@ export class ProductRunner {
   }
 
   #started(start: FakeStart): Started {
-    const { id, runId, routine, claim } = start
+    const { id, runId, routine, claim, person } = start
     return {
       startId: id, state: "Claimed", runId, runUrl: this.#pageOf(start), paidServices: [...routine.paidServices ?? []],
       instructions: [
-        `You run the routine "${routine.name}" on the project "${routine.project}" (projectId ${this.#projectOf(routine)}) in ${this.#label}. ${claim.kind === "CatchUp" ? `It started on ${claim.computerName} to catch up on the scheduled times it missed.` : `It started on its schedule on ${claim.computerName}.`} Nobody is watching.`,
+        `You run the routine "${routine.name}" on the project "${routine.project}" (projectId ${this.#projectOf(routine)}) in ${this.#label}. ${howItStarted(claim, person)} Nobody is watching.`,
         `1. The run is open: runId ${runId}. Send it on every write. Don't open another run for the routine itself.`,
         "2. The routine names no agent, so boot none.",
         "3. Then do what the instructions below say, and nothing else.",
@@ -353,7 +387,8 @@ export class ProductRunner {
     Object.assign(start, { state, at: this.now(), ...rest })
   }
 
-  #pageOf({ runId }: FakeStart): string {
+  #pageOf({ runId, question, state }: FakeStart): string {
+    if (state === "WaitingForYou" && question !== undefined) return `${this.#origin}/dashboard/inbox?item=${question}`
     return `${this.#origin}/dashboard/runs?runId=${runId}`
   }
 
@@ -400,6 +435,14 @@ export class ProductRunner {
       reportsTo: `the inbox of ${project} in ${this.#label}`,
       nextUtc: nextTime(schedule, timeZone, this.now())?.toISOString() ?? null, hasNoProjects: false, ...this.#doing(routine),
     }
+  }
+}
+
+function howItStarted({ kind, computerName }: Claim, { name }: Person): string {
+  switch (kind) {
+    case "Scheduled": return `It started on its schedule on ${computerName}.`
+    case "CatchUp": return `It started on ${computerName} to catch up on the scheduled times it missed.`
+    case "RunNow": return `${name} started it with Run now on ${computerName}.`
   }
 }
 

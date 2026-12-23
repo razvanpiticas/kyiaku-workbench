@@ -2,7 +2,7 @@ import { expect, type Page } from "@playwright/test"
 
 import type { FakeRoutine } from "../fixtures/product-runner.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { test as base } from "./workbench.ts"
+import { test as base, type Products } from "./workbench.ts"
 
 /** Entries and helpers of a test are real. They carry its own data folder in their name and go when it ends. */
 export const test = base.extend<{ startup: Startup }>({
@@ -15,6 +15,15 @@ export const test = base.extend<{ startup: Startup }>({
 
 export const LINKER: FakeRoutine = { project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false, agentName: "Producer" }
 export const LINKER_LABEL = "Mentat · Shop · Nightly linker"
+
+/** When the linker is due, by the product's clock. */
+export const ONE_O_CLOCK = Date.parse("2026-12-22T23:00:00Z")
+
+/** Lets the product's clock reach `time` so many seconds from now, and go on. */
+export function reach({ mentat: { runner } }: Products, time: number, seconds: number): void {
+  const offset = time - Date.now() - seconds * 1000
+  runner.now = () => new Date(Date.now() + offset)
+}
 
 /** A moment as this computer's clock shows it. */
 export const shown = (at: string | Date) => new Date(at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })

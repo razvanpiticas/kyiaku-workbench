@@ -30,6 +30,8 @@ export interface ProductRoutine {
     readonly waitsFor: { readonly reason: "Queue" | "AgentBusy" | "StillRunning", readonly name: string } | null
     readonly computerName: string | null
     readonly startedBy: string
+    /** Where a person goes on from there: the question that is open, else the run. */
+    readonly url: string
   } | null
   readonly last: {
     readonly state: "Completed" | "Failed" | "Stopped" | "Missed"

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync } from "node:fs"
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { basename, delimiter, join } from "node:path"
 
 export interface FakeAgent {
   readonly version: string
@@ -175,9 +175,9 @@ export class Computer {
     await writeFile(this.#file(command), `@"${program.replaceAll("/", "\\")}" %*\r\n`)
   }
 
-  /** Lets go of everything the agent holds. */
-  async release(command: Command): Promise<void> {
-    await writeFile(`${this.#state(command)}.released`, "")
+  /** Lets go of everything the agent holds, or only of what it does in one folder. */
+  async release(command: Command, folder?: string): Promise<void> {
+    await writeFile(`${this.#state(command)}.released${folder === undefined ? "" : `-${basename(folder)}`}`, "")
   }
 
   /** Processes of the commands that waited for `release`, whether or not they still run. */

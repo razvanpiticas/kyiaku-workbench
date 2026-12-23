@@ -249,7 +249,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "Routines that run here: the agents at work without anybody there",
     sources: [
-      "apps/desktop/src/application/{routine-work,routine-runner}.ts", "apps/desktop/src/domain/wake.ts",
+      "apps/desktop/src/application/{routine-work,routine-runner,routine-jobs}.ts", "apps/desktop/src/domain/wake.ts",
       "apps/desktop/src/infrastructure/routines/{wake-file,unattended-agents}.ts", "packages/agents/src/{claude-code,codex}/unattended.ts",
     ],
     e2e: ["routine-runs", "routine-missed", "routine-choice"], native: BACKGROUND,

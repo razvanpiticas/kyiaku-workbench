@@ -3,8 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import type { ProductAnswer } from "./product-answer.ts"
 import type { BookedRoutines, RoutineReading } from "./routine-book.ts"
+import type { RoutineJob, StartEnding } from "./routine-jobs.ts"
 import type { ProductRoutine } from "./routine-rows.ts"
-import { RoutineRunner, type ComputerContact, type RoutineJob, type StartEnding, type StartSource } from "./routine-runner.ts"
+import { RoutineRunner, type ComputerContact, type StartSource } from "./routine-runner.ts"
 
 const COMPUTER = { id: "computer-1", name: "DESKTOP-1" }
 const ACCOUNT = { id: "member", name: "member@example.test" }
@@ -81,6 +82,8 @@ let source: FakeSource
 let jobs: { job: RoutineJob, signal: AbortSignal, finish: (result: Result<undefined>) => void }[]
 let wakes: (Date | undefined)[]
 let isPaused: boolean
+/** Holds the writing of the next wake back. */
+let planned: Promise<undefined> | undefined
 const ready = vi.fn(() => Promise.resolve(done))
 const failed = vi.fn()
 let runner: RoutineRunner
@@ -93,6 +96,7 @@ beforeEach(() => {
   jobs = []
   wakes = []
   isPaused = false
+  planned = undefined
   ready.mockReset().mockResolvedValue(done)
   failed.mockReset()
   runner = start()
@@ -117,7 +121,10 @@ function start(): RoutineRunner {
         signal.addEventListener("abort", () => reject(new Error("stopped")))
       }),
     },
-    wake: { set: at => Promise.resolve(void wakes.push(at)) },
+    wake: { set: async at => {
+      wakes.push(at)
+      await planned
+    } },
     isPaused: () => isPaused,
     now: () => new Date(),
   })
@@ -158,7 +165,8 @@ test("a second routine waits for the first, says for what, and starts as soon as
   booked.set("mentat", { account: ACCOUNT, routines: source.routines, notStarted: [] })
   source.due = ["linker", "distiller"]
   await runner.check()
-  await vi.advanceTimersByTimeAsync(MINUTE_MS)
+  // Its product hears at once what waits, so its row says so.
+  expect(source.contacts).toHaveLength(2)
   expect(jobs).toHaveLength(1)
   expect(source.contacts.at(-1)?.waiting).toEqual([{ routineId: "distiller", projectId: null, scheduledForUtc: ONE_O_CLOCK, forRoutine: "Nightly linker" }])
   jobs[0]?.finish(done)
@@ -262,6 +270,56 @@ test("a run that was stopped in the product ends its agent, and nothing more is 
   expect(failed).not.toHaveBeenCalled()
 })
 
+const now = (id: string) => runner.runNow({ source: "mentat", routineId: id, projectId: null, name: `Nightly ${id}`, agent: "claude-code", account: "member" })
+
+test("what the member runs now goes beside the one that runs on schedule, and neither waits for the other", async () => {
+  const claim = vi.spyOn(source as StartSource, "claim")
+  expect(await now("heartbeat")).toEqual({ ok: true, value: undefined })
+  expect(claim).toHaveBeenCalledExactlyOnceWith("heartbeat", expect.objectContaining({ kind: "RunNow", scheduledForUtc: null, agent: "claude-code" }), "member", expect.anything())
+  source.due = ["linker"]
+  await runner.check()
+  await settled()
+  expect(runner.running).toEqual(["Nightly heartbeat", "Nightly linker"])
+  await vi.advanceTimersByTimeAsync(MINUTE_MS)
+  expect(source.contacts.at(-1)).toMatchObject({ running: ["start of heartbeat", "start of linker"] })
+
+  for (const { finish } of jobs) finish(done)
+  await runner.idle()
+  expect(source.endings.map(({ start }) => start)).toEqual(["start of heartbeat", "start of linker"])
+})
+
+test("a routine that is off is renewed while it runs now, and a refusal is the product's own", async () => {
+  source.routines = []
+  booked.set("mentat", { account: ACCOUNT, routines: [], notStarted: [] })
+  isPaused = true
+  source.instead.set("claim", refused("AgentBusy"))
+  expect(await now("linker")).toMatchObject({ ok: false, error: { reason: "AgentBusy" } })
+  source.instead.set("claim", OFFLINE)
+  expect(await now("linker")).toEqual({ ok: true, value: undefined })
+  await settled()
+  const asked = source.contacts.length
+  await vi.advanceTimersByTimeAsync(2 * MINUTE_MS)
+  expect(source.contacts.slice(asked)).toMatchObject([{ isPaused: true, running: ["start of linker"] }])
+  jobs[0]?.finish(done)
+  await runner.idle()
+  expect(wakes.at(-1)).toBeUndefined()
+})
+
+test("the member's Stop ends the agent, and its product hears who stopped it, also when it didn't hear that at first", async () => {
+  source.due = ["linker"]
+  await runner.check()
+  await settled()
+  source.instead.set("end", OFFLINE)
+  source.open = [{ startId: "start of linker", state: "Running" }]
+  expect(await runner.stop("mentat", "linker")).toEqual({ ok: true, value: undefined })
+  expect(jobs[0]?.signal.aborted).toBe(true)
+  await settled()
+  const ending = { start: "start of linker", outcome: "Stopped", reason: null }
+  expect(source.endings).toEqual([ending, ending])
+  expect(await runner.stop("mentat", "linker")).toMatchObject({ ok: false })
+  expect(failed).not.toHaveBeenCalled()
+})
+
 test("leaving ends the agent and says so, and the next Workbench ends what the last one couldn't", async () => {
   source.due = ["linker"]
   await runner.check()
@@ -329,7 +387,16 @@ test("a product that doesn't hear that background routines are off is told again
   expect(wakes.at(-1)).toBeUndefined()
 })
 
-test("a check that is asked for while one goes on asks the products once more", async () => {
+test("a check that is asked for while one goes on asks the products once more, also when that one only plans the next", async () => {
   await Promise.all([runner.check(), runner.check()])
   expect(source.contacts).toHaveLength(2)
+  const { promise, resolve } = Promise.withResolvers<undefined>()
+  planned = promise
+  const plans = wakes.length
+  const first = runner.check()
+  await vi.waitFor(() => expect(wakes).toHaveLength(plans + 1))
+  const second = runner.check()
+  resolve(undefined)
+  await Promise.all([first, second])
+  expect(source.contacts).toHaveLength(4)
 })

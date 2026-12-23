@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { PAID_SERVERS, type AgentAdapter } from "@workbench/agents"
 import { needWords, ROW_STATUS, type Agent, type Result, type Row } from "@workbench/contracts"
 
-import type { RoutineAgents, RoutineJob } from "../../application/routine-runner.ts"
+import type { RoutineAgents, RoutineJob } from "../../application/routine-jobs.ts"
 import type { AgentStanding } from "../../application/routines.ts"
 import type { OpenSessionTools } from "../../application/sessions.ts"
 import { isNewer } from "../../domain/versions.ts"

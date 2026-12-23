@@ -36,7 +36,8 @@ if (answer.text) process.stdout.write(`${answer.text}\n`)
 process.exitCode = answer.code ?? 0
 
 async function released() {
-  while (!existsSync(`${stateFile}.released`)) await new Promise(resolve => setTimeout(resolve, 50))
+  // One of several at work is let go by the name of its folder.
+  while (!existsSync(`${stateFile}.released`) && !existsSync(`${stateFile}.released-${basename(process.cwd())}`)) await new Promise(resolve => setTimeout(resolve, 50))
 }
 
 function listed() {

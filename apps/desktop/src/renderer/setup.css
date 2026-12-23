@@ -83,11 +83,12 @@
 .source>.problem+ul{border-top:0}
 .routine{grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;padding:14px 0}
 .routine strong{min-width:0;overflow-wrap:anywhere}
-.routine .state{max-width:22em;white-space:normal}
+.routine .state{justify-self:end;max-width:22em;white-space:normal}
 .when,.last{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 1.4em;color:var(--dim)}
 .last{color:var(--quiet)}
 .last>span{min-width:0;overflow-wrap:anywhere}
-.tick{display:inline-flex;grid-column:1/-1;justify-self:start;align-items:center;gap:10px;min-height:32px;color:var(--text);cursor:pointer}
+.tick{display:inline-flex;grid-column:1;justify-self:start;align-items:center;gap:10px;min-height:32px;color:var(--text);cursor:pointer}
+.run{grid-column:2;justify-self:end}
 .tick input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--action);cursor:pointer}
 .tick input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .tick:has(input:disabled){color:var(--quiet);cursor:default}

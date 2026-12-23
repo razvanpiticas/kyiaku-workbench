@@ -200,6 +200,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     book: core.book,
     agent: () => (preferences.current.selected ?? FIRST_PROFILE).agent,
     standing: (agent, signal) => core.unattended.standing(agent, signal),
+    runner: core.routines,
     isPaused: () => !preferences.current.enabled,
     openPage: async (id, address) => {
       const product = PRODUCTS.find(candidate => candidate.id === id)

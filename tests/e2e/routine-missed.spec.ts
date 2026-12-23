@@ -7,17 +7,10 @@ import { BACKGROUND_SWITCH } from "@workbench/contracts"
 import type { FakeStart, ProductRunner } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite, signInOnItsPage } from "./agent-session.ts"
-import { LINKER, LINKER_LABEL, openRoutines, panelOf, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
+import { LINKER, LINKER_LABEL, ONE_O_CLOCK, openRoutines, panelOf, reach, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
 import { expect, leave, type Products, type Workbench } from "./workbench.ts"
 
-const ONE_O_CLOCK = Date.parse("2026-12-22T23:00:00Z")
 const HOUR_MS = 60 * 60_000
-
-/** Lets the product's clock reach `time` so many seconds from now, and go on. */
-function reach({ mentat: { runner } }: Products, time: number, seconds: number): void {
-  const offset = time - Date.now() - seconds * 1000
-  runner.now = () => new Date(Date.now() + offset)
-}
 
 /** A member whose computer runs the linker, which is due a few seconds from now. */
 async function linkerRunsHere(products: Products, start: () => Promise<Workbench>, seconds: number): Promise<Workbench> {

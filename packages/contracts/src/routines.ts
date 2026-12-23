@@ -114,8 +114,17 @@ export const routineRequestSchema = z.discriminatedUnion("action", [
   /** Takes it from the computer that the member read about. Answers like `turnOn`. */
   z.strictObject({ action: z.literal("move"), id: routineIdSchema, agent: agentSchema, from: z.uuid() }),
   z.strictObject({ action: z.literal("turnOff"), id: routineIdSchema }),
+  /**
+   * Runs it once here, on or off, and leaves its times alone. The answer holds a plan when something that it needs is
+   * missing, and nothing started.
+   */
+  z.strictObject({ action: z.literal("runNow"), id: routineIdSchema }),
+  /** Ends the agent that works on it here. */
+  z.strictObject({ action: z.literal("stop"), id: routineIdSchema }),
   /** Opens what came of it last on its product's tab. */
   z.strictObject({ action: z.literal("openReport"), id: routineIdSchema }),
+  /** Opens what its agent asked on its product's tab. */
+  z.strictObject({ action: z.literal("openQuestion"), id: routineIdSchema }),
 ])
 export type RoutineRequest = z.infer<typeof routineRequestSchema>
 

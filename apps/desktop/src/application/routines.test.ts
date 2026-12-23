@@ -1,4 +1,4 @@
-import type { Agent, RoutinesEvent } from "@workbench/contracts"
+import type { Agent, Result, RoutinesEvent } from "@workbench/contracts"
 import { expect, test, vi } from "vitest"
 
 import type { ProductAnswer } from "./product-answer.ts"
@@ -55,10 +55,12 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
   const changed = vi.fn()
   const openPage = vi.fn(() => Promise.resolve({ ok: true, value: undefined } as const))
   const failed = vi.fn()
+  const done = () => Promise.resolve<Result<undefined>>({ ok: true, value: undefined })
+  const runner = { runNow: vi.fn(done), stop: vi.fn(done) }
   const here = { isPaused: false, standing: { account: "payer@example.test" } as AgentStanding }
   const booked = new Map(options.booked && [["mentat", options.booked]])
   const routines = new Routines({
-    computer: COMPUTER, sources: [source], changed, openPage, failed,
+    computer: COMPUTER, sources: [source], changed, openPage, failed, runner,
     book: {
       read: () => booked,
       write: (id, kept) => {
@@ -71,7 +73,7 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
     isPaused: () => here.isPaused,
     publish: event => events.push(event),
   })
-  return { source, here, booked, events, changed, openPage, failed, routines, row: () => routines.state.rows[0] }
+  return { source, here, booked, events, changed, openPage, failed, runner, routines, row: () => routines.state.rows[0] }
 }
 
 test("something unexpected is told like any other failure, so the page never waits for it", async () => {
@@ -174,15 +176,19 @@ test("a full disk is said once and forgotten when the rows are kept again", asyn
   expect(routines.state.unsaved).toBe(false)
 })
 
-test("the report of the last run opens on the product's own tab", async () => {
+test("the report of the last run and the question of this one open on the product's own tab", async () => {
   const { source, routines, openPage, row } = await page()
   await routines.refresh()
-  expect(await routines.openReport("mentat/linker")).toMatchObject({ ok: false })
+  for (const action of ["openReport", "openQuestion"] as const) expect(await routines.run({ action, id: "mentat/linker" })).toMatchObject({ ok: false })
   source.routine = { ...ROUTINE, last: { state: "Completed", reason: null, atUtc: AT, endedBy: null, url: "https://mentat.business/run" } }
   await routines.refresh()
   expect(row()?.last).toEqual({ outcome: "Completed", atUtc: AT, hasReport: true })
-  expect(await routines.openReport("mentat/linker")).toEqual({ ok: true, value: undefined })
-  expect(openPage).toHaveBeenCalledWith("mentat", "https://mentat.business/run")
+  expect(await routines.run({ action: "openReport", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
+  expect(openPage).toHaveBeenLastCalledWith("mentat", "https://mentat.business/run")
+  source.routine = { ...ROUTINE, current: { ...RUNNING, state: "WaitingForYou" } }
+  await routines.refresh()
+  expect(await routines.run({ action: "openQuestion", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
+  expect(openPage).toHaveBeenLastCalledWith("mentat", RUNNING.url)
 })
 
 test("what is missing is named with the plan, and the routine can't be turned on while background routines are off", async () => {
@@ -195,6 +201,35 @@ test("what is missing is named with the plan, and the routine can't be turned on
   expect(await routines.plan("mentat/linker")).toMatchObject({ value: { needs: [{ kind: "background" }, here.standing.need, { kind: "signIn", product: "mentat", label: "Mentat" }] } })
   expect(await routines.turnOn("mentat/linker", "claude-code")).toMatchObject({ ok: false, error: { reason: "Background routines are off." } })
   expect(source.asked).not.toContainEqual(expect.objectContaining({ routine: "linker" }))
+})
+
+test("a routine runs now also while it is off and no helper runs, and only with an agent that is ready", async () => {
+  const { source, here, runner, routines, row } = await page()
+  await routines.refresh()
+  here.isPaused = true
+  const need = { kind: "signedOut", agent: "claude-code" } as const
+  here.standing = { need }
+  expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toMatchObject({ ok: true, value: { needs: [need] } })
+  expect(runner.runNow).not.toHaveBeenCalled()
+
+  here.standing = {}
+  source.routine = { ...ROUTINE, current: { ...RUNNING, kind: "RunNow" } }
+  expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
+  expect(runner.runNow).toHaveBeenCalledExactlyOnceWith({ source: "mentat", routineId: "linker", projectId: null, name: "Nightly linker", agent: "claude-code", account: "member" })
+  expect(row()).toMatchObject({ isTicked: false, state: { kind: "running" } })
+
+  source.routine = ROUTINE
+  expect(await routines.run({ action: "stop", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
+  expect(runner.stop).toHaveBeenCalledExactlyOnceWith("mentat", "linker")
+  expect(row()).toMatchObject({ state: { kind: "off" } })
+
+  // Here it has an agent of its own. The product's sentence is the member's answer.
+  source.routine = { ...ROUTINE, isOn: true, runner: HERE }
+  await routines.refresh()
+  const busy = refused("Producer is working on another run.", "retry")
+  runner.runNow.mockResolvedValue(busy)
+  expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toEqual(busy)
+  expect(runner.runNow).toHaveBeenLastCalledWith(expect.objectContaining({ agent: "codex" }))
 })
 
 test("a routine moves only from the computer that the member read about, and whoever was faster is read about anew", async () => {
@@ -259,7 +294,7 @@ test("a routine that was due while its account was away says so until that accou
   expect(booked.get("mentat")?.notStarted).toEqual([DUE])
 })
 
-const RUNNING = { kind: "Scheduled", state: "Running", sinceUtc: AT, waitsFor: null, computerName: "DESKTOP-1", startedBy: "Mara" } as const
+const RUNNING = { kind: "Scheduled", state: "Running", sinceUtc: AT, waitsFor: null, computerName: "DESKTOP-1", startedBy: "Mara", url: "https://mentat.business/inbox?item=1" } as const
 const ON = { ...ROUTINE, isOn: true, runner: HERE }
 const agent: Agent = "codex"
 test.each<[string, ProductRoutine, object]>([

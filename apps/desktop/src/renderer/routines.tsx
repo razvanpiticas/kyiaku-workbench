@@ -13,7 +13,7 @@ interface RoutinesProps {
   /** The panel that the member left to finish setup. It opens again. */
   readonly panel: OpenPanel | undefined
   /** Goes to the row in Settings that the routine needs. */
-  readonly finishSetup: (need: RoutineNeed, panel: OpenPanel) => void
+  readonly finishSetup: (need: RoutineNeed, panel: OpenPanel | undefined) => void
   /** Goes to the products' sites. */
   readonly goToSite: () => void
 }
@@ -158,7 +158,7 @@ function RoutineList({ event: { sources, rows, unsaved }, enabled, panel, finish
       return (own.length > 0 || source.problem !== undefined || source.reading) && <SourceRoutines
         key={source.id} source={source} rows={own} opened={opened} open={setOpened} goToSite={goToSite}
         agentOf={row => panel?.routine === row ? panel.agent : undefined} standing={`${enabled} ${source.problem?.recovery}`}
-        finishSetup={(need, routine, agent) => finishSetup(need, { routine, agent })}
+        finishSetup={(need, routine, agent) => finishSetup(need, agent && { routine, agent })}
       />
     })}
     {unsaved && <div className="problem unread" role="alert">
@@ -178,7 +178,7 @@ interface SourceRoutinesProps {
   /** The agent that the row's panel had before. */
   readonly agentOf: (row: string) => Agent | undefined
   readonly standing: string
-  readonly finishSetup: (need: RoutineNeed, row: string, agent: Agent) => void
+  readonly finishSetup: (need: RoutineNeed, row: string, agent: Agent | undefined) => void
 }
 
 /** One product's routines. Those that were read before stay while it doesn't answer. */

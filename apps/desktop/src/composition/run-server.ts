@@ -1,5 +1,5 @@
 import { AccountNews } from "../application/account-news.ts"
-import type { RoutineJob } from "../application/routine-runner.ts"
+import type { RoutineJob } from "../application/routine-jobs.ts"
 import { LineTools } from "../infrastructure/access/line-tools.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
 import type { SessionDesks } from "../infrastructure/session/session-links.ts"

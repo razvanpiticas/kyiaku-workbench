@@ -3,6 +3,7 @@ import type { Agent, Failure, Result, RoutineNeed, RoutinePlan, RoutineRequest, 
 import { isLost, type ProductAnswer } from "./product-answer.ts"
 import { isDutyOf, relisted, type BookedRoutines, type RoutineBook, type RoutineReading } from "./routine-book.ts"
 import { rowOf, runsHere, type ProductRoutine, type ThisComputer } from "./routine-rows.ts"
+import type { RoutineRunner } from "./routine-runner.ts"
 
 export interface RunnerChoice {
   readonly computerId: string
@@ -39,6 +40,8 @@ interface RoutinesDependencies {
   /** The agent that the member uses. */
   readonly agent: () => Agent
   readonly standing: (agent: Agent, signal: AbortSignal) => Promise<AgentStanding>
+  /** The agents at work here. */
+  readonly runner: Pick<RoutineRunner, "runNow" | "stop">
   /** Background routines are off on this computer. */
   readonly isPaused: () => boolean
   /** Opens a page of a product on its tab. */
@@ -124,7 +127,10 @@ export class Routines {
       case "turnOn": return this.turnOn(request.id, request.agent)
       case "move": return this.move(request.id, request.agent, request.from)
       case "turnOff": return this.turnOff(request.id)
-      case "openReport": return this.openReport(request.id)
+      case "runNow": return this.runNow(request.id)
+      case "stop": return this.stop(request.id)
+      case "openReport": return this.#open(request.id, ({ last }) => last?.url)
+      case "openQuestion": return this.#open(request.id, ({ current }) => current?.state === "WaitingForYou" ? current.url : undefined)
     }
   }
 
@@ -178,18 +184,48 @@ export class Routines {
     return changed.ok ? { ok: true, value: undefined } : { ok: false, error: changed.error }
   }
 
-  async openReport(id: string): Promise<Result<undefined>> {
+  /**
+   * Runs it here once, with the agent it has here or else the member's usual one. Background routines may be off: this
+   * program stays until it ended.
+   */
+  async runNow(id: string): Promise<Result<RoutinePlan | undefined>> {
+    const plan = await this.plan(id)
+    if (!plan.ok) return plan
+    const needs = plan.value.needs.filter(({ kind }) => kind !== "background")
+    if (needs.length > 0) return { ok: true, value: { ...plan.value, needs } }
     const found = this.#find(id)
-    const address = found?.routine.last?.url
-    if (!found || !address) return { ok: false, error: GONE }
-    const opened = await this.#deps.openPage(found.known.source.product, address)
-    return opened.ok ? { ok: true, value: undefined } : opened
+    if (!found) return { ok: false, error: GONE }
+    const { known, kept: { account }, routine: { id: routineId, projectId, name } } = found
+    return this.#follow(known, await this.#deps.runner.runNow({ source: known.source.id, routineId, projectId, name, agent: plan.value.agent, account: account.id }))
+  }
+
+  async stop(id: string): Promise<Result<undefined>> {
+    const found = this.#find(id)
+    if (!found) return { ok: false, error: GONE }
+    const { known, routine } = found
+    return this.#follow(known, await this.#deps.runner.stop(known.source.id, routine.id))
   }
 
   async dispose(): Promise<void> {
     this.#leaving.abort()
     await Promise.allSettled(this.#known.flatMap(({ reading, changing }) => [reading, changing]))
     await this.#writing
+  }
+
+  /** Resolves once the row says what the runner did. A list that was asked for before it is out of date. */
+  async #follow(known: Known, done: Result<undefined>): Promise<Result<undefined>> {
+    known.changes += 1
+    const reading = this.refresh()
+    if (done.ok) await reading
+    return done
+  }
+
+  async #open(id: string, addressOf: (routine: ProductRoutine) => string | null | undefined): Promise<Result<undefined>> {
+    const found = this.#find(id)
+    const address = found && addressOf(found.routine)
+    if (!found || !address) return { ok: false, error: GONE }
+    const opened = await this.#deps.openPage(found.known.source.product, address)
+    return opened.ok ? { ok: true, value: undefined } : opened
   }
 
   /** Runs the routine here. Somebody who was faster gets a plan of their own, so that the member can decide anew. */
