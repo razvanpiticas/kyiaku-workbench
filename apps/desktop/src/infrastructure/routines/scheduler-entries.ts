@@ -4,7 +4,7 @@ import { join } from "node:path"
 
 import type { PluginEntryNames } from "@workbench/products"
 
-import type { PluginEntries } from "../../application/routines.ts"
+import type { PluginEntries } from "../../application/old-entries.ts"
 import { PlainError } from "../safe-cause.ts"
 import { exists, system, windowsProgram } from "../system-programs.ts"
 

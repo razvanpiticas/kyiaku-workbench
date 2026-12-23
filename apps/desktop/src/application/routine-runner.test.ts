@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
 import type { ProductAnswer } from "./product-answer.ts"
 import type { BookedRoutines, RoutineReading } from "./routine-book.ts"
+import type { ComputerContact, StartSource } from "./routine-contacts.ts"
 import type { RoutineJob, StartEnding } from "./routine-jobs.ts"
 import type { ProductRoutine } from "./routine-rows.ts"
-import { RoutineRunner, type ComputerContact, type StartSource } from "./routine-runner.ts"
+import { RoutineRunner } from "./routine-runner.ts"
 
 const COMPUTER = { id: "computer-1", name: "DESKTOP-1" }
 const ACCOUNT = { id: "member", name: "member@example.test" }

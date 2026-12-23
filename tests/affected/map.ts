@@ -236,7 +236,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The products' routines, and which of them run on this computer",
     sources: [
-      "apps/desktop/src/application/{routines,routine-rows,routine-book,product-answer}.ts", "apps/desktop/src/infrastructure/access/runner-line.ts",
+      "apps/desktop/src/application/{routines,routine-lists,routine-rows,routine-book,old-entries,product-answer}.ts", "apps/desktop/src/infrastructure/access/runner-line.ts",
       "apps/desktop/src/infrastructure/routines/routine-book.ts", "packages/products/src/routine-runner.ts", "packages/contracts/src/routines.ts",
     ],
     e2e: ["routine-rows", "routine-choice", "routine-runs", "routine-missed", "presence"], native: BACKGROUND, live: ["sites"],
@@ -254,7 +254,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "Routines that run here: the agents at work without anybody there",
     sources: [
-      "apps/desktop/src/application/{routine-work,routine-runner,routine-jobs}.ts", "apps/desktop/src/domain/wake.ts",
+      "apps/desktop/src/application/{routine-work,routine-runner,routine-contacts,routine-jobs}.ts", "apps/desktop/src/domain/wake.ts",
       "apps/desktop/src/infrastructure/routines/{wake-file,unattended-agents}.ts", "packages/agents/src/{claude-code,codex}/unattended.ts",
     ],
     e2e: ["routine-runs", "routine-missed", "routine-choice"], native: BACKGROUND,

@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { contactAnswerSchema, endedStartSchema, refusalSchema, RUNNER_CONTRACT, runnerListSchema, runnerRoutineSchema, startedSchema, type Claim, type Contact } from "@workbench/products"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 
-import type { RunnerChoice } from "../../apps/desktop/src/application/routines.ts"
+import type { RunnerChoice } from "../../apps/desktop/src/application/routine-lists.ts"
 import { LineTools } from "../../apps/desktop/src/infrastructure/access/line-tools.ts"
 import { nextTime } from "../fixtures/next-time.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"

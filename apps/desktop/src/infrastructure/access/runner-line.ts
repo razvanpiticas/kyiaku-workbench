@@ -6,8 +6,8 @@ import {
 
 import type { ProductAnswer } from "../../application/product-answer.ts"
 import type { RoutineReading } from "../../application/routine-book.ts"
-import type { StartSource } from "../../application/routine-runner.ts"
-import type { RunnerChoice, RunnerSource } from "../../application/routines.ts"
+import type { StartSource } from "../../application/routine-contacts.ts"
+import type { RunnerChoice, RunnerSource } from "../../application/routine-lists.ts"
 import { SignInUnread, type Pass, type SiteAccess } from "./site-access.ts"
 
 /** A change of something in the product. A request without one only reads. */

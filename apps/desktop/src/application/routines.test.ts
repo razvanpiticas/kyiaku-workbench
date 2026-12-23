@@ -3,8 +3,9 @@ import { expect, test, vi } from "vitest"
 
 import type { ProductAnswer } from "./product-answer.ts"
 import type { BookedRoutines, RoutineReading } from "./routine-book.ts"
+import type { RunnerChoice, RunnerSource } from "./routine-lists.ts"
 import type { ProductRoutine } from "./routine-rows.ts"
-import { Routines, type AgentStanding, type RunnerChoice, type RunnerSource } from "./routines.ts"
+import { Routines, type AgentStanding } from "./routines.ts"
 
 const COMPUTER = { id: "computer-1", name: "DESKTOP-1" }
 const ACCOUNT = { id: "member", name: "member@example.test" }
