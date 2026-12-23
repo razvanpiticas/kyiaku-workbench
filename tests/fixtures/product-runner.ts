@@ -358,7 +358,7 @@ export class ProductRunner {
     const { isOn, runner } = this.#standingOf(routine)
     const known = claim.scheduledForUtc === null ? this.starts.find(start => start.routine === routine && start.project === project && start.claim.kind === claim.kind && OPEN.includes(start.state)) : this.#startOf(routine, project, claim.scheduledForUtc)
     if (known && known.claim.computerId === claim.computerId && known.person.id === person.id && OPEN.includes(known.state)) {
-      if (known.state === "Running" && known.key !== claim.key) return this.#refuse("AlreadyBegun", "This start already began.")
+      if (known.state === "Running") return this.#refuse("AlreadyBegun", "This start already began.")
       known.key = claim.key
       return { status: 200, body: this.#started(known) }
     }
