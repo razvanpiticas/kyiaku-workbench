@@ -24,4 +24,4 @@ test.runIf(process.platform === "win32")("accepts only an intact file signed by 
   await expect(check(changed, "OpenJS Foundation")).rejects.toThrow("isn't signed by OpenJS Foundation")
   await expect(check(process.execPath, { thumbprint: "0".repeat(40) })).rejects.toThrow("expected certificate")
   await rm(folder, { recursive: true, force: true })
-}, 30_000)
+})
