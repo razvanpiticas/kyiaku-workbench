@@ -55,13 +55,19 @@ export async function removeMacStartup(entry: string, system: MacStartup): Promi
  * electron-builder's own check puts the installed folder into PowerShell texts between single quotes, like this hook
  * does. PowerShell takes five characters for such a quote, and a doubled one for the character itself.
  *
+ * That check takes every program whose path starts with the folder's text, and "Workbench Dev" starts with "Workbench".
+ * So it gets the folder with a backslash at its end, and the other channels go on. NSIS cuts a last backslash off this
+ * variable, so an empty PowerShell text follows it.
+ *
  * The check also misses a program that is the only one left, because Windows PowerShell counts a single process as
  * none. Its files would stay behind, so the hook gives the last one time to end and then ends it.
  *
  * Windows holds the file of a program for a moment after the program ended, and no list of processes shows that. NSIS
  * leaves such a file behind without a word, so a removal deletes the folder again until the program's file is gone.
+ *
+ * electron-builder's installer keeps a copy of itself in a folder of its own, which its uninstaller leaves behind.
  */
-export function windowsInstallerHooks({ productName, startupEntry }: Channel): string {
+export function windowsInstallerHooks({ productName, executable, startupEntry }: Channel): string {
   const leftBehind = `${productName} was removed, but its startup entry ${startupEntry} could not be deleted. Delete it in Task Scheduler.`
   const installed = "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase')}"
   const withoutWindow = [
@@ -74,6 +80,7 @@ export function windowsInstallerHooks({ productName, startupEntry }: Channel): s
 !include "WordFunc.nsh"
 Var pid
 Var installedFolder
+Var quotedFolder
 
 !macro customCheckAppRunning
   StrCpy $installedFolder $INSTDIR
@@ -81,7 +88,10 @@ ${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quo
   nsExec::Exec \`"$PowerShellPath" -NoProfile -NonInteractive -C "${withoutWindow}"\`
   Pop $0
   !insertmacro IS_POWERSHELL_AVAILABLE
+  StrCpy $quotedFolder $INSTDIR
+  StrCpy $INSTDIR "$INSTDIR\\'+'"
   !insertmacro _CHECK_APP_RUNNING
+  StrCpy $INSTDIR $quotedFolder
   nsExec::Exec \`"$PowerShellPath" -NoProfile -NonInteractive -C "${lastProgram}"\`
   Pop $0
   StrCpy $INSTDIR $installedFolder
@@ -107,7 +117,7 @@ ${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quo
   FunctionEnd
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.NameUninstallButton
   !define MUI_WELCOMEPAGE_TITLE "Uninstall ${productName}"
-  !define MUI_WELCOMEPAGE_TEXT "This removes ${productName} and its background helper from this computer.$\\r$\\n$\\r$\\nYour agents, their sign-ins, plugins and schedules stay."
+  !define MUI_WELCOMEPAGE_TEXT "This removes ${productName} and its background helper from this computer.$\\r$\\n$\\r$\\nYour agents, their sign-ins, plugins and schedules stay, and so do ${productName}'s own settings."
   !insertmacro MUI_UNPAGE_WELCOME
 !macroend
 
@@ -124,6 +134,7 @@ ${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quo
         MessageBox MB_OK|MB_ICONEXCLAMATION "${leftBehind}" /SD IDOK
       \${endIf}
     \${endIf}
+    RMDir /r "$LOCALAPPDATA\\${executable}-updater"
     SetOutPath $TEMP
     StrCpy $0 0
     removeFolder:

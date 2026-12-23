@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { expect, test } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { endProgramsIn } from "../../apps/desktop/src/infrastructure/running-programs.ts"
 import { HelperFolder } from "../../apps/helper/src/infrastructure/helper-folder.ts"
 import { turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
@@ -128,14 +129,25 @@ test("cleaning up ends an uninstaller that waits on its last page", async () => 
   expect(await running(computer.temp)).toBe("")
 })
 
-test("#39 a silent removal closes an open Workbench first", async () => {
+test("#39 a silent removal closes an open Workbench first, leaves the other channel's alone, and takes the installer's own copy", async () => {
   await registerAtLogin(ENTRY)
+  // Every channel's folder starts with the name of the production one, as this one does with the tested one's.
+  const other = `${installedFolder(computer)} Other`
+  await mkdir(other)
+  await copyFile(join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "PING.EXE"), join(other, "other.exe"))
+  startAs(computer, join(other, "other.exe"), ["-n", "600", "127.0.0.1"])
+  await expect.poll(() => running(other)).toBe("other.exe")
+  const copy = join(computer.home, "AppData", "Local", `${currentChannel.executable}-updater`)
+  expect(await readdir(copy)).toEqual(["installer.exe"])
   startAs(computer, join(installedFolder(computer), "Workbench Test.exe"))
   await NativeWindow.workbench(computer).read("Set up later")
   expect(await running(installedFolder(computer))).not.toBe("")
 
   await removeSilently(computer)
   expect(await running(installedFolder(computer))).toBe("")
+  expect(await running(other)).toBe("other.exe")
+  await endProgramsIn(other)
+  expect(existsSync(copy)).toBe(false)
   expect(await registered()).toEqual([])
   expect(await shortcuts()).toEqual([])
 })
