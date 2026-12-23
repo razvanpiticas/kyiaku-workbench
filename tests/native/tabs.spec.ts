@@ -184,8 +184,10 @@ test("#11 typed in the member's own shell, the real Claude Code has its status l
   await window.keyboard.type("claude\r")
   const terminal = screen(window, "Claude Code terminal")
   await settleOffer(window, "one")
-  for (const renderer of ["classic", "fullscreen"]) {
+  // Claude Code starts itself again for the other renderer. Only its own sentence tells the new screen from the old one, and a key typed before is lost.
+  for (const [renderer, sentence] of [["classic", "Switched back to the classic"], ["fullscreen", "Using flicker-free rendering"]] as const) {
     await say(window, "Claude Code", `/tui ${renderer}`)
+    await expect(terminal).toContainText(sentence)
     await expect(status(window)).toHaveText("Claude Code ready")
     await expect(terminal).toContainText("MY STATUS LINE one")
     await window.screenshot({ path: shot(`real-status-line-${renderer}`) })

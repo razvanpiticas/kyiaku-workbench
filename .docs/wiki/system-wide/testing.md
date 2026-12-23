@@ -113,7 +113,7 @@ pnpm build
 node --env-file=.fuseki/.env node_modules/@playwright/test/cli.js test --project=live
 ```
 
-Real agents run from copies that two variables name. Without them the native test is skipped and the live test uses a small client instead:
+Real agents run from copies that two variables name. Without them the native test is skipped and the live test uses a small client instead. Copy `codex-code-mode-host.exe` beside `codex.exe`: without it Codex calls no tool, and still ends without an error:
 
 ```sh
 WORKBENCH_REAL_CODEX=<copy of codex.exe> WORKBENCH_REAL_CLAUDE=<copy of claude.exe> pnpm test:native agents

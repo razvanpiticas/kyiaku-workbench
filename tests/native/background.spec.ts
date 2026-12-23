@@ -102,8 +102,12 @@ interface Member {
   readonly startup: Startup
 }
 
-/** The member turns a routine on, closes the window, and it becomes one o'clock. Gives back the start that the product then holds. */
-async function runAtOneOClock({ computer, products, start, startup }: Member, agent: TestAgent, env?: Readonly<Record<string, string | undefined>>): Promise<FakeStart> {
+/**
+ * The member turns a routine on, closes the window, and it becomes one o'clock. Gives back the start that the product then
+ * holds. `real` takes the place of the test's agent once the window is closed, with the variables that lead to its account:
+ * in the test's own profile it is signed out, and a routine isn't turned on for such an agent.
+ */
+async function runAtOneOClock({ computer, products, start, startup }: Member, agent: TestAgent, real?: { readonly program: string, readonly env: Readonly<Record<string, string | undefined>> }): Promise<FakeStart> {
   const { mentat, fuseki } = products
   mentat.routines = [{
     project: "Shop", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest", isEnabled: false,
@@ -122,10 +126,11 @@ async function runAtOneOClock({ computer, products, start, startup }: Member, ag
   await expect(window.getByRole("checkbox", { name: `Run ${LABEL} automatically on this computer` })).toBeChecked()
   await leave(app)
   await startup.signOut()
+  if (real) await computer.provideReal(agent.command, real.program)
 
   const offset = ONE_O_CLOCK - 45_000 - Date.now()
   mentat.runner.now = () => new Date(Date.now() + offset)
-  await startHelper(computer, products, [mentat, fuseki], program, env)
+  await startHelper(computer, products, [mentat, fuseki], program, real?.env)
   await planWake(computer, new Date())
   await expect.poll(() => mentat.runner.starts.length, { timeout: 45_000 + 2 * WAKE_MS }).toBe(1)
   const [started] = mentat.runner.starts
@@ -172,15 +177,17 @@ test("Run with the window closed: at its time the routine runs without a window,
 
 for (const agent of AGENTS) {
   test(`Run with the window closed: the real ${agent.name} does the work and files its report`, async ({ computer, products, start, startup }) => {
-    const real = REAL[agent.command]
-    test.skip(process.platform !== "win32" || real === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
-    await computer.provideReal(agent.command, real ?? "")
+    const program = REAL[agent.command]
+    test.skip(process.platform !== "win32" || program === undefined, `Name a copy in WORKBENCH_REAL_${agent.command.toUpperCase()}`)
+    await computer.install(agent.command, { version: agent.version, signedIn: true })
     const member = { computer, products, start, startup }
     // The account of this computer stays where it is: the agent finds its own profile, as it does for the member.
     const started = await runAtOneOClock(member, agent, {
-      USERPROFILE: homedir(), HOME: homedir(), APPDATA: process.env["APPDATA"], LOCALAPPDATA: process.env["LOCALAPPDATA"], CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined,
+      program: program ?? "",
+      env: { USERPROFILE: homedir(), HOME: homedir(), APPDATA: process.env["APPDATA"], LOCALAPPDATA: process.env["LOCALAPPDATA"], CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined },
     })
-    await expect.poll(() => started.state, { timeout: 5 * WAKE_MS }).toBe("Completed")
+    await expect.poll(() => ["Claimed", "Running"].includes(started.state), { timeout: 5 * WAKE_MS }).toBe(false)
+    expect({ state: started.state, reason: started.reason }).toEqual({ state: "Completed", reason: undefined })
     expect(started.report).toContain("in order")
     await expectResult(member)
   })
