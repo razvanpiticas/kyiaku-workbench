@@ -94,8 +94,9 @@ function configuration(
       maintainer: "Kyiaku",
       synopsis: "Work with an agent beside your product sites",
     },
+    // Ubuntu 24.04 names ALSA libasound2t64. For the old name apt may take a stand-in there, with which Electron can't start.
     // dpkg deletes emptied folders by itself. rpm deletes only folders the package owns.
-    deb: { compression: "gz", appArmorProfile: join(generated, "apparmor-profile"), fpm: linuxPackage("libasound2", "libgbm1") },
+    deb: { compression: "gz", appArmorProfile: join(generated, "apparmor-profile"), fpm: linuxPackage("libasound2t64 | libasound2", "libgbm1") },
     rpm: { compression: "gzip", appArmorProfile: join(generated, "apparmor-profile"), fpm: [...linuxPackage("alsa-lib", "mesa-libgbm"), "--directories", `/opt/${productName}`] },
     // macOS packages build only on a Mac. This configuration has never run.
     mac: { target: [...installers ? ["dmg" as const] : [], update], category: "public.app-category.developer-tools", hardenedRuntime: true },
