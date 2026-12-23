@@ -145,3 +145,6 @@ export const refusalSchema = z.object({
   reason: z.enum(["Off", "RunsElsewhere", "AlreadyRunning", "AgentBusy", "AgentPaused", "TimeTaken", "NothingDue", "AlreadyBegun"]),
 })
 export type RefusalReason = z.infer<typeof refusalSchema>["reason"]
+
+/** Why an organisation may read and change nothing: its plan ended. The sentence is the product's own and is shown as it is. */
+export const readOnlySchema = z.object({ detail: text })

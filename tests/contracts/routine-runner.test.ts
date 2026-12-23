@@ -108,6 +108,17 @@ describe.each(["mentat", "fuseki", "benevox"])("the line to the routines of %s",
     expect(site.product.runner.standing("Nightly linker").isOn).toBe(false)
   })
 
+  test("an organisation whose plan ended reads its routines, and every change is refused in the product's own words", async () => {
+    site.product.routines = [{ ...NIGHTLY, isEnabled: true }]
+    const reason = "Your organisation is in read-only mode, so this change was not saved."
+    site.product.runner.readOnly = reason
+    const refused = { ok: false, error: { code: "denied", reason, recovery: "review" } }
+    const account = site.product.account.id
+    expect(await list()).toMatchObject({ value: { routines: [{ canManage: true }] } })
+    expect(await site.runner.setRunner(placeId(0), HERE, account, signal)).toEqual(refused)
+    expect(await site.runner.begin("start", "key", account, signal)).toEqual(refused)
+  })
+
   test("nobody signed in, an account without access, an older server and one that is gone each say what they are", async () => {
     const { label } = site.product.product
     site.signIn(undefined)

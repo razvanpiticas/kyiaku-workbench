@@ -102,6 +102,8 @@ export class ProductRunner {
   now: () => Date = () => new Date()
   /** False for a member who may only read the projects. */
   canManage = true
+  /** What the product says to every change of an organisation whose plan ended. It still answers every reading. */
+  readOnly: string | undefined
   /** The version it says. Without one the server is older than the contract and has no such address. */
   contract: number | undefined = 1
   /** The next change whose address matches is made, and its answer gets lost on the way. */
@@ -167,6 +169,7 @@ export class ProductRunner {
       for (const routine of this.#routines()) this.#settle(routine)
       return { status: 200, body: { contract: this.contract, nowUtc: this.now().toISOString(), routines: this.#routines().map((_routine, index) => this.#row(index)) } }
     }
+    if (this.readOnly) return { status: 403, body: { title: "Your organisation is in read-only mode", detail: this.readOnly } }
     if (method === "POST") {
       const answer = this.#post(path, JSON.parse(body), person)
       return this.#isLost(path) ? undefined : answer

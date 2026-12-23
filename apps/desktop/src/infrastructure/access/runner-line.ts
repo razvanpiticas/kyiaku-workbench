@@ -1,6 +1,6 @@
 import type { Failure } from "@workbench/contracts"
 import {
-  contactAnswerSchema, endedStartSchema, refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema, startedSchema,
+  contactAnswerSchema, endedStartSchema, readOnlySchema, refusalSchema, RUNNER_CONTRACT, runnerContractSchema, runnerListSchema, runnerRoutineSchema, startedSchema,
   type Claim, type Contact, type ContactAnswer, type EndedStart, type EndStart, type ProductDescriptor, type RefusalReason, type RoutineRunnerAddress, type RunnerRoutine, type Started,
 } from "@workbench/products"
 
@@ -110,7 +110,7 @@ export class RunnerLine implements RunnerSource, StartSource {
     return this.#settle(signal, async limit => {
       const { pass, response } = await this.#send(`routines/${encodeURIComponent(routine)}/runner`, limit, change, account)
       if (response.status === MISSING) throw new Refused("stale", "This routine isn't there any more.", "retry")
-      if (response.status === FORBIDDEN) throw new Refused("denied", "You need permission to manage this project's routines.", "review")
+      if (response.status === FORBIDDEN) throw await this.#forbidden(response, "You need permission to manage this project's routines.")
       return runnerRoutineSchema.parse(await (await this.#accepted(response, pass)).json())
     })
   }
@@ -135,10 +135,16 @@ export class RunnerLine implements RunnerSource, StartSource {
   /** Lets a good answer through. A refusal of the product comes as its own sentence. */
   async #accepted(response: Response, { account }: Pass): Promise<Response> {
     if (response.ok) return response
-    if (response.status === FORBIDDEN) throw new Refused("denied", `Access denied. ${this.label} doesn't let this account use its routines.`, "review", { denied: account })
+    if (response.status === FORBIDDEN) throw await this.#forbidden(response, `Access denied. ${this.label} doesn't let this account use its routines.`, { denied: account })
     const refusal = response.status === CONFLICT ? refusalSchema.safeParse(await response.json()) : undefined
     if (refusal?.success) throw new Refused("invalid", refusal.data.detail, "retry", { refusal: refusal.data.reason })
     throw new Error(`${this.id} answered ${response.status} about its routines`)
+  }
+
+  /** With a sentence of the product it is about the organisation, whose plan ended. Without one it is about the account. */
+  async #forbidden(response: Response, reason: string, beside?: Refused["beside"]): Promise<Refused> {
+    const told = readOnlySchema.safeParse(await response.json().catch(() => undefined))
+    return told.success ? new Refused("denied", told.data.detail, "review") : new Refused("denied", reason, "review", beside)
   }
 
   #older(): Refused {
