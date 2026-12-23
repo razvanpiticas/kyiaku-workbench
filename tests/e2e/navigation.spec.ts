@@ -79,7 +79,8 @@ test("#R a site of the navigation contract opens records and shows an agent's ch
   await show(TWO)
   const redirected = await ask("navigate", { webUrl: `${fuseki.product.origin}/dashboard/backlog` })
   expect(redirected.answered - redirected.asked).toBeLessThan(5000)
-  expect(site.url()).toBe(fuseki.addressOf(ONE))
+  // Playwright hears of a new address a moment after the site did.
+  await expect.poll(() => site.url()).toBe(fuseki.addressOf(ONE))
   expect(await stateOf(site)).toMatchObject({ kept: 1, routed: 0 })
 
   // The page on screen writes its own address anew, as the real sites do a moment after they loaded. The site is still on its way.

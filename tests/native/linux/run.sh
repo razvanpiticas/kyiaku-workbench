@@ -47,7 +47,7 @@ if want pointer.linux; then
   DESKTOP=""
 fi
 # The real agents that the later stages use come from their publishers.
-if want install.linux tools.linux; then
+if want install.linux tools.linux remove.linux; then
   # OpenAI's real installer with a small package, as a member without curl or wget.
   runuser -u member -- env -i HOME=/home/member PATH="$PATH" LANG=C.UTF-8 node node_modules/vitest/vitest.mjs run tests/contracts/agents.test.ts -t "installing Codex"
   as_member --project=native install.linux --grep @publishers
