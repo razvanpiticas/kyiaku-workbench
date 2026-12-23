@@ -97,7 +97,7 @@ export async function answerOf<T>(reply: Promise<ToolReply>): Promise<T> {
 }
 
 /** Everything that the live tests make in Mentat carries this in its name. */
-const OWN = "KWB-5 test"
+export const OWN = "KWB-5 test"
 
 /** A project of the test login's own organisation that an earlier run of these tests made, or a new one. Mentat deletes no project. */
 export async function mentatProject(ask: Ask, note: (type: string, description: string) => void, name = `${OWN} project`): Promise<Project> {

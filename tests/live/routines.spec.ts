@@ -2,7 +2,7 @@ import { AGENTS } from "../e2e/agent-session.ts"
 import { openRoutines, routineList, rowOf } from "../e2e/routines.ts"
 import { expect, test } from "../e2e/workbench.ts"
 import { LIVE_PRODUCTS } from "./accounts.ts"
-import { answerOf, refuseServiceWrites, signInTo, siteOf, type Ask } from "./steps.ts"
+import { answerOf, OWN, refuseServiceWrites, signInTo, siteOf, type Ask } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -29,7 +29,9 @@ for (const product of LIVE_PRODUCTS) {
     const rows = routineList(window).getByRole("listitem")
     await expect(rows.first()).toBeVisible({ timeout: 45_000 })
     const labels = await rows.evaluateAll(elements => elements.map(element => element.getAttribute("aria-label") ?? ""))
-    const scope = labels.flatMap(label => label.endsWith(` · ${names[0]}`) ? [label.slice(0, -(names[0]?.length ?? 0))] : []).find(start => names.every(name => labels.includes(start + name)))
+    const scopes = labels.flatMap(label => label.endsWith(` · ${names[0]}`) ? [label.slice(0, -(names[0]?.length ?? 0))] : []).filter(start => names.every(name => labels.includes(start + name)))
+    // A project that the live tests made comes first.
+    const scope = scopes.find(start => start.includes(OWN)) ?? scopes[0]
     if (scope === undefined) throw new Error(`Nothing of this login has every routine that ${product.label} ships`)
 
     for (const [index, name] of names.entries()) {
@@ -41,8 +43,10 @@ for (const product of LIVE_PRODUCTS) {
       expect(prompt).toContain(`You run the routine "${name}"`)
       const [, member = "", run] = /The run is open: (runId|changeSetId) ([0-9a-f-]{36})\./.exec(prompt) ?? []
       expect(run).toBeDefined()
+      // Mentat ends a run in its project, and names that in the first line.
+      const [, projectId] = /^You run the routine .* \(projectId ([0-9a-f-]{36})\) in /.exec(prompt) ?? []
       const ask: Ask = (tool, input) => computer.ask("claude", tool, input, folder)
-      await answerOf(ask(`${product.id}_${end}`, { request: { [member]: run, outcome: "Completed", summary: `A Workbench test started ${name} and ended it at once.`, ...(headline !== undefined && { headline }) } }))
+      await answerOf(ask(`${product.id}_${end}`, { request: { [member]: run, ...(projectId !== undefined && { projectId }), outcome: "Completed", summary: `A Workbench test started ${name} and ended it at once.`, ...(headline !== undefined && { headline }) } }))
       await computer.release("claude", folder)
       await expect(row.locator(".state")).not.toHaveText(/^Running/, { timeout: 45_000 })
       await expect(row).toContainText("Completed")

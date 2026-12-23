@@ -14,6 +14,8 @@ const [MENTAT, FUSEKI, BENEVOX] = LIVE_PRODUCTS
 const NOWHERE = "00000000-0000-4000-8000-000000000000"
 /** Projects that Fuseki's own tests left behind in the organisation of the test login. */
 const TEST_PROJECT = "Harness "
+/** An item where the member sees it. Fuseki may open one in a dialog and keep the same item on the page beneath, hidden from readers. */
+const seen = (code: string) => `[data-entity="${code}"]:not([aria-hidden=true] *)`
 
 interface Project { readonly id: string, readonly name: string }
 interface Listing { readonly sources: readonly { readonly projects?: readonly Project[], readonly leftOut?: string }[] }
@@ -68,13 +70,13 @@ for (const agent of AGENTS) {
         // Fuseki takes a second item with the same title for a repeated request, so it gets its title afterwards.
         await answerOf(ask("fuseki_update_work_item", { request: { referenceCode: second.body.referenceCode, expectedVersion: second.version, title } }))
         await expect.poll(visible, { timeout: 30_000 }).toBe(second.webUrl)
-        await expectLine(app, window, fuseki, title, `[data-entity="${second.body.referenceCode}"]`)
+        await expectLine(app, window, fuseki, title, seen(second.body.referenceCode))
 
         await answerOf(ask("fuseki_update_work_item", { request: { referenceCode, expectedVersion: first.version, descriptionMarkdown: "Changed by a Workbench test." } }))
         await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
         await expect(last).toHaveText(`${referenceCode}${title}Updated`)
-        await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
-        await expect(fuseki.locator(`[data-entity="${referenceCode}"]`)).toContainText("Changed by a Workbench test.")
+        await expectLine(app, window, fuseki, title, seen(referenceCode))
+        await expect(fuseki.locator(seen(referenceCode))).toContainText("Changed by a Workbench test.")
         await look(FUSEKI, fuseki, "25-fuseki-item")
 
         // #26 A list with both rows, and then the underlined result from a page without either.
@@ -98,7 +100,7 @@ for (const agent of AGENTS) {
         await expectNoLine(app, window)
         await window.getByRole("button", { name: title }).last().click()
         await expect.poll(visible, { timeout: 30_000 }).toBe(first.webUrl)
-        await expectLine(app, window, fuseki, title, `[data-entity="${referenceCode}"]`)
+        await expectLine(app, window, fuseki, title, seen(referenceCode))
 
         expect(textOf(await show(`https://fuseki.dev/dashboard/items/${project.id}-999999`))).toBe("This item is missing.")
         await expectNoLine(app, window)

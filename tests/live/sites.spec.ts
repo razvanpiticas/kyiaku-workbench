@@ -113,7 +113,9 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await expect(list.getByRole("alert")).toHaveCount(0)
     await expect(list.getByText("to see its routines.")).toHaveCount(0)
     const names = await rows.evaluateAll(items => items.map(item => item.querySelector("strong")?.textContent ?? ""))
-    expect(names.every(name => /^(Mentat|Fuseki|Benevox) · .+ · .+/.test(name))).toBe(true)
+    // Each names its product and where it belongs. Only Mentat has one that belongs to no project, for its administrators.
+    // A failed check may not print the names, so only yes or no is compared.
+    expect(names.every(name => /^(Mentat|Fuseki|Benevox) · .+ · .+/.test(name) || /^Mentat · [^·]+$/.test(name))).toBe(true)
     test.info().annotations.push(...LIVE_PRODUCTS.map(({ label }) => ({ type: `${label} routines`, description: String(names.filter(name => name.startsWith(label)).length) })))
     await picture(browser, app, window, undefined, "34-routines")
     await window.getByRole("button", { name: "Workspace", exact: true }).click()
