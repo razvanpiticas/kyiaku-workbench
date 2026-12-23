@@ -31,8 +31,8 @@ export async function refuseWrites(app: ElectronApplication): Promise<() => Prom
     for (const id of ids) {
       session.fromPartition(`persist:${id}`).webRequest.onBeforeRequest((details, decide) => {
         const { origin, pathname, host } = new URL(details.url)
-        // A test isn't a visitor of the landing pages, so their counters hear nothing of it.
-        if (/(^|\.)(google-analytics|googletagmanager)\.com$/.test(host)) {
+        // A test isn't a visitor, so the sites' counters hear nothing of it: Google's, and Cloudflare's and PostHog's on the sites' own addresses.
+        if (/(^|\.)(google-analytics|googletagmanager)\.com$/.test(host) || /^\/(cdn-cgi\/rum$|ingest\/)/.test(pathname)) {
           decide({ cancel: true })
           return
         }

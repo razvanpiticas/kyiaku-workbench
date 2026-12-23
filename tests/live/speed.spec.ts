@@ -286,8 +286,10 @@ test("how long everything takes that an agent does on the live sites", async ({ 
     await ask("navigate", { webUrl: "https://benevox.dev/dashboard/studio/videos?view=table&channel=all" })
     await expect(rows.first()).toBeVisible()
     for (let round = 0; round < ROUNDS; round += 1) {
-      const { handle } = await handleIn("field \"Search\"")
-      const reply = await ask("type", { handle, text: `round ${round}` })
+      const type = async () => ask("type", { handle: (await handleIn("field \"Search\"")).handle, text: `round ${round}` })
+      let reply = await type()
+      // The list draws itself anew while videos are read, and then the agent is told to read the page again.
+      for (let again = 0; again < 3 && textOf(reply).startsWith("The page changed since it was read."); again += 1) reply = await type()
       expect(reply.isError, textOf(reply)).toBeFalsy()
       const at = (await seenIn(sites.benevox)).find(({ kind, of, at: when }) => kind === "input" && of === `round ${round}` && when >= reply.asked)?.at ?? Number.NaN
       await add("type into a field", [reply], at, at, at)
