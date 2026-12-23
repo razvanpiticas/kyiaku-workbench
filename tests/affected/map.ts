@@ -239,7 +239,7 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/application/{routines,routine-lists,routine-rows,routine-book,old-entries,product-answer}.ts", "apps/desktop/src/infrastructure/access/runner-line.ts",
       "apps/desktop/src/infrastructure/routines/routine-book.ts", "packages/products/src/routine-runner.ts", "packages/contracts/src/routines.ts",
     ],
-    e2e: ["routine-rows", "routine-choice", "routine-runs", "routine-missed", "presence"], native: BACKGROUND, live: ["sites"],
+    e2e: ["routine-rows", "routine-choice", "routine-runs", "routine-missed", "presence"], native: BACKGROUND, live: ["sites", "routines"],
   },
   {
     why: "What a product's plugin added for a routine to the computer's own scheduler",
@@ -257,7 +257,7 @@ export const MAP: readonly Entry[] = [
       "apps/desktop/src/application/{routine-work,routine-runner,routine-contacts,routine-jobs}.ts", "apps/desktop/src/domain/wake.ts",
       "apps/desktop/src/infrastructure/routines/{wake-file,unattended-agents}.ts", "packages/agents/src/{claude-code,codex}/unattended.ts",
     ],
-    e2e: ["routine-runs", "routine-missed", "routine-choice"], native: BACKGROUND,
+    e2e: ["routine-runs", "routine-missed", "routine-choice"], native: BACKGROUND, live: ["routines"],
   },
   {
     why: "Installing the agents from their publishers and signing them in",
