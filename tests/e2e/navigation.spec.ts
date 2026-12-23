@@ -82,6 +82,12 @@ test("#R a site of the navigation contract opens records and shows an agent's ch
   expect(site.url()).toBe(fuseki.addressOf(ONE))
   expect(await stateOf(site)).toMatchObject({ kept: 1, routed: 0 })
 
+  // The page on screen writes its own address anew, as the real sites do a moment after they loaded. The site is still on its way.
+  await site.evaluate(() => document.addEventListener("kyiaku:navigate", () => history.replaceState({}, "", location.href), { once: true }))
+  await show(TWO)
+  expect(await stateOf(site)).toMatchObject({ kept: 1, routed: 0 })
+  await show(ONE)
+
   // A refused event: the site's router, in the same document.
   await reply(site, "navigate", "refuses")
   await show(TWO)
@@ -111,6 +117,11 @@ test("#R a site of the navigation contract opens records and shows an agent's ch
   await reply(site, "refresh", "refuses")
   await rename(ONE, "Changed once more")
   expect(await newDocument()).toBe(true)
+  // The page loads itself anew while it is asked for another one, as Fuseki's does after a refresh.
+  await site.evaluate(() => document.addEventListener("kyiaku:navigate", () => location.reload(), { once: true }))
+  await show(TWO)
+  expect(await newDocument()).toBe(true)
+  await show(ONE)
 
   // Another account signed in: a new document, and no event.
   await keep(site)

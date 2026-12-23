@@ -40,8 +40,11 @@ interface OpenView {
   stale: Staleness | undefined
   /** Counts the documents that began to load, so that what was asked of one doesn't count for the next. */
   documents: number
-  /** Set while the site is asked to go to a page with the navigation contract. Stops the wait when the site went elsewhere. */
-  asking: { readonly to: URL, readonly stop: AbortController } | undefined
+  /**
+   * Set while the site is asked to go to a page with the navigation contract. Stops the wait when the site went elsewhere.
+   * `at` is the path it is on meanwhile.
+   */
+  asking: { readonly from: URL, readonly to: URL, at: string, readonly stop: AbortController } | undefined
   /** Reports the page on screen as ready, the way a page that the site opened by itself is. */
   land: (address: string) => void
   /** Counts the pages asked for, so that only the latest one counts. */
@@ -192,7 +195,7 @@ export class RealmViews implements SiteViews {
     const isSame = from.href === to.href
     const isCurrent = () => entry.turn === turn && entry.documents === documents && this.#views.get(entry.product.id) === entry
     const signal = AbortSignal.timeout(MOVE_WAIT_MS * 2)
-    const asking = { to, stop: new AbortController() }
+    const asking = { from, to, at: from.pathname, stop: new AbortController() }
     entry.asking = asking
     const answer = isSame ? "ok" : await askSite(connection, { navigate: to }, AbortSignal.any([signal, asking.stop.signal]))
     if (entry.asking === asking) entry.asking = undefined
@@ -276,8 +279,14 @@ export class RealmViews implements SiteViews {
     }
     // True from the start of a navigation until it brought a page, became a download, failed or was refused.
     let awaiting = false
+    /** The address of the document that is on its way, and of the one it overtook, which may still come first. */
+    let coming: string | undefined
+    let overtaken: string | undefined
+    /** The page on screen was complete while a newer one was on its way, so it doesn't count unless that one never comes. */
+    let passed = false
     const refuse = (address: string) => {
       awaiting = false
+      coming = undefined
       const name = providerOf(product, address) ?? new URL(address).host
       const refused = { ...(name && { name }), signingIn: isSignIn(product, entry.page) }
       change({ load: entry.hasPage ? "ready" : "failed", refused })
@@ -287,6 +296,7 @@ export class RealmViews implements SiteViews {
     const fail = (status?: number) => {
       failed = true
       awaiting = false
+      coming = undefined
       change({ load: "failed", away: isAway(entry), ...(status !== undefined && { status }) })
     }
     /** The error that came with the page on screen. */
@@ -312,7 +322,22 @@ export class RealmViews implements SiteViews {
       failed = false
       status = undefined
       awaiting = true
+      passed = false
+      overtaken = coming
+      coming = details.url
       follow(details.url)
+      const { asking, turn } = entry
+      // Fuseki loads its page anew a moment after it fetched its data again. The page it is asked for meanwhile would go
+      // with the old document, so it is loaded instead.
+      if (asking?.from.href === details.url) {
+        asking.stop.abort()
+        entry.asking = undefined
+        entry.page = asking.to
+        // Not from inside this event, where Chromium still sets up the navigation that ends by it.
+        setImmediate(() => {
+          if (entry.turn === turn && this.#views.get(product.id) === entry) load(entry)
+        })
+      }
       clearTimeout(entry.wait)
       entry.wait = setTimeout(() => {
         fail()
@@ -325,7 +350,11 @@ export class RealmViews implements SiteViews {
       entry.page = new URL(webContents.getURL())
       change({ load: "ready", stayed: true })
     })
-    webContents.on("did-navigate", (_event, _address, code) => {
+    webContents.on("did-navigate", (_event, address, code) => {
+      const isLate = address === overtaken && address !== coming
+      overtaken = undefined
+      if (isLate) return
+      coming = undefined
       entry.stale = undefined
       if (code < ERROR) return
       status = code
@@ -334,6 +363,10 @@ export class RealmViews implements SiteViews {
       webContents.stop()
     })
     webContents.on("dom-ready", () => {
+      if (coming !== undefined) {
+        passed = true
+        return
+      }
       awaiting = false
       if (!failed) land(webContents.getURL())
     })
@@ -342,7 +375,12 @@ export class RealmViews implements SiteViews {
       const from = landingOf(product, entry.page)
       follow(address)
       status = undefined
-      if (entry.asking && new URL(address).pathname !== entry.asking.to.pathname) entry.asking.stop.abort()
+      if (entry.asking) {
+        const { pathname } = new URL(address)
+        // The sites write the address of a page they just loaded once more, which takes them nowhere.
+        if (pathname !== entry.asking.at && pathname !== entry.asking.to.pathname) entry.asking.stop.abort()
+        entry.asking.at = pathname
+      }
       // The site went to the page that was asked for, without loading a document.
       const moved = entry.moving !== undefined
       clearTimeout(entry.moving)
@@ -356,7 +394,9 @@ export class RealmViews implements SiteViews {
       // A download ends the navigation without a word and leaves the page that was there.
       if (!awaiting || webContents.isLoadingMainFrame()) return
       awaiting = false
-      change({ load: entry.hasPage ? "ready" : "failed" })
+      coming = undefined
+      if (passed && !failed) land(webContents.getURL())
+      else change({ load: entry.hasPage ? "ready" : "failed" })
     })
     webContents.on("render-process-gone", () => fail())
     webContents.on("will-navigate", details => {
@@ -366,6 +406,7 @@ export class RealmViews implements SiteViews {
     })
     webContents.on("will-redirect", details => {
       if (!details.isMainFrame) return
+      coming = details.url
       follow(details.url)
       if (mayOpen(product, details.url)) return
       details.preventDefault()
