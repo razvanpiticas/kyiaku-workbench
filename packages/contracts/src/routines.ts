@@ -55,6 +55,8 @@ export const routineRowSchema = z.strictObject({
     endedBy: z.string().min(1).optional(),
     hasReport: z.boolean(),
   }).optional(),
+  /** It runs here now, and this kept the plugin's old entry from being removed. The entry starts nothing any more. */
+  leftEntry: z.string().min(1).optional(),
 })
 export type RoutineRow = z.infer<typeof routineRowSchema>
 
@@ -98,6 +100,8 @@ export const routinePlanSchema = z.strictObject({
   reportsTo: z.string().min(1),
   /** The computer that runs it now, and stops when the member moves it here. */
   runsOn: z.strictObject({ id: z.uuid(), name: z.string().min(1) }).optional(),
+  /** The product's plugin has an entry for it in this computer's own scheduler, which goes when Workbench runs it. */
+  pluginEntry: z.boolean(),
   /** It can't be turned on here before each of them is ready. */
   needs: z.array(routineNeedSchema),
 })
@@ -125,6 +129,8 @@ export const routineRequestSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("openReport"), id: routineIdSchema }),
   /** Opens what its agent asked on its product's tab. */
   z.strictObject({ action: z.literal("openQuestion"), id: routineIdSchema }),
+  /** Tries again to remove the plugin's old entry. */
+  z.strictObject({ action: z.literal("removeEntry"), id: routineIdSchema }),
 ])
 export type RoutineRequest = z.infer<typeof routineRequestSchema>
 

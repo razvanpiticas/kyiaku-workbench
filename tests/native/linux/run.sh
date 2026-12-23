@@ -70,6 +70,10 @@ if want background.linux; then as_member --project=native background.linux; fi
 if want presence.linux update.linux remove.linux; then as_member --project=native presence.linux; fi
 if want update.linux remove.linux; then as_member --project=native update.linux; fi
 if want remove.linux; then $TESTS --project=native remove.linux; fi
+if want plugin-entry.linux; then
+  apt-get install -y -qq --no-install-recommends cron > /dev/null
+  as_member --project=native plugin-entry.linux
+fi
 if want shells.linux; then
   apt-get install -y -qq zsh fish tcsh > /dev/null
   as_member --project=native shells.linux

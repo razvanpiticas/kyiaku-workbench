@@ -35,6 +35,7 @@ import { processes } from "../infrastructure/processes.ts"
 import { PlainError, safeCause } from "../infrastructure/safe-cause.ts"
 import { SessionLinks } from "../infrastructure/session/session-links.ts"
 import { LocalTabDoors } from "../infrastructure/session/tab-doors.ts"
+import { createSchedulerEntries } from "../infrastructure/routines/scheduler-entries.ts"
 import { MemberShells } from "../infrastructure/shells.ts"
 import { SignedReleases } from "../infrastructure/signed-releases.ts"
 import { onTabKey } from "../infrastructure/tab-keys.ts"
@@ -198,6 +199,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     computer,
     sources: sites.flatMap(({ runners }) => runners),
     book: core.book,
+    entries: createSchedulerEntries(PRODUCTS),
     agent: () => (preferences.current.selected ?? FIRST_PROFILE).agent,
     standing: (agent, signal) => core.unattended.standing(agent, signal),
     runner: core.routines,

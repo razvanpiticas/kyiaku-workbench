@@ -4,7 +4,7 @@ import { fuseki } from "./fuseki/descriptor.ts"
 import { mentat } from "./mentat/descriptor.ts"
 
 export { readToken, type Account } from "./account.ts"
-export { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor, type RoutineRunnerAddress } from "./descriptor.ts"
+export { isSignIn, landingOf, mayOpen, providerOf, type PluginEntryNames, type ProductDescriptor, type RoutineRunnerAddress } from "./descriptor.ts"
 export { recordPage, type ChosenService, type FullAddress, type ProductRecord, type RecordFocus, type SavedRecord } from "./focus.ts"
 export { isChange, isSigningIn, MEMBER_ONLY, memberOnly, type MemberOnly, type SiteRequest } from "./member-only.ts"
 export type { ProductProject, ProductReads } from "./reads.ts"

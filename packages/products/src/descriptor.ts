@@ -9,6 +9,16 @@ export interface RoutineRunnerAddress {
   readonly url: string
 }
 
+/** How the product's plugin names what it adds for a routine to this computer's own scheduler. */
+export interface PluginEntryNames {
+  /** Stands at the end of a crontab line, with a colon and the routine's id after it. */
+  readonly marker: string
+  /** Begins the name of every task, with a space and the routine's id after it. */
+  readonly task: string
+  /** Folder in the member's local application data that holds the scripts of the tasks. */
+  readonly folder: string
+}
+
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
   readonly id: string
@@ -28,6 +38,7 @@ export interface ProductDescriptor {
   readonly toolServer: string
   /** Where the product answers which routines there are and which computer runs them. */
   readonly runners: readonly RoutineRunnerAddress[]
+  readonly pluginEntry: PluginEntryNames
   /** What Workbench reads there itself. */
   readonly reads: ProductReads
   /** What an agent can't do on this site, beside what it can't do on any. */

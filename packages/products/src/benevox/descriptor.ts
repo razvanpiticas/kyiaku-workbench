@@ -13,6 +13,7 @@ export const benevox: ProductDescriptor = {
   membership: "https://gateway.benevox.dev/tenancy/me",
   toolServer: "https://mcp.benevox.dev/mcp",
   runners: [{ id: "benevox", url: "https://gateway.benevox.dev/studio/routine-runner" }],
+  pluginEntry: { marker: "benevox", task: "Benevox", folder: "Benevox" },
   reads: benevoxReads,
   memberOnly: {
     platform: ["gateway.benevox.dev/studio/platform/**"],

@@ -21,7 +21,7 @@ interface RoutineRowProps {
   readonly signIn: () => void
 }
 
-type Step = "turnOff" | "runNow" | "stop" | "openReport" | "openQuestion"
+type Step = "turnOff" | "runNow" | "stop" | "openReport" | "openQuestion" | "removeEntry"
 
 interface Problem {
   readonly step: Step
@@ -35,11 +35,12 @@ const FAILED: Readonly<Record<Step, string>> = {
   stop: "Couldn’t stop this.",
   openReport: "Couldn’t open the report.",
   openQuestion: "Couldn’t open the question.",
+  removeEntry: "Couldn’t remove the plugin’s old entry.",
 }
 
 /** One routine of a product: when it runs, where, what came of it, and whether this computer runs it. */
 export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, goToSite, signIn }: RoutineRowProps) {
-  const { id, label, schedule, timeZone, nextUtc, isTicked, canManage, state, last } = row
+  const { id, label, schedule, timeZone, nextUtc, isTicked, canManage, state, last, leftEntry } = row
   const tick = useRef<HTMLInputElement>(null)
   /** What is under way. A report that takes long to open keeps nobody from turning the routine off. */
   const [busy, setBusy] = useState<readonly Step[]>([])
@@ -119,6 +120,10 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
       <p>{needWords(need)}</p>
       <button type="button" className="outlined" onClick={() => finishSetup(need, undefined)}>Finish setup</button>
     </div>)}
+    {leftEntry !== undefined && <div className="problem" role="alert">
+      <p>This computer runs it now. The plugin’s old entry couldn’t be removed: {leftEntry}. It starts nothing.</p>
+      <button type="button" className="outlined" aria-disabled={busy.includes("removeEntry")} onClick={() => void ask("removeEntry")}>Retry</button>
+    </div>}
     {isOpen && !isTicked && <RoutinePanel row={row} agent={agent} standing={standing} finishSetup={finishSetup} close={close} />}
   </li>
 }

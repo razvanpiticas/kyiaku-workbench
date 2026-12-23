@@ -69,6 +69,7 @@ export function RoutinePanel({ row, agent: before, standing, finishSetup, close 
     </dl> : !failure && <p>Checking…</p>}
     <p>It never touches your tabs, page or terminal.</p>
     {other !== undefined && <p>Its instructions, schedule and earlier runs stay as they are. {other} stops starting it.</p>}
+    {plan?.pluginEntry && <p>The plugin’s entry is removed from this computer.</p>}
     {isChecked && plan.needs.length > 0 && <ul className="missing">{plan.needs.map(need => <li key={need.kind}>
       <span>{needWords(need)}</span>
       <button type="button" className="outlined" aria-label={`Finish setup: ${needWords(need)}`} onClick={() => finishSetup(need, plan.agent)}>Finish setup</button>

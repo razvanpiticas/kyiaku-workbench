@@ -33,10 +33,18 @@ export interface AgentStanding {
   readonly need?: RoutineNeed
 }
 
+/** What a product's plugin added to this computer's own scheduler. A routine that Workbench runs here needs it no more. */
+export interface PluginEntries {
+  isThere(product: string, routine: string): Promise<boolean>
+  /** Answers with what kept it from being removed. */
+  remove(product: string, routine: string): Promise<string | undefined>
+}
+
 interface RoutinesDependencies {
   readonly computer: ThisComputer
   readonly sources: readonly RunnerSource[]
   readonly book: RoutineBook
+  readonly entries: PluginEntries
   /** The agent that the member uses. */
   readonly agent: () => Agent
   readonly standing: (agent: Agent, signal: AbortSignal) => Promise<AgentStanding>
@@ -49,7 +57,7 @@ interface RoutinesDependencies {
   /** Another routine runs here than before, or one less. */
   readonly changed: () => void
   readonly publish: (event: RoutinesEvent) => void
-  readonly failed: (step: "keeping" | "listing" | "changing", error: unknown) => void
+  readonly failed: (step: "keeping" | "listing" | "changing" | "clearing", error: unknown) => void
 }
 
 /** What goes on with one source. What it said is in the book. */
@@ -80,6 +88,8 @@ export class Routines {
   readonly #deps: RoutinesDependencies
   readonly #leaving = new AbortController()
   readonly #known: readonly Known[]
+  /** Why a plugin's old entry is still there, by the routine's row. */
+  readonly #left = new Map<string, string>()
   /** The latest rows aren't on the disk. */
   #unsaved = false
   #writing: Promise<void> = Promise.resolve()
@@ -102,6 +112,7 @@ export class Routines {
         return kept?.routines.map(routine => rowOf(source, routine, {
           computer, isPaused: isPaused(),
           missedSignIn: routine.runner?.account.id !== signedIn && kept.notStarted.some(({ routineId }) => routineId === routine.id),
+          leftEntry: this.#left.get(`${source.id}/${routine.id}`),
         })) ?? []
       }),
       unsaved: this.#unsaved,
@@ -131,6 +142,7 @@ export class Routines {
       case "stop": return this.stop(request.id)
       case "openReport": return this.#open(request.id, ({ last }) => last?.url)
       case "openQuestion": return this.#open(request.id, ({ current }) => current?.state === "WaitingForYou" ? current.url : undefined)
+      case "removeEntry": return this.removeEntry(request.id)
     }
   }
 
@@ -149,12 +161,13 @@ export class Routines {
     const { known: { source, problem }, kept, routine } = found
     const isHere = runsHere(routine, computer)
     const agent = asked ?? (isHere ? routine.runner?.agent : undefined) ?? usual()
-    const { account, need } = await standing(agent, this.#leaving.signal)
+    const [{ account, need }, pluginEntry] = await Promise.all([standing(agent, this.#leaving.signal), this.#hasEntry(found)])
     return { ok: true, value: {
       id, agent, computer: computer.name, product: source.label, account: kept.account.name,
       ...(account !== undefined && { agentAccount: account }),
       paidServices: [...routine.paidServices], reportsTo: routine.reportsTo,
       ...(routine.isOn && routine.runner && !isHere && { runsOn: { id: routine.runner.computerId, name: routine.runner.computerName } }),
+      pluginEntry,
       needs: [
         ...isPaused() ? [{ kind: "background" } as const] : [],
         ...need ? [need] : [],
@@ -169,12 +182,14 @@ export class Routines {
 
   /** Until the product says so, the other computer runs it. An answer that got lost is looked for in the list. */
   async move(id: string, agent: Agent, from: string): Promise<Result<RoutinePlan | undefined>> {
+    const before = this.#find(id)
     const moved = await this.#choose(id, agent, from)
     if (!isLost(moved)) return moved
     const known = this.#find(id)?.known
     if (known) await Promise.race([this.#read(known), new Promise(resolve => setTimeout(resolve, ASK_AGAIN_MS))])
     const routine = this.#find(id)?.routine
-    if (!routine || !isDutyOf(routine, this.#deps.computer)) return moved
+    if (!before || !routine || !isDutyOf(routine, this.#deps.computer)) return moved
+    await this.#clear(before)
     this.#deps.changed()
     return { ok: true, value: undefined }
   }
@@ -182,6 +197,14 @@ export class Routines {
   async turnOff(id: string): Promise<Result<undefined>> {
     const changed = await this.#change(id, (source, routine, account) => source.clearRunner(routine, account, this.#leaving.signal))
     return changed.ok ? { ok: true, value: undefined } : { ok: false, error: changed.error }
+  }
+
+  /** Tries once more to remove the plugin's old entry. The row says how it went. */
+  async removeEntry(id: string): Promise<Result<undefined>> {
+    const found = this.#find(id)
+    if (!found) return { ok: false, error: GONE }
+    await this.#clear(found)
+    return { ok: true, value: undefined }
   }
 
   /**
@@ -232,11 +255,45 @@ export class Routines {
   async #choose(id: string, agent: Agent, replaces: string | null): Promise<Result<RoutinePlan | undefined>> {
     const { computer: { id: computerId, name: computerName }, isPaused } = this.#deps
     if (isPaused()) return { ok: false, error: PAUSED }
+    const before = this.#find(id)
     const chosen = await this.#change(id, (source, routine, account) => source.setRunner(routine, { computerId, computerName, agent, replaces }, account, this.#leaving.signal))
-    if (chosen.ok) return { ok: true, value: undefined }
+    if (chosen.ok) {
+      if (before) await this.#clear(before)
+      return { ok: true, value: undefined }
+    }
     if (chosen.refusal !== "RunsElsewhere") return { ok: false, error: chosen.error }
     await this.refresh()
     return this.plan(id, agent)
+  }
+
+  /** Whether the plugin has an entry for it here. Where the scheduler doesn't say, the computer that runs it tells. */
+  async #hasEntry({ known: { source }, routine }: Found): Promise<boolean> {
+    try {
+      return await this.#deps.entries.isThere(source.product, routine.id)
+    } catch (error) {
+      this.#deps.failed("clearing", error)
+      const { runner } = routine
+      return this.#left.has(`${source.id}/${routine.id}`) || runner?.kind === "Plugin" && runner.computerName === this.#deps.computer.name
+    }
+  }
+
+  /**
+   * Removes the plugin's entry of a routine that Workbench runs here from now on. The product refuses whatever it still
+   * starts, so one that stays is only said.
+   */
+  async #clear(before: Found): Promise<void> {
+    const { known: { source }, routine } = before
+    const row = `${source.id}/${routine.id}`
+    if (!await this.#hasEntry(before)) this.#left.delete(row)
+    else {
+      const reason = await this.#deps.entries.remove(source.product, routine.id).catch((error: unknown) => {
+        this.#deps.failed("clearing", error)
+        return "this computer's scheduler didn't answer"
+      })
+      if (reason === undefined) this.#left.delete(row)
+      else this.#left.set(row, reason)
+    }
+    this.#publish()
   }
 
   #read(known: Known): Promise<void> {

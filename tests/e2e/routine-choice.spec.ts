@@ -2,10 +2,10 @@ import { hostname } from "node:os"
 
 import type { Page } from "@playwright/test"
 
-import { DESKTOP_2 } from "../fixtures/product-runner.ts"
+import { DESKTOP_2, placeId } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite, signInOnItsPage } from "./agent-session.ts"
-import { consent, helper, LINKER, LINKER_LABEL, openRoutines, panelOf, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
+import { consent, helper, LINKER, LINKER_LABEL, openRoutines, panelOf, PluginEntry, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
 import { expect, expectToFit, resize, row, shorten, type Products, type Workbench } from "./workbench.ts"
 
 /** The state that a row says beside its dot. */
@@ -239,6 +239,49 @@ test("Another computer runs it, Move it here, A failed move", async ({ computer,
   await expect(tick).toBeFocused()
   await expect(stateOf(window, LINKER_LABEL)).toHaveText("On")
   expect(runner.standing("Nightly linker")).toMatchObject({ isOn: true, runner: { computerName: hostname(), agent: "claude-code" } })
+})
+
+test("Move from the plugin to Workbench, and back: the plugin's entry goes, and one that stays is said until it is gone", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  // The plugin on this computer is another runner than Workbench there.
+  const plugin = { ...DESKTOP_2, computerName: hostname(), kind: "Plugin", lastContactUtc: null } as const
+  products.mentat.routines = [{ ...LINKER, isEnabled: true, runner: plugin }]
+  const entry = new PluginEntry(computer, products.mentat.product, placeId(0))
+  await entry.add({ stays: true })
+  const { app, window } = await signedIn(products, start, turnOn)
+  const tick = tickOf(window, LINKER_LABEL)
+  await expect(stateOf(window, LINKER_LABEL)).toHaveText(`Off here · runs on ${hostname()} · plugin`)
+  await expect(tick).not.toBeChecked()
+
+  await tick.click()
+  const panel = window.getByRole("region", { name: `${hostname()} runs this now` })
+  await expect(panel).toContainText("The plugin’s entry is removed from this computer.")
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    await resize(app, window, width, height)
+    await expectToFit(window)
+    await panel.scrollIntoViewIfNeeded()
+    await window.screenshot({ path: `artifacts/screens/routine-from-plugin-${width}.png` })
+  }
+  await resize(app, window, 1440, 900)
+  await panel.getByRole("button", { name: "Move here" }).click()
+  await expect(tick).toBeChecked()
+  expect(products.mentat.runner.standing("Nightly linker").runner).toMatchObject({ kind: "Workbench", computerName: hostname() })
+  const left = rowOf(window, LINKER_LABEL).getByRole("alert")
+  await expect(left).toContainText(/This computer runs it now\. The plugin’s old entry couldn’t be removed: .+\. It starts nothing\./)
+  await window.screenshot({ path: "artifacts/screens/routine-entry-left.png" })
+
+  await entry.add({ stays: false })
+  await left.getByRole("button", { name: "Retry" }).click()
+  await expect(left).toBeHidden()
+  expect(await entry.isThere()).toBe(false)
+  await expect(tick).toBeChecked()
+
+  // The member switches it on through the plugin and agrees to the move.
+  products.mentat.runner.runOn("Nightly linker", plugin)
+  await window.getByRole("button", { name: "Settings" }).click()
+  await openRoutines(window)
+  await expect(stateOf(window, LINKER_LABEL)).toHaveText(`Off here · runs on ${hostname()} · plugin`)
+  await expect(tick).not.toBeChecked()
 })
 
 test("On, but no computer; No permission; Switched off in the product; Background routines are turned off", async ({ computer, products, start }) => {

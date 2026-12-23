@@ -13,6 +13,7 @@ export const mentat: ProductDescriptor = {
   membership: "https://gateway.mentat.business/tenancy/me",
   toolServer: "https://mcp.mentat.business/mcp",
   runners: [{ id: "mentat", url: "https://gateway.mentat.business/business-intelligence/routine-runner" }],
+  pluginEntry: { marker: "mentat", task: "Mentat", folder: "Mentat" },
   reads: mentatReads,
   memberOnly: {
     // Only platform administrators have the scanner, and a scan costs money.

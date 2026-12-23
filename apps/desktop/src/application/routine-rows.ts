@@ -55,12 +55,15 @@ export interface OwnStanding {
   readonly isPaused: boolean
   /** It was due while its account wasn't signed in, and still isn't. */
   readonly missedSignIn: boolean
+  /** Why the plugin's old entry for it is still on this computer. */
+  readonly leftEntry: string | undefined
 }
 
 /** The row of one routine on this computer. */
 export function rowOf(source: { readonly id: string, readonly label: string }, routine: ProductRoutine, own: OwnStanding): RoutineRow {
   const { id, scope, name, schedule, timeZone, nextUtc, canManage, last } = routine
   const state = stateOf(source.label, routine, own)
+  const isTicked = routine.isOn && runsHere(routine, own.computer)
   return {
     id: `${source.id}/${id}`,
     source: source.id,
@@ -68,7 +71,7 @@ export function rowOf(source: { readonly id: string, readonly label: string }, r
     name, schedule, timeZone, canManage,
     // What was next came while nobody could ask for the time after it.
     ...(nextUtc !== null && state.kind !== "signedOut" && { nextUtc: utc(nextUtc) }),
-    isTicked: routine.isOn && runsHere(routine, own.computer),
+    isTicked,
     state,
     ...(last && { last: {
       outcome: last.state,
@@ -77,6 +80,7 @@ export function rowOf(source: { readonly id: string, readonly label: string }, r
       ...(last.endedBy !== null && { endedBy: last.endedBy }),
       hasReport: last.url !== null,
     } }),
+    ...(isTicked && own.leftEntry !== undefined && { leftEntry: own.leftEntry }),
   }
 }
 

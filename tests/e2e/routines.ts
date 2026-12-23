@@ -1,5 +1,11 @@
-import { expect, type Page } from "@playwright/test"
+import { existsSync } from "node:fs"
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { delimiter, dirname, join } from "node:path"
 
+import { expect, type Page } from "@playwright/test"
+import type { ProductDescriptor } from "@workbench/products"
+
+import type { Computer } from "../fixtures/computer.ts"
 import type { FakeRoutine } from "../fixtures/product-runner.ts"
 import { Startup } from "../fixtures/startup.ts"
 import { test as base, type Products } from "./workbench.ts"
@@ -30,6 +36,36 @@ export const shown = (at: string | Date) => new Date(at).toLocaleString("en-US",
 export const rowOf = (window: Page, label: string) => routineList(window).getByRole("listitem", { name: label })
 export const tickOf = (window: Page, label: string) => window.getByRole("checkbox", { name: `Run ${label} automatically on this computer` })
 export const panelOf = (window: Page, name: string) => window.getByRole("region", { name: `Run ${name} on this computer?` })
+
+/**
+ * The entry that a product's plugin has for a routine on the test's own computer. On Windows Workbench finds it by its script,
+ * which lies in the member's own folder, and asks the real Task Scheduler, which has no task of a made-up routine. Elsewhere
+ * the member has a crontab of their own.
+ */
+export class PluginEntry {
+  readonly #file: string
+  readonly #line: string
+
+  constructor(computer: Computer, { pluginEntry: { marker, folder } }: ProductDescriptor, routine: string) {
+    this.#line = `0 1 * * * claude -p 'Run it.' # ${marker}:${routine}`
+    this.#file = process.platform === "win32" ? join(computer.env["LOCALAPPDATA"] ?? "", folder, "schedule", `${routine}.cmd`) : join(computer.env["PATH"]?.split(delimiter)[0] ?? "", "crontab.held")
+  }
+
+  async isThere(): Promise<boolean> {
+    return process.platform === "win32" ? existsSync(this.#file) : (await readFile(this.#file, "utf8")).includes(this.#line)
+  }
+
+  /** `stays` keeps it from being removed. */
+  async add({ stays }: { readonly stays: boolean }): Promise<void> {
+    await rm(this.#file, { recursive: true, force: true })
+    await mkdir(stays && process.platform === "win32" ? join(this.#file, "stays") : dirname(this.#file), { recursive: true })
+    if (process.platform === "win32") return stays ? undefined : writeFile(this.#file, "@exit /b 0\r\n")
+    await writeFile(this.#file, `${this.#line}\n`)
+    const program = join(dirname(this.#file), "crontab")
+    await writeFile(program, `#!/bin/sh\n[ "$1" = -l ] && exec cat "${this.#file}"\n${stays ? "exit 1" : `exec cat > "${this.#file}"`}\n`)
+    await chmod(program, 0o755)
+  }
+}
 
 export const CHECK_IN = /Last check-in.*\d{1,2}:\d{2}/
 

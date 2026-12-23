@@ -1,15 +1,13 @@
 import { spawn } from "node:child_process"
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-import { run } from "@workbench/agents"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { removeMacStartup } from "@workbench/packaging/remove"
 
 import type { LoginRegistration } from "../application/presence.ts"
-
-const SYSTEM_TIMEOUT_MS = 15_000
+import { exists, system, SYSTEM_TIMEOUT_MS, windowsProgram } from "./system-programs.ts"
 
 export interface LoginEntry {
   /** The entry's own name. Removing Workbench deletes the entry by it. */
@@ -247,24 +245,4 @@ function desktopText(text: string): string {
 
 function xml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;")
-}
-
-function windowsProgram(name: string): string {
-  const root = process.env["SystemRoot"]
-  if (!root) throw new Error("Windows didn't say where it is installed")
-  return join(root, "System32", name)
-}
-
-function system(file: string, args: readonly string[]) {
-  return run({ file, args, env: process.env, cwd: homedir() }, AbortSignal.timeout(SYSTEM_TIMEOUT_MS))
-}
-
-async function exists(file: string): Promise<boolean> {
-  try {
-    await stat(file)
-    return true
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false
-    throw error
-  }
 }

@@ -242,6 +242,11 @@ export const MAP: readonly Entry[] = [
     e2e: ["routine-rows", "routine-choice", "routine-runs", "routine-missed", "presence"], native: BACKGROUND, live: ["sites"],
   },
   {
+    why: "What a product's plugin added for a routine to the computer's own scheduler",
+    sources: ["apps/desktop/src/infrastructure/routines/scheduler-entries.ts", "tests/native/plugin-entry.ts"],
+    e2e: ["routine-choice"], native: ["plugin-entry", "plugin-entry.linux"],
+  },
+  {
     why: "The contract that the products answer about their routines, with its examples",
     sources: ["tests/fixtures/routine-runner-v1.json"],
     unit: ["tests/contracts/routine-runner.test.ts"],
@@ -271,7 +276,7 @@ export const MAP: readonly Entry[] = [
     why: "The helper, its startup entry and its check-ins",
     sources: [
       "apps/helper/src/**", "apps/desktop/src/application/presence.ts", "apps/desktop/src/domain/presence.ts",
-      "apps/desktop/src/infrastructure/{helper-link,helper-tool,login-registration}.ts", "packages/contracts/src/{helper,device}.ts",
+      "apps/desktop/src/infrastructure/{helper-link,helper-tool,login-registration,system-programs}.ts", "packages/contracts/src/{helper,device}.ts",
     ],
     e2e: ["presence", "routine-rows", "update", "pointer"], native: HELPER,
   },

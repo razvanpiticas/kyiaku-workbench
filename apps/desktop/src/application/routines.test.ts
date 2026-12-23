@@ -58,9 +58,10 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
   const done = () => Promise.resolve<Result<undefined>>({ ok: true, value: undefined })
   const runner = { runNow: vi.fn(done), stop: vi.fn(done) }
   const here = { isPaused: false, standing: { account: "payer@example.test" } as AgentStanding }
+  const entries = { isThere: vi.fn(() => Promise.resolve(false)), remove: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }
   const booked = new Map(options.booked && [["mentat", options.booked]])
   const routines = new Routines({
-    computer: COMPUTER, sources: [source], changed, openPage, failed, runner,
+    computer: COMPUTER, sources: [source], entries, changed, openPage, failed, runner,
     book: {
       read: () => booked,
       write: (id, kept) => {
@@ -73,7 +74,7 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
     isPaused: () => here.isPaused,
     publish: event => events.push(event),
   })
-  return { source, here, booked, events, changed, openPage, failed, runner, routines, row: () => routines.state.rows[0] }
+  return { source, here, entries, booked, events, changed, openPage, failed, runner, routines, row: () => routines.state.rows[0] }
 }
 
 test("something unexpected is told like any other failure, so the page never waits for it", async () => {
@@ -99,7 +100,7 @@ test("a routine is off until the member turns it on here, with the account that 
 
   expect(await routines.plan("mentat/linker")).toEqual({ ok: true, value: {
     id: "mentat/linker", computer: "DESKTOP-1", agent: "claude-code", agentAccount: "payer@example.test", product: "Mentat", account: "member@example.test",
-    paidServices: [], reportsTo: "the inbox of Shop in Mentat", needs: [],
+    paidServices: [], reportsTo: "the inbox of Shop in Mentat", pluginEntry: false, needs: [],
   } })
   expect((await routines.plan("mentat/linker", "codex")).ok).toBe(true)
   expect(row()?.isTicked).toBe(false)
@@ -315,4 +316,46 @@ test.each<[string, ProductRoutine, object]>([
   source.routine = routine
   await routines.refresh()
   expect(row()?.state).toEqual(state)
+})
+
+test("Move from the plugin: its entry goes once the routine runs here, and one that stays is said until it is gone", async () => {
+  const { source, entries, routines, row } = await page()
+  source.routine = { ...ROUTINE, isOn: true, runner: { ...HERE, computerId: "plugin-1", kind: "Plugin" } }
+  await routines.refresh()
+  entries.isThere.mockResolvedValue(true)
+  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { pluginEntry: true, runsOn: { id: "plugin-1" } } })
+
+  source.refusal = refused("Mentat didn't answer in time.", "retry")
+  expect(await routines.move("mentat/linker", "codex", "plugin-1")).toMatchObject({ ok: false })
+  expect(entries.remove).not.toHaveBeenCalled()
+
+  source.refusal = undefined
+  entries.remove.mockResolvedValueOnce("Task Scheduler refused it")
+  expect(await routines.move("mentat/linker", "codex", "plugin-1")).toEqual({ ok: true, value: undefined })
+  expect(source.asked.at(-1)).toMatchObject({ choice: { replaces: "plugin-1" } })
+  expect(entries.remove).toHaveBeenCalledExactlyOnceWith("mentat", "linker")
+  expect(row()).toMatchObject({ isTicked: true, state: { kind: "on" }, leftEntry: "Task Scheduler refused it" })
+
+  // Retry, while the scheduler doesn't even say what it holds.
+  entries.isThere.mockRejectedValueOnce(new Error("no answer"))
+  entries.remove.mockRejectedValueOnce(new Error("no answer"))
+  await routines.removeEntry("mentat/linker")
+  expect(row()?.leftEntry).toBe("this computer's scheduler didn't answer")
+  await routines.removeEntry("mentat/linker")
+  expect(row()).not.toHaveProperty("leftEntry")
+})
+
+test("an entry that an earlier plugin left for a routine without a computer goes too, and nothing is said of one that can't be known", async () => {
+  const { source, entries, routines, row } = await page()
+  source.routine = { ...ROUTINE, isOn: true }
+  await routines.refresh()
+  entries.isThere.mockResolvedValueOnce(true)
+  await routines.turnOn("mentat/linker", "codex")
+  expect(entries.remove).toHaveBeenCalledOnce()
+
+  await routines.turnOff("mentat/linker")
+  entries.isThere.mockRejectedValueOnce(new Error("no answer"))
+  await routines.turnOn("mentat/linker", "codex")
+  expect(entries.remove).toHaveBeenCalledOnce()
+  expect(row()).not.toHaveProperty("leftEntry")
 })
