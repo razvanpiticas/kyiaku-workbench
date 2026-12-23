@@ -8,6 +8,10 @@
 - Use `git pull --ff-only` for fast-forward updates. Integrate branches by fast-forward, rebase or squash.
 - Before pushing, verify that the outgoing commits contain no merges. If the remote advances, fetch and rebase again. Never force-push without explicit approval.
 
+## Releasing
+
+**A push to `dev` publishes Workbench Dev; fast-forwarding `main` to `dev` publishes production.** Every push of either branch makes a release, so push only what should ship. Steps, versions and what to do when a run fails: [README, Releasing](README.md#releasing).
+
 ## CI is never the debug loop
 
 **A failing CI run is fixed on this machine in minutes, never by pushing and waiting for another run.**
