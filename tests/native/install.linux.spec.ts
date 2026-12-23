@@ -9,7 +9,8 @@ import { promisify } from "node:util"
 import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test"
 import { verifyRelease } from "@workbench/packaging/release"
 
-import { leave, openTab, recordBrowser, row, screen } from "../e2e/workbench.ts"
+import { leave, openSettings, openTab, recordBrowser, row, screen } from "../e2e/workbench.ts"
+import { hasCodex, sameHomeForEveryTry, whyNoCodex } from "./publishers.linux.ts"
 
 const PROGRAM = "/opt/Workbench Test/workbench-test"
 const PACKAGE = "artifacts/packages/workbench-test-linux-x64.deb"
@@ -19,6 +20,9 @@ test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
 
 let app: ElectronApplication
 let window: Page
+
+// eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures of a hook from this pattern.
+test.beforeEach(({}, info) => sameHomeForEveryTry(info))
 
 async function open(): Promise<void> {
   app = await _electron.launch({ executablePath: PROGRAM, args: [], chromiumSandbox: true })
@@ -31,6 +35,11 @@ async function review(tool: string, name: string) {
   const region = window.getByRole("region", { name: `Install ${name}` })
   await expect(region).toBeVisible({ timeout: 30_000 })
   return region
+}
+
+/** What the member's own terminal answers. */
+async function inTerminal(command: string): Promise<string> {
+  return (await promisify(execFile)("/bin/bash", ["-ilc", command])).stdout
 }
 
 /** Every installed file comes from the package whose checksum GitHub lists for this release. */
@@ -84,15 +93,12 @@ test("#1 a clean computer opens setup with both agents missing @clean", async ()
   await writeFile(profile, original)
 })
 
-test("#3 to #7 both agents install from their publishers @publishers", async () => {
+test("#3 to #7 Claude Code installs from its publisher @publishers", async () => {
   const home = homedir()
   const versions = join(home, ".local", "share", "claude", "versions")
   const downloads = join(home, ".config", "Workbench Test", "downloads")
-  await mkdir(join(home, ".codex"), { recursive: true })
-  await writeFile(join(home, ".codex", "config.toml"), "model_reasoning_effort = \"low\"\n")
   await open()
   const claude = row(window, "claude-code")
-  const codex = row(window, "codex")
 
   // A folder the member can't write to stops the installation before the download.
   await mkdir(join(home, ".local"), { recursive: true })
@@ -126,8 +132,30 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
   await expect(claude).toContainText(/\d+\.\d+\.\d+.*Installed.*Sign in/, { timeout: 300_000 })
   expect(await readdir(versions)).toHaveLength(1)
   expect(await readdir(downloads)).toEqual([])
-  await expect(codex).toContainText("Missing")
+  await expect(row(window, "codex")).toContainText("Missing")
+  await app.close()
 
+  // The member's own terminal finds it, and a new start finds it again.
+  expect(await inTerminal("claude --version")).toContain("(Claude Code)")
+  await open()
+  await expect(row(window, "claude-code")).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
+  await window.screenshot({ path: shot("deferred") })
+  await app.close()
+})
+
+test("#3 to #7 Codex installs from its publisher beside Claude Code @publishers", async () => {
+  const reason = await whyNoCodex(test.info())
+  test.skip(reason !== undefined, reason)
+
+  const home = homedir()
+  await mkdir(join(home, ".codex"), { recursive: true })
+  await writeFile(join(home, ".codex", "config.toml"), "model_reasoning_effort = \"low\"\n")
+  await open()
+  await openSettings(window)
+  const claude = row(window, "claude-code")
+  const codex = row(window, "codex")
   const codexPlan = await review("codex", "Codex")
   await expect(codexPlan).toContainText("OpenAI OpCo, LLC")
   await window.screenshot({ path: shot("codex-review") })
@@ -135,7 +163,7 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
   await expect(codex).toContainText(/\d+\.\d+\.\d+.*Installed.*Sign in/, { timeout: 600_000 })
   await expect(claude).toContainText("Installed")
   await window.screenshot({ path: shot("both-installed") })
-  expect(await readdir(downloads)).toEqual([])
+  expect(await readdir(join(home, ".config", "Workbench Test", "downloads"))).toEqual([])
   await expectReviewedCodex(join(home, ".codex", "packages", "standalone", "releases"))
   expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toContain("model_reasoning_effort = \"low\"")
 
@@ -149,16 +177,10 @@ test("#3 to #7 both agents install from their publishers @publishers", async () 
   expect(existsSync(join(home, ".codex", "auth.json"))).toBe(false)
   await app.close()
 
-  // The member's own terminal finds both, and a new start finds them again.
-  const shell = await promisify(execFile)("/bin/bash", ["-ilc", "claude --version; codex --version"])
-  expect(shell.stdout).toMatch(/\(Claude Code\)[\s\S]*codex-cli/)
+  expect(await inTerminal("claude --version; codex --version")).toMatch(/\(Claude Code\)[\s\S]*codex-cli/)
   await open()
-  for (const tool of ["claude-code", "codex"]) {
-    await expect(row(window, tool)).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
-  }
-  await window.getByRole("button", { name: "Set up later" }).click()
-  await expect(window.getByRole("button", { name: "Mentat", exact: true })).toBeVisible()
-  await window.screenshot({ path: shot("deferred") })
+  await openSettings(window)
+  for (const tool of ["claude-code", "codex"]) await expect(row(window, tool)).toContainText(/Installed.*Sign in/, { timeout: 30_000 })
   await app.close()
   await rm(join(home, ".cache"), { recursive: true, force: true })
 })
@@ -176,6 +198,7 @@ function programs(name: string): Promise<number[]> {
 
 test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, and open a session @sessions", async () => {
   const home = homedir()
+  const withCodex = await hasCodex(test.info())
   await open()
   const claude = row(window, "claude-code")
   const proceed = window.getByRole("button", { name: "Continue" })
@@ -184,8 +207,10 @@ test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, 
   await expect(proceed).toBeDisabled()
   const refused = await window.evaluate(() => self.workbench.openTab({ agent: "claude-code" }))
   expect(refused).toMatchObject({ ok: false, error: { reason: "Claude Code is signed out." } })
-  expect(await window.evaluate(() => self.workbench.openTab({ agent: "codex" })))
-    .toMatchObject({ ok: false, error: { reason: "Codex is signed out." } })
+  if (withCodex) {
+    expect(await window.evaluate(() => self.workbench.openTab({ agent: "codex" })))
+      .toMatchObject({ ok: false, error: { reason: "Codex is signed out." } })
+  }
 
   // Claude Code's own sign-in, started and cancelled.
   await claude.getByRole("button", { name: "Sign in" }).click()
@@ -201,10 +226,10 @@ test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, 
 
   const profile = join(home, ".bashrc")
   await writeFile(profile, UNTRIED + await readFile(profile, "utf8"))
-  await promisify(execFile)("/bin/bash", ["-ilc", "printf untried-key | codex login --with-api-key"])
+  if (withCodex) await inTerminal("printf untried-key | codex login --with-api-key")
   await open()
   await window.getByRole("button", { name: "Settings" }).click()
-  for (const tool of ["claude-code", "codex"]) await expect(row(window, tool)).toContainText("Ready", { timeout: 30_000 })
+  for (const tool of ["claude-code", ...withCodex ? ["codex"] : []]) await expect(row(window, tool)).toContainText("Ready", { timeout: 30_000 })
   await window.getByRole("radio", { name: "Claude Code" }).click()
   await window.getByRole("button", { name: "Continue" }).click()
   const session = screen(window, "Claude Code terminal")
@@ -227,14 +252,15 @@ test("#6, #8 and #10 the real agents sign in, refuse to start while signed out, 
   const pids = await programs("claude")
   expect(pids).not.toEqual([])
 
-  await openTab(window, "Codex")
-  const other = screen(window, "Codex terminal")
-  await expect(other).toContainText("OpenAI Codex", { timeout: 60_000 })
-  // Both run beside each other, each in its own tab.
-  expect(await programs("claude")).not.toEqual([])
-  await window.screenshot({ path: shot("codex-session") })
-  expect(await programs("codex")).not.toEqual([])
+  if (withCodex) {
+    await openTab(window, "Codex")
+    await expect(screen(window, "Codex terminal")).toContainText("OpenAI Codex", { timeout: 60_000 })
+    // Both run beside each other, each in its own tab.
+    expect(await programs("claude")).not.toEqual([])
+    await window.screenshot({ path: shot("codex-session") })
+    expect(await programs("codex")).not.toEqual([])
+  }
   await leave(app)
   for (const name of ["claude", "codex"]) await expect.poll(() => programs(name)).toEqual([])
-  await rm(join(home, ".codex", "auth.json"))
+  await rm(join(home, ".codex", "auth.json"), { force: true })
 })

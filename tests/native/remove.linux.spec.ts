@@ -7,6 +7,8 @@ import { promisify } from "node:util"
 import { expect, test } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 
+import { hasCodex } from "./publishers.linux.ts"
+
 const run = promisify(execFile)
 const ENTRY = `${currentChannel.startupEntry}.desktop`
 
@@ -18,7 +20,8 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   await autostart("/home/neighbour", "independent.desktop")
   await mkdir(join("/home/neighbour/.config/autostart", ENTRY))
   await autostart("/home/member", "independent.desktop")
-  const agents = ["/home/member/.local/bin/claude", "/home/member/.local/bin/codex", "/home/member/.codex/config.toml"]
+  const withCodex = await hasCodex(test.info())
+  const agents = ["/home/member/.local/bin/claude", ...withCodex ? ["/home/member/.local/bin/codex", "/home/member/.codex/config.toml"] : []]
   for (const file of agents) expect(existsSync(file), file).toBe(true)
   // The member's helper comes from the update.
   expect(await helpers()).toEqual([expect.stringContaining("/home/member/.local/share/workbench-test/versions/0.2.0/workbench-test")])
@@ -33,8 +36,8 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   expect(existsSync(join("/home/member/.config/autostart", ENTRY))).toBe(false)
   expect(existsSync("/home/member/.config/autostart/independent.desktop")).toBe(true)
   for (const file of agents) expect(existsSync(file), file).toBe(true)
-  const { stdout } = await run("runuser", ["-u", "member", "--", "/bin/bash", "-lc", "claude --version; codex --version"])
-  expect(stdout).toMatch(/\(Claude Code\)[\s\S]*codex-cli/)
+  const { stdout } = await run("runuser", ["-u", "member", "--", "/bin/bash", "-lc", `claude --version${withCodex ? "; codex --version" : ""}`])
+  expect(stdout).toMatch(withCodex ? /\(Claude Code\)[\s\S]*codex-cli/ : /\(Claude Code\)/)
 })
 
 /** Every helper of the installed Workbench, whoever runs it. */

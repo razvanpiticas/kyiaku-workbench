@@ -9,10 +9,12 @@ import { _electron, type ElectronApplication, expect, type Page, test } from "@p
 
 import { recordBrowser, row, servePublishers } from "../e2e/workbench.ts"
 import { recordedPublishers } from "../fixtures/publishers.ts"
+import { hasCodex, sameHomeForEveryTry } from "./publishers.linux.ts"
 
 const COMMIT = "38a6cfb52081aa77c3bf9264cc254bc959d3903a"
 const SLOW = { timeout: 180_000 }
-const AGENTS = [["Claude Code", "claude-code"], ["Codex", "codex"]] as const
+const CLAUDE = ["Claude Code", "claude-code"] as const
+const CODEX = ["Codex", "codex"] as const
 const home = homedir()
 const profile = join(home, ".bashrc")
 const python = join(home, ".local", "bin", "python3.13")
@@ -25,6 +27,8 @@ test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
 let app: ElectronApplication
 let window: Page
 let original: string
+let withCodex: boolean
+let agents: readonly (typeof CLAUDE | typeof CODEX)[]
 
 async function open(): Promise<void> {
   app = await _electron.launch({ executablePath: "/opt/Workbench Test/workbench-test", args: [], chromiumSandbox: true })
@@ -59,8 +63,12 @@ async function trustTreg() {
 
 const commitIn = async (folder: string) => (await run("git", ["rev-parse", "HEAD"], { cwd: folder })).stdout.trim()
 
-test.beforeEach(async () => {
+// eslint-disable-next-line no-empty-pattern -- Playwright reads the fixtures of a hook from this pattern.
+test.beforeEach(async ({}, info) => {
+  await sameHomeForEveryTry(info)
   original = await readFile(profile, "utf8")
+  withCodex = await hasCodex(info)
+  agents = withCodex ? [CLAUDE, CODEX] : [CLAUDE]
 })
 test.afterEach(async () => {
   await app.close()
@@ -85,7 +93,7 @@ test("#15, #17 and #18 both real agents take the pinned last30days, and give it 
 
   await writeFile(python, "#!/bin/sh\nLD_LIBRARY_PATH=/opt/python/lib exec /opt/python/bin/python3.13 \"$@\"\n")
   await chmod(python, 0o755)
-  for (const [name, agent] of AGENTS) {
+  for (const [name, agent] of agents) {
     await choose(name)
     await expect(research).toContainText(/Missing|Not finished/, SLOW)
     await install()
@@ -97,18 +105,20 @@ test("#15, #17 and #18 both real agents take the pinned last30days, and give it 
     await window.screenshot({ path: shot(`last30days-${agent}`) })
   }
   expect(await commitIn(join(home, ".claude", "plugins", "marketplaces", "last30days-skill"))).toBe(COMMIT)
-  expect(await commitIn(join(home, ".codex", "plugins", "cache", "last30days-skill", "last30days", "5.0.1"))).toBe(COMMIT)
+  if (withCodex) expect(await commitIn(join(home, ".codex", "plugins", "cache", "last30days-skill", "last30days", "5.0.1"))).toBe(COMMIT)
   // Research keeps its state in these folders. None of it ran.
   expect(existsSync(join(home, ".local", "share", "last30days"))).toBe(false)
   expect(existsSync(join(home, ".config", "last30days"))).toBe(false)
 
+  if (withCodex) {
+    await disconnect("last30days")
+    await expect(research).toContainText(/Missing.*Install/, SLOW)
+    await choose("Claude Code")
+    await expect(research).toContainText(/5\.0\.1.*Ready.*Test/, SLOW)
+    await expect(row(window, "codex")).toContainText("Installed")
+  }
   await disconnect("last30days")
   await expect(research).toContainText(/Missing.*Install/, SLOW)
-  await choose("Claude Code")
-  await expect(research).toContainText(/5\.0\.1.*Ready.*Test/, SLOW)
-  await disconnect("last30days")
-  await expect(research).toContainText(/Missing.*Install/, SLOW)
-  await expect(row(window, "codex")).toContainText("Installed")
 })
 
 test("#16 to #18 both real agents ask Treg for two free permissions and call nothing", async () => {
@@ -117,7 +127,7 @@ test("#16 to #18 both real agents ask Treg for two free permissions and call not
   await servePublishers(app, await recordedPublishers())
   const openedByWorkbench = await recordBrowser(app)
   const treg = row(window, "treg")
-  for (const [name, agent] of AGENTS) {
+  for (const [name, agent] of agents) {
     await choose(name)
     await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
     const pages = async () => agent === "codex"
@@ -159,20 +169,22 @@ test("#16 to #18 both real agents ask Treg for two free permissions and call not
     await expect(treg).toContainText(/Ready.*Test/, SLOW)
   }
 
-  await disconnect("treg")
-  await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
-  expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).not.toContain("treg")
-  // Codex still holds its permission on Linux. The next connection asks for a limited one all the same.
-  await treg.getByRole("button", { name: "Connect" }).click()
-  await expect.poll(async () => (await openedByWorkbench()).length, SLOW).toBe(4)
-  const again = new URL((await openedByWorkbench())[3] ?? "")
-  expect(again.searchParams.get("scope")).toBe("treg:catalog treg:read")
-  await visit(again.href)
-  await expect(treg).toContainText(/Ready.*Test/, SLOW)
-  await expect(treg).toContainText("Search the catalog and its prices")
-  await disconnect("treg")
-  await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
-  await choose("Claude Code")
+  if (withCodex) {
+    await disconnect("treg")
+    await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).not.toContain("treg")
+    // Codex still holds its permission on Linux. The next connection asks for a limited one all the same.
+    await treg.getByRole("button", { name: "Connect" }).click()
+    await expect.poll(async () => (await openedByWorkbench()).length, SLOW).toBe(4)
+    const again = new URL((await openedByWorkbench())[3] ?? "")
+    expect(again.searchParams.get("scope")).toBe("treg:catalog treg:read")
+    await visit(again.href)
+    await expect(treg).toContainText(/Ready.*Test/, SLOW)
+    await expect(treg).toContainText("Search the catalog and its prices")
+    await disconnect("treg")
+    await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
+    await choose("Claude Code")
+  }
   await treg.getByRole("button", { name: "Test" }).click({ ...SLOW })
   await expect(treg).toContainText("Testing…")
   await expect(treg).toContainText(/Ready.*Test/, SLOW)
@@ -192,11 +204,11 @@ test("#16 to #18 both real agents ask Treg for two free permissions and call not
 test("#17 both real agents name a key Treg refuses, and Disconnect removes it", async () => {
   await trustTreg()
   const config = join(home, ".codex", "config.toml")
-  await writeFile(config, `${await readFile(config, "utf8")}\n[mcp_servers.treg]\nurl = "https://treg.to/mcp/"\nhttp_headers = { Authorization = "Bearer refused" }\n`)
+  if (withCodex) await writeFile(config, `${await readFile(config, "utf8")}\n[mcp_servers.treg]\nurl = "https://treg.to/mcp/"\nhttp_headers = { Authorization = "Bearer refused" }\n`)
   await run(join(home, ".local", "bin", "claude"), ["mcp", "add", "-s", "user", "-t", "http", "treg", "https://treg.to/mcp/", "-H", "Authorization: Bearer refused"])
   await open()
   const treg = row(window, "treg")
-  for (const [name, agent] of AGENTS) {
+  for (const [name, agent] of agents) {
     await choose(name)
     await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
     await expect(treg).toContainText("Uses a saved key, which can spend your Treg balance")
@@ -207,6 +219,6 @@ test("#17 both real agents name a key Treg refuses, and Disconnect removes it", 
     await expect(treg).toContainText(/Disconnected.*Connect/, SLOW)
     await expect(treg).toContainText("Search the catalog and its prices")
   }
-  expect(await readFile(config, "utf8")).not.toContain("refused")
+  if (withCodex) expect(await readFile(config, "utf8")).not.toContain("refused")
   await rm(browser, { force: true })
 })

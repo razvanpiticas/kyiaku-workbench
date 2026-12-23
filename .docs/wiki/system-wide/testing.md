@@ -98,6 +98,8 @@ docker run --rm --security-opt seccomp=unconfined --shm-size=1g --tmpfs /small:s
 
 With spec files as arguments, as `pnpm test:affected` prints them, `run.sh` runs only their stages and the stages they need first: the real agents from their publishers before `tools.linux`, and `presence.linux` and `update.linux` before `remove.linux`. Without any it runs everything. A failed end-to-end test doesn't stop the later stages.
 
+Codex's checksums come from GitHub's API, which allows an address 60 questions an hour, and GitHub's runners share theirs. So the installation asks the API first how much is left, which costs nothing. With too little it skips Codex, after Claude Code is proven, and the stages after it test Claude Code alone. Each such test prints a line "Not proven in this run" with the reason, which GitHub shows on the page of the run (`tests/native/publishers.linux.ts`). A Codex that is missing for another reason still fails. No other test asks that API. The second try of a test with the real agents starts from the member's home as the first one found it.
+
 The Dockerfile installs the packages from the manifests and the lockfile alone, and copies the source after that, so a change of the source reuses the installation and only builds and packages again. The image takes the installed packages in a layer of its own too. Only a change of a manifest or the lockfile installs again.
 
 The image also holds a package of the released channel, signed with a throwaway release key and a throwaway GPG key. The image's build fails unless all four `.asc` files verify and `rpmkeys --checksig` accepts the rpm's own signature. `released.linux.spec.ts` installs it last and proves that it can't be started with remote debugging.
