@@ -9,11 +9,11 @@
 | `apps/desktop/src/composition/` | The parts of that root: what works without a window, the window, the sign-in and tool server of each product, the tools of one session and those of one routine's run |
 | `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, the scripts that each shell reads after the member's own, and `link.cs`, the link of an agent's tool servers on Windows. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
-| `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries) |
+| `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries). The routines are the `routine*.ts` files of `application/` and `infrastructure/routines/`, see [Routines on this computer](architecture.md#routines-on-this-computer) |
 | `apps/helper/src/` | The helper in the same layers. It waits, and starts Workbench without its window at the time in `wake.json`. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
-| `packages/agents/src/` | Detection, verified installation, sign-in and the connection of a session for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
-| `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects and routines that Workbench reads, and how a record is addressed and found on a page |
+| `packages/agents/src/` | Detection, verified installation, sign-in, the connection of a session and the unattended work of a routine for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
+| `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects that Workbench reads, the shapes of the `routine-runner` contract with its addresses, the names of the plugins' scheduler entries, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks. `release-plan.ts` plans a release's version, tag and notes, `release-files.ts` names every file of a release, and `linux/sign.ts` signs the Linux files with GPG, see [Channels and releases](architecture.md#channels-and-releases) |
 | `packaging/bundles.ts` | How the page, the main process, the preload and the launcher are built, for `packaging/build.ts` and for the dev runner |
 | `packaging/dev.ts`, `packaging/dev-hook.mjs`, `packaging/dev-e2e.ts` | `pnpm dev`: the page from Vite's server with hot reload, the main process and preload rebuilt on change, Electron restarted by itself, and e2e specs against that build. See [The Development Loop](testing.md#the-development-loop) |
@@ -52,4 +52,5 @@ No subsystem has its own guide yet.
 ## Special Directories
 
 - `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.
+- `tests/fixtures/routine-runner-v1.json` is the contract for routines, byte for byte the same in Mentat, Fuseki, Benevox and here. Git must not change its bytes, and a change is made in all four.
 - Every new source file and spec needs its place in `tests/affected/map.ts`. `tests/affected/affected.test.ts` fails until it has one.

@@ -34,7 +34,9 @@
       "architecture": ".docs/wiki/system-wide/architecture.md",
       "structure": ".docs/wiki/system-wide/structure.md",
       "testing": ".docs/wiki/system-wide/testing.md",
-      "decisions": [],
+      "decisions": [
+        ".docs/wiki/system-wide/decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md"
+      ],
       "otherDocs": [
         ".docs/wiki/wiki-readme.md"
       ]
@@ -51,8 +53,14 @@
   },
   "activity": {
     "epic": "KWB-1",
-    "feature": "KWB-2",
+    "feature": "KWB-3",
     "recent": [
+      {
+        "atUtc": "2026-12-23T06:03:51.858Z",
+        "skill": "map-story",
+        "item": "KWB-9",
+        "note": "Mapped KWB-9: 5 wiki documents and 3 product texts updated, 1 decision record written"
+      },
       {
         "atUtc": "2026-12-22T16:26:05.595Z",
         "skill": "map-story",
@@ -64,15 +72,10 @@
         "skill": "plan-story",
         "item": "KWB-9",
         "note": "Planned KWB-9: product routines on this computer or in a session, 4 repos, 67 scenarios, Ready"
-      },
-      {
-        "atUtc": "2026-12-22T08:07:13.088Z",
-        "skill": "plan-story",
-        "item": "KWB-6",
-        "note": "Planned KWB-6: Windows and Linux releases from GitHub and four sites, 18 scenarios, Ready"
       }
     ],
     "implemented": [
+      "KWB-9",
       "KWB-6",
       "KWB-5"
     ]

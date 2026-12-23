@@ -4,7 +4,7 @@ Start with the question you need to answer. Read the system guide first and open
 
 ## Directory Structure
 
-The tree shows where each kind of document belongs. Subsystem folders and decision records appear when first mapped.
+The tree shows where each kind of document belongs. Subsystem folders and the tech debt index appear when first needed.
 
 ```text
 .docs/wiki/
@@ -41,9 +41,9 @@ The tree shows where each kind of document belongs. Subsystem folders and decisi
 ## How to Use This Wiki
 
 - For scope and the original acceptance criteria, start with the [delivery plan](../product/delivery-plan.md).
-- For onboarding, read the [planned architecture](system-wide/architecture.md), then the relevant subsystem guide and walkthrough.
+- For onboarding, read the [architecture](system-wide/architecture.md), then the relevant subsystem guide and walkthrough once there is one.
 - For implementation, check the [coding standards](system-wide/coding-standards.md), [structure](system-wide/structure.md), decisions, patterns and guides.
-- For verification, check [testing](system-wide/testing.md). Empty sections in the structure and testing guides indicate that there is no implementation to map yet.
+- For verification, check [testing](system-wide/testing.md).
 - Agents should load only the pages that answer the current question.
 
 ## Creating New Wiki Documents
@@ -60,4 +60,4 @@ The tree shows where each kind of document belongs. Subsystem folders and decisi
 
 ## Subsystems
 
-No implemented subsystems have been mapped.
+No subsystem has documents of its own yet. The [architecture](system-wide/architecture.md) describes all of them.

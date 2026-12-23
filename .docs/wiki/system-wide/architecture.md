@@ -2,9 +2,9 @@
 
 ## System Overview
 
-- Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record.
-- **Status** — [KWB-5](https://fuseki.dev/dashboard/items/KWB-5) is building the desktop for [KWB-1](https://fuseki.dev/dashboard/items/KWB-1). Setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the idle helper, usage measures, updates and removal exist. Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Scheduled jobs are still planned. Product interfaces described below are contracts to verify with their owners.
-- **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies automatic execution and the scanner handoff. Both must ship.
+- Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record. The member also chooses which of the products' routines run on this computer.
+- **Status** — Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Built are setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the background helper, [the products' routines](#routines-on-this-computer) also while the window is closed, usage measures, updates and removal. The code for macOS is written, not verified.
+- **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies the routines, the World scanner of Mentat's administrators included. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
 
 ## L1: System Context
@@ -13,22 +13,22 @@
 C4Context
     title Workbench and its neighbours
     Person(member, "Member", "New or returning builder, marketer or video creator")
-    Person(operator, "Scanner operator", "Mentat platform administrator")
-    System(wb, "Workbench", "Desktop and one per-user helper")
+    Person(operator, "Platform administrator", "Runs Mentat's World scanner")
+    System(wb, "Workbench", "Desktop with and without its window, and one helper per member")
     System_Ext(agent, "Claude Code or Codex", "Member account and model allowance")
     System_Ext(identity, "Identity providers", "Product and provider sign-in")
-    System_Ext(products, "Mentat, Fuseki and Benevox", "Sites, project data, permissions and runs")
+    System_Ext(products, "Mentat, Fuseki and Benevox", "Sites, project data, permissions, routines, starts and runs")
     System_Ext(tools, "last30days and Treg", "Optional research")
-    System_Ext(alternates, "Plugins and scanner listener", "Independent executors")
+    System_Ext(alternates, "The products' plugins", "Entries in Task Scheduler or cron")
     System_Ext(distribution, "Release and publisher sources", "Signed releases and official tools")
     Rel(member, wb, "Directs and reviews work")
-    Rel(operator, wb, "Chooses scanner handoff")
-    Rel(wb, agent, "Launches selected local profile")
+    Rel(operator, wb, "Chooses the computer of the World scanner")
+    Rel(wb, agent, "Starts it in a tab, or for one start of a routine")
     Rel(wb, identity, "Starts sign-in")
-    Rel(wb, products, "Displays pages and coordinates runs")
+    Rel(wb, products, "Displays pages, asks what is due, claims and ends starts")
     Rel(agent, products, "Uses authorized product MCP tools")
     Rel(agent, tools, "Uses connected tools")
-    Rel(alternates, products, "Claims work and reports results")
+    Rel(alternates, products, "Ask before each start of a routine")
     Rel(wb, distribution, "Verifies packages")
 ```
 
@@ -36,13 +36,13 @@ C4Context
 
 | Owner | Direction | Exchange | Boundary |
 | --- | --- | --- | --- |
-| Mentat | Both | Evidence, segments, all BI routines, world scanner | Web, product MCP and product APIs |
+| Mentat | Both | Evidence, segments, project routines and, for its platform administrators, the World scanner | Web, product MCP and product APIs |
 | Fuseki | Both | Projects, work items, project routines and changes | Web, product MCP and product APIs |
-| Benevox | Both | Channels, content, routines and later frame context | Web, product MCP and product APIs |
+| Benevox | Both | Channels, content, channel routines and later frame context | Web, product MCP and product APIs |
 | Identity providers | Both | Separate realm, agent provider and MCP consent flows | Supported authorization flow, system browser where required |
-| Claude Code and Codex | Both | Interactive terminal or isolated single-job worker | Provider-supported profile and session configuration |
+| Claude Code and Codex | Both | Interactive terminal, or one run of a routine without anybody there | Provider-supported profile and session configuration |
 | last30days and Treg | Outbound | Agent skill or plugin, hosted MCP respectively | Verify profile, runtime and grants independently of spending |
-| Independent plugins and dedicated listener | Indirect | Competing claims and recovery | Product authorities, no dependency on the desktop |
+| The products' plugins | Indirect | Routines started by an entry in Task Scheduler or cron | They ask the product before every start, as Workbench does. No dependency on the desktop |
 | A collector named on this computer | Outbound | [Usage events](#usage-measures) | Off by default. Kyiaku's tracking service can't take them |
 | Publishers and release host | Inbound | Official installers and signed updates | Validate publisher, platform, integrity and requested changes |
 | GitHub Releases of `razvanpiticas/kyiaku-workbench`, behind kyiaku.com's update redirects | Inbound | Workbench's own installers, update archives and signed manifests | [Channels and releases](#channels-and-releases). The channel's release key and the digest decide, never the host |
@@ -52,18 +52,19 @@ C4Context
 ```mermaid
 flowchart LR
     person([Member])
-    subgraph Desktop["Electron desktop"]
+    subgraph Desktop["Electron desktop, the routine part also without a window"]
         shell["Workspace UI"]
         host["Desktop host"]
-        bridge["Interactive page tools"]
+        runner["Routine runner"]
+        bridge["Session tools"]
         sites["Isolated product views"]
     end
     subgraph Local["Member processes"]
         terminal["Interactive agent in real shell"]
+        worker["Agent of a routine"]
         helper["Per-user helper"]
-        worker["Isolated job agent"]
     end
-    state[("Device settings")]
+    state[("Device settings, the routines' book")]
     sessions[("Realm partitions")]
     products["Product sites, MCP and APIs"]
     person --> shell
@@ -76,27 +77,30 @@ flowchart LR
     sites --> sessions
     sites -->|"HTTPS"| products
     bridge -->|"Product MCP"| products
-    host <-->|"Per-user IPC"| helper
-    helper -->|"Claim and report"| products
-    helper -->|"Authorized job"| worker
-    worker -->|"Scoped product access"| products
+    host <-->|"Per-user IPC: status and stop"| helper
+    helper -->|"Starts Workbench without a window"| runner
+    runner -->|"Time to wake"| helper
+    runner -->|"routine-runner: contact, claim, begin, end"| products
+    runner -->|"One claimed start"| worker
+    worker -->|"Product tools only"| bridge
 ```
 
 ### Subsystem Responsibility Matrix
 
-| Planned subsystem | Responsibility | Owns | Publishes | Consumes | Technology |
+| Part | Responsibility | Owns | Publishes | Consumes | Technology |
 | --- | --- | --- | --- | --- | --- |
-| Workspace UI | Terminal, setup, console messages and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
+| Workspace UI | Terminal, setup, console messages, routines and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
 | Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
-| Interactive page tools | Show records in place, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the sign-in of each product's site | TypeScript, MCP, CDP |
+| Session tools | Show records in place, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the sign-in of each product's site | TypeScript, MCP, CDP |
 | Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
-| Helper | Register device, check readiness and coordinate jobs | Device identity reference and recovery pointers | Availability and progress | Confirmed assignments and live claims | Per-user TypeScript process |
-| Job agent | Execute a single authorized operation | Isolated work context | Checkpoints and outcomes | Scoped tools and current instructions | Local Claude Code or Codex |
+| Routine runner | Ask the products what is due, start one agent for each claimed start and report its end | The book: what each product said last | Contacts, claims and ends, the time to wake | Due times and starting texts of the products | Electron main, `routine-runner` over REST |
+| Agent of a routine | Do the work of one start | An empty folder for as long as it works | Its report, through the product's tools | The starting text and the products' tools | Local Claude Code or Codex |
+| Helper | Check in, and start Workbench without its window at the planned time | Its private folder: secret, lock, last check-in, time to wake | Availability | The time in `wake.json` | Per-user TypeScript process |
 
-- One pnpm workspace builds two independently running programs shipped together. The helper survives window closure. Desktop code owns page tools and can run without the helper.
+- One pnpm workspace builds two programs shipped together: the desktop, which works with and without its window, and the helper, which outlives both. Page tools belong to the window. Why the helper runs no routine itself is in [ADR-001](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md).
 - Shared contracts describe messages. Product adapters declare the realm, exact allowed origins, supported focus addresses and available capabilities. Agent adapters own detection, installation, authentication and launch for each provider.
-- Add a product by registering its adapter and contract tests. Missing capabilities stay unavailable. A fourth product requires no change to the terminal, claim policy or existing realms.
-- Product services remain authoritative for records, memberships, method versions, schedule assignments, occurrence claims and history. Workbench keeps only local preferences and the references needed to reconnect.
+- Add a product by registering its adapter and contract tests. Missing capabilities stay unavailable. A fourth product requires no change to the terminal, the routine runner or existing realms.
+- Product services remain authoritative for records, memberships, method versions, which computer runs a routine, its starts and its history. Workbench keeps only local preferences and copies of what the products said last.
 
 ### Communication Patterns
 
@@ -104,10 +108,12 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | Local UI | Desktop host | Async request and reply | Narrow preload API | Start a session, show a changed record or repair a tool |
 | Desktop host | UI | Bounded stream | Typed events | PTY output, progress, failure and cancellation |
-| Interactive agent | Page tools | Session-scoped request | Local MCP over stdio through a per-session bridge | Operate the visible site without exposing a debug port |
-| Page tools | Product view | Targeted command | Electron debugger attached to the bound web contents | Inspect, capture, navigate, click, type, press, scroll, mark or outline, one step or several |
-| Desktop host | Helper | Request, reply and status events | Per-user named pipe on Windows or Unix domain socket on macOS and Linux | Control opt-in, check version and show last contact |
-| Helper | Product owner | Durable claim and progress updates | Authenticated product API | Resolve due work, recover and report |
+| Interactive agent | Session tools | Session-scoped request | Local MCP over stdio through a per-session bridge | Operate the visible site without exposing a debug port, and use the products' tools |
+| Session tools | Product view | Targeted command | Electron debugger attached to the bound web contents | Inspect, capture, navigate, click, type, press, scroll, mark or outline, one step or several |
+| Desktop host | Helper | Request, reply and status events | Per-user named pipe on Windows or Unix domain socket on macOS and Linux | Control opt-in, check version and show last check-in |
+| Helper | Desktop | Start of the installed program | `--background`, at the time in `wake.json` | Look for due routines while the window is closed |
+| Routine runner | Product | Request and reply, every 4 minutes or sooner | REST through the product's gateway with the token of its site, `routine-runner` version 1 | Learn what is due, claim, begin and end a start |
+| Agent of a routine | Product tools | Request of one run | The same link as a session's, to the products' tools alone | Do the work and file the report |
 
 ### Authorization and window isolation
 
@@ -118,7 +124,7 @@ flowchart LR
 - Issue page control only to an interactive launch. Bind each invocation to the initiating session, realm, visible document and current account. Invalidate stale handles on navigation, sign-out, tab replacement or session exit.
 - Use the [Electron debugger](https://www.electronjs.org/docs/latest/api/debugger) internally. Expose bounded operations. Exclude arbitrary scripts, raw debugging commands, credential fields and identity-provider screens from page tools and screenshots.
 - Workbench asks no question of its own about a change or delete. The agent's own permission questions in the terminal, as the member set them, decide whether a tool runs. Say with every tool whether it can take something away. Page text cannot grant consent.
-- Keep provider and product secrets out of process arguments, prompts, event payloads, logs and telemetry. A background worker gets its own scoped configuration with no interactive bridge, PTY or browser storage.
+- Keep provider and product secrets out of process arguments, prompts, event payloads, logs and telemetry. [An agent without anybody there](#routines-on-this-computer) gets no page tools, no terminal and no browser storage.
 
 ### Setup and distribution
 
@@ -139,7 +145,7 @@ flowchart LR
 - Publisher requests use their own in-memory Electron session, and so do requests to the products' tool servers. Product sites each use a persistent one.
 - Chromium fetches a dictionary for its spell checker from Google as soon as a session exists, unless the system brings one. `ownSession` in `apps/desktop/src/infrastructure/own-session.ts` switches the checker off for Workbench's window and its own requests, so Workbench itself never asks for one. Product sites keep theirs, as in any browser, so opening one may fetch the dictionary of the system's language.
 - The packaged program is also the helper, started with `--helper`. Builds of a released channel, dev and production (`released` in `packaging/channel.ts`), turn off `runAsNode` and the inspector. They also end at once with any switch that opens Chromium's remote debugging by port or pipe, because whoever uses it could press anything and read product sessions. `main.ts` checks that before it starts, hands over or restarts anything. Test builds accept both for Playwright.
-- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version and a Workbench that it started for a routine, delete the one login entry named in `packaging/channel.ts` and take every updated version along. The Windows hook also ends a last program that electron-builder's own check misses. Windows holds a program's file for a moment after the program ended, and NSIS then leaves the file behind without a word. Waiting for the programs doesn't help, so the uninstaller deletes the folder again until the file is gone, for 30 seconds at most. Each channel's hooks name only its own folder and entry, so removing Workbench Dev leaves Workbench, and the other way round. macOS has an uninstall command in the app menu because deleting an app runs no code.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version and a Workbench that it started for a routine, delete the one login entry named in `packaging/channel.ts` and take every updated version along. The routine's agent ends with its Workbench. A window that the member opened meanwhile stays theirs to close on Windows, and on Linux it ends too, because root can't see it. The Windows hook also ends a last program that electron-builder's own check misses. Windows holds a program's file for a moment after the program ended, and NSIS then leaves the file behind without a word. Waiting for the programs doesn't help, so the uninstaller deletes the folder again until the file is gone, for 30 seconds at most. Each channel's hooks name only its own folder and entry, so removing Workbench Dev leaves Workbench, and the other way round. macOS has an uninstall command in the app menu because deleting an app runs no code.
 
 ### Updates
 
@@ -155,12 +161,12 @@ The installed program is never changed. Each newer version is a whole app with i
 - **Trust** — Packaging writes the release host, the public key and the expected program signer into `release-trust.json` inside the app. Test, dev and production builds trust different keys, so a manifest of one channel never verifies in another. A test build accepts one untrusted certificate by its thumbprint. A trust without a signer skips the program's own signature on Windows and Linux; the signed manifest and the file's SHA-256 still decide. macOS refuses such a trust, because it starts no unsigned program.
 - **Download** — `Updates` in `apps/desktop/src/application/updates.ts` looks at every start and every four hours. It ignores a version that isn't newer. `SignedReleases` checks the manifest's signature and the file's checksum before it unpacks anything. It unpacks from inside the version's folder, because Windows' own `tar` can't open every member's home folder by path. Then it checks the program's own signature where the trust names a signer, and only then asks the new helper for its version. `isNewer` in `apps/desktop/src/domain/versions.ts` orders `0.1.5-dev.42` before `0.1.5-dev.43`, and both before `0.1.5`. A version with any other suffix is never newer.
 - **Disk space** — The download starts only if the file, the unpacked program and 256 MB more fit on the disk. A host can't send more than the signed size. Whatever goes wrong, also when Workbench closes in the middle, the files of that version are removed at once. A disk that others fill meanwhile is named as the cause too, even when it can't take the record. Choosing and starting a version writes nothing, so a full disk doesn't stop it.
-- **Restart** — `Restart` in `apps/desktop/src/application/restart.ts` starts at once only if that ends nothing. Otherwise the window first names every open tab, an agent whose start is still checked, the lists of saved changes, a step of the setup or the helper's start that would be cancelled, and an agent that updates itself. The member accepts exactly that list. Anything that came later asks again. An agent's own update goes on without Workbench, and until it is done the new window can show that agent as missing. The lists of changes live only in the window, so they go away, while the changes stay saved in their products. A page's unsaved text isn't checked.
+- **Restart** — `Restart` in `apps/desktop/src/application/restart.ts` starts at once only if that ends nothing. Otherwise the window first names every open tab, an agent whose start is still checked, a routine that runs here, the lists of saved changes, a step of the setup or the helper's start that would be cancelled, and an agent that updates itself. The member accepts exactly that list. Anything that came later asks again. An agent's own update goes on without Workbench, and until it is done the new window can show that agent as missing. The lists of changes live only in the window, so they go away, while the changes stay saved in their products. A page's unsaved text isn't checked.
 - **Record** — `bundles.json` beside the versions names the one that runs, the one that waits for a restart and the one that failed. A download counts as failed until it is complete, so closing Workbench in the middle shows "Update failed". Retry is the member's choice, and it also counts while a check is still waiting for the release host. A newer release is fetched by itself.
 - **Log** — An updated version writes its log where the installed program writes its own. Workbench's own fixed words appear in it. Any other error is named only by its code or kind.
-- **Trial** — `passOn` in `apps/desktop/src/infrastructure/updater.ts` tries a waiting version at the next start, unless a newer package was installed by hand. It ends the old helper, by its program file if the helper doesn't answer, keeps a copy of the settings and starts the new app with a hidden window. If the settings can't be copied or the helper can't be ended, nothing is tried and the version waits for the next start. The new app marks itself proven once its page said that it shows the state it was sent and, with background routines on, its helper answered. The record changes only then. The mark in the version's folder counts more than the record, because a full disk can refuse the record for many starts. Until it is proven, a version opens no product site, its first tab included, asks no site who is signed in and reports no use.
+- **Trial** — `passOn` in `apps/desktop/src/infrastructure/updater.ts` tries a waiting version at the next start, unless a newer package was installed by hand. It ends the old helper, by its program file if the helper doesn't answer, keeps a copy of the settings and starts the new app with a hidden window. If the settings can't be copied or the helper can't be ended, nothing is tried and the version waits for the next start. The new app marks itself proven once its page said that it shows the state it was sent and, with background routines on, its helper answered. The record changes only then. The mark in the version's folder counts more than the record, because a full disk can refuse the record for many starts. Until it is proven, a version opens no product site, its first tab included, asks no site who is signed in, runs no routine and reports no use.
 - **Way back** — If the new app ends, or isn't proven after 90 seconds, the installed program stops it and every program that runs from its folder, restores the settings and starts the previous version. A helper that answers nobody is ended this way too. When the installed program once runs although a newer version is proven, that version stays and is offered for the next restart. Only a proven version that the system can't start is downloaded again. After a power cut the next start does the same. Removing a version's files first ends what still runs from them.
-- **Repeated starts** — A lock beside the record lets one start at a time choose or try a version. Only its holder may ask for Electron's single-instance lock, so a second click during a trial can't turn the new version away.
+- **Repeated starts** — A lock beside the record lets one start at a time choose or try a version. Only its holder may ask for Electron's single-instance lock, so a second click during a trial can't turn the new version away. A start without a window never tries a waiting version, and gives way while one is tried. The helper asks again.
 - **Helper** — The startup entry stays as it is. A window that finds no helper, or one of another version, starts its own when the member has turned it on.
 - **Copies** — The installed program stays on disk as the way back and as the stable address. It never runs as a second helper, because it passes that start on too.
 - **Linux sandbox** — Ubuntu 23.10 and later let Chromium build its sandbox only for paths named in an AppArmor profile. The package's profile names the installed program and the versions folder in every home. A custom `XDG_DATA_HOME` is ignored for that reason. No machine with this restriction was available, so only the profile's syntax is checked.
@@ -197,37 +203,66 @@ The installed program is never changed. Each newer version is a whole app with i
 
 ### Background helper
 
-The helper only waits, checks in and starts Workbench without its window when a routine may be due. `apps/helper` has no code that starts an agent or knows a routine.
+The helper only waits, checks in and starts Workbench without its window when a routine may be due. `apps/helper` has no code that starts an agent or knows a routine, see [ADR-001](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md).
 
 - **Turning on** — `Presence` in `apps/desktop/src/application/presence.ts` registers the startup entry, runs it and waits for the helper's answer. Only then does it save the consent in `settings.json`. A failed or cancelled start takes all of it back, even when Cancel arrives just after the start ended. A helper that was on before stays on. Why it failed stays on the page until the member asks again, also when Settings checks the helper in the meantime.
 - **Turning off** — The startup entry goes first, then the helper ends. The last check-in moves to `settings.json`.
 - **Startup entry** — `apps/desktop/src/infrastructure/login-registration.ts` uses a Task Scheduler logon task on Windows, at normal priority and started even while the last helper is still ending, a LaunchAgent on macOS and XDG autostart on Linux. A new autostart entry replaces the old one whole, so a full disk can't empty it. A copy run from source gets its own entry name.
 - **Launch** — Windows and macOS start the helper themselves. On Linux a plain child would keep the desktop's open files, so the program starts itself again through Electron's `app.relaunch`, which closes them.
-- **Private folder** — `helper/` in the app data folder exists only while the helper is on. It holds the shared secret, the lock and the last check-in. The helper ends when the folder or its own secret is gone, at the latest with its next check-in. A damaged secret counts as none, so Stop and Enable still work.
+- **Private folder** — `helper/` in the app data folder exists only while the helper is on. It holds the shared secret, the lock, the last check-in and the time to wake. The helper ends when the folder or its own secret is gone, at the latest with its next check-in. A damaged secret counts as none, so Stop and Enable still work.
 - **One helper** — Node has no file lock, so `apps/helper/src/infrastructure/lock.ts` holds an exclusive SQLite transaction with its journal in memory. Taking it writes nothing, and the system releases it when the process ends.
 - **Conversation** — Node can't name the account behind a pipe or socket. Both sides prove that they know the secret with a fresh random number each. A stranger gets one random number.
 - **Availability** — An answer means available, a closed address means unavailable. A helper that says nothing counts as available for 90 seconds after its last check-in. It checks in every 30 seconds.
 - **No window** — `main.ts` never lets Electron get ready in helper mode, so Chromium doesn't start. An idle helper takes about 55 MB.
-- **Waking** — `wake.json` in the private folder holds one time, and nothing about a routine. `apps/helper/src/application/wake.ts` looks at it every 30 seconds and then starts the installed program with `--background`. It never starts a second one while the first lives, and ends after three failed starts in a row.
+- **Waking** — `wake.json` in the private folder holds one time, and nothing about a routine. The desktop writes it after every contact with the products and removes it when no routine runs here. `apps/helper/src/application/wake.ts` looks at it every 30 seconds and then starts the installed program with `--background`. It never starts a second one while the first lives, and ends after three failed starts in a row, for example because its desktop session ended.
 
 On Linux, package removal looks only in `~/.config/autostart`. A member with another `XDG_CONFIG_HOME` keeps an entry that starts nothing, because `TryExec` finds no program.
 
 ### Routines on this computer
 
-The products say what is due, hold every start and keep the history. Workbench asks, runs the member's agent and tells what became of it.
+A **routine** is recurring work that a product keeps: a schedule in its own time zone and instructions for an agent. The product works out when it is due, lets one computer run it, holds every start and keeps the history. Workbench asks, runs the member's agent and tells what became of it.
 
+| Word | Means |
+| --- | --- |
+| Computer | A copy of Workbench, or a product's plugin with its entry in Task Scheduler or cron. The plugin on the same computer counts as another one |
+| Start | The product's record of one scheduled time, catch-up, **Run now** or run by name in a session, also of a time that nothing ran. One scheduled time has one start, whoever asks |
+| Catch-up | One start that makes up for every scheduled time missed before it |
+| Session | An agent that the member asked for a routine by name. It needs neither Workbench nor a chosen computer, and takes no scheduled time |
+
+**The contract with the products** — `RunnerLine` in `apps/desktop/src/infrastructure/access/runner-line.ts` speaks `routine-runner` version 1 with each address in the product descriptors' `runners`, as the account on the product's tab. The shapes are in `packages/products/src/routine-runner.ts`. `tests/fixtures/routine-runner-v1.json` holds every shape, refusal, limit and clock rule. Mentat, Fuseki and Benevox keep the same bytes, and each repository tests their SHA-256. A product whose server is older is named, and starts nothing here.
+
+| Request | For |
+| --- | --- |
+| `GET routines` | Every routine with its next time, its computer, what it does now and what came of it last |
+| `PUT` and `DELETE routines/{id}/runner` | Turn it on, on this computer, or off. `replaces` names the computer that the member agreed to take it from |
+| `POST contact` | Say what runs and waits here and what couldn't start. Hear what is due, the next times, which starts this computer still holds and which have to stop |
+| `POST routines/{id}/starts` | Claim one start: `Scheduled`, `CatchUp` or `RunNow`. The answer holds the text that the agent begins with |
+| `POST starts/{id}/begin` | Said before the agent starts, so one start never has two agents |
+| `POST starts/{id}/end` | How the agent ended |
+
+- **Refusals** — The product answers with one sentence, which the row shows as it is, and a reason: `Off`, `RunsElsewhere`, `AlreadyRunning`, `AgentBusy`, `AgentPaused`, `TimeTaken`, `NothingDue` or `AlreadyBegun`.
 - **Without a window** — `createCore` in `apps/desktop/src/composition/core.ts` holds what works without one: the sign-ins, the lines to the products, the agents and the routines. `openWindow` in `window.ts` beside it adds the rest. `Lifetime` in `apps/desktop/src/infrastructure/lifetime.ts` keeps one program. It opens the window in the same process when the member asks, and ends once neither a window nor a routine needs it.
-- **Contract** — `RunnerLine` in `apps/desktop/src/infrastructure/access/runner-line.ts` speaks the `routine-runner` contract with each product, as the account on its tab. `tests/fixtures/routine-runner-v1.json` holds every shape and refusal, and the products keep the same bytes. A product whose server is older is named, and starts nothing here.
-- **Administrators only** — a service with `adminOnly` in its product's descriptor, today Mentat's World scanner, is shown to nobody whom it refuses, not even as refused. A 403 at a contact takes its rows and its booking away, so nothing of it starts any more. How a scan works is read from Mentat by the agent, and `tests/contracts/public-source.test.ts` keeps its names out of this public repository.
-- **Choosing** — `Routines` in `apps/desktop/src/application/routines.ts` lists every product's routines and asks the product to run one here, or nowhere. The product decides, so one routine runs on one computer, and one that runs elsewhere moves only from the computer that the member read about. A move without an answer is looked for in the list before it counts as failed. The page asks when it opens and every 30 seconds. `RoutineLists` in `routine-lists.ts` beside it reads the lists and makes the changes. A routine reads "Running since" with **Stop** only while an agent of this Workbench works on it: the plugin on the same computer has its name too.
-- **What is missing** — The panel names what keeps a routine from running here: background routines, the agent, its version, or the sign-in to the product. `useFinishingSetup` in `apps/desktop/src/renderer/finish-setup.ts` leads to that row in Settings and opens the panel again once the row is ready.
-- **The plugin's entry** — A product's plugin runs a routine through Task Scheduler or cron, and counts as another computer than Workbench on the same one. Once a routine runs here, `SchedulerEntries` in `apps/desktop/src/infrastructure/routines/scheduler-entries.ts` removes that entry: the crontab line, or the tasks and their script, by the names in the product's descriptor (`pluginEntry`). The three plugins write them in `cli/lib/schedule-cron.mjs` and `schedule-task-scheduler.mjs`. Nothing else in the scheduler is touched, and a crontab that can't be read is never written. `OldEntries` in `apps/desktop/src/application/old-entries.ts` keeps why an entry stayed, which the row says. The product refuses whatever it starts.
-- **The book** — `RoutineBookFile` in `apps/desktop/src/infrastructure/routines/routine-book.ts` keeps what each product said last in `routines/book.json`, so the rows stay while nobody is signed in and a start without a window knows whom to ask. A routine stays there as the account that turned it on, also while another account is signed in. The first time that comes while that account is away is kept as not started. The row asks for the sign-in, the product hears of it afterwards, says the same of every later time, and offers one catch-up.
-- **Running** — `RoutineRunner` in `apps/desktop/src/application/routine-runner.ts` asks each product with a routine of this computer what is due: every 4 minutes, every 2 while one runs, every minute while one waits, and at the next due time. `RoutineContacts` in `routine-contacts.ts` beside it holds that conversation and keeps the book right. The runner claims a start, says that it begins, starts the agent and reports the end. One scheduled routine runs at a time, and the products hear at once which one the others wait for. A row says it from what this computer knows when its product keeps no place for that, as the World scanner's service doesn't. One whose agent is busy elsewhere steps aside and is asked for again. The next contact goes into `wake.json`. A claim without an answer is made again with the same key, so it is the same start. After a restart it ends the starts that were running and runs none of them again. While background routines are off it starts nothing and tells the products so, until they heard it.
-- **At work** — `RoutineJobs` in `apps/desktop/src/application/routine-jobs.ts` holds the claimed starts whose agents work, and tells each product how its start ended, again if it didn't hear.
-- **Run now and Stop** — A Run now starts at once beside the scheduled one, on or off, and needs no helper: the program stays until it ended. It leaves the routine's times alone. Its product is contacted while it runs, also when no routine of this computer is there. The row of a routine for all projects names them in `projects`, and `RoutinesNow` in `apps/desktop/src/application/routine-now.ts` works on one after another, each with a start and a report of its own. Stop ends the agent and tells the product that the member did it. The projects that wait behind it end too: those of a Run now are never claimed, those of a scheduled time are claimed and ended as stopped, because the product has a time for each. "Waiting for you" leads to the question in the product's inbox, whose address the product names.
-- **The agent** — `UnattendedAgents` in `apps/desktop/src/infrastructure/routines/` starts the member's Claude Code or Codex in an empty folder. `serveRun` in `apps/desktop/src/composition/run-server.ts` gives it the tools of each product that the member is signed in to, each as one account for the whole run, and none that sees or moves the page, the tabs or the terminal.
-- **Leaving** — The running agent ends and its product hears why. Then each site's cookies are written to the disk, after an answer that is still on its way, because it may renew the sign-in.
+
+**On the page**
+
+- **Choosing** — `Routines` in `apps/desktop/src/application/routines.ts` lists every product's routines and asks the product to run one here, or nowhere. One that runs elsewhere moves only from the computer that the member read about, and until the product says so the other computer runs it. A move without an answer is looked for in the list before it counts as failed. `RoutineLists` in `routine-lists.ts` beside it reads the lists and makes the changes. The page asks when it opens and every 30 seconds while it is on screen.
+- **What is missing** — The panel names what keeps a routine from running here: background routines, the agent, its version, or the sign-in to the product. `useFinishingSetup` in `apps/desktop/src/renderer/finish-setup.ts` leads to that row in Settings and opens the panel again once the row is ready. The routine stays off until the member turns it on.
+- **The plugin's entry** — Once a routine runs here, `SchedulerEntries` in `apps/desktop/src/infrastructure/routines/scheduler-entries.ts` removes the entry that the product's plugin made on this computer: the crontab line, or the tasks and their script, by the names in the product's descriptor (`pluginEntry`). The three plugins write them in `cli/lib/schedule-cron.mjs` and `schedule-task-scheduler.mjs`, so a name changes there and in the descriptor together. Nothing else in the scheduler is touched, and a crontab that can't be read is never written. `OldEntries` in `apps/desktop/src/application/old-entries.ts` keeps why an entry stayed, which the row says. The product refuses whatever it still starts.
+- **Run now and Stop** — **Run now** starts at once beside the scheduled one, on or off, and needs no helper: the program stays until it ended. It leaves the routine's times alone. A routine reads "Running since" with **Stop** while an agent of this Workbench works on it, and "Running on" that computer while the plugin beside it does. Stop ends the agent and tells the product that the member did it. "Waiting for you" leads to the question in the product's inbox, whose address the product names.
+- **One for all projects** — The row of such a routine, today Mentat's Environment Scanner, names them in `projects`. `RoutinesNow` in `apps/desktop/src/application/routine-now.ts` works on one after another, each with a start and a report of its own. Stop also ends the projects that wait behind: those of a Run now are never claimed, those of a scheduled time are claimed and ended as stopped, because the product has a time for each.
+- **Administrators only** — An address with `adminOnly` in its descriptor, today that of Mentat's World scanner, is shown to nobody whom it refuses, not even as refused. A 403 at a contact ends its agent and takes its rows and its booking away. [Mentat](https://fuseki.dev/dashboard/items/MEN-18) owns the scanner and decides who may run it, where and when. Members read published results only. How a scan works is read from Mentat by the administrator's agent and never enters this public repository; `tests/contracts/public-source.test.ts` keeps its names out.
+
+**Behind it**
+
+- **Contacts** — `RoutineRunner` in `apps/desktop/src/application/routine-runner.ts` asks each product with a routine of this computer what is due: every 4 minutes, every 2 while one runs, every minute while one waits, and at the next due time (`domain/wake.ts`). The next contact goes into `wake.json` for the helper. A product is also contacted while a Run now works there. `RoutineContacts` in `routine-contacts.ts` beside it holds that conversation and keeps the book right.
+- **One at a time** — One scheduled routine runs at a time, the earliest due first, and the products hear at once which one the others wait for. The row says it from what this computer knows when its product keeps no place for that, as the World scanner's doesn't. One whose agent is busy elsewhere steps aside and is asked for again.
+- **Never twice** — A claim without an answer is made again with the same key, so it is the same start. `RoutineJobs` in `routine-jobs.ts` holds the claimed starts whose agents work, and tells each product how its start ended, again if it didn't hear. After a restart Workbench ends the starts that were running as failed and runs none of them again.
+- **The book** — `RoutineBookFile` in `apps/desktop/src/infrastructure/routines/routine-book.ts` keeps what each product said last in `routines/book.json`, so the rows stay while nobody is signed in and a start without a window knows whom to ask. It gives access to nothing.
+- **Signed out** — A routine stays in the book as the account that turned it on, also while another account is signed in. The first time that comes while that account is away is kept as not started, and the row asks for the sign-in. The product hears of it afterwards, says the same of every later time, and offers one catch-up.
+- **Paused** — While background routines are off, nothing starts at its time and the products are told so, until they heard it. Run now still works.
+- **The agent** — `UnattendedAgents` in `apps/desktop/src/infrastructure/routines/unattended-agents.ts` starts the member's own Claude Code or Codex once for each start, in their own profile and an empty folder that goes afterwards. It asks nobody for permission, and what it would still ask is refused. `unattended.ts` of each agent in `packages/agents/src/` holds the arguments, and the first version of Claude Code that knows them. Codex may write in its folder and reach the web. A service that costs balance, today Treg, is switched off unless the routine's instructions name it.
+- **Its tools** — `serveRun` in `apps/desktop/src/composition/run-server.ts` gives it the tools of each product that the member is signed in to, each as one account for the whole run, and none that sees or moves the page, the tabs or the terminal.
+- **Leaving** — The running agents end and their products hear why. Then each site's cookies are written to the disk, after an answer that is still on its way, because it may renew the sign-in.
 
 ### Product sites and the account in use
 
@@ -247,7 +282,7 @@ The products say what is due, hold every start and keep the history. Workbench a
 - **Where the token is** — Only in that object, in the main process. It goes to the same product in a header, and never to the disk, the log, a command line, an agent, a tool server or a page. The tokens last 300 seconds, and one is used until 30 seconds before its end by the product's own clock.
 - **A switch** — Before every request Workbench compares the site's cookies with those that its token came with. Any difference means a sign-in, sign-out, switch or renewal, and the site is asked again. It compares every cookie that the site hides from its pages and knows no name of one. A page that loads renews the sign-in several times at once, so a call in that moment waits until it has come to rest, usually well under a second.
 - **A switch at the same moment** — The site's answer sets the renewed sign-in as a cookie, and would put the old account back when the member switched or signed out meanwhile. `ElectronRealm` in `views/site-session.ts` therefore keeps the cookies of such an answer only while the old ones are still there, and doesn't use the answer otherwise.
-- **How long a sign-in lasts** — The sites end one that nobody used for eight hours. Workbench asks each signed-in site every 30 minutes, so a tab that was never opened doesn't end it. A computer that slept longer than eight hours has to sign in again, as in any browser.
+- **How long a sign-in lasts** — The sites end one that nobody used for eight hours. While its window is open, Workbench asks each signed-in site every 30 minutes, so a tab that was never opened doesn't end it. While the window is closed, the contacts for routines keep the sign-in of the products whose routines run here. A computer that slept longer than eight hours has to sign in again, as in any browser.
 - **Settings** — One row for each product, the same for both agents, names the account on the product's tab or says that nobody is signed in. Its button opens that tab, at the site's own sign-in if nobody is. An earlier version kept an access for each agent in `access/`. A version that proved itself deletes that folder.
 - The sign-ins of the sites themselves are cookies, and Chromium keeps them. `packaging/package.ts` turns on [cookie encryption](https://www.electronjs.org/docs/latest/tutorial/fuses#cookieencryption), so a package protects them the way any Chromium browser does. With a missing or locked keyring on Linux that is [a key that everyone knows](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.159/components/os_crypt/async/browser/posix_key_provider.cc), so they are only as protected as there. A copy run from source keeps them readable.
 
@@ -375,8 +410,10 @@ The owner answered the four points of 20 December on 21 December. The strip of c
 - **Claude Code before 2.1.295** — It doesn't report its state, so closing its tab always asks and the tab shows no working mark.
 - **Pages that the sites don't refresh yet** — Fuseki's items list and roadmap, and Benevox's paged lists (articles, comments), wiki tree, site settings and editor answer a refresh with "unsupported-page", so they still load anew after a tool's change. The contract is proven against a fake site that implements it. On the live sites it works once their change is deployed; until then they take the router fallback, and `tests/live/speed.spec.ts` names the way each sample took.
 - **Fuseki's dialog** — Its own navigation opens an item in a dialog over the page that was there. The outline is right, the hidden copy behind doesn't count, but it looks unlike a fully loaded item page. A record that is denied now has its page opened while the product is asked, so the site shows its own message beside the console's "Access denied".
-- **Agent and person on Fuseki** — Fuseki tells an agent's writes from a person's by the client of the token. Workbench acts with the site's own token, so a write shows as the person's.
+- **Agent and person on Fuseki** — Fuseki records what an agent changes with its tools as an agent's, because its tool server exchanges the site's token before a write. What an agent clicks or types on the site shows as the person's.
 - **Ends of a list** — A tab keeps its latest 40 lists and 40 questions. At 300 px and less a long code ends in an ellipsis, and the full code stands in the row's description.
+- **Routines** — The computer has to be on, awake, connected and signed in. A routine kept for an account that never signs in again can be unticked only as that account. A plugin's entry that couldn't be removed is no longer named after a restart; it starts nothing. While the window is closed, the site of a product without a routine here is asked only when a run begins. If that is more than eight hours after its last use, its sign-in has ended and the agent works without its tools.
+- **Routines on macOS** — Clicking the Dock icon opens no window while Workbench runs without one.
 
 ### Usage measures
 
@@ -387,7 +424,7 @@ Workbench sends nothing until `WORKBENCH_TRACKING_URL` names a collector on that
 - **Failure** — The member never waits for the collector or hears of it. Up to 200 events wait in memory until the next event is sent or Workbench closes.
 - **Repeats** — A repeat has the same `eventId`. The collector may keep both, because the report counts each once.
 - **Member** — `memberKey` is the SHA-256 of `mentat:<account>`, with the product's own name and the account's `sub` in its sign-in realm. The product's agent server sees the same `sub`, so its usage can be joined without names.
-- **Active** — Once a week for each account, while an agent runs. It counts the accounts signed in on the product sites, which the agent acts as too. Typing in the terminal counts as work. A site that came back to its sign-in page counts nobody.
+- **Active** — Once a week for each account, while an agent runs in a tab. A routine's agent isn't counted. It counts the accounts signed in on the product sites, which the agent acts as too. Typing in the terminal counts as work. A site that came back to its sign-in page counts nobody.
 - **Saved and shown** — `RevealChange` calls the `WriteMeasures` port with the receipt's `runId` and `operationId`. The run is the agent's session. A change is saved as soon as its product confirmed it, and shown only after its own record was outlined in front of the member, by itself or after a press on the result. A record that was only shown isn't a change. A delete gets no receipt and counts as neither, because nothing is left to show.
 
 `pnpm usage [--week 2026-12-14] <events.jsonl> [agent-uses.jsonl]` gives an analyst the week's numbers. Weeks start on Monday, UTC. Each line of the second file is `{"memberKey", "atUtc"}` for one use of a product's agent server.
@@ -446,54 +483,49 @@ sequenceDiagram
 - If the write succeeded but the target is missing, ambiguous or stale, report the saved change and offer the validated link. Never replay a write to fix a reveal failure or highlight a nearby record.
 - Measure saved interactive runs and successful reveals separately. Count a reveal only when the intended identity is visible. Use the [delivery plan](../../product/delivery-plan.md) for positive and denied-access scenarios.
 
-### Run one scheduled occurrence
+### A routine runs at its scheduled time
 
-- The member enables the helper, selects a routine and confirms the device, account, agent, time zone, permissions, costs and destination. Repair preserves choices and always returns to confirmation for new assignments.
+The product decides that a time is due and that it runs once. The computer that the member chose does the work, here with Workbench's window closed.
 
 ```mermaid
 sequenceDiagram
-    actor M as Member
-    participant D as Desktop
     participant H as Helper
-    participant P as Product authority
-    participant X as Other device or plugin
-    participant W as Isolated agent
-    M->>D: Confirm a ready assignment
-    D->>P: Commit assignment after device registration
-    H->>P: Read current assignment, grants and instructions
-    par Competing requests
-        H->>P: Claim product occurrence
-    and
-        X->>P: Claim same occurrence
+    participant W as Workbench without its window
+    participant P as Product
+    participant A as Claude Code or Codex
+    participant X as Another computer or a plugin's entry
+    W->>H: wake.json with the next contact, 4 minutes away at most
+    W->>W: End, because nothing runs or waits
+    H->>W: Start with --background at that time
+    W->>P: contact as the account that turned the routine on
+    P-->>W: What is due here, the next times
+    opt Something else asks for the same routine
+        X->>P: Ask for the scheduled time
+        P-->>X: Refused: the routine runs on this computer
     end
-    alt Helper owns the authorized start
-        P-->>H: One durable run identity and authority
-        H->>W: Launch only the confirmed job
-        W->>P: Checkpoint, wait for review or report
-        P-->>H: Recorded outcome and report link
-    else Already taken, complete or revoked
-        P-->>H: Existing state or denial
-        H-->>D: Show status without launching
+    W->>P: claim with a key
+    P->>P: One start for the scheduled time, its run opened
+    P-->>W: The start and the text that the agent begins with
+    W->>P: begin
+    W->>A: Start once, with the products' tools and no page
+    A->>P: Work, then end the run with its report
+    loop Every 2 minutes
+        W->>P: contact: this start still runs
+        P-->>W: Goes on, or has to stop
     end
+    A-->>W: Ends by itself
+    W->>P: end
+    P-->>P: Completed, or failed when no report came
+    W->>H: wake.json with the next contact
 ```
 
-- The product identifies an occurrence by the routine’s stable schedule identity and intended instant. Preserve the identity through transfer, restarts, daylight-saving changes and delayed retries. Deliberate manual requests have separate identities.
-- Before a start, atomically verify assignment, authorization and occurrence ownership in the product. Persist the start against that occurrence. Reject stale owners and late claims even after completion.
-- A claim alone cannot prove that a process launched. After an uncertain launch, reconcile the recorded run and worker status. Never launch a second fresh job on timeout. Resume saved work only through product-authorized recovery.
-- Change assignment only after the new executor is ready and the member confirms. Preserve history, instructions and time zone. If handoff fails, retain the previous assignment. Verify plugin participation before enabling transfer.
-- Pause, disable, sign-out, removal and revoked access prevent new starts. If asleep or offline, show the missed time and cause on return. Offer at most one catch-up per routine. Never drain a queue automatically.
-- Product approvals suspend unattended work. Use the normal inbox or report for progress, partial results and recovery instructions. A connection to Treg alone grants no spending authority.
-
-### Mentat scanner exception
-
-- [MEN-18](https://fuseki.dev/dashboard/items/MEN-18) owns the shared world scan. Keep management controls, tool discovery and API access restricted to platform administrators. Recheck before every start. Members and their agents read published results only.
-- Default to the current session without a listener. Explicit dashboard or agent handoff targets an enrolled desktop or the existing dedicated listener. Display queued, started and reported states separately.
-- Fetch the live operation and ordered procedures from Mentat MCP. Share the existing exclusive claim, checkpoints, stop action, retry policy, limits and final or partial reports. A desktop schedule cannot bypass the scanner claim.
-- Isolate public research from tenant context, project credentials and ordinary BI jobs. Keep metered scanner readers exclusive to the existing dedicated service. Never package private listener tooling or privileged credentials.
+- **What the product decides** — The scheduled time, also across a clock change; that it may start for 15 minutes; that a time nobody ran is missed, with its reason; that a computer silent for 15 minutes isn't reachable; and that a run whose computer went silent for 10 minutes has failed. The limits stand in the contract file.
+- **What was missed** — A computer that was off, asleep or signed out gets one catch-up at its next contact, however many times passed. Nothing is made up for while a routine is off.
+- **What a routine may not do** — See or move the member's page. A step that a person decides is raised in the product's inbox, and the row says "Waiting for you".
 
 ## Tech Stack
 
-| Area | Planned choice | Version policy |
+| Area | Choice | Version policy |
 | --- | --- | --- |
 | Workspace | pnpm 9, TypeScript 6, Node 24 | Exact versions in each `package.json` and the lockfile. TypeScript 7 waits for typescript-eslint |
 | Desktop | Electron 45, React 19 and Vite 8 | Change together after the native smoke test |
@@ -504,8 +536,12 @@ sequenceDiagram
 
 ## Key System Wide Architectural Decisions
 
-- No separate decision records exist yet. The approved design uses Clean Architecture with constructor injection for application services and functional React views.
-- One signed distribution updates the desktop and helper together. Check protocol compatibility before accepting new jobs. Preserve active work through coordinated shutdown or recovery.
+| Decision | Rationale |
+| --- | --- |
+| [ADR-001: Workbench runs routines without its window, and the helper only wakes it](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md) | Two processes on one sign-in renew it against each other, and the token never leaves the main process |
+
+- The approved design uses Clean Architecture with constructor injection for application services and functional React views.
+- One signed distribution updates the desktop and helper together. A restart for an update names what it ends, a running routine included, and waits for the member's yes.
 - On removal, unregister only Workbench startup and helper resources. Leave independently installed agents, profiles, credentials and plugin schedules intact.
 - A push to `main` or `dev` releases, and the workflow makes the tag. `dev` reaches `main` by fast-forward only. Windows and Linux are released, Windows unsigned, see [Channels and releases](#channels-and-releases). Still to verify: Windows signing, macOS builds, signing and notarization, publisher terms, browser redirects and restricted-device recovery on supported targets.
-- Release depends on real product contracts for authorization, focused navigation and durable claims. Track missing pieces in the owning project and link to KWB before declaring a flow complete.
+- The products own authorization, focused navigation and the starts of routines. A change of `routine-runner` is one piece of work in four repositories, because each tests the same bytes of the contract file. The products' servers are deployed before the Workbench that needs them.

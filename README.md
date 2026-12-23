@@ -1,6 +1,6 @@
 # Workbench
 
-Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right.
+Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right. Tick the products' routines that this computer runs at their times, also while the window is closed.
 
 ## Build and run
 

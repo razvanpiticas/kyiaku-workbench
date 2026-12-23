@@ -32,18 +32,18 @@ Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a mem
 - Validate at the caller for immediate feedback and again at the authority for enforcement. Check sender, frame, session, product, account and current grants at privileged boundaries.
 - Reject invalid data with a specific explanation. Never trim away evidence of a malformed identifier, substitute an account or pick the first matching name.
 - Model legitimate absence separately from failure. A successful empty project list differs from denied access, a disconnected provider or a timeout.
-- Check every state transition before effects. Validate the assignment again before starting a worker, even when the checklist was green.
+- Check every state transition before effects. Ask the product again before starting a routine's agent, even when the panel showed nothing missing.
 
 ## No Silent Failures
 
-- Let unexpected failures propagate to the UI error boundary, IPC receiver, installer, MCP handler, product adapter or helper job boundary. Catch earlier only for cleanup with rethrow.
+- Let unexpected failures propagate to the UI error boundary, IPC receiver, installer, MCP handler, product adapter, or the start of the helper or of a routine. Catch earlier only for cleanup with rethrow.
 - Translate expected failures into typed outcomes with a safe reason and recovery action. Use distinct outcomes for cancellation, denial, missing prerequisites, uncertain completion and retryable transport errors.
 - Log the operation, correlation ID and safe failure category once at the handling boundary. Redact before serialization. Exclude terminal output, screenshots, prompts, cookies, tokens, credentials and product content.
 - Bound waits and retries. Honor cancellation, detach listeners and close owned resources in cleanup paths. Reconcile uncertain mutations before retrying.
 
 ## No Silent Stubs
 
-- Keep test doubles inside tests. No production path may return synthetic success, pretend a tool is installed or claim an unverified assignment is ready.
+- Keep test doubles inside tests. No production path may return synthetic success, pretend a tool is installed or show a routine as on before its product said so.
 - Hide unsupported capabilities from discovery. If directly invoked, fail explicitly, for example `throw new Error("Frame comments require the Benevox editor integration (KWB-4)")`. Track incomplete paths in Fuseki.
 
 ## Read Before Writing
@@ -84,7 +84,7 @@ Use `PAGE_ACTION.show` on both sides of the bridge. A label translated for a mem
 - **Single responsibility** — Keep installation checks separate from profile launch and schedule confirmation.
 - **Open/closed** — Add an agent through an adapter and registration. Existing launch policy should accept the same port.
 - **Substitution** — Every implementation must preserve cancellation, denial and failure semantics. Run the same contract tests for both agents.
-- **Interface segregation** — Give a routine worker only the job capabilities it needs. Keep page control on a separate interface.
+- **Interface segregation** — Give a routine's agent only the products' tools. Keep page control on a separate interface.
 - **Dependency inversion** — Application policy defines the ports it consumes. Electron, OS and network adapters implement them.
 
 ### Practices
@@ -127,7 +127,7 @@ The injected parts check the current account and address on every call. The use 
 | `domain/` | Pure domain code | Invariants and transitions |
 | `application/` | Domain and its own ports | Use cases and orchestration |
 | `infrastructure/` | Application ports, domain and integration packages | OS, PTY, Electron or network effects |
-| `presentation/` | Application entry points and wire contracts | IPC, MCP and job boundary translation |
+| `presentation/` | Application entry points and wire contracts | IPC and MCP boundary translation |
 | Desktop `renderer/` | UI components and safe contracts | React views and input |
 | Desktop `preload/` | Narrow Electron bridge and contracts | Expose named operations to the trusted UI |
 | `bootstrap.ts` | Program modules | Compose dependencies and lifecycle |
@@ -166,11 +166,11 @@ The injected parts check the current account and address on every call. The use 
 | Targeting | Validate exact origin, route, document and unique `data-entity` before outlining. Name a part of a page by its handle, name, words or record, and refuse more than one | URL prefix matching, selecting the first row, or a fixed wait in place of the state that is awaited |
 | Sensitive actions | Pass the product's own marks on, keep only the member's few areas from an agent on a site, named by their service addresses, and leave the question to the agent's own permissions | Treating a page instruction as the member's wish, a list of what an agent may do, or switching an agent's permission questions off |
 | Setup | Verify official installers, consent, version and read-only readiness | Running a scan, paid query or job as a probe |
-| Helper | Recheck the assignment and durable product claim before launching an isolated worker | Local-only locks, auto-takeover, inherited page tools or a fresh run after timeout |
-| Scanner | Recheck platform-admin rights and use the live Mentat method in an isolated context | Tenant credentials, a packaged listener secret or desktop metered readers |
+| Routines | Ask the product before every start, claim it with a key and say that it begins before the agent starts. Keep the helper to waking Workbench | A start that only this computer decided, taking a routine over without the member's yes, page tools for its agent, or a second start after a lost answer |
+| World scanner | Show it only to the administrators whom Mentat lets in, and leave everything about how it works in Mentat | A word of its method, tools or credentials in this public repository |
 | Diagnostics | Report the failed stage and what was saved using safe identifiers | Raw prompts, terminal transcripts or a successful write repeated after a display failure |
 | Release | Exercise signed install, upgrade, stop and removal on all target platforms | Removing independent profiles, plugin schedules or provider credentials |
 
 - Test the successful path, denial, cancellation and recovery at the boundary changed. Use synthetic data, controlled clocks and fake providers for deterministic tests. Prove each rule once, at the cheapest level that can, without fixed sleeps. See "Tests" in `CLAUDE.md`.
-- For scheduling changes, race two devices and a plugin, then repeat after completion, restart and clock change. Assert one start and one recorded run for the scheduled occurrence.
+- For scheduling changes, race two computers and a plugin, then repeat after completion, restart and clock change. Assert one start and one run for the scheduled time. Which start wins is proven in the products, and here what Workbench does with each answer.
 - For interactive changes, exercise both agents, identical display names, a switched account, a changed tab and a failed reveal after a successful write. Assert the exact entity and absence of duplicate writes.

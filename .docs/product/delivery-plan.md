@@ -20,10 +20,10 @@ The KWB descriptions incorporate the product owner’s revised MVP boundary and 
 | 1. Desktop workspace and agents | Launch a real shell, choose Claude Code or Codex and find all three product tabs, gray where nobody is signed in. Repeat after restart and loss of membership. | KYI-14 §1–2, KYI-15 §6 |
 | 2. Guided installation and tool management | Start on a clean computer, verify one agent, defer optional tools, repair a blocked install and enable the helper without transferring a schedule. Repeat on a configured computer and preserve working profiles. | KYI-14 §6–7, KYI-15 §1–5, §7–8 |
 | 3. Interactive page navigation | After changing the beachhead Customer Segment, show the exact saved row. Check both agents, deletes and denial of tab control to unrelated sessions and the helper. | KYI-14 §3–4, KYI-15 §6, §8 |
-| 4. Routine execution and device management | Move a routine between plugin and desktop, compete for the same occurrence, reconnect after sleep and follow the report. Separately verify scanner authority, stop and recovery. | KYI-14 §7–10, KYI-17 §1–10 |
+| 4. Routines on this computer | Tick a routine, close the window and find its report. Move one between plugin and Workbench, let two computers compete for one scheduled time and catch up once after sleep. Separately verify that only administrators see the World scanner. | KYI-14 §7–10, KYI-17 §1–10 |
 | 5. Benevox frame comments | When the editor is available, deliver a pinned element, frame and message to the intended agent through a supported channel or text fallback. | KYI-14 §5, KYI-16 goal |
 
-The numbers refer to the order in each source, checked on 18 December 2026 through Fuseki `get_work_item`. Test the helper lifecycle in KWB-2 and verify actual assignment and execution in KWB-3 before releasing the MVP.
+The numbers refer to the order in each source, checked on 18 December 2026 through Fuseki `get_work_item`. KWB-2 tests the helper's lifecycle, and KWB-3 the routines that it wakes Workbench for.
 
 ### Cross-project demonstration for KWB-2
 
@@ -35,9 +35,9 @@ Repeat without a sign-in to one product, with another account chosen on its site
 
 | Owner | Contract to verify before implementation |
 | --- | --- |
-| Workbench | Package and sign each platform build, rebuild node-pty per target, exercise self-update and removal. Run release builds on tags. Verify Windows signing, Apple Developer access, Linux packaging, provider terms and managed-device recovery. |
-| Mentat, Fuseki and Benevox | Verify realm redirects, membership, focus addresses, stable `data-entity` identities and fresh row visibility. Each product owns permissions, instructions, assignment, durable occurrence claims and reports across plugin and desktop execution. Track missing contracts in the owning project and link the work. |
-| Mentat | Keep [MEN-18](https://fuseki.dev/dashboard/items/MEN-18) as the scanner integration reference. Fetch the live operation and ordered procedures for each run. Keep public research separate from tenant data. Preserve service-only metered readers, with no extension to desktop execution. |
+| Workbench | Package and sign each platform build, rebuild node-pty per target, exercise self-update and removal. Verify Windows signing, Apple Developer access, Linux packaging, provider terms and managed-device recovery. |
+| Mentat, Fuseki and Benevox | Verify realm redirects, membership, focus addresses, stable `data-entity` identities and fresh row visibility. Each product owns permissions, instructions, which computer runs a routine, its starts and its reports, for the plugin and for Workbench, through one contract (`routine-runner`). Track missing contracts in the owning project and link the work. |
+| Mentat | [MEN-18](https://fuseki.dev/dashboard/items/MEN-18) owns the World scanner. Workbench knows its name and address and nothing of how it works. |
 | Benevox | Confirm that the editor can supply the frame, element and message before detailing the delivery feature. Decide how to identify the intended session and handle an unavailable agent during feature planning. |
 | Kyiaku | The proposed website and download pages belong in KYI. Pricing and page addresses remain undecided. |
 
@@ -72,21 +72,19 @@ Check last30days for the selected profile, including runtime and existing copies
 
 Local MCP uses the embedded page’s Chrome DevTools Protocol for current-view inspection, screenshots, navigation, clicks, typing, key presses, scrolling, outlines and an agent’s highlights, underlines and outlines of any part of a page, one step or several in a call. External sessions and background workers receive no page controls.
 
-### Hand off one scheduled occurrence
+### Run a routine on this computer
 
-1. **Enable** verifies the installed helper and opens the picker. Keep existing assignments. Login startup is opt-in. The member can stop the helper and still use the app.
-2. **Run automatically on this computer** shows the local agent and account, device, time zone, schedule, tools, grants, cost exposure and report destination. **Finish setup** returns to the exact missing requirement and restores the member’s choices. Repair never confirms a schedule.
-3. The product coordinates one claim for the scheduled occurrence across devices, plugin schedules and retries. A completed occurrence still excludes late starters. A deliberate manual run is distinct. A lock on a single machine cannot meet this requirement.
-4. The enabled helper checks eligibility and live product instructions, obtains the claim, then launches an isolated agent. Send progress and results through the product APIs. Stop for human approval when required. Report missed work with a reason and offer at most one catch-up per routine.
-5. Show **Run now**, **Pause**, **Resume** and **Move here**. A confirmed transfer keeps instructions, time zone and history. If the transfer fails, keep the old assignment working.
+How it is built is in [Routines on this computer](../wiki/system-wide/architecture.md#routines-on-this-computer).
 
-### Keep the scanner separate
+1. **Enable** turns background routines on: a helper that starts at login and wakes Workbench without its window. It is opt-in and starts no routine. Stopping it keeps the member's choices and pauses them.
+2. **Run automatically on this computer** shows when, which computer, who does the work and on whose allowance, the product account, what the agent may use, what costs balance and where the report arrives. **Finish setup** leads to the exact missing requirement and back to the same panel. The routine stays off until the member presses **Turn on**.
+3. The product gives one start for each scheduled time, whichever computer, plugin entry or retry asks. A **Run now** and a run by name in a session are starts of their own and take no scheduled time.
+4. Workbench claims the start and starts the member's agent once, with the product's instructions and the products' tools. A decision for a person goes to the product's inbox. A missed time says why, and one catch-up by itself makes up for all of them.
+5. The row offers **Run now**, **Stop**, **Open report** and **Open question**. Unticking turns the routine off. **Move here** takes it from another computer or the plugin and keeps instructions, time zone and history. If the move fails, the other computer still runs it.
 
-Only Mentat platform administrators can view controls, enroll a device, request work, stop it or manage schedules. Enforce this in UI, tool discovery and APIs, rechecking access before a start. Members and their agents retain read-only access to published results.
+### Keep the World scanner separate
 
-Use the current authorized chat session by default. Allow explicit handoff to an enrolled desktop or the existing dedicated listener. Preserve dashboard requests and distinguish queued, started and reported states. All paths share Mentat’s exclusive claim, checkpoints, stop action, recovery, limits and final or partial reports. Never ship listener credentials or private scanner tooling.
-
-The Mentat checkout documents the session choice in `.claude/skills/mentat-scanner/SKILL.md`, listener behavior in `src/machines/world-scan/README.md` and recovery in `.docs/wiki/subsystems/world-scan/guides/operate-the-listener.md`. The historical operation document and the MEN-18 implementation prompt stay in Mentat.
+Only Mentat's platform administrators see it in Workbench, where it stands beside Mentat's routines and is ticked, run and stopped like one. Mentat checks the role at every request and decides when a scan may start and where, so none runs twice. Members and their agents read published results only. How a scan works stays in Mentat, because this repository is public.
 
 ## Source acceptance register
 
