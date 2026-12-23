@@ -4,7 +4,7 @@ import { AGENTS, dataOf, textOf } from "../e2e/agent-session.ts"
 import { changes, expectLine, expectNoLine } from "../e2e/line.ts"
 import { expect, openSettings, screen, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, type LiveProduct } from "./accounts.ts"
-import { answerOf, mentatEntry, mentatProject, picture, refuseServiceWrites, signInTo, siteOf, type Entry } from "./steps.ts"
+import { answerOf, mentatEntry, mentatProject, picture, refuseCookies, refuseServiceWrites, signInTo, siteOf, type Entry } from "./steps.ts"
 
 test.use({ network: true })
 
@@ -47,6 +47,11 @@ for (const agent of AGENTS) {
     await openSettings(window)
     await window.getByRole("button", { name: "Continue" }).click()
     await expect(screen(window, `${agent.name} terminal`)).toContainText("> ", { timeout: 30_000 })
+    // The question about cookies may lie over a record, which then gets no line.
+    for (const product of LIVE_PRODUCTS) {
+      await window.getByRole("button", { name: product.label, exact: true }).click()
+      await refuseCookies(await siteOf(app, product))
+    }
     const [mentat, fuseki, benevox] = [await siteOf(app, MENTAT), await siteOf(app, FUSEKI), await siteOf(app, BENEVOX)]
 
     await test.step("#25 two items with one title, and the one that was changed is outlined without a click", async () => {
