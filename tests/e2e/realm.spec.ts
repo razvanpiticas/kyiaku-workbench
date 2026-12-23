@@ -62,6 +62,9 @@ test("#12 every product has its tab from the start, gray until the member signs 
   await expect(tabs).toHaveClass(["", "out", "out"])
   await expect(tab("Mentat")).toHaveAccessibleDescription("Mentat")
   await window.screenshot({ path: "artifacts/screens/realm-signed-in.png" })
+  // The sites know Workbench by this name alone, and end its sign-in after 30 days instead of eight hours.
+  const names = [await siteOf(app, products.mentat)?.evaluate(() => navigator.userAgent), await app.evaluate(({ session }) => session.fromPartition("persist:mentat").getUserAgent())]
+  for (const name of names) expect(name).toMatch(/\bworkbench\S*\/\d/i)
 
   // An account without an organisation sees the product's own explanation and doesn't count.
   products.benevox.member = "noOrganisation"
