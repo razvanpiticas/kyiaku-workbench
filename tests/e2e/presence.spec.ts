@@ -316,7 +316,12 @@ test("Routines works from the keyboard at every width, and shows what a product 
       { ...row, id: "fuseki/1", source: "fuseki", label: "Fuseki · Launch · Weekly linker", name: "Weekly linker", isTicked: false, state: { kind: "off" } },
     ],
   }
-  for (const event of [device, routines]) await app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
+  const send = (event: DeviceEvent | RoutinesEvent) => app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
+  await send(device)
+  await expect(helper(window)).toContainText("Enabled")
+  // The page asks the products once the helper is on. Their answer would take the place of this message.
+  await window.evaluate(() => self.workbench.routines({ action: "refresh" }))
+  await send(routines)
   await expect(helper(window)).toContainText("Stop keeps 1 routine on this computer from starting. It starts again once you enable this.")
   const list = window.getByRole("region", { name: "Routines", exact: true })
   await expect(list.getByRole("listitem").nth(0)).toContainText(/Mentat · Shop · Nightly distiller\s*On.*Next .*2030/)
