@@ -82,6 +82,11 @@ export class RoutineRunner implements RoutineWork {
     return this.#jobs.all.map(({ name }) => name)
   }
 
+  /** True while an agent works on the routine here, or is about to. */
+  isAtWork(source: string, routineId: string): boolean {
+    return this.#jobs.all.some(job => job.source.id === source && job.routineId === routineId)
+  }
+
   /** Runs a routine once beside whatever else runs, on or off, and leaves its times alone. Resolves once its product gave the start, or refused it. */
   async runNow({ source: id, routineId, projectId, name, agent, account }: RunNow): Promise<Result<undefined>> {
     const source = this.#deps.sources.find(candidate => candidate.id === id)

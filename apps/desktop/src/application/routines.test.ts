@@ -57,7 +57,7 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
   const openPage = vi.fn(() => Promise.resolve({ ok: true, value: undefined } as const))
   const failed = vi.fn()
   const done = () => Promise.resolve<Result<undefined>>({ ok: true, value: undefined })
-  const runner = { runNow: vi.fn(done), stop: vi.fn(done) }
+  const runner = { runNow: vi.fn(done), stop: vi.fn(done), isAtWork: vi.fn(() => false) }
   const here = { isPaused: false, standing: { account: "payer@example.test" } as AgentStanding }
   const entries = { isThere: vi.fn(() => Promise.resolve(false)), remove: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }
   const booked = new Map(options.booked && [["mentat", options.booked]])
@@ -216,11 +216,13 @@ test("a routine runs now also while it is off and no helper runs, and only with 
 
   here.standing = {}
   source.routine = { ...ROUTINE, current: { ...RUNNING, kind: "RunNow" } }
+  runner.isAtWork.mockReturnValue(true)
   expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
   expect(runner.runNow).toHaveBeenCalledExactlyOnceWith({ source: "mentat", routineId: "linker", projectId: null, name: "Nightly linker", agent: "claude-code", account: "member" })
   expect(row()).toMatchObject({ isTicked: false, state: { kind: "running" } })
 
   source.routine = ROUTINE
+  runner.isAtWork.mockReturnValue(false)
   expect(await routines.run({ action: "stop", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
   expect(runner.stop).toHaveBeenCalledExactlyOnceWith("mentat", "linker")
   expect(row()).toMatchObject({ state: { kind: "off" } })
@@ -238,7 +240,7 @@ test("a routine moves only from the computer that the member read about, and who
   const { source, changed, routines, row } = await page()
   source.routine = { ...ROUTINE, isOn: true, runner: THERE }
   await routines.refresh()
-  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { runsOn: { id: "computer-2", name: "DESKTOP-2" } } })
+  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { runsOn: { id: "computer-2", name: "DESKTOP-2", isPluginHere: false } } })
 
   source.refusal = { ...refused("This routine runs on DESKTOP-3.", "retry"), refusal: "RunsElsewhere" }
   const third = routines.move("mentat/linker", "codex", "computer-2")
@@ -306,6 +308,7 @@ test.each<[string, ProductRoutine, object]>([
   ["no project is switched on for it", { ...ON, hasNoProjects: true }, { kind: "noProjects" }],
   ["running here", { ...ON, current: RUNNING }, { kind: "running", sinceUtc: AT }],
   ["claimed there", { ...ON, runner: { ...THERE, agent }, current: { ...RUNNING, state: "Claimed", computerName: "DESKTOP-2" } }, { kind: "runningElsewhere", computer: "DESKTOP-2", sinceUtc: AT }],
+  ["running here through the plugin, which Workbench can't stop", { ...ON, runner: { ...HERE, computerId: "plugin-1", kind: "Plugin" }, current: RUNNING }, { kind: "runningElsewhere", computer: "DESKTOP-1", sinceUtc: AT }],
   ["running in a session, although it is off", { ...ROUTINE, current: { ...RUNNING, kind: "Session", computerName: null } }, { kind: "inSession", member: "Mara" }],
   ["waiting for the member", { ...ON, current: { ...RUNNING, state: "WaitingForYou" } }, { kind: "question" }],
   ["in line", { ...ON, current: { ...RUNNING, state: "Waiting", waitsFor: { reason: "Queue", name: "Distiller" } } }, { kind: "queued", routine: "Distiller" }],
@@ -324,7 +327,7 @@ test("Move from the plugin: its entry goes once the routine runs here, and one t
   source.routine = { ...ROUTINE, isOn: true, runner: { ...HERE, computerId: "plugin-1", kind: "Plugin" } }
   await routines.refresh()
   entries.isThere.mockResolvedValue(true)
-  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { pluginEntry: true, runsOn: { id: "plugin-1" } } })
+  expect(await routines.plan("mentat/linker")).toMatchObject({ value: { pluginEntry: true, runsOn: { id: "plugin-1", isPluginHere: true } } })
 
   source.refusal = refused("Mentat didn't answer in time.", "retry")
   expect(await routines.move("mentat/linker", "codex", "plugin-1")).toMatchObject({ ok: false })

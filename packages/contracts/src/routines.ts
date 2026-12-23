@@ -99,7 +99,12 @@ export const routinePlanSchema = z.strictObject({
   /** Where the report arrives, in words that go on from "Report arrives in". */
   reportsTo: z.string().min(1),
   /** The computer that runs it now, and stops when the member moves it here. */
-  runsOn: z.strictObject({ id: z.uuid(), name: z.string().min(1) }).optional(),
+  runsOn: z.strictObject({
+    id: z.uuid(),
+    name: z.string().min(1),
+    /** The product's plugin starts it on this very computer, which goes on running it. */
+    isPluginHere: z.boolean(),
+  }).optional(),
   /** The product's plugin has an entry for it in this computer's own scheduler, which goes when Workbench runs it. */
   pluginEntry: z.boolean(),
   /** It can't be turned on here before each of them is ready. */

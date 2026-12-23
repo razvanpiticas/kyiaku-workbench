@@ -281,6 +281,7 @@ test("what the member runs now goes beside the one that runs on schedule, and ne
   await runner.check()
   await settled()
   expect(runner.running).toEqual(["Nightly heartbeat", "Nightly linker"])
+  expect(["heartbeat", "linker", "distiller"].map(id => runner.isAtWork("mentat", id))).toEqual([true, true, false])
   await vi.advanceTimersByTimeAsync(MINUTE_MS)
   expect(source.contacts.at(-1)).toMatchObject({ running: ["start of heartbeat", "start of linker"] })
 

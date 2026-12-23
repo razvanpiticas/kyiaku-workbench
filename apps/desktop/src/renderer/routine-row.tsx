@@ -1,5 +1,5 @@
 import { needWords, type Agent, type Failure, type RoutineNeed, type RoutineRow as Row } from "@workbench/contracts"
-import { useRef, useState } from "react"
+import { useRef, useState, type RefObject } from "react"
 
 import { RoutinePanel } from "./routine-panel.tsx"
 import { lastWords, moment, stateWords } from "./routine-words.ts"
@@ -42,6 +42,9 @@ const FAILED: Readonly<Record<Step, string>> = {
 export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, goToSite, signIn }: RoutineRowProps) {
   const { id, label, schedule, timeZone, nextUtc, isTicked, canManage, state, last, leftEntry } = row
   const tick = useRef<HTMLInputElement>(null)
+  const report = useRef<HTMLButtonElement>(null)
+  const question = useRef<HTMLButtonElement>(null)
+  const runOrStop = useRef<HTMLButtonElement>(null)
   /** What is under way. A report that takes long to open keeps nobody from turning the routine off. */
   const [busy, setBusy] = useState<readonly Step[]>([])
   const [problem, setProblem] = useState<Problem>()
@@ -69,6 +72,12 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
       setBusy(steps => steps.filter(other => other !== step))
     }
   }
+  /** The message goes with its button, so the keyboard goes back to what it was about. */
+  const retry = (step: Step) => {
+    const about: Readonly<Record<Step, RefObject<HTMLElement | null>>> = { turnOff: tick, removeEntry: tick, runNow: runOrStop, stop: runOrStop, openReport: report, openQuestion: question }
+    about[step].current?.focus()
+    void ask(step)
+  }
   const change = () => {
     setProblem(undefined)
     if (isTicked) void ask("turnOff")
@@ -83,14 +92,14 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
     <strong>{label}</strong>
     <span className="state" data-on={state.kind === "on" || state.kind === "running"}>{busy.includes("turnOff") ? "Turning off…" : stateWords(state)}</span>
     {state.kind === "signedOut" && <button type="button" className="outlined way" onClick={signIn}>Sign in</button>}
-    {state.kind === "question" && <button type="button" className="outlined way" aria-disabled={busy.includes("openQuestion")} onClick={() => void ask("openQuestion")}>{busy.includes("openQuestion") ? "Opening…" : "Open question"}</button>}
+    {state.kind === "question" && <button type="button" ref={question} className="outlined way" aria-disabled={busy.includes("openQuestion")} onClick={() => void ask("openQuestion")}>{busy.includes("openQuestion") ? "Opening…" : "Open question"}</button>}
     <span className="when">
       {scheduleWords(schedule, timeZone)}
       {nextUtc !== undefined && <span>Next <time dateTime={nextUtc}>{moment(nextUtc)}</time></span>}
     </span>
     {last && <span className="last">
       <span>{lastWords(last)}</span>
-      {last.hasReport && <button type="button" className="link" aria-disabled={isOpening} onClick={() => void ask("openReport")}>{isOpening ? "Opening…" : "Open report"}</button>}
+      {last.hasReport && <button type="button" ref={report} className="link" aria-disabled={isOpening} onClick={() => void ask("openReport")}>{isOpening ? "Opening…" : "Open report"}</button>}
     </span>}
     <label className="tick">
       <input
@@ -106,6 +115,7 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
     </label>
     <button
       type="button"
+      ref={runOrStop}
       className="outlined run"
       aria-disabled={isAtIt}
       title={run === "runNow" ? "Runs once now, on this computer. Its next time stays." : undefined}
@@ -114,7 +124,7 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
     {!canManage && <p className="needs" id={reason}>You need permission to manage this project’s routines.</p>}
     {problem && <div className="problem" role="alert">
       <p>{FAILED[problem.step]} {problem.failure.reason}</p>
-      {problem.step !== "runNow" && <button type="button" className="outlined" onClick={() => void ask(problem.step)}>Retry</button>}
+      {problem.step !== "runNow" && <button type="button" className="outlined" onClick={() => retry(problem.step)}>Retry</button>}
     </div>}
     {needs.map(need => <div key={need.kind} className="problem" role="alert">
       <p>{needWords(need)}</p>
@@ -122,7 +132,7 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
     </div>)}
     {leftEntry !== undefined && <div className="problem" role="alert">
       <p>This computer runs it now. The plugin’s old entry couldn’t be removed: {leftEntry}. It starts nothing.</p>
-      <button type="button" className="outlined" aria-disabled={busy.includes("removeEntry")} onClick={() => void ask("removeEntry")}>Retry</button>
+      <button type="button" className="outlined" aria-disabled={busy.includes("removeEntry")} onClick={() => retry("removeEntry")}>Retry</button>
     </div>}
     {isOpen && !isTicked && <RoutinePanel row={row} agent={agent} standing={standing} finishSetup={finishSetup} close={close} />}
   </li>

@@ -11,7 +11,10 @@ export interface RoutineReading {
   readonly routines: readonly ProductRoutine[]
 }
 
-/** A scheduled time that this computer couldn't even ask for, because the routine's account wasn't signed in. */
+/**
+ * The first scheduled time that this computer couldn't even ask for, because the routine's account wasn't signed in. When
+ * the next ones came only the product knows, which tells them the same reason.
+ */
 export interface NotStarted {
   readonly routineId: string
   readonly projectId: string | null

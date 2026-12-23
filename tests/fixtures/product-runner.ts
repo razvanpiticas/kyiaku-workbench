@@ -266,7 +266,7 @@ export class ProductRunner {
 
   /**
    * Gives up the start of a computer that went silent, and records every time that nothing ran, as the product does by
-   * itself each minute. What a computer says about a time replaces that it was not available.
+   * itself each minute. What a computer says about a time replaces that it was not available, also for the ones after it.
    */
   #settle(routine: FakeRoutine, told: Contact["notStarted"] = []): void {
     const now = this.now()
@@ -286,7 +286,7 @@ export class ProductRunner {
         this.#close(missed, "Missed", { reason: missed.waitsFor ? missedAfter(missed.waitsFor) : NOT_AVAILABLE })
       }
       const start = this.#startOf(routine, time.toISOString())
-      if (start?.reason === NOT_AVAILABLE && told.some(({ scheduledForUtc }) => Date.parse(scheduledForUtc) === time.getTime())) start.reason = `Nobody was signed in to ${this.#label} on ${runner.computerName}`
+      if (start?.reason === NOT_AVAILABLE && told.some(({ scheduledForUtc }) => Date.parse(scheduledForUtc) <= time.getTime())) start.reason = `Nobody was signed in to ${this.#label} on ${runner.computerName}`
       if (isLatest && !start && this.#heldBy(routine)) this.#wait(routine, time.toISOString(), { reason: "StillRunning", name: routine.name })
     }
   }

@@ -28,6 +28,36 @@ test("#34 a routine's name without any space stays in its column at every width"
   }
 })
 
+test("whatever a routine waits for, its name can be read and Run now stands beside the tick, at every width", async ({ products, start }) => {
+  const at = "2026-12-22T06:00:00Z"
+  const current = { startId: "0199f0d0-0000-7000-8000-0000000000d1", kind: "Scheduled", sinceUtc: at, computerName: "DESKTOP-2", startedBy: "other@example.test", waitsFor: null, url: `${products.mentat.product.origin}/dashboard/inbox?item=1` } as const
+  products.mentat.routines = [
+    { ...NIGHTLY, project: "Shop", name: "Heartbeat", runner: DESKTOP_2, current: { ...current, state: "WaitingForYou" } },
+    { ...NIGHTLY, project: "Shop", name: "Nightly linker", runner: DESKTOP_2, current: { ...current, state: "Waiting", waitsFor: { reason: "AgentBusy", name: "Producer" } } },
+    { ...NIGHTLY, project: "Shop", runner: { ...DESKTOP_2, computerName: "TradingStation", pausedSinceUtc: at } },
+  ]
+  const { app, window } = await start()
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await openSite(products, app, window, "mentat")
+  await openRoutines(window)
+  const rows = routineList(window).getByRole("listitem")
+  await expect(rows).toHaveCount(3)
+  for (const [width, height] of [[1440, 900], [480, 844], [390, 844]] as const) {
+    await resize(app, window, width, height)
+    const seen = await rows.evaluateAll(elements => elements.map(element => {
+      const boxOf = (selector: string) => {
+        const part = element.querySelector(selector)
+        if (!part) throw new Error(`The row has no ${selector}`)
+        return part.getBoundingClientRect()
+      }
+      const [tick, run] = [boxOf(".tick"), boxOf(".run")]
+      return { isReadable: boxOf("strong").width >= 120, isBeside: Math.abs(tick.top + tick.bottom - run.top - run.bottom) <= 4 }
+    }))
+    expect([width, seen]).toEqual([width, Array(3).fill({ isReadable: true, isBeside: true })])
+    await window.screenshot({ path: `artifacts/screens/routines-waiting-${width}.png` })
+  }
+})
+
 test("#34 #36 Routines lists what the products scheduled, read as the account on each product's tab", async ({ products, start }) => {
   products.mentat.routines = [{ ...NIGHTLY, project: "Shop", runner: DESKTOP_2 }, { ...NIGHTLY, project: "Club", isEnabled: false }]
   products.fuseki.routines = [{ ...NIGHTLY, project: "Launch", name: "Weekly linker", schedule: "0 3 * * 1" }]

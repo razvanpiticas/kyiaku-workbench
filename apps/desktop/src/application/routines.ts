@@ -1,6 +1,6 @@
 import type { Agent, Failure, Result, RoutineNeed, RoutinePlan, RoutineRequest, RoutinesEvent } from "@workbench/contracts"
 
-import { OldEntries, type PluginEntries } from "./old-entries.ts"
+import { isOnPluginHere, OldEntries, type PluginEntries } from "./old-entries.ts"
 import { isLost, type ProductAnswer } from "./product-answer.ts"
 import { isDutyOf, type RoutineBook } from "./routine-book.ts"
 import { GONE, RoutineLists, type Found, type Known, type RunnerSource } from "./routine-lists.ts"
@@ -24,7 +24,7 @@ interface RoutinesDependencies {
   readonly agent: () => Agent
   readonly standing: (agent: Agent, signal: AbortSignal) => Promise<AgentStanding>
   /** The agents at work here. */
-  readonly runner: Pick<RoutineRunner, "runNow" | "stop">
+  readonly runner: Pick<RoutineRunner, "runNow" | "stop" | "isAtWork">
   /** Background routines are off on this computer. */
   readonly isPaused: () => boolean
   /** Opens a page of a product on its tab. */
@@ -55,7 +55,7 @@ export class Routines {
   }
 
   get state(): RoutinesEvent {
-    const { computer, isPaused, book } = this.#deps
+    const { computer, isPaused, book, runner } = this.#deps
     const booked = book.read()
     return {
       type: "routines",
@@ -65,7 +65,7 @@ export class Routines {
         const kept = booked.get(source.id)
         const signedIn = problem?.recovery === "signIn" ? undefined : kept?.account.id
         return kept?.routines.map(routine => rowOf(source, routine, {
-          computer, isPaused: isPaused(),
+          computer, isPaused: isPaused(), isAtWork: runner.isAtWork(source.id, routine.id),
           missedSignIn: routine.runner?.account.id !== signedIn && kept.notStarted.some(({ routineId }) => routineId === routine.id),
           leftEntry: this.#entries.reasonOf(`${source.id}/${routine.id}`),
         })) ?? []
@@ -119,7 +119,7 @@ export class Routines {
       id, agent, computer: computer.name, product: source.label, account: kept.account.name,
       ...(account !== undefined && { agentAccount: account }),
       paidServices: [...routine.paidServices], reportsTo: routine.reportsTo,
-      ...(routine.isOn && routine.runner && !isHere && { runsOn: { id: routine.runner.computerId, name: routine.runner.computerName } }),
+      ...(routine.isOn && routine.runner && !isHere && { runsOn: { id: routine.runner.computerId, name: routine.runner.computerName, isPluginHere: isOnPluginHere(routine, computer) } }),
       pluginEntry,
       needs: [
         ...isPaused() ? [{ kind: "background" } as const] : [],

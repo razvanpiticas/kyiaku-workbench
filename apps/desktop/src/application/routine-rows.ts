@@ -53,6 +53,8 @@ export interface OwnStanding {
   readonly computer: ThisComputer
   /** Background routines are off here. */
   readonly isPaused: boolean
+  /** An agent of this Workbench works on it. */
+  readonly isAtWork: boolean
   /** It was due while its account wasn't signed in, and still isn't. */
   readonly missedSignIn: boolean
   /** Why the plugin's old entry for it is still on this computer. */
@@ -90,14 +92,16 @@ export function runsHere({ runner }: ProductRoutine, computer: ThisComputer): bo
 }
 
 /** What it does now comes first, then why it wouldn't start, then where it runs. */
-function stateOf(product: string, routine: ProductRoutine, { computer, isPaused, missedSignIn }: OwnStanding): RoutineState {
+function stateOf(product: string, routine: ProductRoutine, { computer, isPaused, isAtWork, missedSignIn }: OwnStanding): RoutineState {
   const { isOn, hasNoProjects, runner, current } = routine
   // What the product said before the account left may be long over.
   if (isOn && runner && missedSignIn && !isPaused) return { kind: "signedOut", product, account: runner.account.name }
   if (current?.state === "Running" || current?.state === "Claimed") {
     const sinceUtc = utc(current.sinceUtc)
     if (current.kind === "Session" || current.computerName === null) return { kind: "inSession", member: current.startedBy }
-    return current.computerName === computer.name ? { kind: "running", sinceUtc } : { kind: "runningElsewhere", computer: current.computerName, sinceUtc }
+    // The plugin on this computer has its name too, and so may another computer. Neither is this Workbench's to stop.
+    const isOwn = isAtWork || runsHere(routine, computer) && current.computerName === computer.name
+    return isOwn ? { kind: "running", sinceUtc } : { kind: "runningElsewhere", computer: current.computerName, sinceUtc }
   }
   if (current?.state === "WaitingForYou") return { kind: "question" }
   if (!isOn) return { kind: "off" }

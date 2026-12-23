@@ -144,8 +144,10 @@ test("a routine that couldn't be turned on or off says why, and stays as it is",
   await expect(tick).toBeChecked()
   await window.screenshot({ path: "artifacts/screens/routine-not-off.png" })
   products.server.silent = undefined
-  await rowOf(window, label).getByRole("button", { name: "Retry" }).click()
+  await rowOf(window, label).getByRole("button", { name: "Retry" }).press("Enter")
   await expect(rowOf(window, label).locator(".state")).toHaveText("Off")
+  // The message went with its button, and the keyboard stays in the row.
+  await expect(tick).toBeFocused()
 })
 
 test("A requirement is missing, Return from setup: each is named with its way to Settings, and the same panel is back once it is ready", async ({ computer, products, start }) => {
@@ -255,7 +257,7 @@ test("Move from the plugin to Workbench, and back: the plugin's entry goes, and 
 
   await tick.click()
   const panel = window.getByRole("region", { name: `${hostname()} runs this now` })
-  await expect(panel).toContainText("The plugin’s entry is removed from this computer.")
+  await expect(panel).toContainText("Its instructions, schedule and earlier runs stay as they are. The plugin stops starting it.The plugin’s entry is removed from this computer.")
   for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await resize(app, window, width, height)
     await expectToFit(window)
@@ -271,8 +273,9 @@ test("Move from the plugin to Workbench, and back: the plugin's entry goes, and 
   await window.screenshot({ path: "artifacts/screens/routine-entry-left.png" })
 
   await entry.add({ stays: false })
-  await left.getByRole("button", { name: "Retry" }).click()
+  await left.getByRole("button", { name: "Retry" }).press("Enter")
   await expect(left).toBeHidden()
+  await expect(tick).toBeFocused()
   expect(await entry.isThere()).toBe(false)
   await expect(tick).toBeChecked()
 
