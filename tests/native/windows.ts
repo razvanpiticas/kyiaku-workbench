@@ -128,10 +128,24 @@ export interface SeenProgram {
   readonly window: boolean
 }
 
+/** Get-Process's own Path retries for nearly a second on a program that just starts or ends, which can be all of its life. */
+const PROGRAM_FILE = `Add-Type -Namespace Native -Name Program -MemberDefinition '
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder file, ref int length);
+  public static string FileOf(IntPtr process) {
+    var file = new System.Text.StringBuilder(1024);
+    int length = file.Capacity;
+    return QueryFullProcessImageName(process, 0, file, ref length) ? file.ToString() : "";
+  }'`
+
 /** Every program of this name that ran while the work went on, however short. */
 export async function programsDuring(name: string, work: () => Promise<void>): Promise<SeenProgram[]> {
-  const watch = `while ($true) {
-    Get-Process -Name '${name}' -ErrorAction Ignore | Where-Object Path | ForEach-Object { "$($_.Id)|$($_.MainWindowHandle)|$($_.Path)" }
+  const watch = `${PROGRAM_FILE}
+  while ($true) {
+    Get-Process -Name '${name}' -ErrorAction Ignore | ForEach-Object {
+      # One that has just ended has no handle any more.
+      $file = try { [Native.Program]::FileOf($_.Handle) } catch { "" }
+      if ($file) { "$($_.Id)|$($_.MainWindowHandle)|$file" }
+    }
     "seen"
     Start-Sleep -Milliseconds 20
   }`
