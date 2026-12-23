@@ -141,6 +141,14 @@ jobs:
       run:
         shell: bash
     steps:
+      # As for the other tests: in a window that small, the sites show the lists for narrow screens instead of their tables.
+      - name: Set the screen to 1920 by 1080
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          if ($screen.Width -lt 1920 -or $screen.Height -lt 1080) { throw "The screen stayed at $($screen.Width) by $($screen.Height)" }
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
