@@ -14,7 +14,7 @@ import { askAs, ElectronRealm } from "../infrastructure/views/site-session.ts"
 const TOOLS_PARTITION = "product-tools"
 /** A product sends the answers on one connection one after the other, and its list of tools is long. Another session has another connection. */
 const LISTS_PARTITION = "product-lists"
-/** The sites end a sign-in made here that nobody used for 30 days. An open page of theirs uses it all the time, a tab without one doesn't. */
+/** The sites end a sign-in that nobody used for 30 days. An open page of theirs uses it all the time, a tab without one doesn't. */
 const RENEWAL_MS = 30 * 60_000
 
 export interface ProductSite extends SignedInSite {
