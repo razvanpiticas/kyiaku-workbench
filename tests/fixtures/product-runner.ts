@@ -450,7 +450,8 @@ export class ProductRunner {
       id: placeId(index), projectId: onProjects ? null : this.#idOf(project), scope: project ?? null, name, schedule, timeZone,
       isOn, runner, canManage: this.canManage, agentName, paidServices: [...paidServices],
       reportsTo: project === undefined ? `Scans in ${this.#label}'s platform area` : `the inbox of ${onProjects ? "each project" : project} in ${this.#label}`,
-      nextUtc: (hasNoProjects ? undefined : nextTime(schedule, timeZone, this.now()))?.toISOString() ?? null, hasNoProjects, ...this.#doing(routine),
+      nextUtc: (hasNoProjects ? undefined : nextTime(schedule, timeZone, this.now()))?.toISOString() ?? null, hasNoProjects,
+      ...(onProjects && !hasNoProjects && { projects: onProjects.map(name => ({ id: this.#idOf(name) ?? "", name })) }), ...this.#doing(routine),
     }
   }
 }

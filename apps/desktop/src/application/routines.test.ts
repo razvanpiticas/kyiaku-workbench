@@ -58,7 +58,7 @@ async function page(options: { booked?: BookedRoutines, writes?: () => Promise<v
   const openPage = vi.fn(() => Promise.resolve({ ok: true, value: undefined } as const))
   const failed = vi.fn()
   const done = () => Promise.resolve<Result<undefined>>({ ok: true, value: undefined })
-  const runner = { runNow: vi.fn(done), stop: vi.fn(done), isAtWork: vi.fn(() => false) }
+  const runner = { runNow: vi.fn(done), stop: vi.fn(done), isAtWork: vi.fn(() => false), waitsFor: vi.fn<() => string | undefined>(() => undefined) }
   const here = { isPaused: false, standing: { account: "payer@example.test" } as AgentStanding }
   const entries = { isThere: vi.fn(() => Promise.resolve(false)), remove: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }
   const booked = new Map(options.booked && [["mentat", options.booked]])
@@ -219,7 +219,7 @@ test("a routine runs now also while it is off and no helper runs, and only with 
   source.routine = { ...ROUTINE, current: { ...RUNNING, kind: "RunNow" } }
   runner.isAtWork.mockReturnValue(true)
   expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toEqual({ ok: true, value: undefined })
-  expect(runner.runNow).toHaveBeenCalledExactlyOnceWith({ source: "mentat", routineId: "linker", projectId: null, name: "Nightly linker", agent: "claude-code", account: "member" })
+  expect(runner.runNow).toHaveBeenCalledExactlyOnceWith({ source: "mentat", routineId: "linker", projectIds: [null], name: "Nightly linker", agent: "claude-code", account: "member" })
   expect(row()).toMatchObject({ isTicked: false, state: { kind: "running" } })
 
   source.routine = ROUTINE
@@ -363,6 +363,27 @@ test("an entry that an earlier plugin left for a routine without a computer goes
   await routines.turnOn("mentat/linker", "codex")
   expect(entries.remove).toHaveBeenCalledOnce()
   expect(row()).not.toHaveProperty("leftEntry")
+})
+
+test("one for all projects runs now on each that it covers, and on none when it covers none", async () => {
+  const { source, routines, runner } = await page()
+  source.routine = { ...ROUTINE, scope: "All projects", projects: [{ id: "a", name: "Shop" }, { id: "b", name: "Studio" }] }
+  await routines.refresh()
+  await routines.run({ action: "runNow", id: "mentat/linker" })
+  expect(runner.runNow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ projectIds: ["a", "b"] }))
+  source.routine = { ...ROUTINE, scope: "All projects", hasNoProjects: true }
+  await routines.refresh()
+  expect(await routines.run({ action: "runNow", id: "mentat/linker" })).toMatchObject({ ok: false, error: { reason: "No projects to scan." } })
+  expect(runner.runNow).toHaveBeenCalledOnce()
+})
+
+test("one that waits for its turn here says for what, also when its product doesn't keep that", async () => {
+  const { source, routines, runner, row } = await page()
+  source.routine = { ...ON, scope: null, name: "World scanner" }
+  runner.waitsFor.mockReturnValue("Nightly linker")
+  await routines.refresh()
+  expect(row()?.state).toEqual({ kind: "queued", routine: "Nightly linker" })
+  expect(runner.waitsFor).toHaveBeenLastCalledWith("mentat", "linker")
 })
 
 test("what only administrators have is told to nobody else, and says no more than that it runs while another machine has it", async () => {

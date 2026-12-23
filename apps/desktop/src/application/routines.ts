@@ -24,7 +24,7 @@ interface RoutinesDependencies {
   readonly agent: () => Agent
   readonly standing: (agent: Agent, signal: AbortSignal) => Promise<AgentStanding>
   /** The agents at work here. */
-  readonly runner: Pick<RoutineRunner, "runNow" | "stop" | "isAtWork">
+  readonly runner: Pick<RoutineRunner, "runNow" | "stop" | "isAtWork" | "waitsFor">
   /** Background routines are off on this computer. */
   readonly isPaused: () => boolean
   /** Opens a page of a product on its tab. */
@@ -36,6 +36,7 @@ interface RoutinesDependencies {
 }
 
 const FAILED: Failure = { code: "uncertain", reason: "Something in Workbench went wrong.", recovery: "retry" }
+const NO_PROJECTS: Failure = { code: "unsupported", reason: "No projects to scan.", recovery: "review" }
 const PAUSED: Failure = { code: "unsupported", reason: "Background routines are off.", recovery: "review" }
 /** How long a product that lost its answer to a move is asked who runs the routine now. */
 const ASK_AGAIN_MS = 5000
@@ -70,6 +71,7 @@ export class Routines {
           computer, isPaused: isPaused(), isAtWork: runner.isAtWork(source.id, routine.id),
           missedSignIn: routine.runner?.account.id !== signedIn && kept.notStarted.some(({ routineId }) => routineId === routine.id),
           leftEntry: this.#entries.reasonOf(`${source.id}/${routine.id}`),
+          waitsFor: runner.waitsFor(source.id, routine.id),
         })) ?? []
       }),
       unsaved: this.#lists.unsaved,
@@ -163,18 +165,20 @@ export class Routines {
   }
 
   /**
-   * Runs it here once, with the agent it has here or else the member's usual one. Background routines may be off: this
-   * program stays until it ended.
+   * Runs it here once, with the agent it has here or else the member's usual one, and one for all projects once on each.
+   * Background routines may be off: this program stays until it ended.
    */
   async runNow(id: string): Promise<Result<RoutinePlan | undefined>> {
+    if (this.#lists.find(id)?.routine.hasNoProjects) return { ok: false, error: NO_PROJECTS }
     const plan = await this.plan(id)
     if (!plan.ok) return plan
     const needs = plan.value.needs.filter(({ kind }) => kind !== "background")
     if (needs.length > 0) return { ok: true, value: { ...plan.value, needs } }
     const found = this.#lists.find(id)
     if (!found) return { ok: false, error: GONE }
-    const { known, kept: { account }, routine: { id: routineId, projectId, name } } = found
-    return this.#follow(known, await this.#deps.runner.runNow({ source: known.source.id, routineId, projectId, name, agent: plan.value.agent, account: account.id }))
+    const { known, kept: { account }, routine: { id: routineId, projectId, projects, name } } = found
+    const projectIds = projects?.map(project => project.id) ?? [projectId]
+    return this.#follow(known, await this.#deps.runner.runNow({ source: known.source.id, routineId, projectIds, name, agent: plan.value.agent, account: account.id }))
   }
 
   async stop(id: string): Promise<Result<undefined>> {

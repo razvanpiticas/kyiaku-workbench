@@ -288,7 +288,7 @@ test("a run that was stopped in the product ends its agent, and nothing more is 
   expect(failed).not.toHaveBeenCalled()
 })
 
-const now = (id: string) => runner.runNow({ source: "mentat", routineId: id, projectId: null, name: `Nightly ${id}`, agent: "claude-code", account: "member" })
+const now = (id: string, projectIds: (string | null)[] = [null]) => runner.runNow({ source: "mentat", routineId: id, projectIds, name: `Nightly ${id}`, agent: "claude-code", account: "member" })
 
 test("what the member runs now goes beside the one that runs on schedule, and neither waits for the other", async () => {
   const claim = vi.spyOn(source as StartSource, "claim")
@@ -322,6 +322,60 @@ test("a routine that is off is renewed while it runs now, and a refusal is the p
   jobs[0]?.finish(done)
   await runner.idle()
   expect(wakes.at(-1)).toBeUndefined()
+})
+
+test("a Run now for several projects works on one after another, goes round one that is refused, and ends with the member's Stop", async () => {
+  const projects = ["a", "b", "c", "d"]
+  source.instead.set("claim", refused("AlreadyRunning"))
+  expect(await now("scanner", projects)).toEqual({ ok: true, value: undefined })
+  await settled()
+  expect(source.heard).toEqual(["claim scanner on a", "claim scanner on b", "begin start of scanner on b"])
+  jobs[0]?.finish(OFFLINE)
+  await settled()
+  expect(jobs.map(({ job }) => job.prompt)).toEqual(["Run scanner on b.", "Run scanner on c."])
+
+  expect(await runner.stop("mentat", "scanner")).toEqual({ ok: true, value: undefined })
+  await runner.idle()
+  expect(source.endings).toMatchObject([{ outcome: "Ended" }, { start: "start of scanner on c", outcome: "Stopped" }])
+  expect(source.heard).not.toContain("claim scanner on d")
+  expect(failed).not.toHaveBeenCalled()
+})
+
+test("a Stop that comes while the next project is claimed ends that start before an agent begins", async () => {
+  await now("scanner", ["a", "b"])
+  await settled()
+  const { promise, resolve } = Promise.withResolvers<undefined>()
+  const claim = source.claim.bind(source)
+  vi.spyOn(source, "claim").mockImplementation(async (...asked) => {
+    await promise
+    return claim(...asked)
+  })
+  jobs[0]?.finish(done)
+  await settled()
+  expect(runner.running).toEqual([])
+  expect(runner.isAtWork("mentat", "scanner")).toBe(true)
+  const stopped = runner.stop("mentat", "scanner")
+  resolve(undefined)
+  expect(await stopped).toEqual({ ok: true, value: undefined })
+  expect(runner.isAtWork("mentat", "scanner")).toBe(false)
+  expect(source.endings).toMatchObject([{ outcome: "Ended" }, { start: "start of scanner on b", outcome: "Stopped" }])
+  expect(jobs).toHaveLength(1)
+})
+
+test("the member's Stop at a scheduled time also ends the projects that wait behind, and leaves other routines in line", async () => {
+  source.routines = [routine("scanner"), routine("linker")]
+  booked.set("mentat", { account: ACCOUNT, routines: source.routines, notStarted: [] })
+  source.due = ["scanner"]
+  source.projects = ["a", "b", "c"]
+  await runner.check()
+  await settled()
+  expect(runner.waitsFor("mentat", "scanner")).toBe("Nightly scanner")
+  expect(runner.waitsFor("mentat", "linker")).toBeUndefined()
+  await runner.stop("mentat", "scanner")
+  await settled()
+  expect(source.endings.map(({ start, outcome }) => [start, outcome])).toEqual(["b", "c", "a"].map(project => [`start of scanner on ${project}`, "Stopped"]))
+  expect(jobs).toHaveLength(1)
+  expect(runner.waitsFor("mentat", "scanner")).toBeUndefined()
 })
 
 test("the member's Stop ends the agent, and its product hears who stopped it, also when it didn't hear that at first", async () => {

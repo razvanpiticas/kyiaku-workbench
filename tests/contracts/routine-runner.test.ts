@@ -13,7 +13,7 @@ import { DESKTOP_2, placeId } from "../fixtures/product-runner.ts"
 import { TestSite } from "../fixtures/site.ts"
 
 /** The same in Mentat, Fuseki and Benevox, whose API tests keep the file too. Whoever changes the contract changes all four. */
-const SHA_256 = "3aec829a45d57409ba442317fe9901cccdf6a7eef6d5dc7bf55eef33ba5881d2"
+const SHA_256 = "bf02ddef1eba2a09b0d52a3257cccc78caca5388dbab40205c1abd8be343d8c2"
 const FILE = join(import.meta.dirname, "..", "fixtures", "routine-runner-v1.json")
 
 interface Example {
@@ -45,7 +45,7 @@ describe("the contract file", () => {
     expect(runnerListSchema.parse(value)).toEqual(value)
   })
 
-  test.each(examples("RunnerRoutine"))("RunnerRoutine, %s: reads without losing anything", (_name, value) => {
+  test.each([...examples("RunnerRoutine"), ...examples("RunnerRoutineForProjects")])("RunnerRoutine, %s: reads without losing anything", (_name, value) => {
     expect(runnerRoutineSchema.parse(value)).toEqual(value)
   })
 

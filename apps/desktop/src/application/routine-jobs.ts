@@ -101,14 +101,15 @@ export class RoutineJobs {
     return this.all.find(({ isByHand }) => !isByHand)
   }
 
-  /** Starts the agent of a claimed start. */
-  begin(work: ClaimedWork): void {
+  /** Starts the agent of a claimed start. Resolves once it is gone and its product was told. */
+  begin(work: ClaimedWork): Promise<void> {
     const job: Job = { ...work, stop: new AbortController(), ended: Promise.resolve() }
     this.#jobs.add(job)
     job.ended = this.#run(job).catch(this.#deps.failed).finally(() => {
       this.#jobs.delete(job)
       this.#deps.ended()
     })
+    return job.ended
   }
 
   /** Ends the agent of a start that its product has given up. */
@@ -121,6 +122,11 @@ export class RoutineJobs {
     const jobs = [...this.#jobs].filter(job => job.source.id === source && job.routineId === routineId)
     await Promise.all(jobs.map(job => this.#end(job, STOPPED)))
     return jobs.length > 0
+  }
+
+  /** Ends a start for the member before an agent began on it. */
+  async cancel(work: ClaimedWork): Promise<void> {
+    await this.#tell(work, STOPPED)
   }
 
   /** How a start ended that its product still holds for this computer, although no agent works on it here. */
@@ -168,7 +174,7 @@ export class RoutineJobs {
     }
   }
 
-  async #tell({ source, account, start: { startId } }: Job, ending: StartEnding): Promise<void> {
+  async #tell({ source, account, start: { startId } }: ClaimedWork, ending: StartEnding): Promise<void> {
     this.#endings.set(startId, ending)
     const heard = await source.end(startId, ending, account, this.#isLeaving ? AbortSignal.timeout(LEAVING_MS) : new AbortController().signal)
     if (heard.ok) this.#endings.delete(startId)

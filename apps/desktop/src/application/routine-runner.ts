@@ -1,23 +1,13 @@
-import type { Agent, Failure, Result } from "@workbench/contracts"
+import type { Failure, Result } from "@workbench/contracts"
 
 import { CONTACT_MS, nextContact } from "../domain/wake.ts"
 import { isLost, type ProductAnswer } from "./product-answer.ts"
 import type { RoutineBook } from "./routine-book.ts"
 import { RoutineContacts, type Due, type StartClaim, type StartSource } from "./routine-contacts.ts"
-import { RoutineJobs, type ClaimedStart, type RoutineAgents } from "./routine-jobs.ts"
+import { RoutineJobs, type ClaimedStart, type RoutineAgents, type StartHolder } from "./routine-jobs.ts"
+import { GONE, RoutinesNow, type RunNow } from "./routine-now.ts"
 import type { ThisComputer } from "./routine-rows.ts"
 import type { RoutineWork, WakePlan } from "./routine-work.ts"
-
-/** What the member wants done at once, whatever its schedule says. */
-export interface RunNow {
-  readonly source: string
-  readonly routineId: string
-  readonly projectId: string | null
-  readonly name: string
-  readonly agent: Agent
-  /** The account that they are signed in with there. */
-  readonly account: string
-}
 
 interface RunnerDependencies {
   readonly computer: ThisComputer
@@ -37,7 +27,6 @@ interface RunnerDependencies {
 const PASSING: readonly (string | undefined)[] = ["AgentBusy", "AlreadyRunning"]
 /** How long a product that didn't hear that nothing starts here any more waits to be told again. */
 const SAY_AGAIN_MS = CONTACT_MS.waiting
-const GONE: Failure = { code: "stale", reason: "This routine isn't running on this computer any more.", recovery: "retry" }
 
 /**
  * Runs the routines of this computer. The products say what is due, and hold every start: this asks them in time, and
@@ -49,8 +38,8 @@ export class RoutineRunner implements RoutineWork {
   readonly #watchers = new Set<() => void>()
   readonly #jobs: RoutineJobs
   readonly #contacts: RoutineContacts
-  /** What the member runs now and no product answered for yet. */
-  #claiming = 0
+  /** What the member runs now. */
+  readonly #now: RoutinesNow
   #checking: Promise<void> | undefined
   #asked = false
   /** What is due and waits for the routine that runs, or for its agent. The earliest comes first. */
@@ -75,6 +64,16 @@ export class RoutineRunner implements RoutineWork {
     })
     const { computer, version, sources, book, isPaused, now, failed } = deps
     this.#contacts = new RoutineContacts({ computer, version, sources, book, isPaused, now, failed, jobs: this.#jobs, signal: this.#leaving.signal, changed: () => this.#tell() })
+    this.#now = new RoutinesNow({
+      jobs: this.#jobs,
+      // From now on its product has to hear that this computer is at it.
+      began: () => this.#checkSoon(),
+      over: () => {
+        this.#settle()
+        this.#tell()
+      },
+      failed: error => deps.failed("running", error),
+    })
   }
 
   /** The routines that run here, by name. */
@@ -82,32 +81,38 @@ export class RoutineRunner implements RoutineWork {
     return this.#jobs.all.map(({ name }) => name)
   }
 
-  /** True while an agent works on the routine here, or is about to. */
+  /** True while an agent works on the routine here, or is about to, also between two projects of a Run now for several. */
   isAtWork(source: string, routineId: string): boolean {
-    return this.#jobs.all.some(job => job.source.id === source && job.routineId === routineId)
+    return this.#jobs.all.some(isOf(source, routineId)) || this.#now.isAtWork(source, routineId)
   }
 
-  /** Runs a routine once beside whatever else runs, on or off, and leaves its times alone. Resolves once its product gave the start, or refused it. */
-  async runNow({ source: id, routineId, projectId, name, agent, account }: RunNow): Promise<Result<undefined>> {
+  /**
+   * Runs a routine once beside whatever else runs, on or off, and leaves its times alone. One for several projects works
+   * on them one after another. Resolves once its product gave the first start, or refused them all.
+   */
+  runNow({ source: id, ...asked }: Omit<RunNow, "source"> & { readonly source: string }): Promise<Result<undefined>> {
     const source = this.#deps.sources.find(candidate => candidate.id === id)
     if (!source) throw new Error(`Unknown source ${id}`)
-    this.#claiming += 1
-    try {
-      const { key, answer } = await this.#claim(source, routineId, { kind: "RunNow", projectId, scheduledForUtc: null, agent }, account)
-      if (!answer.ok) return { ok: false, error: answer.error }
-      this.#jobs.begin({ source, account, routineId, projectId, name, agent, key, start: answer.value, isByHand: true })
-      // From now on its product has to hear that this computer is at it.
-      this.#checkSoon()
-      return { ok: true, value: undefined }
-    } finally {
-      this.#claiming -= 1
-      this.#settle()
-    }
+    const { routineId, agent, account } = asked
+    return this.#now.run({ ...asked, source }, projectId => this.#claim(source, routineId, { kind: "RunNow", projectId, scheduledForUtc: null, agent }, account))
   }
 
-  /** Ends the agent of a routine that runs here, and resolves once its product heard it. */
+  /**
+   * Ends the agent of a routine that runs here, and with it every project that this run has yet to reach. Resolves once
+   * its product heard it.
+   */
   async stop(source: string, routineId: string): Promise<Result<undefined>> {
-    return await this.#jobs.stop(source, routineId) ? { ok: true, value: undefined } : { ok: false, error: GONE }
+    const isIt = isOf(source, routineId)
+    const { scheduled } = this.#jobs
+    const missing = scheduled && isIt(scheduled) ? await this.#cancelWaiting(isIt) : undefined
+    const wasHere = await this.#now.stop(source, routineId)
+    if (missing) return { ok: false, error: missing }
+    return wasHere ? { ok: true, value: undefined } : { ok: false, error: GONE }
+  }
+
+  /** The routine that runs here while this one waits for its turn. Not every product keeps that. */
+  waitsFor(source: string, routineId: string): string | undefined {
+    return this.#waiting.some(isOf(source, routineId)) ? this.#jobs.scheduled?.name : undefined
   }
 
   /** Somebody signed in to a product. What was due there meanwhile doesn't wait for the clock. */
@@ -132,12 +137,13 @@ export class RoutineRunner implements RoutineWork {
   }
 
   async idle(): Promise<void> {
-    while (this.#checking || this.#claiming > 0 || this.running.length > 0 || this.#waiting.length > 0) await this.#changed.promise
+    while (this.#checking || this.#now.isBusy || this.running.length > 0 || this.#waiting.length > 0) await this.#changed.promise
   }
 
   /** Ends the agents that run, and still tells their products. */
   async dispose(): Promise<void> {
     this.#leaving.abort()
+    this.#now.leave()
     clearTimeout(this.#timer)
     await Promise.allSettled([this.#checking, this.#jobs.dispose()])
     this.#waiting = []
@@ -182,10 +188,27 @@ export class RoutineRunner implements RoutineWork {
       const passes = !answer.ok && (answer.refusal === undefined || PASSING.includes(answer.refusal))
       if (!passes) this.#waiting = this.#waiting.filter(other => other !== due)
       if (!answer.ok) continue
-      this.#jobs.begin({ source, account, routineId, projectId, name, agent, key, start: answer.value, isByHand: false })
+      void this.#jobs.begin({ source, account, routineId, projectId, name, agent, key, start: answer.value, isByHand: false })
       return true
     }
     return false
+  }
+
+  /**
+   * Ends what waits of a routine for all projects behind the one it works on. The product has a time for each project,
+   * so each is taken and ended. Comes back with what kept one from it, which then still runs.
+   */
+  async #cancelWaiting(isIt: (due: Due) => boolean): Promise<Failure | undefined> {
+    const behind = this.#waiting.filter(isIt)
+    this.#waiting = this.#waiting.filter(due => !isIt(due))
+    const answers = await Promise.all(behind.map(async due => {
+      const { source, account, routineId, projectId, name, agent } = due
+      const { key, answer } = await this.#claim(source, routineId, due, account)
+      if (answer.ok) await this.#jobs.cancel({ source, account, routineId, projectId, name, agent, key, start: answer.value, isByHand: false })
+      return answer
+    }))
+    // A refused one is no longer this computer's to start.
+    return answers.flatMap(answer => answer.ok || answer.refusal !== undefined ? [] : [answer.error])[0]
   }
 
   /**
@@ -229,6 +252,11 @@ export class RoutineRunner implements RoutineWork {
   #tell(): void {
     for (const watcher of [...this.#watchers]) watcher()
   }
+}
+
+/** Whether a piece of work is for this routine. */
+function isOf(source: string, routineId: string): (work: { readonly source: StartHolder, readonly routineId: string }) => boolean {
+  return work => work.source.id === source && work.routineId === routineId
 }
 
 /** A catch-up has no time and comes last. */

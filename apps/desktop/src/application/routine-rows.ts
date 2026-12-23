@@ -15,6 +15,8 @@ export interface ProductRoutine {
   readonly reportsTo: string
   readonly nextUtc: string | null
   readonly hasNoProjects: boolean
+  /** The projects that one for all projects works on, in that order. Missing for every other, and while it covers none. */
+  readonly projects?: readonly { readonly id: string, readonly name: string }[] | undefined
   readonly runner: {
     readonly computerId: string
     readonly computerName: string
@@ -59,6 +61,8 @@ export interface OwnStanding {
   readonly missedSignIn: boolean
   /** Why the plugin's old entry for it is still on this computer. */
   readonly leftEntry: string | undefined
+  /** The routine that runs here while this one waits for its turn. */
+  readonly waitsFor: string | undefined
 }
 
 /** The row of one routine on this computer. */
@@ -92,7 +96,7 @@ export function runsHere({ runner }: ProductRoutine, computer: ThisComputer): bo
 }
 
 /** What it does now comes first, then why it wouldn't start, then where it runs. */
-function stateOf(product: string, routine: ProductRoutine, { computer, isPaused, isAtWork, missedSignIn }: OwnStanding): RoutineState {
+function stateOf(product: string, routine: ProductRoutine, { computer, isPaused, isAtWork, missedSignIn, waitsFor }: OwnStanding): RoutineState {
   const { isOn, hasNoProjects, runner, current } = routine
   // What the product said before the account left may be long over.
   if (isOn && runner && missedSignIn && !isPaused) return { kind: "signedOut", product, account: runner.account.name }
@@ -114,7 +118,9 @@ function stateOf(product: string, routine: ProductRoutine, { computer, isPaused,
     case "Queue": return { kind: "queued", routine: current.waitsFor.name }
     case "AgentBusy": return { kind: "agentBusy", agent: current.waitsFor.name }
     case "StillRunning": return { kind: "stillRunning" }
-    case undefined: return runsHere(routine, computer) ? { kind: "on" } : { kind: "elsewhere", computer: runner.computerName, plugin: runner.kind === "Plugin" }
+    case undefined:
+      if (waitsFor !== undefined) return { kind: "queued", routine: waitsFor }
+      return runsHere(routine, computer) ? { kind: "on" } : { kind: "elsewhere", computer: runner.computerName, plugin: runner.kind === "Plugin" }
   }
 }
 

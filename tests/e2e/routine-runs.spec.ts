@@ -151,7 +151,7 @@ test("Run now, Stop, A person's decision is needed: a routine that is off runs a
   expect(mentat.runner.starts.map(({ claim: { kind }, state }) => [kind, state])).toEqual([["RunNow", "Stopped"], ["RunNow", "WaitingForYou"]])
 })
 
-test("Scan only the chosen projects: one after another on one row, each with its own report, and nothing once no project is left", async ({ computer, products, start }) => {
+test("Scan only the chosen projects, Run now and Stop on all of them: one after another on one row, each with its own report, and nothing once no project is left", async ({ computer, products, start }) => {
   // Studio has its scan switched off, so the product names it nowhere.
   const onProjects = ["Kitchen", "Shop"]
   const label = "Mentat · All projects · Environment Scanner"
@@ -171,16 +171,30 @@ test("Scan only the chosen projects: one after another on one row, each with its
   const row = rowOf(window, label)
   const { starts } = mentat.runner
 
+  await row.getByRole("button", { name: "Run now" }).click()
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
+  const [byHand] = await computer.work("claude")
+  await computer.ask("claude", "mentat_end_run", { request: { runId: starts[0]?.runId, outcome: "Completed", summary: "Kitchen has rain." } }, byHand?.folder)
+  await computer.release("claude", byHand?.folder)
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(2)
+  await expect(row).toContainText("Completed")
+  await window.screenshot({ path: "artifacts/screens/routine-all-projects-now.png" })
+  await row.getByRole("button", { name: "Stop" }).click()
+  await expect(row).toContainText("Stopped by member@example.test")
+  await expect(stateOf(window, label)).toHaveText("On")
+  expect(starts.map(({ project, claim: { kind }, state }) => [project, kind, state])).toEqual([["Kitchen", "RunNow", "Completed"], ["Shop", "RunNow", "Stopped"]])
+  starts.length = 0
+
   reach(products, ONE_O_CLOCK, 0)
   await look(app)
-  await expect.poll(async () => (await computer.work("claude")).length).toBe(1)
-  const [kitchen] = await computer.work("claude")
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(3)
+  const kitchen = (await computer.work("claude")).at(-1)
   expect(kitchen?.prompt).toContain("on the project \"Kitchen\"")
   await computer.ask("claude", "mentat_end_run", { request: { runId: starts[0]?.runId, outcome: "Failed", reason: "The weather service didn't answer." } }, kitchen?.folder)
   await computer.release("claude", kitchen?.folder)
 
-  await expect.poll(async () => (await computer.work("claude")).length).toBe(2)
-  const [, shop] = await computer.work("claude")
+  await expect.poll(async () => (await computer.work("claude")).length).toBe(4)
+  const shop = (await computer.work("claude")).at(-1)
   expect(shop?.prompt).toContain("on the project \"Shop\"")
   // The row says that Kitchen failed while Shop still runs.
   await expect(row).toContainText("Failed")

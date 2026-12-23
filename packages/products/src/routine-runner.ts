@@ -27,6 +27,8 @@ export const runnerRoutineSchema = z.object({
   reportsTo: text,
   nextUtc: time.nullable(),
   hasNoProjects: z.boolean(),
+  /** What a routine for all projects works on, in that order. Every other one leaves it out, and so does one that covers none. */
+  projects: z.array(z.object({ id: z.uuid(), name: text })).min(1).optional(),
   runner: z.object({
     computerId: z.uuid(),
     computerName: text,

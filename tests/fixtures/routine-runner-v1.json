@@ -8,6 +8,7 @@
     "ids": "GUIDs in lower case. An account's id is the subject of the sign-in and may be any text.",
     "later": "Later versions only add members. A reader leaves out what it does not know, and starts nothing for a contract other than 1.",
     "nextUtc": "The next scheduled time whether the routine is on or off. Null when it covers no project, or when no date ever matches its line.",
+    "projects": "The projects that a routine for all projects works on, by id and name, in the order it takes them. Written on such a routine alone, and only while it covers a project; every other row leaves the member out. Run now claims one start for each of them, one after another.",
     "current": "The one start that is not over: a Claimed or Running one before one that waits for a person, and that before one that waits in line.",
     "last": "The latest start that is over. A Missed one counts at its scheduled time, every other at its end.",
     "replaces": "The computerId of the computer that the member agreed to take the routine from. Null when nobody was asked. A routine that is off runs nowhere, so any computer takes it without asking."
@@ -332,6 +333,42 @@
           "hasNoProjects": false,
           "runner": null,
           "current": null,
+          "last": null
+        }
+      }
+    ],
+    "RunnerRoutineForProjects": [
+      {
+        "name": "one for all projects, running on the first of two",
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000006",
+          "projectId": null,
+          "scope": "All projects",
+          "name": "Environment Scanner",
+          "schedule": "0 6 * * *",
+          "timeZone": "Europe/Bucharest",
+          "isOn": true,
+          "canManage": true,
+          "agentName": null,
+          "paidServices": [],
+          "reportsTo": "the inbox of each project in Mentat",
+          "nextUtc": "2026-12-23T04:00:00+00:00",
+          "hasNoProjects": false,
+          "projects": [
+            { "id": "0199f0d0-0000-7000-8000-0000000000a1", "name": "Shop" },
+            { "id": "0199f0d0-0000-7000-8000-0000000000a2", "name": "Studio" }
+          ],
+          "runner": null,
+          "current": {
+            "startId": "0199f0d0-0000-7000-8000-0000000000da",
+            "kind": "RunNow",
+            "state": "Running",
+            "sinceUtc": "2026-12-22T06:09:00+00:00",
+            "waitsFor": null,
+            "computerName": "DESKTOP-1",
+            "startedBy": "Mara Ionescu",
+            "url": "https://mentat.business/dashboard/business-intelligence/runs?runId=0199f0d0-0000-7000-8000-0000000000e4"
+          },
           "last": null
         }
       }
