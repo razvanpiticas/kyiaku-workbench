@@ -418,7 +418,7 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 | Copy | A recording in parts of 4 seconds that every page can read, for one that the page can't read well |
 | Stretch | A piece of an export that the page draws in one go |
 
-**Where it runs** — The link, the download, the engine, writing words down and exporting need the window and end with it. Nothing of them runs in the helper or in a start without a window. `openEditor` in `apps/desktop/src/composition/editor.ts` puts them together, and `openWindow` calls it.
+**Where it runs** — The link, the download, the engine, writing words down and exporting need the window and end with it. Nothing of them runs in the helper or in a start without a window. `openEditor` in `apps/desktop/src/composition/editor.ts` puts them together, and `openWindow` calls it. What each ability of the link answers stands in `editor-answers.ts` beside it.
 
 **The link**
 

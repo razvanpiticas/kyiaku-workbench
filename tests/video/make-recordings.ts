@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { access, mkdir, rename, rm, stat, truncate } from "node:fs/promises"
+import { access, mkdir, readFile, rename, rm, stat, truncate, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -17,6 +17,8 @@ interface Recording {
   readonly isCutOff?: boolean
   /** How far a player has to turn the picture, in degrees against the clock. */
   readonly turn?: number
+  /** Set for a picture that a phone took on its side. A viewer turns it by the clock, because the file says so. */
+  readonly isMarkedTurned?: boolean
 }
 
 const NORMAL_COLOUR = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
@@ -24,10 +26,12 @@ const NORMAL_COLOUR = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,
 /**
  * A moving picture with a running clock and the picture's number. The square in its lower right corner is black, and white
  * for the first tenth of every second, while the sound beeps.
+ *
+ * @param moment What the square and the beeps go by, when that isn't the file's own time.
  */
-function picture(size: string, rate: string, seconds = LENGTH_S, after: readonly string[] = [NORMAL_COLOUR]): string[] {
+function picture(size: string, rate: string, seconds = LENGTH_S, after: readonly string[] = [NORMAL_COLOUR], moment = "t"): string[] {
   const square = "drawbox=x=iw*3/4:y=ih*3/4:w=iw/4:h=ih/4:t=fill"
-  const filters = [`testsrc2=size=${size}:rate=${rate}:duration=${seconds}`, `${square}:color=black`, `${square}:color=white:enable='lt(mod(t,1),0.0999)'`, ...after]
+  const filters = [`testsrc2=size=${size}:rate=${rate}:duration=${seconds}`, `${square}:color=black`, `${square}:color=white:enable='lt(mod(${moment},1),0.0999)'`, ...after]
   return ["-f", "lavfi", "-i", filters.join(",")]
 }
 
@@ -72,16 +76,101 @@ const RECORDINGS = {
 
 export type RecordingName = keyof typeof RECORDINGS
 
+/** How the camera of the pair below differs from the recording. */
+export const CAMERA = { startsEarlierS: 1.84, clockPpm: 60 }
+const PAIR_S = 31 * 60
+/** The camera goes on for a little after the recording has ended. */
+const CAMERA_S = PAIR_S + 5
+/** Sound that was read at this rate and is played at the other lasts as much longer as the camera's clock is faster. */
+const CLOCK = { playedAt: 50_000, readAt: 50_000 * (1 + CAMERA.clockPpm / 1_000_000) }
+/** What the recording's clock says at a moment of the camera file. */
+const ON_THE_RECORDING = `(t/${1 + CAMERA.clockPpm / 1_000_000}-${CAMERA.startsEarlierS})`
+const SMALL_H264 = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "40"]
+
+/** What is heard in the room from the camera's start on: something like speech, never the same twice and softer than the beeps, which fall on the recording's whole seconds. */
+const ROOM = [
+  "anoisesrc=color=pink:seed=1:amplitude=0.12:sample_rate=48000,highpass=f=150[voice]",
+  "anoisesrc=color=white:seed=2:amplitude=1:sample_rate=1000,lowpass=f=4,aeval='min(1,max(0,val(0)*8))',aresample=48000[syllables]",
+  `aevalsrc='if(lt(mod(t-${CAMERA.startsEarlierS},1),0.1),0.5*sin(2*PI*1000*(t-${CAMERA.startsEarlierS})),0)':sample_rate=48000[beeps]`,
+  `[voice][syllables]amultiply[speech];[speech][beeps]amix=normalize=0,atrim=duration=${CAMERA_S}[room]`,
+].join(";")
+/** Another microphone: far away and muffled, with an echo and a noise of its own, by the camera's clock. */
+const CAMERA_SOUND = [
+  "[room]lowpass=f=2000,aecho=0.8:0.7:40|90:0.4|0.25,volume=0.7[far]",
+  "anoisesrc=color=pink:seed=3:amplitude=0.01:sample_rate=48000[noise]",
+  `[far][noise]amix=normalize=0:duration=first,aresample=${CLOCK.readAt},asetrate=${CLOCK.playedAt},aresample=48000[heard]`,
+].join(";")
+
+/** A long recording and its camera file, for lining up. They take minutes to make, so only what needs them asks for them. */
+const CAMERA_PAIR = {
+  "long-screen.mp4": { args: [
+    ...picture("1280x720", "30", PAIR_S), "-filter_complex", `${ROOM};[room]atrim=start=${CAMERA.startsEarlierS}:duration=${PAIR_S},asetpts=PTS-STARTPTS[heard]`,
+    "-map", "0:v", "-map", "[heard]", ...SMALL_H264, ...AAC,
+  ] },
+  "long-camera.mp4": { args: [
+    ...picture("640x360", "30", CAMERA_S, [NORMAL_COLOUR], ON_THE_RECORDING), "-filter_complex", `${ROOM};${CAMERA_SOUND}`,
+    "-map", "0:v", "-map", "[heard]", ...SMALL_H264, ...AAC,
+  ] },
+} satisfies Record<string, Recording>
+
+/** Somebody speaks for a minute, with "um"s, pauses and a sentence said twice. */
+const SAMPLE = join(import.meta.dirname, "..", "..", "packaging", "video-tools", "sample.mp4")
+/** Noise like that of a fan, at -45 dB. */
+const FAN = ["-f", "lavfi", "-i", "anoisesrc=color=pink:seed=4:amplitude=0.0291:sample_rate=48000"]
+/** A minute with a beat, and with another tune on each side. */
+const SONG = ["-f", "lavfi", "-i", `aevalsrc='${[330, 440].map(hz => `0.3*sin(2*PI*220*t)*exp(-3*mod(t,0.5))+0.15*sin(2*PI*(${hz}+55*mod(floor(t/2),3))*t)`).join("|")}':sample_rate=44100:duration=60`]
+const BELL = ["-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*880*t)*exp(-4*t)+0.25*sin(2*PI*2217*t)*exp(-7*t)':sample_rate=48000:duration=1.5"]
+const still = (size: string, ...after: readonly string[]) => ["-f", "lavfi", "-i", [`testsrc2=size=${size}:rate=1:duration=1`, ...after].join(",")]
+/** Nothing at the left edge, whole from the middle on. */
+const SEE_THROUGH = "format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='min(255,510*X/W)'"
+
+/** What a film gets beside its recordings: a voice to clean, music, a short sound and pictures. The cut-off pictures must be refused. */
+const FILM_FILES = {
+  "voice-with-fan.mp4": { args: ["-i", SAMPLE, ...FAN, "-filter_complex", "[0:a:0][1:a]amix=normalize=0:duration=first[heard]", "-map", "0:v:0", "-map", "[heard]", "-c:v", "copy", ...AAC] },
+  /** With the picture of its album, as shops sell it. */
+  "song.mp3": { args: [...SONG, ...still("600x600"), "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame", "-b:a", "192k", "-c:v", "mjpeg", "-disposition:v", "attached_pic"] },
+  "song.wav": { args: SONG },
+  "song.m4a": { args: [...SONG, ...AAC] },
+  "song-lossless.m4a": { args: [...SONG, "-c:a", "alac"] },
+  "song.ogg": { args: [...SONG, "-c:a", "libvorbis"] },
+  "song.flac": { args: SONG },
+  "bell.wav": { args: BELL },
+  "see-through.png": { args: still("800x600", SEE_THROUGH) },
+  "turned.jpg": { args: still("600x800", "transpose=cclock"), isMarkedTurned: true },
+  "large.jpg": { args: still("8000x6000") },
+  "picture.webp": { args: still("1200x800") },
+  "cut-off.png": { args: still("800x600"), isCutOff: true },
+  "cut-off.jpg": { args: still("800x600"), isCutOff: true },
+  "cut-off.webp": { args: still("800x600"), isCutOff: true },
+} satisfies Record<string, Recording>
+
+export type FilmFileName = keyof typeof FILM_FILES
+
 /** Makes the recordings that aren't there yet, with the ffmpeg that is named, and answers their paths. */
-export async function makeRecordings(ffmpeg: string, folder = RECORDINGS_FOLDER): Promise<Record<RecordingName, string>> {
+export function makeRecordings(ffmpeg: string, folder = RECORDINGS_FOLDER): Promise<Record<RecordingName, string>> {
+  return makeAll(RECORDINGS, ffmpeg, folder)
+}
+
+/** The same for the long recording and its camera file. */
+export function makeCameraPair(ffmpeg: string, folder = RECORDINGS_FOLDER): Promise<Record<keyof typeof CAMERA_PAIR, string>> {
+  return makeAll(CAMERA_PAIR, ffmpeg, folder)
+}
+
+/** The same for the files that a film gets beside its recordings. */
+export function makeFilmFiles(ffmpeg: string, folder = RECORDINGS_FOLDER): Promise<Record<FilmFileName, string>> {
+  return makeAll(FILM_FILES, ffmpeg, folder)
+}
+
+async function makeAll<Name extends string>(recordings: Readonly<Record<Name, Recording>>, ffmpeg: string, folder: string): Promise<Record<Name, string>> {
   await mkdir(folder, { recursive: true })
-  const made = {} as Record<RecordingName, string>
-  for (const [name, recording] of Object.entries(RECORDINGS) as [RecordingName, Recording][]) {
+  const made = {} as Record<Name, string>
+  for (const [name, recording] of Object.entries(recordings) as [Name, Recording][]) {
     made[name] = join(folder, name)
     if (await exists(made[name])) continue
     const unfinished = join(folder, `unfinished-${name}`)
     await run(ffmpeg, [...recording.args, unfinished])
     if (recording.isCutOff) await truncate(unfinished, Math.round((await stat(unfinished)).size * KEPT_SHARE))
+    if (recording.isMarkedTurned) await markTurned(unfinished)
     if (recording.turn === undefined) await rename(unfinished, made[name])
     else await turn(ffmpeg, unfinished, made[name], recording.turn)
   }
@@ -92,6 +181,13 @@ export async function makeRecordings(ffmpeg: string, folder = RECORDINGS_FOLDER)
 async function turn(ffmpeg: string, from: string, to: string, degrees: number): Promise<void> {
   await run(ffmpeg, ["-display_rotation:v:0", String(degrees), "-i", from, "-c", "copy", to])
   await rm(from)
+}
+
+/** ffmpeg writes no such mark into a JPEG: a list with the one entry "turn it to the right", behind the two bytes that begin the file. */
+async function markTurned(file: string): Promise<void> {
+  const mark = Buffer.from("ffe10022" + "457869660000" + "4d4d002a00000008" + "0001" + "011200030000000100060000" + "00000000", "hex")
+  const picture = await readFile(file)
+  await writeFile(file, Buffer.concat([picture.subarray(0, 2), mark, picture.subarray(2)]))
 }
 
 async function run(ffmpeg: string, args: readonly string[]): Promise<void> {
@@ -105,5 +201,5 @@ function exists(path: string): Promise<boolean> {
 if (import.meta.main) {
   const ffmpeg = process.argv[2]
   if (ffmpeg === undefined) throw new Error("Name the ffmpeg to use: node tests/video/make-recordings.ts <ffmpeg>")
-  for (const path of Object.values(await makeRecordings(ffmpeg))) console.log(path)
+  for (const path of Object.values({ ...await makeRecordings(ffmpeg), ...await makeFilmFiles(ffmpeg), ...await makeCameraPair(ffmpeg) })) console.log(path)
 }

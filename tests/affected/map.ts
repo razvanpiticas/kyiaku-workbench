@@ -146,11 +146,16 @@ export const MAP: readonly Entry[] = [
   {
     why: "The program's start, window, settings and bridge",
     sources: [
-      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/**", "apps/desktop/src/presentation/{ipc,host-events}.ts",
+      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/{core,product-lines,run-server,session-server,window}.ts", "apps/desktop/src/presentation/{ipc,host-events}.ts",
       "apps/desktop/src/preload/index.ts", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
       "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
     ],
     e2e: "all", native: STARTS_WORKBENCH, live: LIVE_SITES,
+  },
+  {
+    why: "The video editor's wiring, which every start with a window goes through, and its answers to Benevox's page",
+    sources: ["apps/desktop/src/composition/{editor,editor-answers}.ts"],
+    e2e: ["editor", "start"],
   },
   {
     why: "The video editor's link between Benevox's page and this computer",
@@ -190,6 +195,11 @@ export const MAP: readonly Entry[] = [
     why: "The video engine, a program of its own that works with the video tools",
     sources: ["packages/video-engine/**", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
     e2e: ["editor"], video: "all",
+  },
+  {
+    why: "What the mixer must give for each case, the same in Benevox",
+    sources: ["tests/fixtures/sound-mix-v1.json"],
+    unit: ["packages/video-engine/src/sound-mix.test.ts"],
   },
   {
     why: "The video tools: their download, their row in Settings, and what puts them together and signs their list",

@@ -7,7 +7,7 @@
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, an agent's link to its session with `--session` on Linux and macOS, or the question of a typed agent with `--join` on Linux and macOS. The last two are never passed on |
 | `apps/desktop/src/engine.ts` | Entry of [the video engine](architecture.md#video-editing), a process of its own beside the window. It hands every job to `packages/video-engine` |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root, and the only one |
-| `apps/desktop/src/composition/` | The parts of that root: what works without a window, the window, the sign-in and tool server of each product, the tools of one session, those of one routine's run and `editor.ts`, the video editor's part of this computer |
+| `apps/desktop/src/composition/` | The parts of that root: what works without a window, the window, the sign-in and tool server of each product, the tools of one session, those of one routine's run and `editor.ts`, the video editor's part of this computer, with its answers to Benevox's page in `editor-answers.ts` |
 | `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, the scripts that each shell reads after the member's own, and `link.cs`, the link of an agent's tool servers on Windows. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
 | `apps/desktop/src/usage-report.ts` | The analyst's `pnpm usage` command. It isn't part of the app |
 | `apps/desktop/src/{domain,application,infrastructure,presentation,preload,renderer}/` | Layers described in the [coding standards](coding-standards.md#clean-architecture-layer-boundaries). The routines are the `routine*.ts` files of `application/` and `infrastructure/routines/`, see [Routines on this computer](architecture.md#routines-on-this-computer). The video editor's part is `application/editor/`, `infrastructure/editor/`, `presentation/editor-link.ts` and `preload/editor.ts`, the preload of Benevox's own pages, see [Video editing](architecture.md#video-editing) |
@@ -45,7 +45,7 @@ No subsystem has its own guide yet.
 - `node-pty` is the only package outside the desktop bundle, because it holds native code. `packaging/package.ts` ships it unpacked and with the files of one system.
 - `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. `eslint.config.js` turns it on.
 - [PRODUCT.md](../../../PRODUCT.md) describes the product context. [DESIGN.md](../../../DESIGN.md) defines the approved shell and how it frames product websites.
-- `LICENSE` is the Apache License 2.0. `THIRD_PARTY_NOTICES.md` lists the fonts, the mock's libraries and the video tools, which come under other terms.
+- `LICENSE` is the Apache License 2.0. `THIRD_PARTY_NOTICES.md` lists the fonts, the model that knows a voice from noise, the mock's libraries and the video tools, which come under other terms.
 - `.gitleaks.toml` extends gitleaks' default rules and allows only files that hold public values, each with its reason.
 - `.fuseki/state.json` maps work items to approved mock paths. Impeccable stores shared design metadata in `.impeccable/`.
 

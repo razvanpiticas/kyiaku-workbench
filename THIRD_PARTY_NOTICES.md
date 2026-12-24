@@ -11,6 +11,14 @@ The app ships these fonts in `apps/desktop/src/renderer/fonts/`. Their licenses 
 | Barlow Semi Condensed | `barlow-semi-condensed-500.woff2`, `barlow-semi-condensed-600.woff2` | Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | SIL Open Font License 1.1, `packaging/resources/licenses/barlow-semi-condensed-OFL.txt` |
 | JetBrains Mono | `jetbrains-mono-400.woff2`, `jetbrains-mono-500.woff2` | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | SIL Open Font License 1.1, `packaging/resources/licenses/jetbrains-mono-OFL.txt` |
 
+## The voice model
+
+The app holds this model in `packages/video-engine/src/voice-model.ts`. It tells a voice from noise when a sound is cleaned. Its license is in `packaging/resources/licenses/` and is installed beside every packaged Workbench.
+
+| Work | File | Copyright | License |
+| --- | --- | --- | --- |
+| RNNoise's own model | `std.rnnn` of [arnndn-models](https://github.com/richardpl/arnndn-models), which took it from [RNNoise](https://github.com/xiph/rnnoise) | Copyright (c) 2017 Mozilla, 2007-2017 Jean-Marc Valin, 2005-2017 Xiph.Org Foundation, 2003-2004 Mark Borgerding | BSD 3-Clause, `packaging/resources/licenses/rnnoise-BSD-3-Clause.txt` |
+
 ## The approved mock
 
 `.impeccable/mocks/approved/workbench/index.html` is one built page. It bundles the fonts and libraries below; their own license comments stay in the page.

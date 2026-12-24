@@ -6,7 +6,9 @@ tests/fixtures/publishers/** -text
 apps/desktop/src/launcher/** text eol=lf
 # The products keep the same bytes; its SHA-256 is tested in each repository.
 tests/fixtures/routine-runner-v1.json -text
-# Benevox keeps the same bytes; its SHA-256 is tested in each repository.
+# Benevox keeps the same bytes of these three; their SHA-256 is tested in each repository.
 tests/fixtures/editor-link-v1.json -text
+tests/fixtures/sound-mix-v1.json -text
+packages/video-engine/src/sound-mix.ts -text
 # Licence texts as their owners publish them.
 packaging/video-tools/licenses/** -text
