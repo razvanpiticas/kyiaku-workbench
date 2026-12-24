@@ -1,0 +1,168 @@
+import { createHash } from "node:crypto"
+import { readFile } from "node:fs/promises"
+import { join } from "node:path"
+
+import { ABILITIES, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, helloSchema, linkEventSchema, problemSchema, stretchPortSchema, type Answer, type Hello } from "@workbench/contracts"
+import type { MessagePortMain, WebContents } from "electron"
+import { afterEach, describe, expect, test, vi } from "vitest"
+
+import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
+
+/** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
+const SHA_256 = "f3b5364274ceb47b199d62fc329759ef3dcc41278ccf8265e0e94238a31a2b21"
+
+interface Exchange {
+  readonly name: string
+  readonly ask: { readonly v: number, readonly do: keyof typeof EDITOR_QUESTIONS, readonly with: object }
+  readonly answer: { readonly ok: true, readonly value: unknown }
+}
+interface ContractFile {
+  readonly contract: number
+  readonly questions: readonly Exchange[]
+  readonly problems: readonly { readonly name: string, readonly answer: { readonly ok: false, readonly problem: { readonly code: string } } }[]
+  readonly events: readonly { readonly name: string, readonly value: unknown }[]
+  readonly ports: readonly { readonly name: string, readonly value: unknown }[]
+  readonly refused: readonly { readonly name: string, readonly ask: unknown }[]
+}
+
+const bytes = await readFile(join(import.meta.dirname, "..", "..", "..", "..", "tests", "fixtures", "editor-link-v1.json"))
+const contract = JSON.parse(bytes.toString("utf8")) as ContractFile
+
+const PAGE: Asker = { isMainFrame: true, origin: "https://benevox.dev", view: {} }
+const [, HELLO] = contract.questions
+if (!HELLO) throw new Error("The contract has no hello")
+const hello = helloSchema.parse(HELLO.answer.value)
+const ASK_HELLO = JSON.stringify(HELLO.ask)
+
+/** A desk with these answers to every question but hello, whose own is put together from `said`. */
+function deskWith({ isMember = () => true, said = hello, answers = {}, failed = () => undefined }: { isMember?: () => boolean, said?: Hello, answers?: Partial<Record<string, unknown>>, failed?: (error: unknown) => void } = {}): EditorLinkDesk {
+  return new EditorLinkDesk({
+    origin: PAGE.origin, admits: isMember, workbench: said.workbench, place: () => Promise.resolve(said.place), media: { open: () => said.media, close: () => undefined }, tools: () => said.tools ?? undefined, failed,
+    abilities: Object.fromEntries(ABILITIES.filter(ability => said.abilities.includes(ability)).map(ability => [ability, answers as unknown as AbilityAnswers<typeof ability>])),
+  })
+}
+const read = (answer: string) => JSON.parse(answer) as Answer<unknown>
+
+afterEach(() => { vi.useRealTimers() })
+
+describe("the contract file", () => {
+  test("is the one that Benevox keeps, and names every question, problem and event", () => {
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(SHA_256)
+    expect(contract.contract).toBe(EDITOR_LINK_VERSION)
+    expect(new Set(contract.questions.map(({ ask }) => ask.do))).toEqual(new Set(Object.keys(EDITOR_QUESTIONS)))
+    expect(new Set(contract.problems.map(({ answer }) => answer.problem.code))).toEqual(new Set(problemSchema.shape.code.options))
+    expect(new Set(contract.events.map(({ value }) => linkEventSchema.parse(value).kind))).toEqual(new Set(linkEventSchema.options.map(({ shape }) => shape.kind.value)))
+  })
+
+  // What a newer Workbench names in its hello is for the page to read. This one never says it.
+  test.each(contract.questions.filter(({ answer }) => !JSON.stringify(answer).includes("\"looks\"")).map(exchange => [exchange.name, exchange] as const))("%s: is asked and answered without losing anything", async (_name, { ask, answer }) => {
+    const heard: unknown[] = []
+    const answers = { [ask.do]: (input: unknown) => {
+      heard.push(input)
+      return Promise.resolve(answer)
+    } }
+    const said = ask.do === "hello" ? helloSchema.parse(answer.value) : helloSchema.parse(contract.questions[0]?.answer.value)
+    expect(read(await deskWith({ said, answers }).answer(JSON.stringify(ask), PAGE))).toEqual(answer)
+    if (ask.do !== "hello") expect(heard).toEqual([ask.with])
+  })
+
+  test.each(contract.problems.map(({ name, answer }) => [name, answer] as const))("%s: reaches the page as it is", async (_name, answer) => {
+    expect(problemSchema.parse(answer.problem)).toEqual(answer.problem)
+    const said = helloSchema.parse(contract.questions[0]?.answer.value)
+    const desk = deskWith({ said, answers: { "recordings.pick": () => Promise.resolve(answer) } })
+    expect(read(await desk.answer(JSON.stringify({ v: 1, do: "recordings.pick", with: {} }), PAGE))).toEqual(answer)
+  })
+
+  test.each(contract.events.map(({ name, value }) => [name, value] as const))("the event %s reads without losing anything", (_name, value) => {
+    expect(linkEventSchema.parse(value)).toEqual(value)
+  })
+
+  test.each(contract.refused.map(({ name, ask }) => [name, ask] as const))("%s: is refused before anybody works on it", async (_name, ask) => {
+    const work = vi.fn()
+    const said = helloSchema.parse(contract.questions[0]?.answer.value)
+    await expect(deskWith({ said, answers: { "exports.start": work, "copies.prepare": work, "words.read": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
+    expect(work).not.toHaveBeenCalled()
+  })
+})
+
+describe("who may ask", () => {
+  test.each([
+    ["the local Benevox", { ...PAGE, origin: "http://localhost:3302" }],
+    ["an address that only begins like the product's", { ...PAGE, origin: "https://benevox.dev.elsewhere.test" }],
+    ["the product's sign-in", { ...PAGE, origin: "https://keycloak.quantarcane.io" }],
+    ["a frame of the product's own", { ...PAGE, isMainFrame: false }],
+  ])("%s gets no answer", async (_name, asker) => {
+    await expect(deskWith().answer(ASK_HELLO, asker)).rejects.toThrow("Refused a question from another page")
+  })
+
+  test("a hello waits until the product confirms the member, and any other question is refused until then", async () => {
+    let isMember = false
+    const desk = deskWith({ isMember: () => isMember })
+    const answer = desk.answer(ASK_HELLO, PAGE)
+    await expect(desk.answer(JSON.stringify({ v: 1, do: "exports.list", with: {} }), PAGE)).rejects.toThrow("before the product confirmed the member")
+    desk.memberChanged()
+    isMember = true
+    desk.memberChanged()
+    expect(read(await answer)).toEqual(HELLO.answer)
+  })
+
+  test("a hello of somebody who is never confirmed ends after 15 seconds", async () => {
+    vi.useFakeTimers()
+    const refused = expect(deskWith({ isMember: () => false }).answer(ASK_HELLO, PAGE)).rejects.toThrow("didn't confirm the member in time")
+    await vi.advanceTimersByTimeAsync(15_000)
+    await refused
+  })
+})
+
+test("a page never hears what broke, which may name a folder of the member", async () => {
+  const broken = new Error("ENOENT: no such file or directory, open 'C:\\Users\\ada\\video\\heard.json'")
+  const failed = vi.fn()
+  const mainFrame = { origin: PAGE.origin }
+  const contents = { ipc: { handle: vi.fn<(channel: string, listener: (event: unknown, asked: unknown) => Promise<string>) => void>() }, on: vi.fn(), once: vi.fn(), mainFrame }
+  deskWith({ answers: { "recordings.sample": () => Promise.reject(broken) }, failed }).attach(contents as unknown as WebContents)
+  const ask = contents.ipc.handle.mock.calls.find(([channel]) => channel === "editor:ask")?.[1]
+  await expect(ask?.({ senderFrame: mainFrame }, JSON.stringify({ v: 1, do: "recordings.sample", with: {} }))).rejects.toThrow(/^Workbench could not answer\. Its log names the cause\.$/)
+  expect(failed.mock.calls).toEqual([[broken]])
+})
+
+test("only a page of the product hears an event, and only while its member is confirmed", () => {
+  let isMember = true
+  const view = (origin: string) => ({ ipc: { handle: vi.fn() }, on: vi.fn(), once: vi.fn(), mainFrame: { origin, isDestroyed: () => false }, send: vi.fn() })
+  const crashed = { ...view(PAGE.origin), mainFrame: { isDestroyed: () => true, get origin() { throw new Error("Render frame was disposed") } } }
+  const [page, signIn] = [view(PAGE.origin), view("https://keycloak.quantarcane.io")]
+  const desk = deskWith({ isMember: () => isMember })
+  for (const contents of [crashed, page, signIn]) desk.attach(contents as unknown as WebContents)
+  desk.tell({ kind: "files" })
+  isMember = false
+  desk.tell({ kind: "files" })
+  expect(page.send.mock.calls).toEqual([["editor:event", "{\"kind\":\"files\"}"]])
+  expect(signIn.send).not.toHaveBeenCalled()
+  expect(crashed.send).not.toHaveBeenCalled()
+})
+
+test("the port of a stretch goes to the page that asked, and to nobody else", () => {
+  let isMember = true
+  const view = (origin: string) => ({ ipc: { handle: vi.fn() }, on: vi.fn(), once: vi.fn(), mainFrame: { origin, isDestroyed: () => false, postMessage: vi.fn() } })
+  const [page, other, signIn] = [view(PAGE.origin), view(PAGE.origin), view("https://keycloak.quantarcane.io")]
+  const desk = deskWith({ isMember: () => isMember })
+  for (const contents of [page, other, signIn]) desk.attach(contents as unknown as WebContents)
+  const [example] = contract.ports
+  const stretch = stretchPortSchema.parse(example?.value)
+  const port = { close: vi.fn() }
+  const hand = (asker: object) => desk.hand({ ...PAGE, view: asker }, stretch, port as unknown as MessagePortMain)
+
+  hand(page)
+  expect(page.mainFrame.postMessage.mock.calls).toEqual([["editor:port", { exportId: stretch.exportId, index: stretch.index }, [port]]])
+  expect(port.close).not.toHaveBeenCalled()
+  // The view went on to the sign-in, was never one of the product's, or lost its member meanwhile.
+  for (const asker of [signIn, {}]) expect(() => hand(asker)).toThrow("is gone")
+  isMember = false
+  expect(() => hand(page)).toThrow("is gone")
+  expect(port.close).toHaveBeenCalledTimes(3)
+  for (const contents of [other, signIn]) expect(contents.mainFrame.postMessage).not.toHaveBeenCalled()
+})
+
+test("a question of a newer page, or of an ability that isn't here, is unsupported", async () => {
+  const unsupported = { ok: false, problem: { code: "Unsupported" } }
+  for (const name of ["looks.list", "toString", "exports.list"]) expect(read(await deskWith().answer(JSON.stringify({ v: 1, do: name, with: {} }), PAGE))).toEqual(unsupported)
+})

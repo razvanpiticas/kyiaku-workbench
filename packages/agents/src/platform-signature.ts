@@ -1,7 +1,6 @@
-import { unverified } from "./failure.ts"
-import type { Environment } from "./host.ts"
+import { run, unverified, type Environment } from "@workbench/programs"
+
 import { powershell } from "./powershell.ts"
-import { run } from "./process.ts"
 
 interface SignedFile {
   readonly file: string

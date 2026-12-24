@@ -13,13 +13,15 @@ function workbench() {
     updating: [] as Agent[],
     saved: 0,
     running: [] as readonly string[],
+    isDownloading: false,
+    exports: [] as string[],
     steps: [] as { tool: Tool, action: SetupAction }[],
     state: { type: "device", action: "status", working: false, reading: false, unread: [] } as DeviceEvent,
   }
   const leave = vi.fn()
   return { now, leave, restart: new Restart({ sessions: {
     get state() { return { sessions: now.sessions } }, get starting() { return now.starting }, get updating() { return now.updating },
-  }, reveals: now, setup: now, presence: now, routines: now, restart: leave }) }
+  }, reveals: now, setup: now, presence: now, routines: now, videoTools: now, exports: { underWay: () => now.exports }, restart: leave }) }
 }
 
 test("a restart that ends nothing begins at once, and only once", () => {
@@ -39,6 +41,8 @@ test("whatever a restart would end is named first, and the member accepts exactl
   now.saved = 2
   now.running = ["Nightly linker", "Heartbeat"]
   now.updating = ["claude-code"]
+  now.isDownloading = true
+  now.exports = ["My video"]
   now.steps = [{ tool: "codex", action: "install" }]
   now.state = { ...now.state, action: "enable", working: true }
   const effects = restart.request([])
@@ -50,6 +54,8 @@ test("whatever a restart would end is named first, and the member accepts exactl
     { kind: "routine", name: "Heartbeat" },
     { kind: "changes", count: 2 },
     { kind: "agentUpdate", agent: "claude-code" },
+    { kind: "videoTools" },
+    { kind: "export", name: "My video" },
     { kind: "step", tool: "codex", action: "install" },
     { kind: "step", tool: "background-routines", action: "enable" },
   ] satisfies RestartEffect[])

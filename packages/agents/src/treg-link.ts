@@ -1,6 +1,6 @@
-import { offline } from "./failure.ts"
+import { offline, type Command } from "@workbench/programs"
+
 import type { ProductServer } from "./host.ts"
-import type { Command } from "./process.ts"
 
 export const TREG_ORIGIN = "https://treg.to"
 export const TREG_URL = `${TREG_ORIGIN}/mcp/`

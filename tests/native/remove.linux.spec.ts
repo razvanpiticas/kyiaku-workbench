@@ -14,12 +14,14 @@ const ENTRY = `${currentChannel.startupEntry}.desktop`
 
 test.skip(process.platform !== "linux", "Runs in tests/native/linux/Dockerfile")
 
-test("#39 removing the package takes its startup entries and keeps the agents", async () => {
+test("#39 removing the package takes its startup entries and video tools, and keeps the agents", async () => {
   await autostart("/home/member", ENTRY)
   // One account's broken entry must not keep the others' helpers and updates on the computer.
   await autostart("/home/neighbour", "independent.desktop")
   await mkdir(join("/home/neighbour/.config/autostart", ENTRY))
   await autostart("/home/member", "independent.desktop")
+  const video = "/home/member/.config/Workbench Test/video"
+  await run("runuser", ["-u", "member", "--", "mkdir", "-p", join(video, "tools", "1.0.0"), join(video, "cache"), join(video, "exports")])
   const withCodex = await hasCodex(test.info())
   const agents = ["/home/member/.local/bin/claude", ...withCodex ? ["/home/member/.local/bin/codex", "/home/member/.codex/config.toml"] : []]
   for (const file of agents) expect(existsSync(file), file).toBe(true)
@@ -31,6 +33,7 @@ test("#39 removing the package takes its startup entries and keeps the agents", 
   expect(existsSync("/opt/Workbench Test")).toBe(false)
   expect(existsSync("/home/member/.local/share/workbench-test")).toBe(false)
   expect(existsSync("/home/member/.config/Workbench Test/settings.json")).toBe(true)
+  for (const folder of ["tools", "cache", "exports"]) expect(await readdir(video)).not.toContain(folder)
   expect(existsSync("/usr/bin/workbench-test")).toBe(false)
   expect(existsSync("/usr/share/applications/workbench-test.desktop")).toBe(false)
   expect(existsSync(join("/home/member/.config/autostart", ENTRY))).toBe(false)

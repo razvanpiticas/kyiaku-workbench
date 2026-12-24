@@ -1,5 +1,6 @@
+import { SetupFailure } from "@workbench/programs"
+
 import type { SignInOption, SignInRequest } from "../agent-adapter.ts"
-import { SetupFailure } from "../failure.ts"
 import { claudeCommand } from "./probe.ts"
 
 /** The choices `claude auth login` has. */

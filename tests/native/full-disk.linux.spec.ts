@@ -1,18 +1,21 @@
 import { execFile, spawn } from "node:child_process"
+import { randomFillSync } from "node:crypto"
 import { once } from "node:events"
-import { readFile, rm, statfs, writeFile } from "node:fs/promises"
+import { mkdir, readFile, rm, stat, statfs, symlink, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { promisify } from "node:util"
 
 import { expect, test } from "@playwright/test"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
+import { VIDEO_TOOLS_PARTS_FILE, type VideoToolsParts } from "@workbench/contracts"
 
 import { helper, openRoutines, turnOn } from "../e2e/routines.ts"
 import { row } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { ReleaseHost } from "../fixtures/release-host.ts"
 import { Startup } from "../fixtures/startup.ts"
+import { Engine } from "../video/engine.ts"
 import { inUse, notice, openProgram, type Opened } from "./opened.ts"
 
 const PROGRAM = "/opt/Workbench Test/workbench-test"
@@ -123,6 +126,46 @@ test("#38 a disk without any room is named as the cause, on Retry and at the nex
   await notice(second.window).getByRole("button", { name: "Retry" }).click()
   await expect(notice(second.window)).toContainText("0.2.0 is ready", { timeout: 120_000 })
 })
+
+test("a disk that fills up while a video is made is told as that, and with room the same export gets whole", async () => {
+  const folder = join(DISK, "export")
+  await mkdir(folder)
+  const engine = new Engine(await systemsTools(folder))
+  const pictures = { width: 1280, height: 720, frameRate: 30 }
+  const comesAs = { kind: "Pictures", bitsPerSecond: 60_000_000 } as const
+  const [file, video] = [join(folder, "0.mp4"), join(folder, "video.mp4")]
+  // Noise, which no encoder makes small.
+  async function* drawn(meanwhile: () => Promise<void>) {
+    for (let picture = 0; picture < 90; picture += 1) {
+      if (picture === 30) await meanwhile()
+      yield randomFillSync(new Uint8Array(1280 * 720 * 1.5))
+    }
+  }
+  const film = { stretches: [file], video, subtitles: { srt: join(folder, "video.srt"), vtt: join(folder, "video.vtt") }, lengthMs: 3_000, frames: 90, sound: [], lines: [{ startMs: 0, endMs: 900, text: "Hi." }] }
+  try {
+    await expect(engine.stretch({ file, pictures, comesAs }, drawn(fill))).rejects.toThrow("FullDisk")
+    await empty()
+    await engine.stretch({ file, pictures, comesAs }, drawn(() => Promise.resolve()))
+    await fill()
+    await expect(engine.do("finish", film)).rejects.toThrow("FullDisk")
+    await empty()
+    await engine.do("finish", film)
+    expect((await stat(video)).size).toBeGreaterThan((await stat(file)).size)
+  } finally {
+    await engine.leave()
+    await rm(folder, { recursive: true, force: true })
+  }
+})
+
+/** A folder of video tools that holds the system's own programs. What isn't used here only has a name. */
+async function systemsTools(folder: string): Promise<string> {
+  for (const program of ["ffmpeg", "ffprobe"]) await symlink(`/usr/bin/${program}`, join(folder, program))
+  const parts: VideoToolsParts = {
+    ffmpeg: "ffmpeg", ffprobe: "ffprobe", whisper: "whisper", model: { file: "model", wordTimes: "model" }, voiceDetection: "voice", sample: { file: "sample.mp4", heard: "heard.json", levels: "levels" },
+  }
+  await writeFile(join(folder, VIDEO_TOOLS_PARTS_FILE), JSON.stringify(parts))
+  return folder
+}
 
 /** Takes the last free byte. dd ends with an error once nothing more fits. */
 async function fill(): Promise<void> {

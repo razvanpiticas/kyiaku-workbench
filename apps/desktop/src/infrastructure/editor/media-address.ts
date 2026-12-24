@@ -1,0 +1,204 @@
+import { randomBytes } from "node:crypto"
+import { createReadStream } from "node:fs"
+import { stat } from "node:fs/promises"
+import { extname } from "node:path"
+import { Readable } from "node:stream"
+import type { ReadableStream as NodeStream } from "node:stream/web"
+
+import { MEDIA_SCHEME } from "@workbench/contracts"
+import type { Session } from "electron"
+
+import type { Copies, CopyKind } from "../../application/editor/copies.ts"
+import type { Exports } from "../../application/editor/exports.ts"
+import { RECORDING_ENDINGS, type LocalFile, type LocalFiles } from "../../application/editor/local-files.ts"
+import { FullDisk } from "../../application/editor/video-engine.ts"
+import { safeCause } from "../safe-cause.ts"
+import { byteRange } from "./byte-range.ts"
+import type { ProjectPictures } from "./project-pictures.ts"
+import type { RecordingCache } from "./recording-cache.ts"
+
+const VIDEO_TYPES: Readonly<Record<(typeof RECORDING_ENDINGS)[number], string>> = { mp4: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska", webm: "video/webm" }
+const JPEG = "image/jpeg"
+const BYTES = "application/octet-stream"
+const KEY = /^[0-9a-f]{32}$/
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const NUMBER = /^\d{1,9}$/
+/** A project's picture. */
+const PICTURE_LIMIT = 200_000
+/** What the page asks for is still being made. It may ask again. */
+const NOT_YET = 503
+/** The disk is full, so what the page asks for can't be made before something goes. */
+const NO_ROOM = 507
+const FAULT = 500
+const JPEG_START = [0xff, 0xd8]
+/** One piece that is read from a file, and how much of it may wait for a page that is busy. */
+const PIECE_BYTES = 1024 * 1024
+const WAITING_BYTES = 4 * PIECE_BYTES
+
+/** Electron names who asked. Unlike the referrer, no page can change that. */
+type MediaRequest = Request & { readonly initiatorOrigin?: string }
+
+interface MediaAddressDependencies {
+  /** The only origin whose pages are answered. */
+  readonly origin: string
+  /** True while the product confirms the member. */
+  readonly admits: () => boolean
+  readonly files: Pick<LocalFiles, "open" | "find">
+  readonly cache: RecordingCache
+  readonly copies: Pick<Copies, "part">
+  readonly exports: Pick<Exports, "take">
+  readonly pictures: ProjectPictures
+}
+
+type Answer = (parts: readonly string[], request: MediaRequest) => Promise<Response>
+
+/**
+ * Where the product's page reads the files that the founder added: `kyiaku-media://<key>/<what>/…`. Each page gets a key of
+ * its own that ends with it. Whatever isn't for the one who asks looks as if it weren't there.
+ */
+export class MediaAddress {
+  readonly #deps: MediaAddressDependencies
+  /** The key of the page that each view shows. */
+  readonly #keys = new Map<object, string>()
+  /** Every browser storage whose pages are answered. */
+  readonly #served = new Set<Session>()
+
+  constructor(deps: MediaAddressDependencies) {
+    this.#deps = deps
+  }
+
+  /** Answers the pages of one browser storage from now on. */
+  serve(storage: Session): void {
+    if (this.#served.has(storage)) return
+    this.#served.add(storage)
+    storage.protocol.handle(MEDIA_SCHEME, request => this.answer(request))
+  }
+
+  stop(): void {
+    for (const { protocol } of this.#served) protocol.unhandle(MEDIA_SCHEME)
+    this.#served.clear()
+  }
+
+  /** A new address for the page that a view shows now. The one before it is worth nothing any more. */
+  open(view: object): string {
+    const key = randomBytes(16).toString("hex")
+    this.#keys.set(view, key)
+    return `${MEDIA_SCHEME}://${key}`
+  }
+
+  /** The view went on to another page, or is gone. */
+  close(view: object): void {
+    this.#keys.delete(view)
+  }
+
+  async answer(request: MediaRequest): Promise<Response> {
+    const { origin, admits } = this.#deps
+    if (request.initiatorOrigin !== origin || !admits() || !URL.canParse(request.url)) return nothing()
+    const { host, pathname } = new URL(request.url)
+    const [, what = "", ...parts] = pathname.split("/")
+    const run = Object.hasOwn(this.#answers, what) ? this.#answers[what] : undefined
+    if (!KEY.test(host) || ![...this.#keys.values()].includes(host) || !run) return nothing()
+    // A page asks whether it may send something before it does.
+    const response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await run(parts, request).catch((error: unknown) => {
+      console.error(`the video editor's file "${what}" failed: ${safeCause(error)}`)
+      return new Response(null, { status: error instanceof FullDisk ? NO_ROOM : FAULT })
+    })
+    response.headers.set("access-control-allow-origin", origin)
+    response.headers.set("access-control-allow-methods", "GET, PUT, POST")
+    response.headers.set("access-control-allow-headers", "content-type, range")
+    response.headers.set("access-control-expose-headers", "accept-ranges, content-length, content-range")
+    response.headers.set("x-content-type-options", "nosniff")
+    return response
+  }
+
+  readonly #answers: Readonly<Partial<Record<string, Answer>>> = {
+    recording: async ([id = "", ...rest], request) => {
+      const file = rest.length === 0 && request.method === "GET" ? await this.#open(id) : undefined
+      return file ? stream(file.path, typeOf(file.path), request) : nothing()
+    },
+    still: async ([id = "", atMs = "", ...rest], request) => {
+      const file = rest.length === 0 && request.method === "GET" && NUMBER.test(atMs) ? await this.#open(id) : undefined
+      return file ? stream(await this.#deps.cache.still(file, Number(atMs)), JPEG, request) : nothing()
+    },
+    copy: async ([id = "", kind = "", part = "", ...rest], request) => {
+      const file = rest.length === 0 && request.method === "GET" && isCopyKind(kind) && NUMBER.test(part) ? await this.#open(id) : undefined
+      if (!file || !isCopyKind(kind)) return nothing()
+      const path = await this.#deps.copies.part(file, kind, Number(part))
+      if (path === "NotYet") return new Response(null, { status: NOT_YET })
+      return path === undefined ? nothing() : stream(path, typeOf(path), request)
+    },
+    levels: async ([id = "", track = "", ...rest], request) => {
+      const { files, cache } = this.#deps
+      const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.find(id) : undefined
+      if (!file?.facts.soundTracks.some(({ index }) => index === Number(track))) return nothing()
+      // What was measured is still shown while the recording isn't where it was.
+      const levels = await cache.keptLevels(file, Number(track)) ?? (await files.open(id) && await cache.levels(file, Number(track)))
+      return levels === undefined ? nothing() : stream(levels, BYTES, request)
+    },
+    stretch: async ([id = "", index = "", ...rest], { method, body }) => {
+      if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index)) return nothing()
+      return await this.#deps.exports.take(id, Number(index), body) ? new Response(null, { status: 204 }) : nothing()
+    },
+    project: async ([project = "", ...rest], request) => {
+      if (rest.length > 0 || !ID.test(project)) return nothing()
+      if (request.method === "PUT") return this.#keepPicture(project, request)
+      const picture = request.method === "GET" ? await this.#deps.pictures.read(project) : undefined
+      return picture ? new Response(picture, { headers: { "content-type": JPEG, "cache-control": "no-store" } }) : nothing()
+    },
+  }
+
+  async #open(id: string): Promise<LocalFile | undefined> {
+    return ID.test(id) ? this.#deps.files.open(id) : undefined
+  }
+
+  async #keepPicture(project: string, request: Request): Promise<Response> {
+    const picture = await upTo(PICTURE_LIMIT, request)
+    if (!picture) return new Response(null, { status: 413 })
+    if (!JPEG_START.every((byte, index) => picture[index] === byte)) return new Response(null, { status: 415 })
+    await this.#deps.pictures.write(project, picture)
+    return new Response(null, { status: 204 })
+  }
+}
+
+function typeOf(path: string): string {
+  const ending = RECORDING_ENDINGS.find(known => extname(path).toLowerCase() === `.${known}`)
+  return ending === undefined ? BYTES : VIDEO_TYPES[ending]
+}
+
+function isCopyKind(kind: string): kind is CopyKind {
+  return kind === "Play" || kind === "Full"
+}
+
+function nothing(): Response {
+  return new Response(null, { status: 404 })
+}
+
+/** The bytes of a file, or the part of it that the page asked for. */
+async function stream(path: string, type: string, request: Request): Promise<Response> {
+  const { size } = await stat(path)
+  const range = byteRange(request.headers.get("range"), size)
+  if (range === "Unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } })
+  const { start, end } = range ?? { start: 0, end: size - 1 }
+  const headers = {
+    "content-type": type, "content-length": String(end - start + 1), "accept-ranges": "bytes", "cache-control": "no-store",
+    ...range && { "content-range": `bytes ${start}-${end}/${size}` },
+  }
+  if (size === 0) return new Response(null, { headers })
+  const bytes = createReadStream(path, { start, end, highWaterMark: PIECE_BYTES, signal: request.signal })
+  // A page that has what it needs ends the request, and the file is closed with it.
+  bytes.on("error", () => undefined)
+  const body = Readable.toWeb(bytes, { strategy: new ByteLengthQueuingStrategy({ highWaterMark: WAITING_BYTES }) }) as NodeStream<Uint8Array>
+  return new Response(body as unknown as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers })
+}
+
+/** Everything that was sent, or nothing when it is more than allowed. */
+async function upTo(limit: number, { body }: Request): Promise<Uint8Array | undefined> {
+  const pieces: Uint8Array[] = []
+  let size = 0
+  for await (const piece of body ?? []) {
+    size += piece.length
+    if (size > limit) return undefined
+    pieces.push(piece)
+  }
+  return Buffer.concat(pieces)
+}

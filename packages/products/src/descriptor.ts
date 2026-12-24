@@ -21,6 +21,18 @@ export interface PluginEntryNames {
   readonly folder: string
 }
 
+/** What Workbench needs of the product that edits videos. */
+export interface VideoEditing {
+  /** Answers whether the organisation has an active plan or trial, for the member's own token. */
+  readonly writeAccess: string
+  /** Where the member sees the plans. */
+  readonly plans: string
+  /** The own page of one project. */
+  readonly projectPage: (projectId: string) => string
+  /** Whether a page of the site is one of those. It keeps the member's work when the sign-in ends, and offers the sign-in itself. */
+  readonly isProjectPage: (page: URL) => boolean
+}
+
 /** What Workbench knows about one product site. */
 export interface ProductDescriptor {
   readonly id: string
@@ -47,6 +59,10 @@ export interface ProductDescriptor {
   readonly memberOnly: MemberOnlyAddresses
   /** How a record of the product is addressed and found on its pages. */
   readonly focus: RecordFocus
+  /** Its own pages edit videos with the files of this computer, over the link in `editor.ts` of the contracts. */
+  readonly videos?: VideoEditing
+  /** Its own pages may fill the screen, for a video. */
+  readonly fullscreen?: true
 }
 
 /** What a page of the site says about the member. Nothing is said by a page that only passes the member on. */

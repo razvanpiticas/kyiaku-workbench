@@ -1,9 +1,9 @@
+import { SetupFailure, unverified } from "@workbench/programs"
 import { z } from "zod"
 
 import { CodexAppServer, untilAborted } from "./codex/app-server.ts"
-import { SetupFailure, unverified } from "./failure.ts"
+import type { AgentCommand } from "./host.ts"
 import { change, readJson } from "./profile-tool.ts"
-import type { AgentCommand } from "./process.ts"
 import { isTregUrl, sameScopes, TREG_ORIGIN, TREG_SCOPES, TREG_SERVER, TREG_URL, unreachable, type TregLink, type TregSignIn, type TregState } from "./treg-link.ts"
 
 const SETTING = `mcp_servers.${TREG_SERVER}`

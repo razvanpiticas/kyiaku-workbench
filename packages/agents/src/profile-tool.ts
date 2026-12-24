@@ -1,9 +1,9 @@
 import { SETUP_ACTION, TOOL_LABEL, type Agent, type Result, type Row, type SetupAction, type SetupRequest, type Tool } from "@workbench/contracts"
+import { run, SetupFailure, type Completed } from "@workbench/programs"
 
-import { settle, SetupFailure } from "./failure.ts"
-import type { AgentHost } from "./host.ts"
+import { settle } from "./failure.ts"
+import type { AgentCommand, AgentHost } from "./host.ts"
 import type { InstalledAgents } from "./installed-agents.ts"
-import { run, type AgentCommand, type Completed } from "./process.ts"
 
 /** Where an optional tool works: one agent's profile on this computer. */
 export interface AgentProfile {

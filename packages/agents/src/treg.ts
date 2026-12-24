@@ -1,11 +1,9 @@
 import { AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL, type Agent, type Row } from "@workbench/contracts"
+import { fetchMetadata, SetupFailure, unverified } from "@workbench/programs"
 import { z } from "zod"
 
-import { SetupFailure, unverified } from "./failure.ts"
-import type { AgentHost } from "./host.ts"
-import type { AgentCommand } from "./process.ts"
+import type { AgentCommand, AgentHost } from "./host.ts"
 import { requireAgent, type AgentProfile, type ToolActions, type ToolStep } from "./profile-tool.ts"
-import { fetchMetadata } from "./publisher.ts"
 import { runInTerminal } from "./terminal-step.ts"
 import { ClaudeTreg } from "./treg-claude.ts"
 import { CodexTreg } from "./treg-codex.ts"

@@ -6,7 +6,8 @@
  * selection made on Windows, on one line: `everything`, `nothing`, or the spec files for `run.sh`.
  * A release splits its run into lanes that run at the same time: `--no-native` runs everything but the native specs, and
  * `--native-shard <k>/<n>` runs only the k-th of n equal parts of the native specs, with the build and packages they need.
- * `--no-live` leaves out the live specs, and `--live-only` runs only them, with the build they need.
+ * `--no-live` leaves out the live specs, and `--live-only` runs only them, with the build they need. The specs of the video
+ * engine need the tools that `pnpm video-tools` makes, and no lane but the whole run has them.
  */
 import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
@@ -111,9 +112,11 @@ async function step(name: string, ...commands: (readonly string[])[]): Promise<v
 const seconds = (since: number) => `${Math.round((Date.now() - since) / 1000)} s`
 
 // A lane of a release runs its own part. The checks and unit tests run in the lane without the native specs.
+const isLane = nativeShard !== undefined || withoutNative || withoutLive || liveOnly
 const { e2e, native, live } = nativeShard !== undefined ? { e2e: [], native: selection.specs.native, live: [] }
   : liveOnly ? { e2e: [], native: [], live: selection.specs.live }
     : { ...selection.specs, native: withoutNative ? [] : selection.specs.native, live: withoutLive ? [] : selection.specs.live }
+const video = isLane ? [] : selection.specs.video
 const checking = nativeShard === undefined && !liveOnly
 const typeCheck = [node, bin("typescript/bin/tsc"), "--noEmit"]
 const eslint = [node, bin("eslint/bin/eslint.js")]
@@ -124,7 +127,7 @@ const build = e2e.length + native.length + live.length > 0 ? [[node, join(ROOT, 
 // the test logins as they load, so they are listed only where the logins are.
 const logins = process.env["WORKBENCH_LIVE_ENV"] ?? join(ROOT, ".fuseki", ".env")
 const list = checking && whole.has("list") ? [
-  ...["e2e", "e2e-alone", "native"].map(project => [node, ...playwright, "--list", `--project=${project}`]),
+  ...["e2e", "e2e-alone", "native", "video"].map(project => [node, ...playwright, "--list", `--project=${project}`]),
   ...existsSync(logins) ? [[node, `--env-file=${logins}`, ...playwright, "--list", "--project=live"]] : [],
 ] : []
 const first = [...checking ? [typeCheck] : [], ...lint, ...list, ...build]
@@ -145,6 +148,7 @@ const alone = aloneSpecs(e2e)
 const together = e2e.filter(spec => !alone.includes(spec))
 if (together.length > 0) await step("End-to-end", [node, ...playwright, "--project=e2e", ...(workers ? ["--workers", workers] : []), ...together])
 if (alone.length > 0) await step("End-to-end, one at a time", [node, ...playwright, "--project=e2e-alone", ...alone])
+if (video.length > 0) await step("Video engine", [node, ...playwright, "--project=video", ...video])
 if (native.length > 0) await step("Native", [node, ...playwright, "--project=native", ...nativeShard ? [`--shard=${nativeShard}`] : [], ...native])
 if (live.length > 0) {
   if (!existsSync(logins)) {

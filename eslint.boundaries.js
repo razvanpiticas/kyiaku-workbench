@@ -46,8 +46,16 @@ const SHARED = {
 const WORKSPACES = {
   "packages/contracts": SHARED,
   "packages/products": SHARED,
-  "packages/agents": {
+  "packages/programs": {
     packages: ["@workbench/contracts"], node: true, electron: false, npm: true,
+    message: "Starting programs and downloading files depends on neither the agents nor the desktop.",
+  },
+  "packages/video-engine": {
+    packages: ["@workbench/contracts", "@workbench/programs"], node: true, electron: false, npm: true,
+    message: "Working on video files depends on neither the desktop nor Electron.",
+  },
+  "packages/agents": {
+    packages: ["@workbench/contracts", "@workbench/programs"], node: true, electron: false, npm: true,
     message: "Agent integrations don't depend on the desktop.",
   },
   "apps/helper": {

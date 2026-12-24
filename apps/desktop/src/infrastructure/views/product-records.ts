@@ -19,7 +19,7 @@ export class ProductRecords implements Records {
     if (!record) return undefined
     const { product: { id, label, focus }, entity } = record
     return {
-      product: id, label, entity, webUrl: record.webUrl, missing: focus.missing, isFull: typeof record.service === "string", ...(focus.readable && { code: entity }),
+      product: id, label, entity, webUrl: record.webUrl, missing: record.missing ?? focus.missing, isFull: typeof record.service === "string", ...(focus.readable && { code: entity }),
     }
   }
 

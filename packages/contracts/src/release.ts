@@ -3,7 +3,8 @@ import { z } from "zod"
 import { HELPER_PROTOCOL } from "./helper.ts"
 import { failureSchema } from "./setup.ts"
 
-export const releaseSchema = z.strictObject({
+/** One file that is downloaded: which bytes, for which kind of computer, and the room they take. */
+export const signedFileSchema = z.strictObject({
   /** A dev release adds its run number: 0.1.5-dev.42 comes before 0.1.5. */
   version: z.string().regex(/^\d+\.\d+\.\d+(-dev\.\d+)?$/),
   os: z.enum(["win32", "darwin", "linux"]),
@@ -12,11 +13,13 @@ export const releaseSchema = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   /** Bytes to download. */
   size: z.int().positive(),
-  /** Bytes the program takes once it is unpacked. */
+  /** Bytes its content takes once it is unpacked. */
   unpacked: z.int().positive(),
   signature: z.base64(),
-  protocol: z.literal(HELPER_PROTOCOL),
 })
+export type SignedFile = z.infer<typeof signedFileSchema>
+
+export const releaseSchema = signedFileSchema.extend({ protocol: z.literal(HELPER_PROTOCOL) })
 export type Release = z.infer<typeof releaseSchema>
 
 const versionSchema = releaseSchema.shape.version

@@ -32,6 +32,9 @@ const bridge: WorkbenchBridge = {
   join: visible => ipcRenderer.invoke(CHANNEL.join, visible),
   retryUpdate: () => ipcRenderer.invoke(CHANNEL.retryUpdate),
   restart: accepted => ipcRenderer.invoke(CHANNEL.restart, accepted),
+  installVideoTools: () => ipcRenderer.invoke(CHANNEL.installVideoTools),
+  stopVideoTools: () => ipcRenderer.invoke(CHANNEL.stopVideoTools),
+  removeVideoTools: () => ipcRenderer.invoke(CHANNEL.removeVideoTools),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))
     ipcRenderer.on(CHANNEL.event, receive)

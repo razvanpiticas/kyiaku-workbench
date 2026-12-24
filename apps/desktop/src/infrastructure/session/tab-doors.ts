@@ -3,9 +3,9 @@ import { mkdir, rm } from "node:fs/promises"
 import { createServer, type Server, type Socket } from "node:net"
 import { delimiter, join } from "node:path"
 
-import { readVariable, windowsLine } from "@workbench/agents"
 import { TAB_KEY_VARIABLE, TAB_VARIABLE, typedAgentSchema, type AgentStart, type TypedAgent } from "@workbench/contracts"
 import { ANSWER_TIMEOUT_MS, receive, send } from "@workbench/helper/conversation"
+import { readVariable, windowsLine } from "@workbench/programs"
 
 import type { JoinedAgent, TabDoor, TabDoors } from "../../application/sessions.ts"
 

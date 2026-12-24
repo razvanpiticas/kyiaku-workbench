@@ -1,17 +1,16 @@
 import { existsSync } from "node:fs"
-import { mkdir, readdir, readFile, stat, statfs, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { dirname, join, sep } from "node:path"
 
 import { bundlesSchema, type Bundles } from "@workbench/contracts"
 import { takeLock, type Lock } from "@workbench/helper/lock"
 import { writeWhole } from "@workbench/helper/whole-file"
 import type { Layout } from "@workbench/packaging/layout"
-// Electron's own fs takes every app.asar for a folder, which would leave the files of a version behind.
-import { promises as originalFs } from "original-fs"
 
 import type { UpdateStore } from "../application/updates.ts"
 import { proven } from "../domain/versions.ts"
 import { expecting } from "./expected-problems.ts"
+import { removeFolder } from "./folders.ts"
 import { endHelpersIn, endProgramsIn } from "./running-programs.ts"
 
 type Known = Omit<Bundles, "schema">
@@ -101,15 +100,9 @@ export class BundleStore implements UpdateStore {
     return folder
   }
 
-  /** Bytes this member can still save beside the versions. */
-  async free(): Promise<number> {
-    const { bavail, frsize } = await statfs(this.#folder)
-    return bavail * frsize
-  }
-
   /** Nothing of a version that wasn't prepared to the end runs, so nothing has to be ended first. */
   async discard(version: string): Promise<void> {
-    await removeFiles(this.#of(version))
+    await removeFolder(this.#of(version))
   }
 
   /** Called by a version once its window and, if it is turned on, its helper work. */
@@ -152,11 +145,7 @@ export class BundleStore implements UpdateStore {
 /** Windows can't remove the files of a program that still runs. */
 async function remove(...folders: string[]): Promise<void> {
   await endProgramsIn(...folders)
-  for (const folder of folders) await removeFiles(folder)
-}
-
-async function removeFiles(folder: string): Promise<void> {
-  await originalFs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  for (const folder of folders) await removeFolder(folder)
 }
 
 function isMissing(error: unknown): boolean {

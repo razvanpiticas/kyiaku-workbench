@@ -1,8 +1,7 @@
 import { createInterface } from "node:readline"
 
+import { start, stopTree, type Command } from "@workbench/programs"
 import { z } from "zod"
-
-import { start, stopTree, type Command } from "../process.ts"
 
 const messageSchema = z.object({
   id: z.int().optional(),

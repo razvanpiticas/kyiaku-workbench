@@ -2,15 +2,15 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL, type Agent, type Row } from "@workbench/contracts"
+import { SetupFailure, type Environment } from "@workbench/programs"
 
 import { claudeFolder } from "./claude-code/probe.ts"
 import { profileFolder } from "./codex/probe.ts"
 import { homeFolder } from "./executable.ts"
-import { SetupFailure, unsupported } from "./failure.ts"
-import { currentPlatform, osName, type Environment } from "./host.ts"
+import { unsupported } from "./failure.ts"
+import { currentPlatform, osName, type AgentCommand } from "./host.ts"
 import { broken, checkEngine, findSkill, missingRuntime, PYTHON } from "./last30days-engine.ts"
 import { pluginHome, RELEASE, REPOSITORY_URL } from "./last30days-plugin.ts"
-import type { AgentCommand } from "./process.ts"
 import { requireAgent, type AgentProfile, type ToolActions, type ToolStep } from "./profile-tool.ts"
 import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
 

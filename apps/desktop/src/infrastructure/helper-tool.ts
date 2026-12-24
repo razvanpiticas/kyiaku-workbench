@@ -1,8 +1,8 @@
-import { run } from "@workbench/agents"
 import {
   HELPER_COMMAND, HELPER_SWITCH, helperIdentitySchema, ROW_STATUS, SETUP_ACTION, TOOL,
   type Device, type HelperIdentity, type Result, type Row, type SetupAction, type SetupRequest,
 } from "@workbench/contracts"
+import { run } from "@workbench/programs"
 
 import type { Presence } from "../application/presence.ts"
 import type { SetupTool } from "../application/setup.ts"

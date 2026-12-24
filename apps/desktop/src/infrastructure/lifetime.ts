@@ -2,6 +2,7 @@ import { BACKGROUND_SWITCH } from "@workbench/contracts"
 import { app, type BrowserWindow } from "electron"
 
 import type { RoutineWork } from "../application/routine-work.ts"
+import type { OpenLink } from "../domain/open-link.ts"
 import { safeCause } from "./safe-cause.ts"
 import { comeBack } from "./updater.ts"
 
@@ -9,7 +10,9 @@ import { comeBack } from "./updater.ts"
 export interface OpenWindow {
   readonly window: BrowserWindow
   /** Fills the window and shows it. */
-  show(): Promise<void>
+  readonly show: () => Promise<void>
+  /** Opens the page that a link outside of Workbench asked for, once the sites are known. */
+  readonly follow: (link: OpenLink) => void
   /** Ends its installers, sign-ins and agents. */
   close(): Promise<void>
 }
@@ -24,6 +27,8 @@ interface Core {
 interface LifetimeDependencies<Program extends Core> {
   readonly core: Promise<Program>
   readonly openWindow: (core: Program) => Promise<OpenWindow>
+  /** The page that the arguments of a start ask for. */
+  readonly linkFrom: (args: readonly string[]) => OpenLink | undefined
   /** Somebody asked for a window that can't open. */
   readonly failed: (error: unknown) => Promise<void>
 }
@@ -57,20 +62,20 @@ export class Lifetime<Program extends Core> {
     app.on("second-instance", (_event, args) => {
       const isCheck = args.includes(BACKGROUND_SWITCH)
       // This copy can't open a window any more, so a new one starts as soon as it is gone. The helper asks again by itself.
-      if (this.#leaving && !isCheck) comeBack()
+      if (this.#leaving && !isCheck) comeBack(args.filter(argument => this.#deps.linkFrom([argument]) !== undefined))
       if (this.#leaving) return
       if (isCheck) void this.check()
-      else void this.open().catch(this.#deps.failed)
+      else void this.open(this.#deps.linkFrom(args)).catch(this.#deps.failed)
     })
   }
 
-  /** Opens the window, or brings the one that is open to the front. */
-  async open(): Promise<void> {
-    if (!this.#opened) {
-      this.#opened = this.#create()
-      return (await this.#opened).show()
-    }
-    const { window } = await this.#opened
+  /** Opens the window, or brings the one that is open to the front, and in it the page that a link asks for. */
+  async open(link?: OpenLink): Promise<void> {
+    const isNew = !this.#opened
+    this.#opened ??= this.#create()
+    const { window, show, follow } = await this.#opened
+    if (link) follow(link)
+    if (isNew) return show()
     if (window.isMinimized()) window.restore()
     window.focus()
   }

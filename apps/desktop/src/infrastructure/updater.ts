@@ -3,14 +3,15 @@ import { once } from "node:events"
 import { readFile, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 
-import { stopTree } from "@workbench/agents"
 import { BACKGROUND_SWITCH, INSTALLED_SWITCH, UPDATE_PROBLEM } from "@workbench/contracts"
 import { HelperFolder } from "@workbench/helper/folder"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
+import { stopTree } from "@workbench/programs"
 import { app } from "electron"
 
+import { isLink } from "../domain/open-link.ts"
 import { candidate, rejected, replacement, trying, withoutActive } from "../domain/versions.ts"
 import { BundleStore } from "./bundle-store.ts"
 import { LocalHelperLink } from "./helper-link.ts"
@@ -39,14 +40,15 @@ let returning = false
 
 /**
  * Starts again at the installed program once this one is gone, which then picks the version to run. Asking twice starts
- * one. It comes back for its window, also when this one began without.
+ * one. It comes back for its window, also when this one began without. The page that a link asked this one for doesn't open
+ * a second time: `links` are those that nobody followed yet.
  */
-export function comeBack(): void {
+export function comeBack(links: readonly string[] = []): void {
   if (returning) return
   returning = true
   app.relaunch({
     execPath: installedProgram,
-    args: process.argv.slice(1).filter(argument => !argument.startsWith(INSTALLED) && argument !== BACKGROUND_SWITCH),
+    args: [...process.argv.slice(1).filter(argument => !argument.startsWith(INSTALLED) && argument !== BACKGROUND_SWITCH && !isLink(argument, currentChannel.scheme)), ...links],
   })
 }
 

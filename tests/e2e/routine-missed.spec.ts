@@ -1,8 +1,8 @@
 import { hostname } from "node:os"
 
 import type { Page } from "@playwright/test"
-import { stopTree } from "@workbench/agents"
 import { BACKGROUND_SWITCH } from "@workbench/contracts"
+import { stopTree } from "@workbench/programs"
 
 import { isRunning } from "../../apps/desktop/src/infrastructure/processes.ts"
 import type { FakeStart, ProductRunner } from "../fixtures/product-runner.ts"

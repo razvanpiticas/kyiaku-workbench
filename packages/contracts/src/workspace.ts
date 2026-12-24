@@ -3,6 +3,7 @@ import { z } from "zod"
 import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
 import { consoleListSchema, consoleQuestionSchema } from "./console-messages.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
+import { toolsStateSchema, type ToolsState } from "./editor.ts"
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
@@ -117,6 +118,10 @@ export const boundsSchema = z.strictObject({
 })
 export type Bounds = z.infer<typeof boundsSchema>
 
+/** The video tools on this computer. Without them, Settings doesn't name them to this member. */
+const videoToolsEventSchema = z.strictObject({ type: z.literal("videoTools"), tools: toolsStateSchema.optional() })
+export type VideoToolsEvent = z.infer<typeof videoToolsEventSchema>
+
 export const hostEventSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("computer"), name: z.string(), products: z.array(productSchema) }),
   z.strictObject({ type: z.literal("settings"), settings: settingsSchema }),
@@ -167,6 +172,11 @@ export const hostEventSchema = z.discriminatedUnion("type", [
   /** The one record that is outlined at this moment. Missing while the member can't see it. */
   z.strictObject({ type: z.literal("trace"), trace: traceSchema.optional() }),
   updateEventSchema,
+  /** A page asked for a newer Workbench, which is ready now. The window asks the member when the restart ends something. */
+  z.strictObject({ type: z.literal("restartWanted") }),
+  /** A link from outside opened a page of a site, so the sites come on screen. */
+  z.strictObject({ type: z.literal("sitesWanted") }),
+  videoToolsEventSchema,
 ])
 export type HostEvent = z.infer<typeof hostEventSchema>
 export type RowEvent = Extract<HostEvent, { type: "row" }>
@@ -204,6 +214,9 @@ export const CHANNEL = {
   join: "workbench:join",
   retryUpdate: "workbench:retry-update",
   restart: "workbench:restart",
+  installVideoTools: "workbench:install-video-tools",
+  stopVideoTools: "workbench:stop-video-tools",
+  removeVideoTools: "workbench:remove-video-tools",
   ready: "workbench:ready",
   drawn: "workbench:drawn",
   event: "workbench:event",
@@ -265,6 +278,11 @@ export interface WorkbenchBridge {
    * unfinished instead, unless the member accepted all of it.
    */
   restart(accepted: readonly RestartEffect[]): Promise<RestartEffect[]>
+  /** Downloads the video tools, or newer ones. The state of the download comes as events. */
+  installVideoTools(): Promise<void>
+  /** Resolves once nothing of the download is left. */
+  stopVideoTools(): Promise<void>
+  removeVideoTools(): Promise<Result<ToolsState>>
   /** Replays the current state, then streams changes until the returned function runs. */
   subscribe(listener: (event: HostEvent) => void): () => void
   /** Hears each key for the tabs of the console until the returned function runs, also while a site has the keyboard. */

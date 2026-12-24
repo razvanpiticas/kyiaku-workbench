@@ -25,6 +25,9 @@ test("a record is found by the exact address of its own page, and everything els
   expect(at("https://fuseki.dev/dashboard/items/KWB-5?tab=comments")).toEqual({
     product: "fuseki", entity: "KWB-5", webUrl: "https://fuseki.dev/dashboard/items/KWB-5", service: "https://gateway.fuseki.dev/projectmanagement/work-items/KWB-5",
   })
+  expect(at(`https://benevox.dev/dashboard/editor/projects/${ENTRY}?x=1`)).toEqual({
+    product: "benevox", entity: ENTRY, webUrl: `https://benevox.dev/dashboard/editor/projects/${ENTRY}`, service: `https://gateway.benevox.dev/studio/edit-projects/${ENTRY}`, missing: "This project is missing.",
+  })
   expect(at(VIDEO)).toEqual({ product: "benevox", entity: ENTRY, webUrl: VIDEO, service: `https://gateway.benevox.dev/studio/videos/${ENTRY}` })
 })
 

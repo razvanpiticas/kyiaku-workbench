@@ -2,8 +2,9 @@ import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 
-import { findExecutable, readVariable, run, type Environment } from "@workbench/agents"
+import { findExecutable } from "@workbench/agents"
 import { AGENT_COMMAND, type Shell } from "@workbench/contracts"
+import { readVariable, run, type Environment } from "@workbench/programs"
 
 import type { Shells } from "../application/sessions.ts"
 import type { TerminalCommand } from "../application/terminals.ts"

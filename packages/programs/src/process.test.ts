@@ -28,6 +28,13 @@ test("a program that says more than anybody keeps is known by its last words", a
   expect(stderr).toBe("err\n")
 })
 
+test("a program that gives way runs below the others", async () => {
+  // Windows is told once the program runs, so it looks until it sees that.
+  const script = "const { getPriority } = require('node:os'); const look = setInterval(() => { if (getPriority() > 0) { console.log(getPriority()); clearInterval(look) } }, 10)"
+  const { stdout } = await run({ ...node(script), givesWay: true }, AbortSignal.timeout(20_000))
+  expect(Number(stdout)).toBe(10)
+})
+
 test("cancelling stops the whole tree it started", async () => {
   const controller = new AbortController()
   const script = `

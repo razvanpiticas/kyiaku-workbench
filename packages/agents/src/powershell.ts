@@ -1,5 +1,4 @@
-import type { Environment } from "./host.ts"
-import { run, type Completed } from "./process.ts"
+import { run, type Completed, type Environment } from "@workbench/programs"
 
 /** Runs one command in Windows PowerShell. Values reach it as variables of its environment, never as code. */
 export function powershell(command: string, { env, cwd }: { readonly env: Environment, readonly cwd: string }, signal: AbortSignal): Promise<Completed> {

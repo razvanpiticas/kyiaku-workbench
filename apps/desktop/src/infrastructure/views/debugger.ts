@@ -9,6 +9,7 @@ import type {
 import { createPageFinder } from "./page-finder.ts"
 import { installPageScript, type PageScript, type ScreenLimits } from "./page-script.ts"
 import type { RealmViews, SitePage } from "./realm-view.ts"
+import { keepAwake } from "./site-wakefulness.ts"
 import { SiteWorld } from "./site-world.ts"
 
 /** Anything else is a raw answer of the site's server, which may hold the member's access. */
@@ -71,17 +72,18 @@ class SiteDebugger implements PageDriver {
   readonly #page: SitePage
   readonly #contents: WebContents
   readonly #world: SiteWorld<PageScript>
+  readonly #rest: () => void
 
   constructor(page: SitePage) {
     this.#page = page
     this.#contents = page.contents
     this.#world = new SiteWorld({ connection: page.connection, name: "workbenchPage", install: installPageScript, parts: [createPageFinder] })
     // A window behind another one stops drawing, and a page that isn't drawn ignores the mouse.
-    this.#contents.setBackgroundThrottling(false)
+    this.#rest = keepAwake(this.#contents)
   }
 
   release(): void {
-    this.#contents.setBackgroundThrottling(true)
+    this.#rest()
     this.#world.release()
   }
 

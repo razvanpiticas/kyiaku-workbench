@@ -51,6 +51,8 @@ export interface SiteViews {
   show(product: string | undefined): void
   /** Gives the keyboard to the product's page. */
   focus(product: string): void
+  /** Whether the page on screen keeps the member's work when the sign-in ends, and offers the sign-in itself. */
+  keepsWork(product: string): boolean
   place(bounds: Bounds | undefined): void
 }
 
@@ -362,9 +364,10 @@ export class RealmAccess {
         if (!isMember) this.#welcome(product)
         return
       case "signedOut":
-        // After signing out on the site the member may stay on a page that anyone can read.
-        if (shown === "content") this.#end(product)
-        else if (isMember) this.#leave(product)
+        // After signing out on the site the member may stay on a page that anyone can read. A page that keeps the member's
+        // work stays as it is: it offers the sign-in itself, and what the member did since would go with it.
+        if (shown === "public" && isMember) this.#leave(product)
+        if (shown === "content" && !this.#deps.views.keepsWork(product)) this.#end(product)
         return
       case undefined:
       case "unknown":

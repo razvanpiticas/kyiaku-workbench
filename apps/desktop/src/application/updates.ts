@@ -24,13 +24,16 @@ export interface UpdateStore {
   discard(version: string): Promise<void>
 }
 
-/** An expected problem with one update. */
+/** An expected problem with a signed download: a new version of Workbench, or the video tools. */
 export class UpdateFailure extends Error {
   readonly problem: UpdateProblem
+  /** What the disk lacks, when its room is the problem. Not positive when others gave room back meanwhile. */
+  readonly missingBytes: number | undefined
 
-  constructor(problem: UpdateProblem, message: string, options?: ErrorOptions) {
+  constructor(problem: UpdateProblem, message: string, { missingBytes, ...options }: ErrorOptions & { readonly missingBytes?: number } = {}) {
     super(message, options)
     this.problem = problem
+    this.missingBytes = missingBytes
   }
 }
 

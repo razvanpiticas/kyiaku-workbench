@@ -23,6 +23,7 @@ function realms(standings: Partial<Record<string, Standing | Error>> = {}) {
     show: vi.fn<SiteViews["show"]>(product => { shown.push(product) }),
     place: vi.fn<SiteViews["place"]>(),
     focus: vi.fn<SiteViews["focus"]>(),
+    keepsWork: vi.fn<SiteViews["keepsWork"]>(() => false),
   }
   const names: Record<string, string> = {}
   const read = vi.fn<Memberships["read"]>(product => {
@@ -320,6 +321,23 @@ test("content that outlives the sign-in makes room for the landing page", async 
   await settled()
   expect(site("mentat")).toMatchObject({ access: "signedOut", load: "loading" })
   expect(starts()).toEqual([["mentat", "home"], ["mentat", "landing"]])
+})
+
+test("a page that keeps the member's work stays when the sign-in ended, and counts again once it is back", async () => {
+  const { access, standings, views, listener, enter, site } = realms()
+  await enter("mentat")
+  views.keepsWork.mockReturnValue(true)
+  standings["mentat"] = "signedOut"
+  access.open("fuseki")
+  access.open("mentat")
+  await settled()
+  expect(site("mentat")).toEqual({ product: "mentat", access: "member", load: "ready" })
+  expect(views.close).not.toHaveBeenCalled()
+  expect(listener.left).not.toHaveBeenCalled()
+  standings["mentat"] = "signedIn"
+  access.open("mentat")
+  await settled()
+  expect(site("mentat")).toMatchObject({ access: "member", account: "member@example.test" })
 })
 
 test("a late answer about an earlier page doesn't count", async () => {

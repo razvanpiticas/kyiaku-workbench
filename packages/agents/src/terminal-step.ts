@@ -1,7 +1,7 @@
 import { ROW_STATUS, type Row } from "@workbench/contracts"
+import type { Command } from "@workbench/programs"
 
 import type { AgentHost } from "./host.ts"
-import type { Command } from "./process.ts"
 
 interface TerminalStep {
   readonly host: AgentHost

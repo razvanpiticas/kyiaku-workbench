@@ -169,7 +169,7 @@ describe.each([
       adapters.openExternal.mockImplementation(() => computer.approveTreg(command))
       adapters.terminal.mockImplementation(async (_id, started) => {
         await computer.approveTreg(command)
-        const { run: start } = await import("@workbench/agents")
+        const { run: start } = await import("@workbench/programs")
         return (await start(started, new AbortController().signal)).code
       })
     }
@@ -404,7 +404,7 @@ describe("Claude Code with Treg from a project's file", () => {
     expect(await run("probe")).toMatchObject({ ok: true, value: { status: "disconnected" } })
     adapters.terminal.mockImplementation(async (_id, started) => {
       await computer.approveTreg("claude")
-      const { run: start } = await import("@workbench/agents")
+      const { run: start } = await import("@workbench/programs")
       return (await start(started, new AbortController().signal)).code
     })
     expect(await run("connect")).toMatchObject({ ok: true, value: { status: "ready", permissions: ["Search the catalog and its prices", "Read your balance and your own tools"] } })

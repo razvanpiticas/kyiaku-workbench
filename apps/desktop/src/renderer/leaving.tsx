@@ -75,6 +75,8 @@ function effectText(effect: RestartEffect): string {
     case "routine": return `Restarting stops ${effect.name}. What it saved stays, and its next time still runs.`
     case "changes": return effect.count === 1 ? "The console’s list of one change goes away. The change stays saved." : `The console’s list of ${effect.count} changes goes away. The changes stay saved.`
     case "agentUpdate": return `${TOOL_LABEL[effect.agent]} is updating itself. That goes on, but it can look missing until it is done.`
+    case "videoTools": return "The download of video editing is cancelled."
+    case "export": return `The export of ${effect.name} is cancelled.`
     case "step": return `${stepText(effect)} is cancelled.`
   }
 }

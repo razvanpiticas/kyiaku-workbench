@@ -2,7 +2,7 @@ import type { RestartEffect, UpdateEvent } from "@workbench/contracts"
 
 import { openSite } from "./agent-session.ts"
 import { answerRestart, send, tell } from "./host-messages.ts"
-import { expect, expectToFit, resize, row, slotOf, test, views } from "./workbench.ts"
+import { DECLARED_VERSION, expect, expectToFit, resize, row, slotOf, test, views } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/update-${name}.png`
 
@@ -12,7 +12,7 @@ test("#37 a copy that can't update itself shows its version and offers nothing",
   await expect(row(window, "workbench")).toBeHidden()
   await window.getByRole("button", { name: "Set up later" }).click()
   await window.getByRole("button", { name: "Settings" }).click()
-  await expect(row(window, "workbench")).toHaveText("Workbench0.1.0Installed")
+  await expect(row(window, "workbench")).toHaveText(`Workbench${DECLARED_VERSION}Installed`)
   await expect(row(window, "workbench").getByRole("button")).toHaveCount(0)
   expect(await window.evaluate(() => self.workbench.retryUpdate().then(() => "done", String))).toContain("can't update itself")
   expect(await window.evaluate(() => self.workbench.restart([]).then(() => "done", String))).toContain("can't update itself")

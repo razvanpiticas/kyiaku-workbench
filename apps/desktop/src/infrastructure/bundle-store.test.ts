@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { existsSync } from "node:fs"
-import { copyFile, mkdir, mkdtemp, readFile, rm, statfs, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -82,11 +82,6 @@ test("discarding a version takes all its files and leaves the others", async () 
   await store.discard("0.4.0")
   expect(existsSync(join(folder, "versions", "0.2.0"))).toBe(false)
   expect(existsSync(store.program("0.3.0"))).toBe(true)
-})
-
-test("the free space is what the system says about the disk of the versions", async () => {
-  const { bavail, frsize } = await statfs(await store.prepare("0.2.0"))
-  expect(Math.abs(await store.free() - bavail * frsize)).toBeLessThan(1024 * 1024 * 1024)
 })
 
 test("a record that a full disk refuses says so", async () => {

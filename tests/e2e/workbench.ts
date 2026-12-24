@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { _electron, test as base, type ElectronApplication, type Locator, type Page } from "@playwright/test"
@@ -8,6 +8,8 @@ import { ProductRealm, RealmServer } from "../fixtures/product-realm.ts"
 import type { Routes } from "../fixtures/publishers.ts"
 
 export const DESKTOP = join(import.meta.dirname, "..", "..", "apps", "desktop")
+/** What the program calls itself when it runs from the source. */
+export const { version: DECLARED_VERSION } = JSON.parse(readFileSync(join(DESKTOP, "package.json"), "utf8")) as { version: string }
 
 /** The member's PowerShell as the list names it: PowerShell 7 where it is installed, as on GitHub's Windows runners. */
 export const POWERSHELL = existsSync(join(process.env["ProgramFiles"] ?? "", "PowerShell", "7", "pwsh.exe")) ? "PowerShell 7" : "PowerShell"

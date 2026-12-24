@@ -2,7 +2,7 @@ import { constants } from "node:fs"
 import { access, stat } from "node:fs/promises"
 import { delimiter, join } from "node:path"
 
-import type { Environment } from "./host.ts"
+import { readVariable, type Environment } from "@workbench/programs"
 
 /** Finds a command the way the member's shell does, then in the publisher's own install folder. */
 export async function findExecutable(name: string, env: Environment, publisherFolders: readonly string[]): Promise<string | undefined> {
@@ -17,13 +17,6 @@ export async function findExecutable(name: string, env: Environment, publisherFo
     }
   }
   return undefined
-}
-
-/** Windows variable names ignore case, but a copied environment object does not. */
-export function readVariable(env: Environment, name: string): string | undefined {
-  if (process.platform !== "win32") return env[name]
-  const key = Object.keys(env).find(candidate => candidate.toUpperCase() === name.toUpperCase())
-  return key === undefined ? undefined : env[key]
 }
 
 export function requireVariable(env: Environment, name: string): string {

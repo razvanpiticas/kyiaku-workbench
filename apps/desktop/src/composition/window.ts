@@ -11,6 +11,7 @@ import { currentLayout } from "@workbench/packaging/install"
 import { mayOpen, PRODUCTS } from "@workbench/products"
 import { app, dialog, shell } from "electron"
 
+import { LinkVisits } from "../application/link-visits.ts"
 import { Metrics } from "../application/metrics.ts"
 import { Presence } from "../application/presence.ts"
 import { Questions } from "../application/questions.ts"
@@ -49,6 +50,7 @@ import { RealmMemberships } from "../infrastructure/views/realm-memberships.ts"
 import { RealmViews } from "../infrastructure/views/realm-view.ts"
 import { registerIpc } from "../presentation/ipc.ts"
 import type { Core } from "./core.ts"
+import { openEditor } from "./editor.ts"
 import { serveSession } from "./session-server.ts"
 
 /** The longest that a report may take to open. Its page says why it didn't. */
@@ -123,19 +125,36 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
   })
   const hearKey = (key: TabKey) => events.key(key)
   onTabKey(window.webContents, hearKey)
-  const views = new RealmViews(window, PRODUCTS, hearKey)
+  const updates = app.isPackaged ? await createUpdates(host, event => {
+    publish(event)
+    editor.updateChanged()
+  }) : undefined
+  const editor = await openEditor({ data, admits: product => realms.admits(product), publish, updates, window, sites })
+  const views = new RealmViews(window, PRODUCTS, hearKey, editor.links)
   window.once("closed", () => views.dispose())
   const memberships = new RealmMemberships(sites, (product, account) => metrics.member(product, account))
-  const realms = new RealmAccess({
+  const realms: RealmAccess = new RealmAccess({
     products: PRODUCTS.map(({ id, label }) => ({ id, label })),
     views,
     memberships,
     listener: {
-      publish: state => publish({ type: "sites", ...state }),
+      publish: state => {
+        publish({ type: "sites", ...state })
+        editor.memberChanged()
+        linkVisits.memberChanged()
+      },
       left: product => metrics.member(product, undefined),
       keep: products => preferences.keep(products),
       failed: (product, step, error) => console.error(`${step} the ${product} session failed: ${safeCause(error)}`),
     },
+  })
+  /** The page of a link that came from outside waits until the kept sign-ins were looked at. */
+  const sitesKnown = Promise.withResolvers<true>()
+  const linkVisits = new LinkVisits({
+    realms,
+    isAt: (product, address) => views.page(product)?.contents.getURL() === address,
+    showSites: () => publish({ type: "sitesWanted" }),
+    failed: (product, error) => console.error(`opening a link to ${product} failed: ${safeCause(error)}`),
   })
   const watches = sites.map(({ product, access }) => access.watch(account => {
     realms.identified(product.id, account?.name)
@@ -164,6 +183,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     program: core.link,
     desks: session => serveSession({
       lines: sites.map(({ line }) => line), realms, reveals, questions, debuggers, overlays, session, inFront: () => sessions.state.active === session,
+      videos: editor.agents,
     }),
     failed: error => console.error(`a session link failed: ${safeCause(error)}`),
   })
@@ -224,8 +244,6 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
   const refresh = () => { void routines.refresh() }
   watches.push(core.routines.watch(refresh), ...sites.map(({ access }) => access.watch(refresh)))
 
-  const updates = app.isPackaged ? await createUpdates(host, publish) : undefined
-
   const drawn = Promise.withResolvers<true>()
   const input = new InputCheck(window, page => console.error(`page ${page} of the window got no input`))
   registerIpc({
@@ -242,7 +260,8 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     questions,
     version: app.getVersion(),
     updates,
-    restart: new Restart({ sessions, reveals, setup, presence, routines: core.routines, restart: restartWorkbench }),
+    restart: new Restart({ sessions, reveals, setup, presence, routines: core.routines, videoTools: editor.tools, exports: editor.exports, restart: restartWorkbench }),
+    videoTools: editor.toolsRow,
     drawn: () => drawn.resolve(true),
     sessions,
     shells: shells.all,
@@ -289,15 +308,20 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
         window.once("ready-to-show", () => window.show())
       }
       metrics.opened()
-      const restored = realms.restore(preferences.current.products)
+      const restored = realms.restore(preferences.current.products).then(() => sitesKnown.resolve(true))
       if (!onTrial) await openLocalPage(window)
       updates?.watch()
       await restored
     },
+    follow: ({ product: id, path }) => {
+      const product = PRODUCTS.find(candidate => candidate.id === id)
+      if (!product) throw new Error(`Unknown product ${id}`)
+      void sitesKnown.promise.then(() => linkVisits.open(id, `${product.origin}${path}`))
+    },
     close: async () => {
       metrics.dispose()
       for (const stop of watches) stop()
-      await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), routines.dispose(), updates?.dispose()])
+      await Promise.all([setup.dispose(), sessions.dispose(), presence.dispose(), routines.dispose(), updates?.dispose(), editor.dispose()])
     },
   }
 }

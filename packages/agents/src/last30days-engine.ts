@@ -1,9 +1,10 @@
 import { access } from "node:fs/promises"
 import { join } from "node:path"
 
+import { run, type Command, type Environment } from "@workbench/programs"
+
 import { findExecutable } from "./executable.ts"
-import type { Environment } from "./host.ts"
-import { run, type AgentCommand, type Command } from "./process.ts"
+import type { AgentCommand } from "./host.ts"
 
 const MIN_PYTHON = [3, 12] as const
 export const PYTHON = `Python ${MIN_PYTHON.join(".")} or later`

@@ -1,15 +1,15 @@
 import { release } from "node:os"
 import { join } from "node:path"
 
+import { downloadVerified, fetchMetadata, fileDigest, run, SetupFailure, unverified } from "@workbench/programs"
 import { createMessage, readKey, readSignature, verify } from "openpgp"
 import { z } from "zod"
 
 import { homeFolder } from "../executable.ts"
-import { SetupFailure, unsupported, unverified } from "../failure.ts"
+import { unsupported } from "../failure.ts"
 import { osName, type AgentHost, type Platform } from "../host.ts"
 import { verifyAppleTeam, verifyAuthenticode } from "../platform-signature.ts"
-import { run } from "../process.ts"
-import { downloadVerified, fetchMetadata, fileDigest, requireWritable, withDownloadFolder } from "../publisher.ts"
+import { requireWritable, withDownloadFolder } from "../publisher.ts"
 import type { PreparedInstall } from "../reviewed-install.ts"
 import { findClaude, installFolder } from "./probe.ts"
 import { RELEASE_KEY, RELEASE_KEY_FINGERPRINT } from "./release-key.ts"

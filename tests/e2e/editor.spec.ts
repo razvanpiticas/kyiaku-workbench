@@ -1,0 +1,243 @@
+import { mkdir, readdir, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+
+import type { ElectronApplication, Frame } from "@playwright/test"
+import { run } from "@workbench/programs"
+
+import { TOOLS } from "../../packaging/video-tools/built.ts"
+import { INSTALLED_VIDEO_TOOLS_HOOK, VIDEO_TOOLS_HOOK, VideoToolsHost } from "../fixtures/video-tools-host.ts"
+import { DECLARED_VERSION, expect, openSettings, row, siteOf, test } from "./workbench.ts"
+
+/** What a page of a site can reach of this computer, and what a hello from there is answered. */
+const reach = async (frame: Frame) => frame.evaluate(async () => {
+  const link = (window as { kyiakuEditor?: { version: number, ask(question: string): Promise<string> } }).kyiakuEditor
+  if (link === undefined) return undefined
+  return { version: link.version, isFrozen: Object.isFrozen(link), answer: JSON.parse(await link.ask(JSON.stringify({ v: 1, do: "hello", with: {} }))) as unknown }
+})
+
+test("Only Benevox's own page has the link to this computer, not a frame in it, its sign-in or another product", async ({ products, start }) => {
+  products.benevox.page = "<h1>Projects</h1><iframe src=\"/dashboard/frame\"></iframe>"
+  products.mentat.member = "member"
+  const { app, window } = await start()
+  await products.serve(app, "benevox", "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
+  await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Public page")
+  await siteOf(app, products.benevox)?.evaluate(() => document.getElementById("signIn")?.click())
+  await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Sign in")
+  const site = siteOf(app, products.benevox)
+  if (!site) throw new Error("Benevox has no view")
+  expect(await reach(site.mainFrame())).toBeUndefined()
+
+  // The page asks as soon as it is there, before the product confirmed the member.
+  await site.evaluate(() => document.getElementById("continue")?.click())
+  await expect.poll(() => site.getByRole("heading").textContent()).toBe("Projects")
+  const place = expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown
+  const media = expect.stringMatching(/^kyiaku-media:\/\/[0-9a-f]{32}$/) as unknown
+  const first = await reach(site.mainFrame())
+  // Whether it offers video tools depends on whether a package was made from this program.
+  expect(first).toMatchObject({ version: 1, isFrozen: true, answer: { ok: true, value: { version: 1, workbench: DECLARED_VERSION, place, media } } })
+  const [frame] = site.mainFrame().childFrames()
+  if (!frame) throw new Error("The page has no frame")
+  expect(await reach(frame)).toBeUndefined()
+
+  await window.getByRole("button", { name: "Mentat", exact: true }).click()
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
+  const mentat = siteOf(app, products.mentat)
+  if (!mentat) throw new Error("Mentat has no view")
+  expect(await reach(mentat.mainFrame())).toBeUndefined()
+})
+
+test("a page of Benevox fills the whole screen for a video and gives it back, and a site gets nothing else of the computer", async ({ products, start }) => {
+  products.benevox.member = "member"
+  products.benevox.page = "<button onclick=\"document.getElementById('video').requestFullscreen()\">Full screen</button><p id=\"video\">Video</p>"
+    + "<iframe allow=\"fullscreen\" srcdoc=\"<button onclick='void document.body.requestFullscreen()'>Frame</button>\"></iframe>"
+  const { app, window } = await start()
+  await products.serve(app, "benevox")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
+  await expect.poll(() => siteOf(app, products.benevox)?.locator("#video").textContent()).toBe("Video")
+  const site = siteOf(app, products.benevox)
+  if (!site) throw new Error("Benevox has no view")
+
+  /** How the window stands, and which part of it the site has. */
+  const place = () => app.evaluate(({ BrowserWindow, session }) => {
+    const [main] = BrowserWindow.getAllWindows()
+    const view = main?.contentView.children.find(child => "webContents" in child && (child.webContents as Electron.WebContents).session === session.fromPartition("persist:benevox"))
+    const { width, height } = main?.getContentBounds() ?? {}
+    return { isFull: main?.isFullScreen(), whole: { x: 0, y: 0, width, height }, site: view?.getBounds() }
+  })
+  const before = await place()
+  expect(before.isFull).toBe(false)
+  expect(before.site).not.toEqual(before.whole)
+
+  await site.getByRole("button", { name: "Full screen" }).click()
+  await expect.poll(async () => {
+    const { isFull, whole, site: filled } = await place()
+    return isFull && JSON.stringify(filled) === JSON.stringify(whole)
+  }).toBe(true)
+  expect(await site.evaluate(() => document.fullscreenElement?.id)).toBe("video")
+
+  // Escape as the system sends it, which goes to the site while it has the keyboard.
+  await app.evaluate(({ session, webContents }) => {
+    const contents = webContents.getAllWebContents().find(candidate => candidate.session === session.fromPartition("persist:benevox"))
+    for (const type of ["keyDown", "keyUp"] as const) contents?.sendInputEvent({ type, keyCode: "Escape" })
+  })
+  await expect.poll(place).toEqual(before)
+  expect(await site.evaluate(() => document.fullscreenElement)).toBeNull()
+
+  await site.frameLocator("iframe").getByRole("button", { name: "Frame" }).click()
+  // Asked for, not used: before it uses one, Chromium looks at every camera of the computer, which can take it minutes.
+  expect(await site.evaluate(async () => Promise.all((["camera", "microphone", "notifications"] as PermissionName[]).map(async name => (await navigator.permissions.query({ name })).state)))).toEqual(["denied", "denied", "denied"])
+  expect(await site.evaluate(() => Notification.requestPermission())).toBe("denied")
+  // The frame's own wish was refused before the site's others were.
+  expect(await place()).toEqual(before)
+  expect(await site.mainFrame().childFrames()[0]?.evaluate(() => document.fullscreenElement)).toBeNull()
+})
+
+test.describe("with video tools to download", () => {
+  test.use({ before: VIDEO_TOOLS_HOOK })
+  let host: VideoToolsHost
+  test.beforeEach(async () => { host = await VideoToolsHost.small() })
+  test.afterEach(() => host.stop())
+
+  test("Settings names video editing only to a member of Benevox whose page asked for it, and there it stops, comes and goes", async ({ computer, products, start }) => {
+    products.mentat.member = "member"
+    products.benevox.member = "member"
+    const { app, window } = await start(host.env)
+    await products.serve(app, "mentat")
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Mentat", exact: true }).click()
+    await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Product page")
+    await openSettings(window)
+    await expect(window.getByRole("main")).not.toContainText(/video/i)
+    // Nothing of the product that edits videos is on the disk of a member who never opened it.
+    expect(await readdir(join(computer.data, "Partitions"))).not.toContain("benevox")
+    expect(await readdir(computer.data)).not.toContain("video")
+
+    await products.serve(app, "benevox")
+    await window.getByRole("button", { name: "Workspace", exact: true }).click()
+    await window.getByRole("button", { name: "Benevox", exact: true }).click()
+    await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Product page")
+    const site = siteOf(app, products.benevox)
+    if (!site) throw new Error("Benevox has no view")
+    expect(await reach(site.mainFrame())).toMatchObject({ answer: { value: { abilities: expect.arrayContaining(["tools", "recordings", "words", "exports"]) as unknown, tools: { status: "NotInstalled" } } } })
+    await openSettings(window)
+    await expect(window.getByRole("main")).not.toContainText(/video/i)
+
+    // The page asks, and Settings follows the same download.
+    const letGo = host.hold()
+    await site.evaluate(() => (window as unknown as { kyiakuEditor: { ask(question: string): Promise<string> } }).kyiakuEditor.ask(JSON.stringify({ v: 1, do: "tools.install", with: {} })))
+    const editing = row(window, "video-editing")
+    await expect(editing).toContainText(/Downloading… \d+%/)
+    await editing.getByRole("button", { name: "Stop" }).click()
+    await expect(editing).toContainText("Not installed")
+    await expect(editing).toContainText("Opens, cuts and makes videos in Benevox. The download is")
+    letGo()
+    await editing.getByRole("button", { name: "Install" }).click()
+    await expect(editing.locator(".state")).toHaveText("Installed")
+    await expect(editing.locator(".detail")).toHaveText(/^1\.0\.0 · \d+ MB$/)
+
+    await editing.getByRole("button", { name: "Remove" }).click()
+    const question = editing.getByRole("region", { name: "Remove video editing?" })
+    await expect(question).toContainText("Your projects and your recordings stay. To edit again, you download it again.")
+    await question.getByRole("button", { name: "Remove" }).click()
+    await expect(editing.locator(".state")).toHaveText("Not installed")
+    await expect(editing.getByRole("button", { name: "Install" })).toBeVisible()
+  })
+})
+
+/** Every request of every browser storage of the program, with how much it sent. */
+const watchRequests = (app: ElectronApplication) => app.evaluate(({ app: program, session }) => {
+  const sent: { readonly url: string, readonly bytes: number }[] = []
+  const watch = (one: Electron.Session) => one.webRequest.onBeforeSendHeaders(({ url, uploadData = [] }, goOn) => {
+    // A body that isn't bytes in memory is a file or a stream, which could be anything.
+    sent.push({ url, bytes: uploadData.reduce((sum, { bytes }) => sum + (bytes.length > 0 ? bytes.length : Infinity), 0) })
+    goOn({})
+  })
+  program.on("session-created", watch)
+  for (const one of [session.defaultSession, session.fromPartition("persist:benevox"), session.fromPartition("video-tools")]) watch(one)
+  Object.assign(globalThis, { sentRequests: () => sent })
+})
+
+test.describe("with the video tools installed", () => {
+  test.use({ before: INSTALLED_VIDEO_TOOLS_HOOK })
+
+  test("a recording that is added, cut and exported sends no picture and no sound anywhere, and its pictures reach the engine through a port", async ({ computer, products, start }) => {
+    const host = await VideoToolsHost.installed(computer.data)
+    test.skip(host === undefined, "Needs the video tools of this computer: pnpm video-tools")
+    if (!host) return
+    const [recording, chosen, folder] = [join(computer.home, "first-cut.mp4"), join(computer.home, "chosen"), join(computer.home, "Finished")]
+    const made = await run({
+      file: join(TOOLS, "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"), cwd: computer.home, env: process.env,
+      args: ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-c:a", "aac", recording],
+    }, new AbortController().signal)
+    expect(made.code, made.stderr).toBe(0)
+    await mkdir(folder)
+
+    products.benevox.member = "member"
+    const { app, window } = await start({ ...host.env, WORKBENCH_FILE_WINDOW: chosen })
+    await watchRequests(app)
+    await products.serve(app, "benevox")
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Benevox", exact: true }).click()
+    await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Product page")
+    const site = siteOf(app, products.benevox)
+    if (!site) throw new Error("Benevox has no view")
+
+    /** Works with the link as Benevox's own page does. */
+    await site.evaluate(() => {
+      const link = (window as unknown as { kyiakuEditor: { ask(question: string): Promise<string>, hear(listener: (event: string) => void): () => void } }).kyiakuEditor
+      const told: { readonly kind: string }[] = []
+      link.hear(event => told.push(JSON.parse(event) as { kind: string }))
+      const ask = async (name: string, input: object) => (JSON.parse(await link.ask(JSON.stringify({ v: 1, do: name, with: input }))) as { value: unknown }).value
+      Object.assign(window, { ask, told })
+    })
+    const ask = <Value>(name: string, input: object = {}) => site.evaluate(([question, what]) => (window as unknown as { ask(name: string, input: object): Promise<unknown> }).ask(question, what), [name, input] as const) as Promise<Value>
+    const { media } = await ask<{ media: string }>("hello")
+    await writeFile(chosen, recording)
+    const { files: [file] } = await ask<{ files: { id: string }[] }>("recordings.pick")
+    if (!file) throw new Error("The recording wasn't added")
+    expect(await site.evaluate(async address => (await (await fetch(address)).arrayBuffer()).byteLength, `${media}/recording/${file.id}`)).toBeGreaterThan(10_000)
+    await writeFile(chosen, folder)
+    const { id: chosenFolder } = await ask<{ id: string }>("folder.choose")
+
+    // The first second and the last one.
+    const id = "0199f0d0-0000-7000-8000-0000000000e1"
+    const sound = [{ recording: file.id, track: 0, startMs: 0, endMs: 1000, atMs: 0 }, { recording: file.id, track: 0, startMs: 2000, endMs: 3000, atMs: 1000 }]
+    await ask("exports.start", {
+      id, projectId: "0199f0d0-0000-7000-8000-0000000000a1", fileName: "My video", folder: chosenFolder, whenTaken: "KeepBoth", size: "AsRecorded",
+      width: 320, height: 180, frameRate: 30, bitsPerSecond: 1_000_000, filmVersion: 1, frames: 60, stretches: [{ fromFrame: 0, toFrame: 60 }], sound, lines: [{ startMs: 0, endMs: 900, text: "Hi." }],
+    })
+    const isAsked = (needsPictures: boolean) => site.evaluate(wanted => (window as unknown as { told: object[] }).told.some(event => JSON.stringify(event).includes(`"needsPictures":${wanted}`)), needsPictures)
+    await expect.poll(() => isAsked(false)).toBe(true)
+    // This page has no encoder of its own.
+    await ask("stretches.failed", { exportId: id, index: 0 })
+    await expect.poll(() => isAsked(true)).toBe(true)
+    await site.evaluate(async exportId => {
+      const page = globalThis as unknown as Window & { ask(name: string, input: object): Promise<unknown> }
+      const { ask: askLink } = page
+      const arrived = new Promise<MessagePort>(resolve => page.addEventListener("message", ({ source, data, ports: [port] }) => {
+        if (source === page && JSON.stringify(data) === JSON.stringify({ kind: "kyiakuEditor.stretchPort", exportId, index: 0 }) && port) resolve(port)
+      }))
+      await askLink("stretches.port", { exportId, index: 0 })
+      const port = await arrived
+      for (let picture = 0; picture < 60; picture += 1) {
+        const taken = new Promise(resolve => { port.onmessage = resolve })
+        port.postMessage(new Uint8Array(320 * 180 * 1.5).fill(picture * 4))
+        await taken
+      }
+      port.close()
+      await askLink("stretches.done", { exportId, index: 0 })
+    }, id)
+    await expect.poll(async () => (await ask<{ status: string }[]>("exports.list")).map(({ status }) => status)).toEqual(["Completed"])
+    expect((await readdir(folder)).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
+
+    const sent = await app.evaluate(() => (globalThis as unknown as { sentRequests(): { url: string, bytes: number }[] }).sentRequests())
+    expect(sent.some(({ url }) => url.startsWith("https://"))).toBe(true)
+    // What the page asks the scheme of the video editor never leaves the computer.
+    expect(sent.filter(({ url, bytes }) => bytes > 0 && !url.startsWith("kyiaku-media://"))).toEqual([])
+    await host.stop()
+  })
+})

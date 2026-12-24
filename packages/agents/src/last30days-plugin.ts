@@ -2,15 +2,15 @@ import { mkdir, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 
 import { AGENT, TOOL_LABEL, type Agent } from "@workbench/contracts"
+import { run, SetupFailure, unverified } from "@workbench/programs"
 import { z } from "zod"
 
 import { claudeFolder } from "./claude-code/probe.ts"
 import { profileFolder } from "./codex/probe.ts"
 import { findExecutable } from "./executable.ts"
-import { SetupFailure, unverified } from "./failure.ts"
+import type { AgentCommand } from "./host.ts"
 import { findSkill } from "./last30days-engine.ts"
 import { change, readJson } from "./profile-tool.ts"
-import { run, type AgentCommand } from "./process.ts"
 
 const REPOSITORY = "mvanhorn/last30days-skill"
 export const REPOSITORY_URL = `https://github.com/${REPOSITORY}`

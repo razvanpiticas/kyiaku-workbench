@@ -1,13 +1,12 @@
 import { join } from "node:path"
 
 import { AGENT, ROW_STATUS } from "@workbench/contracts"
+import { readVariable, run, SetupFailure, type Environment } from "@workbench/programs"
 import { z } from "zod"
 
 import type { AgentState } from "../agent-adapter.ts"
-import { findExecutable, homeFolder, readVariable } from "../executable.ts"
-import { SetupFailure } from "../failure.ts"
-import type { AgentHost, Environment } from "../host.ts"
-import { run, type AgentCommand } from "../process.ts"
+import { findExecutable, homeFolder } from "../executable.ts"
+import type { AgentCommand, AgentHost } from "../host.ts"
 
 const VERSION = /^(\d+\.\d+\.\d+)/
 

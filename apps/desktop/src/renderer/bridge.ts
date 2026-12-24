@@ -1,4 +1,4 @@
-import { ROW_STATUS, TOOL, type ConsoleList, type ConsoleQuestion, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RoutinesEvent, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
+import { ROW_STATUS, TOOL, type ConsoleList, type ConsoleQuestion, type DeviceEvent, type HostEvent, type LatestOpening, type Product, type Receipt, type RoutinesEvent, type RowEvent, type Session, type Settings, type Shell, type Site, type TabKey, type Tool, type ToolsState, type Trace, type UpdateEvent, type WorkbenchBridge } from "@workbench/contracts"
 import { useEffect, useEffectEvent, useReducer } from "react"
 
 import { terminalViews } from "./terminal-views.ts"
@@ -39,6 +39,10 @@ interface WorkbenchState {
   /** The routines of every product, as this computer stands to them. */
   readonly routines: RoutinesEvent | undefined
   readonly update: UpdateEvent | undefined
+  /** How often a page asked for a newer Workbench that is ready now. */
+  readonly restartsWanted: number
+  /** Missing while this member isn't offered them. */
+  readonly videoTools: ToolsState | undefined
   /** One for every product, signed in or not. */
   readonly sites: readonly Site[]
   readonly activeSite: string | undefined
@@ -69,6 +73,8 @@ const INITIAL: WorkbenchState = {
   device: undefined,
   routines: undefined,
   update: undefined,
+  restartsWanted: 0,
+  videoTools: undefined,
   sites: [],
   activeSite: undefined,
   unsavedSites: undefined,
@@ -78,12 +84,18 @@ const INITIAL: WorkbenchState = {
   ready: new Set(),
 }
 
-/** Mirrors the host's state. The window never decides what is installed or connected. */
-export function useWorkbench(): WorkbenchState {
+/**
+ * Mirrors the host's state. The window never decides what is installed or connected.
+ *
+ * @param sitesWanted Hears that a link from outside opened a page of a site.
+ */
+export function useWorkbench(sitesWanted: () => void): WorkbenchState {
   const [state, receive] = useReducer(reduce, INITIAL)
+  const wanted = useEffectEvent(sitesWanted)
   useEffect(() => window.workbench.subscribe(event => {
     terminalViews.receive(event)
     receive(event)
+    if (event.type === "sitesWanted") wanted()
   }), [])
   return state
 }
@@ -120,6 +132,12 @@ function reduce(state: WorkbenchState, event: HostEvent): WorkbenchState {
       return { ...state, routines: event }
     case "update":
       return { ...state, update: event }
+    case "restartWanted":
+      return { ...state, restartsWanted: state.restartsWanted + 1 }
+    case "sitesWanted":
+      return state
+    case "videoTools":
+      return { ...state, videoTools: event.tools }
     case "sites":
       return { ...state, sites: event.tabs, activeSite: event.active, unsavedSites: event.unsaved }
     case "receipts":

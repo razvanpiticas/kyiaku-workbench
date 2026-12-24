@@ -12,7 +12,7 @@ import { turnOn } from "../e2e/routines.ts"
 import { leave } from "../e2e/workbench.ts"
 import { Computer } from "../fixtures/computer.ts"
 import { Startup } from "../fixtures/startup.ts"
-import { cleanUp, endPrograms, install, installedFolder, installedProgram, NativeWindow, openInstalled, powershell, registerAtLogin, removeSilently, running, startAs, tasksNamed } from "./windows.ts"
+import { cleanUp, endPrograms, install, installedFolder, installedProgram, linkProgram, NativeWindow, openInstalled, powershell, registerAtLogin, removeSilently, running, startAs, tasksNamed } from "./windows.ts"
 
 const SCREENS = resolve("artifacts/screens")
 const ENTRY = currentChannel.startupEntry
@@ -34,7 +34,12 @@ test.afterEach(async () => {
   await cleanUp(computer)
 })
 
-test("#39 removing Workbench takes its helper and startup entry, and nothing else", async () => {
+test("#39 removing Workbench takes its helper, startup entry and video tools, and nothing else", async () => {
+  // Where Windows keeps the data of a program that was started without a folder of the test's own.
+  const video = join(computer.home, "AppData", "Roaming", "Workbench Test", "video")
+  const [tools, cache, unfinished, habits] = [join(video, "tools", "1.0.0"), join(video, "cache", "1"), join(video, "exports", "1"), join(video, "habits.json")]
+  for (const folder of [tools, cache, unfinished]) await mkdir(folder, { recursive: true })
+  for (const file of [join(tools, "ffmpeg.exe"), join(cache, "copy.mp4"), habits]) await writeFile(file, "")
   // The login task the helper owns, and one that belongs to something else.
   await registerAtLogin(ENTRY)
   await registerAtLogin(INDEPENDENT)
@@ -61,6 +66,7 @@ test("#39 removing Workbench takes its helper and startup entry, and nothing els
   expect(await shortcuts()).toEqual([])
   expect(existsSync(credentials)).toBe(true)
   expect(existsSync(plugin)).toBe(true)
+  expect(await readdir(video)).toEqual(["habits.json"])
 })
 
 test("#39 removing Workbench ends a running helper without asking to close anything", async () => {
@@ -70,6 +76,7 @@ test("#39 removing Workbench ends a running helper without asking to close anyth
   const startup = new Startup(computer)
   expect(await startup.entries()).toEqual([{ name: ENTRY, command: expect.stringContaining(installedFolder(computer)) }])
   expect(await startup.helpers()).toHaveLength(1)
+  expect(await linkProgram()).toContain(installedFolder(computer))
 
   startAs(computer, join(installedFolder(computer), "Uninstall Workbench Test.exe"))
   const uninstall = NativeWindow.uninstaller(computer)
@@ -84,6 +91,7 @@ test("#39 removing Workbench ends a running helper without asking to close anyth
   expect(await startup.helpers()).toEqual([])
   expect(await running(installedFolder(computer))).toBe("")
   expect(await registered()).toEqual([])
+  expect(await linkProgram()).toBe("")
 })
 
 test("#39 cancelling the removal keeps everything", async () => {

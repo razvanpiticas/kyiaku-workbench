@@ -1,0 +1,255 @@
+import { z } from "zod"
+
+import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.ts"
+
+/**
+ * The link between Benevox's page and Workbench, version 1. Benevox keeps the same schemas in
+ * `src/clients/web/lib/editor/workbench/editor-link-contract.ts`, and one file of examples, `editor-link-v1.json`, holds
+ * both together. Whoever changes one changes the other. What one side doesn't know yet is left out, never refused.
+ */
+
+/** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports"] as const
+export type Ability = (typeof ABILITIES)[number]
+
+const milliseconds = z.int().nonnegative()
+const bytes = z.int().nonnegative()
+const frame = z.int().nonnegative()
+/** SHA-256 of a recording's size and of blocks spread over it. */
+const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
+/** Names what was heard in one sound of a recording: its fingerprint, the number of the sound, and the language or "auto". */
+export const TRANSCRIPTION_KEY = /^([0-9a-f]{64}):(\d{1,3}):(auto|[a-z]{2,3})$/
+const transcriptionKey = z.string().regex(TRANSCRIPTION_KEY)
+const nothing = z.object({})
+const done = z.null()
+
+export const toolsStateSchema = z.object({
+  status: z.enum(["NotInstalled", "Downloading", "Checking", "Installed", "NoRoom", "Failed"]),
+  /** The version on this computer. */
+  installed: z.string().min(1).nullable(),
+  /** The version that this Workbench downloads. */
+  offered: z.string().min(1),
+  downloadBytes: bytes,
+  installedBytes: bytes,
+  downloadedBytes: bytes,
+  missingBytes: bytes,
+})
+export type ToolsState = z.infer<typeof toolsStateSchema>
+
+/** A file that the founder added. Its place on the computer never leaves Workbench. */
+export const localRecordingSchema = z.object({
+  id: z.uuid(),
+  fingerprint,
+  fileName: z.string().min(1),
+  sizeBytes: bytes,
+  lengthMs: milliseconds,
+  width: z.int().positive(),
+  height: z.int().positive(),
+  frameRate: z.number().positive(),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  isHdr: z.boolean(),
+  /** The recording program ended before it could finish the file. */
+  isCutOff: z.boolean(),
+  soundTracks: z.array(z.object({ index: z.int().nonnegative(), name: z.string().min(1).nullable() })),
+})
+export type LocalRecording = z.infer<typeof localRecordingSchema>
+
+/** Its times are the quiet points beside it, so a cut of whole words starts and ends in the quiet. */
+export const heardWordSchema = z.object({ text: z.string().min(1), startMs: milliseconds, endMs: milliseconds, sentence: z.int().nonnegative() })
+export type HeardWord = z.infer<typeof heardWordSchema>
+
+/** One stretch of a recording as it was written down. */
+export const heardPartSchema = z.object({
+  part: z.int().nonnegative(),
+  fromMs: milliseconds,
+  toMs: milliseconds,
+  language: z.string().min(1),
+  words: z.array(heardWordSchema),
+  pauses: z.array(z.object({ startMs: milliseconds, endMs: milliseconds })),
+  isLast: z.boolean(),
+})
+export type HeardPart = z.infer<typeof heardPartSchema>
+
+/** One sound track of a recording that is written down in one language. */
+export const transcriptionSchema = z.object({
+  key: transcriptionKey,
+  writtenMs: milliseconds,
+  lengthMs: milliseconds,
+  /** False once it is done or stopped. */
+  isWriting: z.boolean(),
+})
+export type Transcription = z.infer<typeof transcriptionSchema>
+
+/** A folder of the computer. The page gets its name, never its path. */
+export const exportFolderSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  freeBytes: bytes,
+  canSave: z.boolean(),
+  takenNames: z.array(z.string()),
+  /** Seconds of film that one second of the last export here made. */
+  speed: z.number().positive().nullable(),
+})
+export type ExportFolder = z.infer<typeof exportFolderSchema>
+
+export const exportSizeSchema = z.enum(["AsRecorded", "Hd1080", "Hd1440", "Uhd4k"])
+export type ExportSize = z.infer<typeof exportSizeSchema>
+
+/** Twice what the largest picture that YouTube takes needs. */
+const MOST_BITS_PER_SECOND = 500_000_000
+
+const FILE_NAME_LENGTH = 120
+const REFUSED_LETTERS = /[\\/:*?"<>|]/
+/** Windows keeps these for devices, also with an ending behind them. */
+const RESERVED_NAMES = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
+/** Below the space, in every system's file names, stands nothing that a person typed. */
+const hasControlLetters = (name: string) => [...name].some(letter => (letter.codePointAt(0) ?? 0) < 0x20)
+
+/** A video's name without folder and ending. The page checks it too, for the words it shows. */
+export const fileNameSchema = z.string().min(1).max(FILE_NAME_LENGTH).refine(
+  name => !REFUSED_LETTERS.test(name) && !hasControlLetters(name) && !RESERVED_NAMES.test(name) && !/^[. ]|[. ]$/.test(name),
+  "This name can't be a file's name",
+)
+
+export const exportOrderSchema = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  fileName: fileNameSchema,
+  /** The id of an `ExportFolder`. */
+  folder: z.string().min(1),
+  whenTaken: z.enum(["KeepBoth", "Replace"]),
+  size: exportSizeSchema,
+  width: z.int().positive(),
+  height: z.int().positive(),
+  frameRate: z.number().positive(),
+  /** Whoever encodes, on the video chip or not, gives a second of the film this much. */
+  bitsPerSecond: z.int().positive().max(MOST_BITS_PER_SECOND),
+  filmVersion: z.int().nonnegative(),
+  frames: z.int().positive(),
+  stretches: z.array(z.object({ fromFrame: frame, toFrame: frame })).min(1),
+  sound: z.array(z.object({ recording: z.uuid(), track: z.int().nonnegative(), startMs: milliseconds, endMs: milliseconds, atMs: milliseconds })),
+  lines: z.array(z.object({ startMs: milliseconds, endMs: milliseconds, text: z.string().min(1) })),
+})
+export type ExportOrder = z.infer<typeof exportOrderSchema>
+
+export const videoExportSchema = z.object({
+  id: z.uuid(),
+  projectId: z.uuid(),
+  fileName: z.string().min(1),
+  folder: z.string().min(1),
+  size: exportSizeSchema,
+  status: z.enum(["Waiting", "Running", "Completed", "Failed", "Cancelled"]),
+  percentDone: z.number().min(0).max(100),
+  secondsLeft: z.int().nonnegative().nullable(),
+  tookSeconds: z.int().nonnegative().nullable(),
+  sizeBytes: bytes,
+  missingBytes: bytes.nullable(),
+  failure: z.enum(["DiskFull", "FolderRefused"]).nullable(),
+  startedAtUtc: z.iso.datetime(),
+  filmVersion: z.int().nonnegative(),
+  whoAsked: z.enum(["Person", "Agent"]),
+  /** Studio knows of it. */
+  isReported: z.boolean(),
+  /** The founder looked at how it ended. */
+  isSeen: z.boolean(),
+})
+export type VideoExport = z.infer<typeof videoExportSchema>
+
+export const helloSchema = z.object({
+  version: z.literal(EDITOR_LINK_VERSION),
+  /** A newer Workbench may name one that this side doesn't know. */
+  abilities: z.array(z.string().min(1)),
+  /** The version of Workbench. */
+  workbench: z.string().min(1),
+  /** This Workbench's own random id, which says who holds a project. */
+  place: z.uuid(),
+  /** Where the page reads the files that the founder added. Another one for every page. */
+  media: z.string().regex(new RegExp(`^${MEDIA_SCHEME}://[0-9a-f]{32}$`)),
+  /** Null exactly when this Workbench offers no video tools, so the ability "tools" isn't named either. */
+  tools: toolsStateSchema.nullable(),
+}).refine(({ abilities, tools }) => abilities.includes("tools" satisfies Ability) === (tools !== null), "The state of the video tools and their ability come together")
+export type Hello = z.infer<typeof helloSchema>
+
+interface QuestionShape {
+  readonly ability: Ability | undefined
+  readonly with: z.ZodType
+  readonly value: z.ZodType
+}
+
+const oneExport = { ability: "exports", with: z.object({ id: z.uuid() }), value: videoExportSchema } as const
+const oneStretch = { ability: "exports", with: z.object({ exportId: z.uuid(), index: z.int().nonnegative() }), value: done } as const
+const spoken = z.object({ id: z.uuid(), track: z.int().nonnegative(), language: z.string().min(2).max(35) })
+
+/** Every question of version 1: the ability it belongs to, what comes with it, and what a good answer holds. */
+export const EDITOR_QUESTIONS = {
+  "hello": { ability: undefined, with: nothing, value: helloSchema },
+  "tools.install": { ability: "tools", with: nothing, value: toolsStateSchema },
+  "tools.stop": { ability: "tools", with: nothing, value: toolsStateSchema },
+  "workbench.update": { ability: "update", with: nothing, value: z.object({ isUpdating: z.boolean() }) },
+  "recordings.pick": { ability: "recordings", with: nothing, value: z.object({ files: z.array(localRecordingSchema) }) },
+  /** What is said in the sample comes with it, so nobody waits for its words. */
+  "recordings.sample": { ability: "recordings", with: nothing, value: z.object({ file: localRecordingSchema, heard: z.array(heardPartSchema).min(1) }) },
+  "recordings.here": {
+    ability: "recordings", with: z.object({ fingerprints: z.array(fingerprint) }),
+    value: z.record(fingerprint, z.object({ id: z.uuid(), isMissing: z.boolean() })),
+  },
+  "recordings.find": { ability: "recordings", with: z.object({ fingerprint, lengthMs: milliseconds }), value: localRecordingSchema },
+  "copies.prepare": { ability: "recordings", with: z.object({ id: z.uuid(), kind: z.enum(["Play", "Full"]), atMs: milliseconds }), value: z.object({ partMs: z.int().positive() }) },
+  /** Nobody watches a copy any more, so no more of it is made. The parts that are there stay. */
+  "copies.stop": { ability: "recordings", with: z.object({ id: z.uuid(), kind: z.enum(["Play", "Full"]) }), value: done },
+  "words.write": { ability: "words", with: spoken, value: transcriptionSchema },
+  "words.stop": { ability: "words", with: spoken, value: transcriptionSchema },
+  /** Minus one asks for every part. */
+  "words.read": { ability: "words", with: z.object({ key: transcriptionKey, afterPart: z.int().min(-1) }), value: z.array(heardPartSchema) },
+  "folder.usual": { ability: "exports", with: nothing, value: exportFolderSchema },
+  "folder.choose": { ability: "exports", with: nothing, value: exportFolderSchema },
+  "exports.start": { ability: "exports", with: exportOrderSchema, value: videoExportSchema },
+  "exports.cancel": oneExport,
+  "exports.show": oneExport,
+  "exports.play": oneExport,
+  "exports.seen": oneExport,
+  "exports.reported": oneExport,
+  "exports.list": { ability: "exports", with: nothing, value: z.array(videoExportSchema) },
+  /** Asks for a port into the engine, for the whole pictures of a stretch. It comes to the page's window as `stretchPortSchema` says. */
+  "stretches.port": oneStretch,
+  "stretches.done": oneStretch,
+  /** The page can't draw or encode it. Workbench asks once more, for whole pictures, and then gives up. */
+  "stretches.failed": oneStretch,
+} as const satisfies Readonly<Record<string, QuestionShape>>
+
+export type QuestionName = keyof typeof EDITOR_QUESTIONS
+export type LinkInput<Name extends QuestionName> = z.output<(typeof EDITOR_QUESTIONS)[Name]["with"]>
+export type LinkValue<Name extends QuestionName> = z.output<(typeof EDITOR_QUESTIONS)[Name]["value"]>
+
+/** What every question looks like. Its name is read on its own, because a newer page may ask what this side doesn't know. */
+export const questionSchema = z.object({ v: z.literal(EDITOR_LINK_VERSION), do: z.string().min(1), with: z.record(z.string(), z.unknown()) })
+
+export const problemSchema = z.object({
+  code: z.enum(["NotAVideo", "NoPicture", "CantBeRead", "AnotherRecording", "NotHere", "Closed", "NoRoom", "FolderRefused", "Unsupported"]),
+  fileName: z.string().min(1).optional(),
+  lengthMs: milliseconds.optional(),
+  missingBytes: bytes.optional(),
+})
+export type Problem = z.infer<typeof problemSchema>
+export type Answer<Value> = { readonly ok: true, readonly value: Value } | { readonly ok: false, readonly problem: Problem }
+
+/** What Workbench tells the page without being asked. */
+export const linkEventSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("tools"), state: toolsStateSchema }),
+  z.object({ kind: z.literal("words"), key: transcriptionKey, writtenMs: milliseconds, part: heardPartSchema.nullable() }),
+  z.object({ kind: z.literal("exports"), exports: z.array(videoExportSchema) }),
+  z.object({ kind: z.literal("copy"), id: z.uuid(), copy: z.enum(["Play", "Full"]), part: z.int().nonnegative() }),
+  /** A stretch of an export that the page draws now. With `needsPictures` it hands over whole pictures, and Workbench encodes them. */
+  z.object({ kind: z.literal("stretch"), exportId: z.uuid(), index: z.int().nonnegative(), needsPictures: z.boolean() }),
+  /** A recording was added, moved or found again. */
+  z.object({ kind: z.literal("files") }),
+  z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),
+])
+export type LinkEvent = z.infer<typeof linkEventSchema>
+
+/**
+ * What the page's window hears when the port of a stretch arrives, as a message from the window itself with that one port.
+ * The page posts each picture of the stretch into it, in order: NV12, as bytes. The engine answers each with one message, and
+ * the page closes the port after the last answer. A port that Workbench closes was given up.
+ */
+export const stretchPortSchema = z.object({ kind: z.literal(STRETCH_PORT), exportId: z.uuid(), index: z.int().nonnegative() })

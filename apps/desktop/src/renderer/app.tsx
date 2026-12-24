@@ -1,6 +1,6 @@
 import { FIRST_PROFILE, TAB_KEY } from "@workbench/contracts"
 import { Columns2, History, Maximize, Minimize, Settings as SettingsIcon } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useEffect, useEffectEvent, useState } from "react"
 
 import { AgentChecklist } from "./agent-checklist.tsx"
 import { useTabKeys, useWorkbench } from "./bridge.ts"
@@ -16,11 +16,15 @@ import { Workspace } from "./workspace.tsx"
 type Screen = "workspace" | "routines" | "tools"
 
 export function App() {
-  const state = useWorkbench()
   const [screen, setScreen] = useState<Screen>("workspace")
+  const state = useWorkbench(() => setScreen("workspace"))
   const restarting = useRestart()
   const starting = useOpening(() => setScreen("workspace"))
-  const { settings, sessions, activeSession, fullscreen } = state
+  const { settings, sessions, activeSession, fullscreen, restartsWanted } = state
+  const restart = useEffectEvent(() => restarting.request())
+  useEffect(() => {
+    if (restartsWanted > 0) restart()
+  }, [restartsWanted])
   const finishing = useFinishingSetup(state.rows, state.sites, () => setScreen("routines"))
   const show = (next: Screen) => {
     starting.dismiss()
@@ -58,6 +62,7 @@ export function App() {
     readyTools={state.ready}
     update={state.update}
     restarting={restarting}
+    videoTools={state.videoTools}
     products={state.products}
     sites={state.sites}
     sessions={sessions}

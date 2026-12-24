@@ -1,6 +1,7 @@
-import type { Command } from "./process.ts"
+import type { Command, Environment } from "@workbench/programs"
 
-export type Environment = Readonly<Record<string, string | undefined>>
+/** Where an agent is and how it runs, before it is asked anything. */
+export type AgentCommand = Omit<Command, "args">
 
 export interface ProductServer {
   /** The product's id. The session has a tool server of this name. */

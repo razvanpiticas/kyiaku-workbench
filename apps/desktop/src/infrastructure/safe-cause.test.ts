@@ -1,4 +1,4 @@
-import { SetupFailure } from "@workbench/agents"
+import { SetupFailure } from "@workbench/programs"
 import { expect, test } from "vitest"
 
 import { UpdateFailure } from "../application/updates.ts"

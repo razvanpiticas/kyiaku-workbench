@@ -2,8 +2,9 @@ import { readdir, readFile, readlink, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { sep } from "node:path"
 
-import { powershell, run } from "@workbench/agents"
+import { powershell } from "@workbench/agents"
 import { HELPER_SWITCH } from "@workbench/contracts"
+import { run } from "@workbench/programs"
 
 import { PlainError } from "./safe-cause.ts"
 

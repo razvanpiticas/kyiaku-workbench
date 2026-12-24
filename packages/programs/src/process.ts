@@ -1,8 +1,8 @@
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
+import { constants, setPriority } from "node:os"
 import type { Writable } from "node:stream"
 
-import { readVariable } from "./executable.ts"
-import type { Environment } from "./host.ts"
+import { readVariable, type Environment } from "./environment.ts"
 
 const MAX_OUTPUT = 1024 * 1024
 /** How long output may still arrive after a program ended. */
@@ -17,6 +17,9 @@ const UNQUOTABLE = /["%\r\n]|\\$/
  */
 const WATCHED = "{ read -r ended || kill -KILL 0; } <&3 >/dev/null 2>&1 & exec \"$@\" 3<&-"
 
+/** Starts a program a little below the others. Linux keeps that for everything the program starts. */
+const GIVING_WAY = ["nice", "-n", "10"] as const
+
 export interface Command {
   readonly file: string
   readonly args: readonly string[]
@@ -27,12 +30,11 @@ export interface Command {
    * are done. Windows ends every program that Workbench started, but not one behind a command file.
    */
   readonly endsWithUs?: true
+  /** Lets every other program go first where the processor is short. A command file on Windows gives way without what it starts. */
+  readonly givesWay?: true
   readonly env: Environment
   readonly cwd: string
 }
-
-/** Where an agent is and how it runs, before it is asked anything. */
-export type AgentCommand = Omit<Command, "args">
 
 export interface Completed {
   readonly code: number
@@ -42,7 +44,8 @@ export interface Completed {
 
 /** Starts a program without a shell, as the head of a process tree Workbench can stop. Its "close" always follows its end. */
 export function start(command: Command): ChildProcess {
-  const child = launch(command)
+  const child = launch(command.givesWay && process.platform !== "win32" ? behindOthers(command) : command)
+  if (command.givesWay && process.platform === "win32") child.once("spawn", () => { giveWay(child) })
   child.once("exit", () => {
     // A program it left in the background can keep the output open for as long as it runs.
     const drained = setTimeout(() => {
@@ -52,6 +55,20 @@ export function start(command: Command): ChildProcess {
     child.once("close", () => clearTimeout(drained))
   })
   return child
+}
+
+function behindOthers(command: Command): Command {
+  const [file, ...args] = GIVING_WAY
+  return { ...command, file, args: [...args, command.file, ...command.args] }
+}
+
+function giveWay({ pid }: ChildProcess): void {
+  if (pid === undefined) return
+  try {
+    setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // It ended already.
+  }
 }
 
 function launch(command: Command): ChildProcess {

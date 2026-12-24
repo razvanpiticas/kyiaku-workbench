@@ -1,5 +1,6 @@
+import { run, runApart } from "@workbench/programs"
+
 import type { AgentHost } from "../host.ts"
-import { run, runApart } from "../process.ts"
 import { claudeCommand } from "./probe.ts"
 
 /**

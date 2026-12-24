@@ -5,7 +5,9 @@ import { app, dialog } from "electron"
 
 import { createCore } from "./composition/core.ts"
 import { openWindow } from "./composition/window.ts"
+import { linkFrom } from "./domain/open-link.ts"
 import { Lifetime } from "./infrastructure/lifetime.ts"
+import { registerLinks } from "./infrastructure/link-registration.ts"
 import { serveLocalPage } from "./infrastructure/local-page.ts"
 import { ownSession } from "./infrastructure/own-session.ts"
 import { safeCause } from "./infrastructure/safe-cause.ts"
@@ -30,9 +32,11 @@ export async function startDesktop(mode: StartMode): Promise<void> {
     await servePage()
     return createCore()
   })
-  const lifetime = new Lifetime({ core, openWindow, failed: leave })
+  registerLinks()
+  const linkOf = (args: readonly string[]) => linkFrom(args, currentChannel.scheme)
+  const lifetime = new Lifetime({ core, openWindow, linkFrom: linkOf, failed: leave })
   try {
-    const opened = mode === "desktop" ? lifetime.open() : undefined
+    const opened = mode === "desktop" ? lifetime.open(linkOf(process.argv)) : undefined
     await Promise.all([opened, lifetime.check()])
   } catch (error) {
     await leave(error, mode)

@@ -44,6 +44,12 @@ importers:
       '@workbench/products':
         specifier: workspace:*
         version: link:packages/products
+      '@workbench/programs':
+        specifier: workspace:*
+        version: link:packages/programs
+      '@workbench/video-engine':
+        specifier: workspace:*
+        version: link:packages/video-engine
       electron:
         specifier: 45.8.2
         version: 45.8.2
@@ -99,6 +105,12 @@ importers:
       '@workbench/products':
         specifier: workspace:*
         version: link:../../packages/products
+      '@workbench/programs':
+        specifier: workspace:*
+        version: link:../../packages/programs
+      '@workbench/video-engine':
+        specifier: workspace:*
+        version: link:../../packages/video-engine
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -129,6 +141,9 @@ importers:
       '@workbench/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@workbench/programs':
+        specifier: workspace:*
+        version: link:../programs
       openpgp:
         specifier: 6.3.3
         version: 6.3.3
@@ -148,11 +163,38 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packaging:
+  packages/programs:
     dependencies:
       '@workbench/contracts':
         specifier: workspace:*
+        version: link:../contracts
+
+  packages/video-engine:
+    dependencies:
+      '@workbench/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@workbench/programs':
+        specifier: workspace:*
+        version: link:../programs
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packaging:
+    dependencies:
+      '@workbench/agents':
+        specifier: workspace:*
+        version: link:../packages/agents
+      '@workbench/contracts':
+        specifier: workspace:*
         version: link:../packages/contracts
+      '@workbench/programs':
+        specifier: workspace:*
+        version: link:../packages/programs
+      '@workbench/video-engine':
+        specifier: workspace:*
+        version: link:../packages/video-engine
 
 packages:
 

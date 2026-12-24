@@ -1,0 +1,1439 @@
+{
+  "contract": 1,
+  "questions": [
+    {
+      "name": "hello",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "tools",
+            "update",
+            "recordings",
+            "words",
+            "exports"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": {
+            "status": "Installed",
+            "installed": "1.0.0",
+            "offered": "1.0.0",
+            "downloadBytes": 640000000,
+            "installedBytes": 912000000,
+            "downloadedBytes": 0,
+            "missingBytes": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "hello, of a Workbench that offers no video tools",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "update"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": null
+        }
+      }
+    },
+    {
+      "name": "hello, of a newer Workbench with an ability the page doesn't know, and newer tools to download",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "tools",
+            "update",
+            "recordings",
+            "words",
+            "exports",
+            "looks"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": {
+            "status": "Installed",
+            "installed": "1.0.0",
+            "offered": "1.1.0",
+            "downloadBytes": 640000000,
+            "installedBytes": 912000000,
+            "downloadedBytes": 0,
+            "missingBytes": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "tools.install",
+      "ask": {
+        "v": 1,
+        "do": "tools.install",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "status": "Downloading",
+          "installed": null,
+          "offered": "1.0.0",
+          "downloadBytes": 640000000,
+          "installedBytes": 0,
+          "downloadedBytes": 1048576,
+          "missingBytes": 0
+        }
+      }
+    },
+    {
+      "name": "tools.install, on a full disk",
+      "ask": {
+        "v": 1,
+        "do": "tools.install",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "status": "NoRoom",
+          "installed": null,
+          "offered": "1.0.0",
+          "downloadBytes": 640000000,
+          "installedBytes": 0,
+          "downloadedBytes": 0,
+          "missingBytes": 1200000000
+        }
+      }
+    },
+    {
+      "name": "tools.stop",
+      "ask": {
+        "v": 1,
+        "do": "tools.stop",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "status": "NotInstalled",
+          "installed": null,
+          "offered": "1.0.0",
+          "downloadBytes": 640000000,
+          "installedBytes": 0,
+          "downloadedBytes": 0,
+          "missingBytes": 0
+        }
+      }
+    },
+    {
+      "name": "workbench.update",
+      "ask": {
+        "v": 1,
+        "do": "workbench.update",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "isUpdating": true
+        }
+      }
+    },
+    {
+      "name": "recordings.pick",
+      "ask": {
+        "v": 1,
+        "do": "recordings.pick",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "id": "0199f0d0-0000-7000-8000-000000000001",
+              "fingerprint": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901",
+              "fileName": "week-of-videos.mkv",
+              "sizeBytes": 214000000,
+              "lengthMs": 94000,
+              "width": 1920,
+              "height": 1080,
+              "frameRate": 29.97,
+              "rotation": 0,
+              "isHdr": false,
+              "isCutOff": false,
+              "soundTracks": [
+                {
+                  "index": 0,
+                  "name": "Microphone"
+                },
+                {
+                  "index": 1,
+                  "name": null
+                }
+              ]
+            },
+            {
+              "id": "0199f0d0-0000-7000-8000-000000000002",
+              "fingerprint": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+              "fileName": "IMG_0042.MOV",
+              "sizeBytes": 214000000,
+              "lengthMs": 94000,
+              "width": 3840,
+              "height": 2160,
+              "frameRate": 59.94,
+              "rotation": 90,
+              "isHdr": true,
+              "isCutOff": true,
+              "soundTracks": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recordings.pick, closed without a choice",
+      "ask": {
+        "v": 1,
+        "do": "recordings.pick",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": []
+        }
+      }
+    },
+    {
+      "name": "recordings.sample",
+      "ask": {
+        "v": 1,
+        "do": "recordings.sample",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "file": {
+            "id": "0199f0d0-0000-7000-8000-000000000001",
+            "fingerprint": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901",
+            "fileName": "sample.mp4",
+            "sizeBytes": 214000000,
+            "lengthMs": 83000,
+            "width": 1920,
+            "height": 1080,
+            "frameRate": 29.97,
+            "rotation": 0,
+            "isHdr": false,
+            "isCutOff": false,
+            "soundTracks": [
+              {
+                "index": 0,
+                "name": "Microphone"
+              },
+              {
+                "index": 1,
+                "name": null
+              }
+            ]
+          },
+          "heard": [
+            {
+              "part": 0,
+              "fromMs": 0,
+              "toMs": 60000,
+              "language": "en",
+              "words": [
+                {
+                  "text": "Hi.",
+                  "startMs": 120,
+                  "endMs": 480,
+                  "sentence": 0
+                },
+                {
+                  "text": "Um,",
+                  "startMs": 900,
+                  "endMs": 1240,
+                  "sentence": 1
+                }
+              ],
+              "pauses": [
+                {
+                  "startMs": 2010,
+                  "endMs": 5020
+                }
+              ],
+              "isLast": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "recordings.here",
+      "ask": {
+        "v": 1,
+        "do": "recordings.here",
+        "with": {
+          "fingerprints": [
+            "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901",
+            "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901": {
+            "id": "0199f0d0-0000-7000-8000-000000000001",
+            "isMissing": false
+          },
+          "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00": {
+            "id": "0199f0d0-0000-7000-8000-000000000002",
+            "isMissing": true
+          }
+        }
+      }
+    },
+    {
+      "name": "recordings.find",
+      "ask": {
+        "v": 1,
+        "do": "recordings.find",
+        "with": {
+          "fingerprint": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901",
+          "lengthMs": 94000
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-000000000001",
+          "fingerprint": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901",
+          "fileName": "week-of-videos.mkv",
+          "sizeBytes": 214000000,
+          "lengthMs": 94000,
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "rotation": 0,
+          "isHdr": false,
+          "isCutOff": false,
+          "soundTracks": [
+            {
+              "index": 0,
+              "name": "Microphone"
+            },
+            {
+              "index": 1,
+              "name": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "copies.prepare",
+      "ask": {
+        "v": 1,
+        "do": "copies.prepare",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000002",
+          "kind": "Play",
+          "atMs": 12000
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "partMs": 4000
+        }
+      }
+    },
+    {
+      "name": "copies.stop",
+      "ask": {
+        "v": 1,
+        "do": "copies.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000002",
+          "kind": "Play"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "words.write",
+      "ask": {
+        "v": 1,
+        "do": "words.write",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000001",
+          "track": 0,
+          "language": "auto"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+          "writtenMs": 60000,
+          "lengthMs": 94000,
+          "isWriting": true
+        }
+      }
+    },
+    {
+      "name": "words.stop",
+      "ask": {
+        "v": 1,
+        "do": "words.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000001",
+          "track": 0,
+          "language": "auto"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+          "writtenMs": 60000,
+          "lengthMs": 94000,
+          "isWriting": false
+        }
+      }
+    },
+    {
+      "name": "words.read",
+      "ask": {
+        "v": 1,
+        "do": "words.read",
+        "with": {
+          "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+          "afterPart": -1
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": [
+          {
+            "part": 0,
+            "fromMs": 0,
+            "toMs": 60000,
+            "language": "en",
+            "words": [
+              {
+                "text": "Hi.",
+                "startMs": 120,
+                "endMs": 480,
+                "sentence": 0
+              },
+              {
+                "text": "Um,",
+                "startMs": 900,
+                "endMs": 1240,
+                "sentence": 1
+              }
+            ],
+            "pauses": [
+              {
+                "startMs": 2010,
+                "endMs": 5020
+              }
+            ],
+            "isLast": false
+          },
+          {
+            "part": 1,
+            "fromMs": 60000,
+            "toMs": 94000,
+            "language": "en",
+            "words": [],
+            "pauses": [
+              {
+                "startMs": 2010,
+                "endMs": 5020
+              }
+            ],
+            "isLast": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "folder.usual",
+      "ask": {
+        "v": 1,
+        "do": "folder.usual",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "videos-benevox",
+          "name": "Videos › Benevox",
+          "freeBytes": 48200000000,
+          "canSave": true,
+          "takenNames": [
+            "A week of videos in one sitting"
+          ],
+          "speed": 4.95
+        }
+      }
+    },
+    {
+      "name": "folder.choose",
+      "ask": {
+        "v": 1,
+        "do": "folder.choose",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "desktop",
+          "name": "Desktop",
+          "freeBytes": 48200000000,
+          "canSave": false,
+          "takenNames": [],
+          "speed": null
+        }
+      }
+    },
+    {
+      "name": "exports.start",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Waiting",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.start, of a film without sound, over an older file",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "videos-benevox",
+          "whenTaken": "Replace",
+          "size": "Uhd4k",
+          "width": 3840,
+          "height": 2160,
+          "frameRate": 29.97,
+          "bitsPerSecond": 45000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [],
+          "lines": []
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "Uhd4k",
+          "status": "Waiting",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.cancel",
+      "ask": {
+        "v": 1,
+        "do": "exports.cancel",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Cancelled",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.show",
+      "ask": {
+        "v": 1,
+        "do": "exports.show",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Completed",
+          "percentDone": 100,
+          "secondsLeft": null,
+          "tookSeconds": 19,
+          "sizeBytes": 12740211,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.play",
+      "ask": {
+        "v": 1,
+        "do": "exports.play",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Completed",
+          "percentDone": 100,
+          "secondsLeft": null,
+          "tookSeconds": 19,
+          "sizeBytes": 12740211,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.seen",
+      "ask": {
+        "v": 1,
+        "do": "exports.seen",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Completed",
+          "percentDone": 100,
+          "secondsLeft": null,
+          "tookSeconds": 19,
+          "sizeBytes": 12740211,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": true
+        }
+      }
+    },
+    {
+      "name": "exports.reported",
+      "ask": {
+        "v": 1,
+        "do": "exports.reported",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Completed",
+          "percentDone": 100,
+          "secondsLeft": null,
+          "tookSeconds": 19,
+          "sizeBytes": 12740211,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": true,
+          "isSeen": false
+        }
+      }
+    },
+    {
+      "name": "exports.list",
+      "ask": {
+        "v": 1,
+        "do": "exports.list",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": [
+          {
+            "id": "0199f0d0-0000-7000-8000-0000000000e1",
+            "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+            "fileName": "A week of videos in one sitting",
+            "folder": "Videos › Benevox",
+            "size": "AsRecorded",
+            "status": "Running",
+            "percentDone": 52,
+            "secondsLeft": 10,
+            "tookSeconds": null,
+            "sizeBytes": 12968000,
+            "missingBytes": null,
+            "failure": null,
+            "startedAtUtc": "2026-12-23T10:40:00.000Z",
+            "filmVersion": 12,
+            "whoAsked": "Person",
+            "isReported": false,
+            "isSeen": false
+          },
+          {
+            "id": "0199f0d0-0000-7000-8000-0000000000e1",
+            "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+            "fileName": "A week of videos in one sitting",
+            "folder": "Videos › Benevox",
+            "size": "AsRecorded",
+            "status": "Failed",
+            "percentDone": 41.5,
+            "secondsLeft": null,
+            "tookSeconds": null,
+            "sizeBytes": 12968000,
+            "missingBytes": 37000000,
+            "failure": "DiskFull",
+            "startedAtUtc": "2026-12-23T10:40:00.000Z",
+            "filmVersion": 12,
+            "whoAsked": "Agent",
+            "isReported": false,
+            "isSeen": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "stretches.port",
+      "ask": {
+        "v": 1,
+        "do": "stretches.port",
+        "with": {
+          "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+          "index": 0
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "stretches.done",
+      "ask": {
+        "v": 1,
+        "do": "stretches.done",
+        "with": {
+          "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+          "index": 1
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "stretches.failed",
+      "ask": {
+        "v": 1,
+        "do": "stretches.failed",
+        "with": {
+          "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+          "index": 1
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    }
+  ],
+  "problems": [
+    {
+      "name": "a file that is no video",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NotAVideo",
+          "fileName": "notes.pdf"
+        }
+      }
+    },
+    {
+      "name": "a file with sound only",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NoPicture",
+          "fileName": "voice.mp4"
+        }
+      }
+    },
+    {
+      "name": "a damaged file",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "CantBeRead",
+          "fileName": "week-of-videos.mkv"
+        }
+      }
+    },
+    {
+      "name": "another recording than the one asked for",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "AnotherRecording",
+          "fileName": "interview.mp4",
+          "lengthMs": 130000
+        }
+      }
+    },
+    {
+      "name": "a file that isn't where it was",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NotHere",
+          "fileName": "week-of-videos.mkv"
+        }
+      }
+    },
+    {
+      "name": "a window closed without a choice",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "Closed"
+        }
+      }
+    },
+    {
+      "name": "a disk that is too full",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NoRoom",
+          "missingBytes": 37000000
+        }
+      }
+    },
+    {
+      "name": "a folder that can't be written to",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "FolderRefused"
+        }
+      }
+    },
+    {
+      "name": "a question this Workbench can't answer",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "Unsupported"
+        }
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "tools",
+      "value": {
+        "kind": "tools",
+        "state": {
+          "status": "Downloading",
+          "installed": null,
+          "offered": "1.0.0",
+          "downloadBytes": 640000000,
+          "installedBytes": 0,
+          "downloadedBytes": 360000000,
+          "missingBytes": 0
+        }
+      }
+    },
+    {
+      "name": "tools, while the download is checked",
+      "value": {
+        "kind": "tools",
+        "state": {
+          "status": "Checking",
+          "installed": null,
+          "offered": "1.0.0",
+          "downloadBytes": 640000000,
+          "installedBytes": 0,
+          "downloadedBytes": 640000000,
+          "missingBytes": 0
+        }
+      }
+    },
+    {
+      "name": "words",
+      "value": {
+        "kind": "words",
+        "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+        "writtenMs": 60000,
+        "part": {
+          "part": 0,
+          "fromMs": 0,
+          "toMs": 60000,
+          "language": "en",
+          "words": [
+            {
+              "text": "Hi.",
+              "startMs": 120,
+              "endMs": 480,
+              "sentence": 0
+            },
+            {
+              "text": "Um,",
+              "startMs": 900,
+              "endMs": 1240,
+              "sentence": 1
+            }
+          ],
+          "pauses": [
+            {
+              "startMs": 2010,
+              "endMs": 5020
+            }
+          ],
+          "isLast": false
+        }
+      }
+    },
+    {
+      "name": "words, before the first part is done",
+      "value": {
+        "kind": "words",
+        "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+        "writtenMs": 5000,
+        "part": null
+      }
+    },
+    {
+      "name": "words, of a recording in which nobody speaks",
+      "value": {
+        "kind": "words",
+        "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901:0:auto",
+        "writtenMs": 4000,
+        "part": {
+          "part": 0,
+          "fromMs": 0,
+          "toMs": 4000,
+          "language": "en",
+          "words": [],
+          "pauses": [],
+          "isLast": true
+        }
+      }
+    },
+    {
+      "name": "exports",
+      "value": {
+        "kind": "exports",
+        "exports": [
+          {
+            "id": "0199f0d0-0000-7000-8000-0000000000e1",
+            "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+            "fileName": "A week of videos in one sitting",
+            "folder": "Videos › Benevox",
+            "size": "AsRecorded",
+            "status": "Completed",
+            "percentDone": 100,
+            "secondsLeft": null,
+            "tookSeconds": 19,
+            "sizeBytes": 12740211,
+            "missingBytes": null,
+            "failure": null,
+            "startedAtUtc": "2026-12-23T10:40:00.000Z",
+            "filmVersion": 12,
+            "whoAsked": "Person",
+            "isReported": false,
+            "isSeen": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "copy",
+      "value": {
+        "kind": "copy",
+        "id": "0199f0d0-0000-7000-8000-000000000002",
+        "copy": "Play",
+        "part": 3
+      }
+    },
+    {
+      "name": "stretch",
+      "value": {
+        "kind": "stretch",
+        "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+        "index": 1,
+        "needsPictures": false
+      }
+    },
+    {
+      "name": "stretch, whose pictures Workbench encodes",
+      "value": {
+        "kind": "stretch",
+        "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+        "index": 0,
+        "needsPictures": true
+      }
+    },
+    {
+      "name": "files",
+      "value": {
+        "kind": "files"
+      }
+    },
+    {
+      "name": "agentExport",
+      "value": {
+        "kind": "agentExport",
+        "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+        "fileName": null,
+        "size": null,
+        "request": "0199f0d0-0000-7000-8000-0000000000f1"
+      }
+    }
+  ],
+  "ports": [
+    {
+      "name": "the way for the pictures of a stretch",
+      "value": {
+        "kind": "kyiakuEditor.stretchPort",
+        "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+        "index": 0
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "another version of the link",
+      "ask": {
+        "v": 2,
+        "do": "hello",
+        "with": {}
+      }
+    },
+    {
+      "name": "a question without what comes with it",
+      "ask": {
+        "v": 1,
+        "do": "hello"
+      }
+    },
+    {
+      "name": "words that are named in a form that Workbench never makes",
+      "ask": {
+        "v": 1,
+        "do": "words.read",
+        "with": {
+          "key": "3f5a8c1e9b7d204684aeb1c3d5e7f90a1b2c3d4e5f60718293a4b5c6d7e8f901-0-auto",
+          "afterPart": -1
+        }
+      }
+    },
+    {
+      "name": "a recording named by its path",
+      "ask": {
+        "v": 1,
+        "do": "copies.prepare",
+        "with": {
+          "id": "C:/Users/founder/Videos/week-of-videos.mkv",
+          "kind": "Play",
+          "atMs": 0
+        }
+      }
+    },
+    {
+      "name": "an export with a name with a folder in it",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "..\\..\\startup",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an export with a name that Windows keeps for itself",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "NUL",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an export with a name that starts with a dot",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": ".hidden",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an export with a name of 121 letters",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "fileName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

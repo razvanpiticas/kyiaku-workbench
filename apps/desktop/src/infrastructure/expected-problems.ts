@@ -1,5 +1,5 @@
-import { SetupFailure } from "@workbench/agents"
 import { UPDATE_PROBLEM, type UpdateProblem } from "@workbench/contracts"
+import { SetupFailure } from "@workbench/programs"
 
 import { UpdateFailure } from "../application/updates.ts"
 

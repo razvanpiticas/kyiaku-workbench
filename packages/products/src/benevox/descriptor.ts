@@ -1,22 +1,42 @@
 import type { ProductDescriptor } from "../descriptor.ts"
-import { benevoxFocus } from "./focus.ts"
+import { benevoxFocusAt, isProjectPage, PROJECT_ROUTE } from "./focus.ts"
 import { benevoxReads } from "./reads.ts"
 
-export const benevox: ProductDescriptor = {
-  id: "benevox",
-  label: "Benevox",
-  origin: "https://benevox.dev",
-  home: "https://benevox.dev/dashboard",
-  landing: "https://benevox.dev/",
-  identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/benevox/" },
-  session: "https://benevox.dev/api/auth/session",
-  membership: "https://gateway.benevox.dev/tenancy/me",
-  toolServer: "https://mcp.benevox.dev/mcp",
-  runners: [{ id: "benevox", url: "https://gateway.benevox.dev/studio/routine-runner" }],
-  pluginEntry: { marker: "benevox", task: "Benevox", folder: "Benevox" },
-  reads: benevoxReads,
-  memberOnly: {
-    platform: ["gateway.benevox.dev/studio/platform/**"],
-  },
-  focus: benevoxFocus,
+/** Where one installation of Benevox answers. */
+export interface BenevoxAddresses {
+  readonly site: string
+  readonly gateway: string
+  readonly toolServer: string
 }
+
+const LIVE: BenevoxAddresses = {
+  site: "https://benevox.dev",
+  gateway: "https://gateway.benevox.dev",
+  toolServer: "https://mcp.benevox.dev/mcp",
+}
+
+/** Every installation signs its members in at the same realm. */
+export function benevoxAt({ site, gateway, toolServer }: BenevoxAddresses): ProductDescriptor {
+  return {
+    id: "benevox",
+    label: "Benevox",
+    origin: site,
+    home: `${site}/dashboard`,
+    landing: `${site}/`,
+    identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/benevox/" },
+    session: `${site}/api/auth/session`,
+    membership: `${gateway}/tenancy/me`,
+    toolServer,
+    runners: [{ id: "benevox", url: `${gateway}/studio/routine-runner` }],
+    pluginEntry: { marker: "benevox", task: "Benevox", folder: "Benevox" },
+    reads: benevoxReads,
+    memberOnly: {
+      platform: [`${new URL(gateway).hostname}/studio/platform/**`],
+    },
+    focus: benevoxFocusAt({ site, gateway }),
+    videos: { writeAccess: `${gateway}/tenancy/write-access`, plans: `${site}/dashboard/billing`, projectPage: projectId => `${site}${PROJECT_ROUTE}${projectId}`, isProjectPage },
+    fullscreen: true,
+  }
+}
+
+export const benevox = benevoxAt(LIVE)

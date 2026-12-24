@@ -1,4 +1,4 @@
-import { windowsShell, type Command } from "@workbench/agents"
+import { windowsShell, type Command } from "@workbench/programs"
 import { spawn, type IPty } from "node-pty"
 
 import type { StartProgram, TerminalCommand, TerminalProgram } from "../application/terminals.ts"

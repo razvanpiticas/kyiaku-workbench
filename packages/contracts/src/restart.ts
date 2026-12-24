@@ -14,6 +14,10 @@ export const restartEffectSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("changes"), count: z.int().positive() }),
   /** The agent replaces its own program, which goes on without Workbench. Until then the agent can look missing. */
   z.strictObject({ kind: z.literal("agentUpdate"), agent: agentSchema }),
+  /** The download of the video tools, which is cancelled. Nothing of it stays. */
+  z.strictObject({ kind: z.literal("videoTools") }),
+  /** A video that is made or waits for its turn. It is cancelled, and its unfinished file is removed. */
+  z.strictObject({ kind: z.literal("export"), name: z.string().min(1) }),
   /** A step of the setup that is cancelled. */
   z.strictObject({ kind: z.literal("step"), tool: toolSchema, action: setupActionSchema }),
 ])

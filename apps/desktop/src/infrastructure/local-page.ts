@@ -18,11 +18,6 @@ const CONTENT_TYPE: Readonly<Record<string, string>> = {
 export const POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-/** Call before the app is ready. */
-export function registerLocalScheme(): void {
-  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true } }])
-}
-
 /** Serves only the packaged renderer files to the trusted window. */
 export function serveLocalPage(folder: string): void {
   protocol.handle(SCHEME, async request => {

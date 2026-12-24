@@ -4,7 +4,7 @@ import { dirname, join, posix } from "node:path"
 
 import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
 
-export const PROJECTS: readonly Project[] = ["e2e", "native", "live"]
+export const PROJECTS: readonly Project[] = ["e2e", "native", "live", "video"]
 
 /** What a change selects, and why. */
 export interface Selection {
@@ -73,7 +73,7 @@ function globExpression(pattern: string): RegExp {
 
 const anyOf = (patterns: readonly string[], path: string) => patterns.some(pattern => matches(pattern, path))
 
-export const isSpec = (path: string) => /^tests\/(e2e|native|live)\/[^/]+\.spec\.ts$/.test(path)
+export const isSpec = (path: string) => /^tests\/(e2e|native|live|video)\/[^/]+\.spec\.ts$/.test(path)
 export const isUnit = (path: string) => path.endsWith(".test.ts")
 export const projectOf = (spec: string) => spec.split("/")[1] as Project
 const isTestSide = (path: string) => path.startsWith("tests/") || isUnit(path)

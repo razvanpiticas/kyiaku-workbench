@@ -1,6 +1,6 @@
 import {
   AGENT, ROW_STATUS, SETUP_ACTION, TOOL, TOOL_LABEL,
-  type Agent, type Product, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type UpdateEvent,
+  type Agent, type Product, type Profile, type Result, type RowEvent, type Session, type Settings, type SetupAction, type Site, type Tool, type ToolsState, type UpdateEvent,
 } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
 
@@ -11,6 +11,7 @@ import { ProductRow } from "./product-row.tsx"
 import type { Opening } from "./start.ts"
 import { statusText, ToolRow, type Step } from "./tool-row.tsx"
 import { UpdateRow } from "./updates.tsx"
+import { VideoEditingRow } from "./video-editing-row.tsx"
 
 interface AgentChecklistProps {
   /** First launch, before the member finished or postponed setup. */
@@ -22,6 +23,8 @@ interface AgentChecklistProps {
   readonly readyTools: ReadonlySet<string>
   readonly update: UpdateEvent | undefined
   readonly restarting: Restarting
+  /** Missing while this member isn't offered them. */
+  readonly videoTools: ToolsState | undefined
   readonly products: readonly Product[]
   readonly sites: readonly Site[]
   readonly sessions: readonly Session[]
@@ -46,7 +49,7 @@ const AGENTS: readonly Agent[] = [AGENT.claudeCode, AGENT.codex]
 const OPTIONAL: readonly Tool[] = [TOOL.last30days, TOOL.treg]
 const COMPUTER: readonly Tool[] = [TOOL.routines]
 
-export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, products, sites, sessions, starting, needed, leave, goToSite, goTo }: AgentChecklistProps) {
+export function AgentChecklist({ first, computer, profile, rows, readyTools, update, restarting, videoTools, products, sites, sessions, starting, needed, leave, goToSite, goTo }: AgentChecklistProps) {
   const [reviewing, setReviewing] = useState<Tool>()
   const [announced, setAnnounced] = useState<Tool>()
   const [unsaved, setUnsaved] = useState<Unsaved>()
@@ -140,7 +143,10 @@ export function AgentChecklist({ first, computer, profile, rows, readyTools, upd
         <ul>{products.map(({ id, label }) => <ProductRow key={id} label={label} site={sites.find(({ product }) => product === id)} goToSite={goToSite} />)}</ul>
         <p className="needs">Claude Code and Codex work as the account that is signed in on the product’s tab.</p>
       </section>}
-      <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER, !first && update && <UpdateRow event={update} restarting={restarting} />)}</section>
+      <section aria-labelledby="background"><h2 id="background">On this computer</h2>{list(COMPUTER, !first && <>
+        {update && <UpdateRow event={update} restarting={restarting} />}
+        {videoTools && <VideoEditingRow tools={videoTools} />}
+      </>)}</section>
       <footer>
         {starting.refusal
           ? <p id="continue" className="failure" role="alert">{starting.refusal.reason}</p>

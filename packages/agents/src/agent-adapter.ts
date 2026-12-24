@@ -2,11 +2,11 @@ import {
   ROW_STATUS, SETUP_ACTION, TOOL_LABEL,
   type Agent, type Result, type Row, type SessionLink, type SetupAction, type SetupRequest, type SignInMethod,
 } from "@workbench/contracts"
+import { run, SetupFailure, type Command, type Completed, type Environment } from "@workbench/programs"
 
-import { settle, SetupFailure, unsupported } from "./failure.ts"
-import { currentPlatform, type AgentHost, type Environment, type Platform, type ProductServer } from "./host.ts"
+import { settle, unsupported } from "./failure.ts"
+import { currentPlatform, type AgentCommand, type AgentHost, type Platform, type ProductServer } from "./host.ts"
 import type { InstalledAgents } from "./installed-agents.ts"
-import { run, type AgentCommand, type Command, type Completed } from "./process.ts"
 import { ReviewedInstall, type PreparedInstall } from "./reviewed-install.ts"
 import { runInTerminal } from "./terminal-step.ts"
 

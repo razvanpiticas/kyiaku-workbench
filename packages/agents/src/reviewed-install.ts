@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
 
 import { ROW_STATUS, type Plan, type Row } from "@workbench/contracts"
-
-import { SetupFailure } from "./failure.ts"
+import { SetupFailure } from "@workbench/programs"
 
 export interface PreparedInstall {
   readonly plan: Omit<Plan, "id">

@@ -14,19 +14,22 @@ export async function writeWhole(file: string, content: string | Uint8Array): Pr
   const next = `${file}.${randomUUID()}.next`
   try {
     await writeSynced(next, content)
-    await replace(next, file)
+    await renameWhenFree(next, file, BUSY_WAIT_MS)
   } catch (error) {
     await rm(next, { force: true })
     throw error
   }
 }
 
-/** Windows refuses to replace a file while another program, such as a virus scanner, reads it. That passes quickly. */
-async function replace(next: string, file: string): Promise<void> {
-  const until = Date.now() + BUSY_WAIT_MS
+/**
+ * Windows refuses to replace a file, or to rename a folder, while another program such as a virus scanner reads in it.
+ * That passes quickly.
+ */
+export async function renameWhenFree(from: string, to: string, waitMs: number): Promise<void> {
+  const until = Date.now() + waitMs
   for (;;) {
     try {
-      await rename(next, file)
+      await rename(from, to)
       return
     } catch (error) {
       if (!isBusy(error) || Date.now() > until) throw error

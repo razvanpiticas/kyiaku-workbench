@@ -1,11 +1,12 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { readVariable, run } from "@workbench/programs"
 import { z } from "zod"
 
-import { homeFolder, readVariable } from "./executable.ts"
+import { homeFolder } from "./executable.ts"
+import type { AgentCommand } from "./host.ts"
 import { change } from "./profile-tool.ts"
-import { run, type AgentCommand } from "./process.ts"
 import { isTregUrl, sameScopes, TREG_SCOPES, TREG_SERVER, TREG_URL, unreachable, type TregLink, type TregSignIn, type TregState } from "./treg-link.ts"
 
 const settingsSchema = z.object({

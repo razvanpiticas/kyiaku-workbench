@@ -1,9 +1,9 @@
 import { AGENT, type Agent } from "@workbench/contracts"
+import type { Environment } from "@workbench/programs"
 
 import { claudeCommand } from "./claude-code/probe.ts"
 import { findCodex } from "./codex/probe.ts"
-import type { AgentHost, Environment } from "./host.ts"
-import type { AgentCommand } from "./process.ts"
+import type { AgentCommand, AgentHost } from "./host.ts"
 import { unlessAborted } from "./unless-aborted.ts"
 
 /**

@@ -8,6 +8,8 @@ export interface RecordAddress {
   readonly webUrl: string
   /** Where the product answers for this one record. */
   readonly service: string | ChosenService
+  /** What the member reads when this kind of record isn't there, for a product that has several. */
+  readonly missing?: string
 }
 
 /** An address that names everything the product needs to find the record. */

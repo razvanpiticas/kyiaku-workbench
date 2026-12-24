@@ -1,0 +1,169 @@
+import type { HeardPart } from "@workbench/contracts"
+import { ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
+import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron"
+
+import { FullDisk, UnusableRecording, type FinishJob, type PictureTaker, type RecordingFacts, type StretchJob, type StretchTaker, type VideoEngine } from "../../application/editor/video-engine.ts"
+import { PlainError } from "../safe-cause.ts"
+import { PieceSender, wayForPieces } from "./stretch-ports.ts"
+
+/** How long the engine may take to end its programs before it is ended itself. */
+const LEAVE_MS = 5_000
+
+interface EngineProcessDependencies {
+  /** The file of the engine's program. */
+  readonly entry: string
+  /** The folder of the installed video tools. */
+  readonly tools: () => Promise<string | undefined>
+}
+
+interface Waiting {
+  readonly name: JobName
+  readonly hear: (news: unknown) => void
+  readonly done: PromiseWithResolvers<unknown>
+}
+
+interface JobOptions<Name extends JobName> {
+  /** Stops the job. It then rejects once its programs are gone. */
+  readonly signal?: AbortSignal
+  readonly onNews?: (news: JobNews<Name>) => void
+  /** Goes to the engine with the job. */
+  readonly port?: MessagePortMain
+}
+
+/** One run of the engine. */
+interface Running {
+  readonly process: UtilityProcess
+  readonly waiting: Map<number, Waiting>
+  readonly gone: Promise<undefined>
+}
+
+/**
+ * The video engine in a process of its own, so that neither a heavy file nor a crash holds up the window. It starts with
+ * the first job. One that ended unexpectedly fails its jobs, and the next job starts a new one.
+ */
+export class EngineProcess implements VideoEngine {
+  readonly #deps: EngineProcessDependencies
+  #running: Running | undefined
+  #starting: Promise<Running> | undefined
+  #lastId = 0
+
+  constructor(deps: EngineProcessDependencies) {
+    this.#deps = deps
+  }
+
+  read(path: string): Promise<RecordingFacts> {
+    return this.#ask("read", { path })
+  }
+
+  async writeLevels(job: JobInput<"levels">): Promise<void> {
+    await this.#ask("levels", job)
+  }
+
+  async writeSound(job: JobInput<"sound">): Promise<void> {
+    await this.#ask("sound", job)
+  }
+
+  async listen(job: JobInput<"listen">, onPart: (part: HeardPart) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("listen", job, { signal, onNews: onPart })
+  }
+
+  async copy(job: JobInput<"copy">, onPart: (part: number) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("copy", job, { signal, onNews: onPart })
+  }
+
+  async writeStill(job: JobInput<"still">): Promise<void> {
+    await this.#ask("still", job)
+  }
+
+  takeEncoded(job: StretchJob, signal: AbortSignal): StretchTaker {
+    const { engine, giver } = wayForPieces()
+    const written = this.#writeStretch({ ...job, comesAs: { kind: "Encoded" } }, engine, signal)
+    const sender = new PieceSender(giver)
+    return { give: piece => Promise.race([sender.give(piece), written]), end: () => sender.close(), written }
+  }
+
+  takePictures({ bitsPerSecond, ...job }: StretchJob & { readonly bitsPerSecond: number }, signal: AbortSignal): PictureTaker {
+    const { engine, giver } = wayForPieces()
+    return { port: giver, written: this.#writeStretch({ ...job, comesAs: { kind: "Pictures", bitsPerSecond } }, engine, signal) }
+  }
+
+  async finish(job: FinishJob, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("finish", job, { signal, onNews: onShare })
+  }
+
+  /** Ends the engine with every program it started, so the folder of the video tools is free. The next job starts it again. */
+  async stop(): Promise<void> {
+    // One that couldn't start has nothing to end. Whoever asked for it hears why.
+    await this.#starting?.catch(() => undefined)
+    const running = this.#running
+    if (!running) return
+    this.#running = undefined
+    const late = setTimeout(() => running.process.kill(), LEAVE_MS)
+    send(running, { do: "leave" })
+    await running.gone
+    clearTimeout(late)
+  }
+
+  async #ask<Name extends JobName>(name: Name, input: JobInput<Name>, { signal, onNews, port }: JobOptions<Name> = {}): Promise<JobValue<Name>> {
+    const running = this.#running ?? await (this.#starting ??= this.#start().finally(() => { this.#starting = undefined }))
+    const id = ++this.#lastId
+    signal?.throwIfAborted()
+    const done = Promise.withResolvers<unknown>()
+    const hear = (news: unknown) => onNews?.(readNews(name, news))
+    const stop = () => send(running, { id, do: "stop" })
+    running.waiting.set(id, { name, hear, done })
+    send(running, { id, do: name, with: input }, port)
+    signal?.addEventListener("abort", stop, { once: true })
+    try {
+      // The table pairs each name with its own schema, which TypeScript can't follow through a type parameter.
+      return ENGINE_JOBS[name].value.parse(await done.promise) as JobValue<Name>
+    } catch (error) {
+      signal?.throwIfAborted()
+      throw error
+    } finally {
+      signal?.removeEventListener("abort", stop)
+    }
+  }
+
+  #writeStretch(job: JobInput<"stretch">, port: MessagePortMain, signal: AbortSignal): Promise<void> {
+    const written = this.#ask("stretch", job, { signal, port }).then(() => undefined)
+    // Whoever gave the pieces hears of a fault. One who left already doesn't.
+    written.catch(() => undefined)
+    return written
+  }
+
+  async #start(): Promise<Running> {
+    const tools = await this.#deps.tools()
+    if (tools === undefined) throw new PlainError("The video engine was asked before the video tools were installed")
+    const engine = utilityProcess.fork(this.#deps.entry, [tools], { serviceName: "Workbench video engine" })
+    const gone = Promise.withResolvers<undefined>()
+    const running: Running = { process: engine, waiting: new Map(), gone: gone.promise }
+    this.#running = running
+    engine.on("message", message => hear(running, message))
+    engine.once("exit", () => {
+      if (this.#running === running) this.#running = undefined
+      for (const { done } of running.waiting.values()) done.reject(new PlainError("The video engine ended before its job was done"))
+      gone.resolve(undefined)
+    })
+    return running
+  }
+}
+
+function send({ process: engine }: Running, order: EngineOrder, port?: MessagePortMain): void {
+  engine.postMessage(order, port && [port])
+}
+
+function hear({ waiting }: Running, message: unknown): void {
+  const answer = engineAnswerSchema.parse(message)
+  const job = waiting.get(answer.id)
+  if (!job) return
+  if (answer.kind === "news") {
+    job.hear(answer.news)
+    return
+  }
+  waiting.delete(answer.id)
+  if (answer.kind === "done") job.done.resolve(answer.value)
+  else if (answer.kind === "refused") job.done.reject(new UnusableRecording(answer.problem))
+  else if (answer.kind === "full") job.done.reject(new FullDisk(`The video engine found no room for "${job.name}"`))
+  else job.done.reject(new Error(`The video engine couldn't do "${job.name}": ${answer.reason}`))
+}

@@ -1,17 +1,17 @@
 import { createPublicKey } from "node:crypto"
-import { rm } from "node:fs/promises"
-import { join } from "node:path"
 
-import { downloadVerified, fetchMetadata, run, verifyAppleTeam, verifyAuthenticode, type AgentHost } from "@workbench/agents"
+import { verifyAppleTeam, verifyAuthenticode, type AgentHost } from "@workbench/agents"
 import { HELPER_COMMAND, HELPER_SWITCH, UPDATE_PROBLEM, type Release, type ReleaseTrust } from "@workbench/contracts"
 import type { Channel } from "@workbench/packaging/channel"
 import type { Layout } from "@workbench/packaging/layout"
 import { latestManifest, readRelease } from "@workbench/packaging/release"
+import { fetchMetadata, run } from "@workbench/programs"
 
 import { UpdateFailure, type ReleaseSource } from "../application/updates.ts"
 import type { BundleStore } from "./bundle-store.ts"
 import { expecting } from "./expected-problems.ts"
 import { readIdentity } from "./helper-tool.ts"
+import { SignedDownload } from "./signed-download.ts"
 
 interface ReleaseDependencies {
   readonly channel: Channel
@@ -23,15 +23,14 @@ interface ReleaseDependencies {
   readonly cwd: string
 }
 
-/** Stays free beside an update, so that everything else on this computer can go on saving its files. */
-const SPARE_BYTES = 256 * 1024 * 1024
-
 /** Reads the channel's releases and prepares one. Nothing from a release runs before all of it was verified. */
 export class SignedReleases implements ReleaseSource {
   readonly #deps: ReleaseDependencies
+  readonly #download: SignedDownload
 
   constructor(deps: ReleaseDependencies) {
     this.#deps = deps
+    this.#download = new SignedDownload(deps)
   }
 
   async latest(signal: AbortSignal): Promise<Release> {
@@ -48,22 +47,10 @@ export class SignedReleases implements ReleaseSource {
   }
 
   async prepare(release: Release, onProgress: (fraction: number) => void, signal: AbortSignal): Promise<void> {
-    const { store, layout } = this.#deps
-    const { version, url, digest, size, unpacked } = release
+    const { version, size } = release
     await expecting(async () => {
-      const folder = await store.prepare(version)
-      // The archive goes only after it was unpacked.
-      if (await store.free() < size + unpacked + SPARE_BYTES) throw new UpdateFailure(UPDATE_PROBLEM.space, "The update doesn't fit on the disk")
-      const name = `download.${layout.archive}`
-      const archive = join(folder, name)
-      await downloadVerified(this.#deps, { url, digest, size, file: archive, onProgress }, signal)
-      const { code } = await this.#run({ ...layout.unpack(name), cwd: folder }, signal)
-      if (code !== 0) {
-        // The command names its reason only in the member's language. Less than the spare room means others took the space.
-        const problem = await store.free() < SPARE_BYTES ? UPDATE_PROBLEM.space : UPDATE_PROBLEM.refused
-        throw new UpdateFailure(problem, `Unpacking ended with ${code}`)
-      }
-      await rm(archive)
+      const folder = await this.#deps.store.prepare(version)
+      await this.#download.fetch(release, folder, bytes => onProgress(bytes / size), signal)
       await this.#checkProgram(version, signal)
     })
   }
@@ -80,12 +67,8 @@ export class SignedReleases implements ReleaseSource {
       // Windows and Linux programs may be unsigned: the signed release and its digest vouch for them. macOS starts no unsigned program.
       case undefined: if (process.platform === "darwin") throw new Error("This package doesn't say who signs Workbench")
     }
-    const { stdout } = await this.#run({ file, args: [HELPER_SWITCH, HELPER_COMMAND.identity], cwd }, signal)
+    const { stdout } = await run({ file, args: [HELPER_SWITCH, HELPER_COMMAND.identity], env: process.env, cwd }, signal)
     if (readIdentity(stdout)?.version !== version) throw new UpdateFailure(UPDATE_PROBLEM.start, "The new helper doesn't name its version")
-  }
-
-  #run(command: { readonly file: string, readonly args: readonly string[], readonly cwd: string }, signal: AbortSignal) {
-    return run({ ...command, env: process.env }, signal)
   }
 }
 

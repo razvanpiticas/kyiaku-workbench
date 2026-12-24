@@ -1,10 +1,9 @@
 import { QUESTION_WAIT_MS, SESSION_SERVER, type SessionDoor } from "@workbench/contracts"
+import { run, SetupFailure, type Command } from "@workbench/programs"
 import { z } from "zod"
 
 import type { Connection, LaunchRequest } from "../agent-adapter.ts"
-import { SetupFailure } from "../failure.ts"
-import type { ProductServer } from "../host.ts"
-import { run, type AgentCommand, type Command } from "../process.ts"
+import type { AgentCommand, ProductServer } from "../host.ts"
 import { freeName, productAt, productBehind, type ProductConnection } from "../product-bridge.ts"
 
 /** Codex lists a server with any other name too, but never starts it. */

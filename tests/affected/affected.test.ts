@@ -101,9 +101,15 @@ describe("a change selects", () => {
   })
 
   test("a change of how the window looks starts no installed program and reaches no live site", () => {
-    const { everything, specs: { e2e, native, live } } = select(["apps/desktop/src/renderer/theme.css"], graph, "win32")
+    const { everything, specs: { e2e, ...others } } = select(["apps/desktop/src/renderer/theme.css"], graph, "win32")
     expect(e2e).toContain("tests/e2e/layout.spec.ts")
-    expect({ everything, native, live }).toEqual({ everything: [], native: [], live: [] })
+    expect({ everything, ...others }).toEqual({ everything: [], native: [], live: [], video: [] })
+  })
+
+  test("a change of the video engine selects its own specs with the real tools, and the editor's", () => {
+    const { everything, specs } = select(["packages/video-engine/src/read-recording.ts"], graph, "win32")
+    expect(everything).toEqual([])
+    expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/recordings.spec.ts"] })
   })
 
   test("a change of shared contracts selects what uses that contract", () => {
@@ -126,22 +132,22 @@ describe("a change selects", () => {
     const playwright = select(["playwright.config.ts", "tests/electron-ready.ts"], graph, "win32")
     expect(playwright.everything).toEqual([])
     expect(playwright.whole).toEqual(["list"])
-    expect(playwright.specs).toEqual({ e2e: e2e("start"), native: [], live: [] })
+    expect(playwright.specs).toEqual({ e2e: e2e("start"), native: [], live: [], video: [] })
 
     const lint = select(["eslint.config.js", "eslint.boundaries.js"], graph, "win32")
     expect(lint.everything).toEqual([])
     expect(lint.whole).toEqual(["lint"])
     expect(lint.units).toEqual(["eslint.config.test.ts"])
-    expect(lint.specs).toEqual({ e2e: [], native: [], live: [] })
+    expect(lint.specs).toEqual({ e2e: [], native: [], live: [], video: [] })
 
     const vitest = select(["vitest.config.ts"], graph, "win32")
     expect(vitest.everything).toEqual([])
     expect(vitest.whole).toEqual(["units"])
-    expect(vitest.specs).toEqual({ e2e: [], native: [], live: [] })
+    expect(vitest.specs).toEqual({ e2e: [], native: [], live: [], video: [] })
 
     const container = select(["tests/native/linux/Dockerfile", "tests/native/linux/run.sh", "tests/native/linux/desktop.sh"], graph, "win32")
     expect(container.everything).toEqual([])
-    expect(container.specs).toEqual({ e2e: [], native: [], live: [] })
+    expect(container.specs).toEqual({ e2e: [], native: [], live: [], video: [] })
     expect(container.elsewhere.linux).toEqual(["tests/native/pointer.linux.spec.ts", "tests/native/released.linux.spec.ts"])
   })
 
@@ -179,7 +185,7 @@ describe("a change selects", () => {
     ]
     const selection = select(tools, graph, "win32", () => ["scripts", "exports"])
     expect(selection.everything).toEqual([])
-    expect(selection.specs).toEqual({ e2e: ["tests/e2e/start.spec.ts"], native: [], live: [] })
+    expect(selection.specs).toEqual({ e2e: ["tests/e2e/start.spec.ts"], native: [], live: [], video: [] })
     expect(selection.elsewhere.linux).toEqual(["tests/e2e/start.spec.ts", "tests/native/released.linux.spec.ts"])
     expect([...selection.whole].sort()).toEqual(["lint", "list", "units"])
   })

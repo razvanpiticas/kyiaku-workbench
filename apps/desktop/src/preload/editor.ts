@@ -1,0 +1,24 @@
+import { EDITOR_CHANNEL, EDITOR_GLOBAL, EDITOR_LINK_VERSION, EDITOR_ORIGIN_SWITCH, STRETCH_PORT, type DroppedFile, type KyiakuEditor } from "@workbench/contracts/editor-wire"
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
+
+/** Passes text only. The main process reads every question, and asks again who is asking. */
+const editor: KyiakuEditor = {
+  version: EDITOR_LINK_VERSION,
+  ask: question => ipcRenderer.invoke(EDITOR_CHANNEL.ask, question),
+  hear: listener => {
+    const receive = (_event: IpcRendererEvent, message: string) => listener(message)
+    ipcRenderer.on(EDITOR_CHANNEL.event, receive)
+    return () => { ipcRenderer.off(EDITOR_CHANNEL.event, receive) }
+  },
+  // A path is read off a file that somebody really dropped. The page never sees it, and one that it made up has none.
+  takeDropped: files => ipcRenderer.invoke(EDITOR_CHANNEL.drop, files.map((file): DroppedFile => ({ name: file.name, path: webUtils.getPathForFile(file) }))),
+}
+
+// The view also shows the product's sign-in, which is another origin and gets nothing.
+if (process.argv.includes(`${EDITOR_ORIGIN_SWITCH}=${location.origin}`)) {
+  contextBridge.exposeInMainWorld(EDITOR_GLOBAL, editor)
+  // The bridge can't carry a port. The page's own window can, and only a page of the same origin hears it.
+  ipcRenderer.on(EDITOR_CHANNEL.port, ({ ports }, stretch: { readonly exportId: string, readonly index: number }) => {
+    window.postMessage({ kind: STRETCH_PORT, ...stretch }, location.origin, ports)
+  })
+}

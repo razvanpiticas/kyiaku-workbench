@@ -17,6 +17,8 @@ const ARTIFACTS = join(import.meta.dirname, "..", "..", "artifacts")
 export const POWERSHELL = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 export const INSTALLER = join(ARTIFACTS, "packages", "workbench-test-win-x64.exe")
+/** Where Windows keeps what opens a link of the test package. */
+const LINKS = `HKCU:\\Software\\Classes\\${currentChannel.scheme}`
 /** The packaged program, whose files the installer puts into its folder. */
 export const PROGRAM = join(ARTIFACTS, "packages", "win-unpacked")
 
@@ -185,10 +187,21 @@ export async function endPrograms(computer: Computer): Promise<void> {
   await endProgramsIn(...[dirname(INSTALLER), computer.temp, installedFolder(computer)].filter(folder => existsSync(folder)))
 }
 
+/**
+ * The program that Windows starts for the test package's links, or nothing. The packaged program names itself there when
+ * it starts, and only the uninstaller takes it away.
+ */
+export async function linkProgram(): Promise<string> {
+  const { stdout } = await powershell(`(Get-ItemProperty '${LINKS}\\shell\\open\\command' -ErrorAction Ignore).'(default)'`)
+  return stdout.trim()
+}
+
 /** Leaves nothing of a test behind. */
 export async function cleanUp(computer: Computer): Promise<void> {
   await endPrograms(computer)
   await removeSilently(computer)
+  // A program that was only placed has no uninstaller.
+  if (process.platform === "win32" && (await linkProgram()).includes(installedFolder(computer))) await powershell(`Remove-Item '${LINKS}' -Recurse`)
   await computer.dispose()
 }
 

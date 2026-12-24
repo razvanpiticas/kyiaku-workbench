@@ -1,5 +1,7 @@
 import { DEVICE_ACTION, SETUP_ACTION, TOOL, TOOL_LABEL, type RestartEffect } from "@workbench/contracts"
 
+import type { Exports } from "./editor/exports.ts"
+import type { VideoTools } from "./editor/video-tools.ts"
 import type { Presence } from "./presence.ts"
 import type { RevealChange } from "./reveal-change.ts"
 import type { RoutineRunner } from "./routine-runner.ts"
@@ -12,6 +14,10 @@ interface RestartDependencies {
   readonly setup: Pick<Setup, "steps">
   readonly presence: Pick<Presence, "state">
   readonly routines: Pick<RoutineRunner, "running">
+  /** Missing in a copy that offers none. */
+  readonly videoTools: Pick<VideoTools, "isDownloading"> | undefined
+  /** Missing in the same copies. */
+  readonly exports: Pick<Exports, "underWay"> | undefined
   readonly restart: () => void
 }
 
@@ -36,7 +42,7 @@ export class Restart {
   }
 
   #effects(): RestartEffect[] {
-    const { sessions: { state: { sessions }, starting, updating }, reveals: { saved }, setup, presence, routines: { running } } = this.#deps
+    const { sessions: { state: { sessions }, starting, updating }, reveals: { saved }, setup, presence, routines: { running }, videoTools, exports } = this.#deps
     const { action, working } = presence.state
     const steps = setup.steps.map((step): RestartEffect => ({ kind: "step", ...step }))
     const enabling: RestartEffect = { kind: "step", tool: TOOL.routines, action: SETUP_ACTION.enable }
@@ -47,6 +53,8 @@ export class Restart {
       ...running.map(name => ({ kind: "routine", name } as const)),
       ...saved > 0 ? [{ kind: "changes", count: saved } as const] : [],
       ...updating.map(agent => ({ kind: "agentUpdate", agent } as const)),
+      ...videoTools?.isDownloading ? [{ kind: "videoTools" } as const] : [],
+      ...(exports?.underWay() ?? []).map(name => ({ kind: "export", name } as const)),
       ...steps,
       // The Routines page turns the helper on without the setup.
       ...working && action === DEVICE_ACTION.enable && !steps.some(step => isSame(step, enabling)) ? [enabling] : [],

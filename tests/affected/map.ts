@@ -7,7 +7,7 @@
  * a spec that belongs to no entry, and on a name here that matches no file.
  */
 
-export type Project = "e2e" | "native" | "live"
+export type Project = "e2e" | "native" | "live" | "video"
 
 export interface Entry {
   /** What the files do, which says why these specs cover them. */
@@ -17,6 +17,7 @@ export interface Entry {
   readonly e2e?: Specs
   readonly native?: Specs
   readonly live?: Specs
+  readonly video?: Specs
   /** Vitest files that read the sources without importing them. */
   readonly unit?: readonly string[]
   /** A file of the tests that uses the sources by a name it puts together: what uses it is selected too. */
@@ -128,7 +129,7 @@ export const MAP: readonly Entry[] = [
     why: "Finding the agents, checking them and what setup keeps of it",
     sources: [
       "apps/desktop/src/application/setup.ts", "apps/desktop/src/domain/setup.ts", "packages/contracts/src/setup.ts",
-      "packages/agents/src/{index,agent-adapter,executable,installed-agents,process,failure,powershell,unless-aborted}.ts",
+      "packages/agents/src/{index,agent-adapter,executable,installed-agents,failure,powershell,unless-aborted}.ts", "packages/programs/src/{index,environment,failure,process}.ts",
       "packages/agents/src/{claude-code,codex}/{index,probe}.ts",
     ],
     e2e: "all", native: [...REAL_AGENTS, "install"],
@@ -145,11 +146,59 @@ export const MAP: readonly Entry[] = [
   {
     why: "The program's start, window, settings and bridge",
     sources: [
-      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/composition/**", "apps/desktop/src/presentation/{ipc,host-events}.ts",
-      "apps/desktop/src/preload/**", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
+      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/**", "apps/desktop/src/presentation/{ipc,host-events}.ts",
+      "apps/desktop/src/preload/index.ts", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
       "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
     ],
     e2e: "all", native: STARTS_WORKBENCH, live: LIVE_SITES,
+  },
+  {
+    why: "The video editor's link between Benevox's page and this computer",
+    sources: [
+      "packages/contracts/src/{editor,editor-wire}.ts", "apps/desktop/src/preload/editor.ts", "apps/desktop/src/presentation/editor-link.ts",
+      "apps/desktop/src/infrastructure/editor/habits-file.ts",
+    ],
+    e2e: ["editor"],
+  },
+  {
+    why: "The recordings that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
+    sources: [
+      "apps/desktop/src/application/editor/{local-files,copies,sample,transcriptions}.ts",
+      "apps/desktop/src/infrastructure/editor/{file-list-store,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
+    ],
+    e2e: ["editor"],
+  },
+  {
+    why: "The finished videos: the line of exports, their folders, and the pages that draw them",
+    sources: [
+      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-ports,export-progress,export-run,export-size}.ts",
+      "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages}.ts",
+    ],
+    e2e: ["editor"],
+  },
+  {
+    why: "What an agent does with the videos of this computer",
+    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/agent-tools.ts", "apps/desktop/src/infrastructure/editor/member-projects.ts"],
+    e2e: ["editor"],
+  },
+  {
+    why: "How the video engine writes, and what it says when nothing more fits",
+    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,film-sound,join,serve-engine}.ts"],
+    native: ["full-disk.linux"],
+  },
+  {
+    why: "The video engine, a program of its own that works with the video tools",
+    sources: ["packages/video-engine/**", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
+    e2e: ["editor"], video: "all",
+  },
+  {
+    why: "The video tools: their download, their row in Settings, and what puts them together and signs their list",
+    sources: [
+      "packages/contracts/src/video-tools.ts", "apps/desktop/src/application/editor/{video-tools,video-tools-row,workbench-update}.ts",
+      "apps/desktop/src/infrastructure/editor/signed-video-tools.ts", "apps/desktop/src/renderer/{video-editing-row.tsx,file-size.ts}",
+      "packaging/video-tools/**", "tests/fixtures/video-tools.mjs",
+    ],
+    e2e: ["editor"], video: "all",
   },
   {
     why: "The size of the terminal text",
@@ -201,7 +250,7 @@ export const MAP: readonly Entry[] = [
     why: "What an agent does on the page of a site, and which of the site's requests it may send",
     sources: [
       "apps/desktop/src/application/{page-driver,page-tools,page-refusals}.ts",
-      "apps/desktop/src/infrastructure/views/{page-script,page-finder,page-geometry,debugger,request-guard,site-world}.ts",
+      "apps/desktop/src/infrastructure/views/{page-script,page-finder,page-geometry,debugger,request-guard,site-world,site-wakefulness}.ts",
       "packages/contracts/src/page-actions.ts", "packages/products/src/{site-agent,member-only}.ts",
     ],
     e2e: PAGE, native: ["agents", "tabs"], live: ["agents", "speed", "deletes", "console", "focus"],
@@ -262,7 +311,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "Installing the agents from their publishers and signing them in",
     sources: [
-      "packages/agents/src/{claude-code,codex}/{install,auth,update}.ts", "packages/agents/src/{publisher,reviewed-install,platform-signature}.ts",
+      "packages/agents/src/{claude-code,codex}/{install,auth,update}.ts", "packages/agents/src/{publisher,reviewed-install,platform-signature}.ts", "packages/programs/src/{download,file-digest}.ts",
       "packages/agents/src/codex/{publisher-script,app-server}.ts", "packages/agents/src/claude-code/release-key.ts",
     ],
     e2e: ["setup", "session", "optional-tools", "layout", "presence", "pointer", "tabs"], native: ["install.linux", "tools.linux", "agents", "tabs"],
@@ -283,15 +332,15 @@ export const MAP: readonly Entry[] = [
   {
     why: "Updates, their trial and the restart",
     sources: [
-      "apps/desktop/src/application/{updates,restart}.ts", "apps/desktop/src/infrastructure/{updater,signed-releases,trial,bundle-store,running-programs}.ts",
+      "apps/desktop/src/application/{updates,restart}.ts", "apps/desktop/src/infrastructure/{updater,signed-releases,signed-download,folders,trial,bundle-store,running-programs}.ts",
       "apps/desktop/src/domain/versions.ts", "packages/contracts/src/{release,restart}.ts",
     ],
     e2e: ["update", "together", "session", "page", "realm", "pointer"], native: UPDATES,
   },
   {
-    why: "Full screen",
-    sources: ["apps/desktop/src/infrastructure/fullscreen.ts"],
-    e2e: ["layout", "presence", "update", "pointer"], native: ["pointer.linux"],
+    why: "Full screen, of the window and of a page that fills it, and what else a site may use of this computer",
+    sources: ["apps/desktop/src/infrastructure/fullscreen.ts", "apps/desktop/src/infrastructure/views/{site-fullscreen,site-permissions}.ts"],
+    e2e: ["editor", "layout", "navigation", "presence", "update", "pointer"], native: ["pointer.linux"],
   },
   {
     why: "The switches that would let another program drive the app",
@@ -308,7 +357,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "What the packages hold and how they are signed",
-    sources: ["packaging/{package,signing}.ts", "packaging/resources/**"],
+    sources: ["packaging/{package,signing,folder-size}.ts", "packaging/resources/**"],
     native: PACKAGED,
   },
   {
@@ -336,8 +385,8 @@ export const MAP: readonly Entry[] = [
     sources: ["packaging/release-plan.ts", "packaging/macos/**"],
   },
   {
-    why: "pnpm dev and its fake world, which the build leaves out of the program the tests run",
-    sources: ["apps/desktop/src/infrastructure/dev-page.ts", "packaging/{dev,dev-e2e}.ts", "packaging/dev-hook.mjs", "tests/fixtures/dev-world.{ts,mjs}"],
+    why: "pnpm dev, its fake world and the local Benevox, which the build leaves out of the program the tests run",
+    sources: ["apps/desktop/src/infrastructure/dev-page.ts", "packaging/{dev,dev-e2e}.ts", "packaging/dev-hook.mjs", "packages/products/src/benevox/local.ts", "tests/fixtures/dev-world.{ts,mjs}"],
     unit: ["packaging/dev-mode.test.ts"],
   },
   {

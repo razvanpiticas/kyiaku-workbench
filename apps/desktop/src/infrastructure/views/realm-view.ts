@@ -1,13 +1,14 @@
 import { TAB_KEY, type Bounds, type TabKey } from "@workbench/contracts"
 import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
-import { session, WebContentsView, type BrowserWindow, type Session, type WebContents } from "electron"
+import { session, WebContentsView, type BrowserWindow, type WebContents } from "electron"
 
 import type { Actor, SiteViews, Staleness, Start, ViewChange } from "../../application/realm-access.ts"
-import { leaveFullscreenOnEscape } from "../fullscreen.ts"
 import { onTabKey } from "../tab-keys.ts"
 import { RequestGuard } from "./request-guard.ts"
 import { SiteConnection } from "./site-connection.ts"
+import { SiteFullscreen } from "./site-fullscreen.ts"
 import { askSite, moveWithin } from "./site-navigation.ts"
+import { limitPermissions } from "./site-permissions.ts"
 import { partitionOf } from "./site-session.ts"
 
 /** Chromium reports a navigation replaced by another one with this code. It isn't a failure. */
@@ -60,21 +61,35 @@ export interface SitePage {
   readonly connection: SiteConnection
 }
 
-/** Product sites in separate sandboxed views. Nothing from Workbench runs inside them. */
+/** What the pages of one product get of this computer: a preload, and somebody who answers it. */
+export interface SiteLink {
+  /** The file of the preload. It runs sandboxed, in a world of its own. */
+  readonly preload: string
+  /** Command line switches of the view's process, which the preload can read. */
+  readonly switches: readonly string[]
+  /** Listens to a view that just opened. */
+  attach(contents: WebContents): void
+}
+
+/** Product sites in separate sandboxed views. Nothing from Workbench runs inside them, except the link of a product that has one. */
 export class RealmViews implements SiteViews {
   readonly #window: BrowserWindow
   readonly #products: readonly ProductDescriptor[]
   readonly #views = new Map<string, OpenView>()
   readonly #onKey: (key: TabKey) => void
+  readonly #links: ReadonlyMap<string, SiteLink>
+  readonly #fullscreen: SiteFullscreen
   #shown: string | undefined
   #bounds: Bounds | undefined
   #isGone = false
 
-  /** `onKey` hears the keys of the console's tabs while a site has the keyboard, and F6 there. */
-  constructor(window: BrowserWindow, products: readonly ProductDescriptor[], onKey: (key: TabKey) => void) {
+  /** `onKey` hears the keys of the console's tabs while a site has the keyboard, and F6 there. `links` are by product. */
+  constructor(window: BrowserWindow, products: readonly ProductDescriptor[], onKey: (key: TabKey) => void, links: ReadonlyMap<string, SiteLink>) {
     this.#window = window
     this.#products = products
     this.#onKey = onKey
+    this.#links = links
+    this.#fullscreen = new SiteFullscreen(window, () => this.#arrange())
   }
 
   open(id: string, start: Start, onChange: Listener, onHeld: (held: boolean) => void): void {
@@ -83,16 +98,19 @@ export class RealmViews implements SiteViews {
     // An answer of the product can come after the window closed.
     if (this.#isGone) return
     this.close(id)
+    const link = this.#links.get(product.id)
     const view = new WebContentsView({
       webPreferences: {
         partition: partitionOf(product.id),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        ...link && { preload: link.preload, additionalArguments: [...link.switches] },
       },
     })
-    denyPermissions(view.webContents.session)
-    leaveFullscreenOnEscape(this.#window, view.webContents)
+    link?.attach(view.webContents)
+    limitPermissions(view.webContents.session, product)
+    this.#fullscreen.follow(view.webContents)
     onTabKey(view.webContents, this.#onKey)
     giveBackOnF6(this.#window, view.webContents, () => this.#onKey(TAB_KEY.leaveSite))
     const hold = (held: boolean) => {
@@ -244,8 +262,14 @@ export class RealmViews implements SiteViews {
     this.#views.get(id)?.view.webContents.focus()
   }
 
+  keepsWork(id: string): boolean {
+    const entry = this.#views.get(id)
+    return entry !== undefined && entry.hasPage && entry.product.videos?.isProjectPage(new URL(entry.view.webContents.getURL())) === true
+  }
+
   show(id: string | undefined): void {
     this.#shown = id
+    this.#fullscreen.show(id === undefined ? undefined : this.#views.get(id)?.view.webContents)
     this.#arrange()
   }
 
@@ -256,7 +280,7 @@ export class RealmViews implements SiteViews {
 
   #arrange(): void {
     for (const [id, { view, hasPage }] of this.#views) {
-      const bounds = id === this.#shown && hasPage ? this.#bounds : undefined
+      const bounds = id === this.#shown && hasPage ? this.#fullscreen.boundsOf(view.webContents) ?? this.#bounds : undefined
       if (bounds) view.setBounds(bounds)
       view.setVisible(bounds !== undefined)
     }
@@ -455,10 +479,4 @@ function load({ product, page, view }: OpenView): void {
   const address = isSignIn(product, page) ? product.home : page.href
   // Failures arrive as did-fail-load, which also covers every later navigation.
   view.webContents.loadURL(address).catch(() => undefined)
-}
-
-function denyPermissions(session: Session): void {
-  session.setPermissionRequestHandler((_contents, _permission, decide) => decide(false))
-  session.setPermissionCheckHandler(() => false)
-  session.setDevicePermissionHandler(() => false)
 }

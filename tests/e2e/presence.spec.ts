@@ -7,7 +7,7 @@ import type { DeviceEvent, RoutinesEvent } from "@workbench/contracts"
 
 import { Startup } from "../fixtures/startup.ts"
 import { CHECK_IN, consent, helper, openRoutines, turnOn } from "./routines.ts"
-import { expect, expectToFit, leave, resize, row, test as base } from "./workbench.ts"
+import { DECLARED_VERSION, expect, expectToFit, leave, resize, row, test as base } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/routines-${name}.png`
 
@@ -32,7 +32,7 @@ test("#34 the member turns the helper on in Settings, and only that starts", asy
 
   await window.getByRole("button", { name: "Settings" }).click()
   const routines = row(window, "background-routines")
-  await expect(routines).toContainText(/0\.1\.0.*Installed/)
+  await expect(routines).toContainText(new RegExp(`${DECLARED_VERSION}.*Installed`))
   await routines.getByRole("button", { name: "Enable" }).click()
   await window.screenshot({ path: shot("consent-settings") })
   await routines.getByRole("button", { name: "Cancel" }).click()
@@ -42,12 +42,12 @@ test("#34 the member turns the helper on in Settings, and only that starts", asy
 
   await routines.getByRole("button", { name: "Enable" }).click()
   await consent(window)
-  await expect(routines).toContainText(/0\.1\.0.*Ready/, { timeout: 30_000 })
+  await expect(routines).toContainText(new RegExp(`${DECLARED_VERSION}.*Ready`), { timeout: 30_000 })
   await expect(routines.getByRole("button", { name: "Test" })).toBeVisible()
   await window.screenshot({ path: shot("ready-settings") })
   await routines.getByRole("button", { name: "Test" }).click()
   await expect(routines).toContainText("Testing…")
-  await expect(routines).toContainText(/0\.1\.0.*Ready/)
+  await expect(routines).toContainText(new RegExp(`${DECLARED_VERSION}.*Ready`))
 
   expect(await startup.helpers()).toHaveLength(1)
   const entries = await startup.entries()

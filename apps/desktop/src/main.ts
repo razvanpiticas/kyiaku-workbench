@@ -3,7 +3,7 @@ import { currentChannel } from "@workbench/packaging/channel"
 import { app, dialog } from "electron"
 
 import { remoteControl } from "./domain/remote-control.ts"
-import { registerLocalScheme } from "./infrastructure/local-page.ts"
+import { registerSchemes } from "./infrastructure/schemes.ts"
 import { installedProgram, passOn } from "./infrastructure/updater.ts"
 
 const helperAt = process.argv.indexOf(HELPER_SWITCH)
@@ -36,7 +36,7 @@ if (refused !== undefined) {
 } else if (helperAt === -1 && await passOn(mode) || helperCommand === HELPER_COMMAND.run && await passOn("helper")) {
   app.exit(0)
 } else if (helperAt === -1) {
-  registerLocalScheme()
+  registerSchemes()
   const { startDesktop } = await import("./bootstrap.ts")
   // Electron becomes ready only after this module finished loading, so nothing here may wait for it.
   void startDesktop(mode)

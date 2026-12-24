@@ -1,7 +1,7 @@
+import { SetupFailure } from "@workbench/programs"
 import { z } from "zod"
 
 import type { SignInRequest } from "../agent-adapter.ts"
-import { SetupFailure } from "../failure.ts"
 import { CodexAppServer } from "./app-server.ts"
 import { findCodex } from "./probe.ts"
 

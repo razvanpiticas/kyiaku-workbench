@@ -1,6 +1,7 @@
-import type { Environment, Platform } from "../host.ts"
+import { run, type Completed, type Environment } from "@workbench/programs"
+
+import type { Platform } from "../host.ts"
 import { powershell } from "../powershell.ts"
-import { run, type Completed } from "../process.ts"
 
 interface PublisherScript {
   readonly file: string

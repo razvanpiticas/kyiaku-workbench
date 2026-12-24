@@ -17,8 +17,12 @@
     "test:e2e": "pnpm build && playwright test --project=e2e && playwright test --project=e2e-alone",
     "test:e2e:dev": "node packaging/dev-e2e.ts",
     "test:affected": "node tests/affected/cli.ts",
+    "test:video": "playwright test --project=video",
     "test:native": "playwright test --project=native",
     "package": "pnpm build && node packaging/package.ts",
+    "video-tools": "node packaging/video-tools/build.ts",
+    "measure:words": "node packages/video-engine/measure/words.ts",
+    "measure:edges": "node packages/video-engine/measure/edges.ts",
     "package:updates": "node tests/fixtures/package-updates.ts"
   },
   "devDependencies": {
@@ -34,6 +38,8 @@
     "@workbench/contracts": "workspace:*",
     "@workbench/packaging": "workspace:*",
     "@workbench/products": "workspace:*",
+    "@workbench/programs": "workspace:*",
+    "@workbench/video-engine": "workspace:*",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "eslint": "10.17.0",

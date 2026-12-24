@@ -2,7 +2,7 @@ import { stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-import { run, type Completed } from "@workbench/agents"
+import { run, type Completed } from "@workbench/programs"
 
 export const SYSTEM_TIMEOUT_MS = 15_000
 

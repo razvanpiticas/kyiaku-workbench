@@ -6,6 +6,7 @@ import {
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
+import type { VideoToolsRow } from "../application/editor/video-tools-row.ts"
 import type { Preferences } from "../application/preferences.ts"
 import type { Presence } from "../application/presence.ts"
 import type { Questions } from "../application/questions.ts"
@@ -35,6 +36,8 @@ interface IpcDependencies {
   /** Missing in a copy that can't update itself. */
   readonly updates: Updates | undefined
   readonly restart: Restart
+  /** Missing in a copy that offers no video tools. */
+  readonly videoTools: VideoToolsRow | undefined
   /** Called once the window shows the state it was sent. */
   readonly drawn: () => void
   readonly sessions: Sessions
@@ -58,7 +61,7 @@ interface IpcDependencies {
 
 /** Connects the trusted window's named operations to the use cases. They end with the window, and the next one gets its own. */
 export function registerIpc(deps: IpcDependencies): void {
-  const { window, setup, preferences, presence, routines, realms, reveals, questions, updates, sessions, terminals } = deps
+  const { window, setup, preferences, presence, routines, realms, reveals, questions, updates, sessions, terminals, videoTools } = deps
   const send: HostEvents["publish"] = event => deps.events.publish(event)
 
   const handle = <Input>(channel: string, schema: z.ZodType<Input>, run: (input: Input) => unknown) => {
@@ -109,6 +112,9 @@ export function registerIpc(deps: IpcDependencies): void {
     supported(updates)
     return deps.restart.request(accepted)
   })
+  handle(CHANNEL.installVideoTools, nothing, () => offered(videoTools).install())
+  handle(CHANNEL.stopVideoTools, nothing, () => offered(videoTools).stop())
+  handle(CHANNEL.removeVideoTools, nothing, () => offered(videoTools).remove())
   handle(CHANNEL.drawn, nothing, () => deps.drawn())
   handle(CHANNEL.ready, nothing, async () => {
     // The page shows no control before it knows the settings, so nobody presses one that can't react.
@@ -123,6 +129,7 @@ export function registerIpc(deps: IpcDependencies): void {
     send(routines.state)
     send(updates?.state ?? { type: "update", version: deps.version })
     send({ type: "sites", ...realms.state })
+    if (videoTools) send(videoTools.state)
     for (const receipts of reveals.state) send(receipts)
     for (const asked of questions.state) send(asked)
   })
@@ -131,6 +138,11 @@ export function registerIpc(deps: IpcDependencies): void {
 function supported(updates: Updates | undefined): Updates {
   if (!updates) throw new Error("This copy of Workbench can't update itself")
   return updates
+}
+
+function offered(videoTools: VideoToolsRow | undefined): VideoToolsRow {
+  if (!videoTools) throw new Error("This copy of Workbench offers no video tools")
+  return videoTools
 }
 
 function requireTrustedSender({ senderFrame }: IpcMainInvokeEvent, window: BrowserWindow, origin: string): void {

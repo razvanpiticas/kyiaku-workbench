@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { userInfo } from "node:os"
 import { basename } from "node:path"
 
-import { run, SetupFailure, type Environment } from "@workbench/agents"
+import { run, SetupFailure, type Environment } from "@workbench/programs"
 
 /** Prints every variable between two markers, because a profile may print its own text and values may hold line breaks. */
 const PRINT_VARIABLES = "BEGIN { for (name in ENVIRON) printf \\\"%s%s=%s\\\", marker, name, ENVIRON[name]; printf \\\"%s\\\", marker }"

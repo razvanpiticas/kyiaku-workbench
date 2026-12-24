@@ -1,0 +1,40 @@
+import type { VideoExport } from "@workbench/contracts"
+
+import type { ComputerFolders } from "./export-folders.ts"
+
+/** An export as it is kept on this computer. */
+export interface KeptExport {
+  readonly video: VideoExport
+  /** The folder that the file goes to. It never leaves Workbench. */
+  readonly path: string
+}
+
+export interface ExportStore {
+  read(): Promise<readonly KeptExport[]>
+  write(exports: readonly KeptExport[]): Promise<void>
+  /** The folder for the stretches of one export, which is there from now on. */
+  folder(id: string): Promise<string>
+  removeFolder(id: string): Promise<void>
+  /** Where a stretch is written. */
+  stretchFile(folder: string, index: number): string
+  freeBytes(): Promise<number>
+  isOnDiskOf(path: string): Promise<boolean>
+}
+
+/** The files of an export in the founder's folder. */
+export interface FinishedFiles extends Pick<ComputerFolders, "nameOf" | "canSave" | "freeBytes" | "takenNames"> {
+  /** Makes the folder when it isn't there yet. */
+  makeFolder(path: string): Promise<void>
+  /** What the files are called until they are whole. */
+  parts(path: string, name: string): { readonly video: string, readonly srt: string, readonly vtt: string }
+  /** Gives the whole files their names, over older ones of that name, and answers how large the video is. Rejects with `FileInUse`. */
+  keep(path: string, partName: string, name: string): Promise<number>
+  removeParts(path: string, name: string): Promise<void>
+  /** Opens the folder with the file picked. */
+  show(path: string, name: string): Promise<void>
+  /** Opens the file in the computer's own player. False when it isn't there. */
+  play(path: string, name: string): Promise<boolean>
+}
+
+/** The older file is open in another program, so nothing can take its place. */
+export class FileInUse extends Error {}
