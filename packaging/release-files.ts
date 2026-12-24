@@ -23,7 +23,7 @@ export const RELEASE_KEY_FILE = "workbench-release-key.asc"
  * "workbench-win-x64": the start of every file of one build. It holds no version, so the newest release's files keep their
  * names, and it names the arch the same way for every package kind.
  */
-export function fileStem({ executable }: Channel, os: Release["os"], arch: Release["arch"]): string {
+export function fileStem({ executable }: Pick<Channel, "executable">, os: Release["os"], arch: Release["arch"]): string {
   return `${executable}-${SYSTEMS[os]}-${arch}`
 }
 

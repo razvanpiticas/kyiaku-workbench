@@ -7,6 +7,8 @@ export interface Channel {
   readonly executable: string
   /** Name of the one login-startup entry the helper may register. */
   readonly startupEntry: string
+  /** What a link that opens this Workbench begins with, before `://`. */
+  readonly scheme: string
   /** A released channel refuses remote control and Node's inspector, and signs with keys from the release environment. */
   readonly released: boolean
   /** Where an installed app reads its newest manifest, without a trailing slash. */
@@ -20,6 +22,7 @@ export const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
     productName: "Workbench Test",
     executable: "workbench-test",
     startupEntry: "com.kyiaku.workbench.test.helper",
+    scheme: "kyiaku-workbench-test",
     released: false,
     // Reserved by RFC 2606, so a test manifest can never point at a real download.
     updates: "https://release.test",
@@ -30,6 +33,7 @@ export const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
     productName: "Workbench Dev",
     executable: "workbench-dev",
     startupEntry: "com.kyiaku.workbench.dev.helper",
+    scheme: "kyiaku-workbench-dev",
     released: true,
     updates: "https://kyiaku.com/workbench/updates/dev",
   },
@@ -39,6 +43,7 @@ export const CHANNELS: Readonly<Record<Channel["name"], Channel>> = {
     productName: "Workbench",
     executable: "workbench",
     startupEntry: "com.kyiaku.workbench.helper",
+    scheme: "kyiaku-workbench",
     released: true,
     updates: "https://kyiaku.com/workbench/updates",
   },

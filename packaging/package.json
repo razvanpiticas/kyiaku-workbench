@@ -6,11 +6,18 @@
   "exports": {
     "./channel": "./channel.ts",
     "./csharp": "./csharp.ts",
+    "./folder-size": "./folder-size.ts",
     "./install": "./install.ts",
     "./layout": "./layout.ts",
     "./release": "./release.ts",
     "./release-files": "./release-files.ts",
-    "./remove": "./remove.ts"
+    "./remove": "./remove.ts",
+    "./video-tools": "./video-tools/list.ts"
   },
-  "dependencies": { "@workbench/contracts": "workspace:*" }
+  "dependencies": {
+    "@workbench/agents": "workspace:*",
+    "@workbench/contracts": "workspace:*",
+    "@workbench/programs": "workspace:*",
+    "@workbench/video-engine": "workspace:*"
+  }
 }

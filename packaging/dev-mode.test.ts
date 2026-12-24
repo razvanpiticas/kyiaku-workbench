@@ -5,10 +5,13 @@ import { join } from "node:path"
 import { build } from "vite"
 import { afterAll, beforeAll, expect, test } from "vitest"
 
-import { page, program } from "./bundles.ts"
+import { EDITOR_PRELOAD, page, program } from "./bundles.ts"
 
-/** What only `pnpm dev` may put into a program: the development server, its page and the runner's hooks. */
-const DEV_ONLY = ["WORKBENCH_DEV_SERVER", "serveDevPage", "isn't on this computer", "WORKBENCH_DEV_CONTROL", "WORKBENCH_DEV_WORLD", "dev-hook", "dev-world"]
+/** What only `pnpm dev` may put into a program: the development server, its page, the runner's hooks and the local Benevox. */
+const DEV_ONLY = [
+  "WORKBENCH_DEV_SERVER", "serveDevPage", "isn't on this computer", "WORKBENCH_DEV_CONTROL", "WORKBENCH_DEV_WORLD", "dev-hook", "dev-world",
+  "WORKBENCH_DEV_BENEVOX", "localhost:3302", "localhost:5673", "localhost:5280",
+]
 
 let folder: string
 
@@ -18,6 +21,7 @@ beforeAll(async () => {
   for (const mode of ["release", "dev"] as const) {
     await build(program("main.ts", "main", "es", mode, join(folder, mode)))
     await build(program("preload/index.ts", "preload", "cjs", mode, join(folder, mode)))
+    await build(program(EDITOR_PRELOAD.entry, EDITOR_PRELOAD.folder, "cjs", mode, join(folder, mode)))
   }
 }, 240_000)
 afterAll(() => rm(folder, { recursive: true, force: true }))
@@ -39,7 +43,7 @@ test("the released program has none of the dev mode", async () => {
   expect(released).not.toMatch(/appendSwitch\(\s*["']remote-debugging/)
 })
 
-test("the program built by pnpm dev has the dev page, so the test above can see it", async () => {
+test("the program built by pnpm dev has the dev page and the local Benevox, so the test above can see it", async () => {
   const dev = await textOf(join(folder, "dev", "main"))
-  for (const text of ["WORKBENCH_DEV_SERVER", "serveDevPage"]) expect(dev).toContain(text)
+  for (const text of ["WORKBENCH_DEV_SERVER", "serveDevPage", "WORKBENCH_DEV_BENEVOX", "localhost:3302"]) expect(dev).toContain(text)
 })

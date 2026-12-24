@@ -6,6 +6,13 @@ import type { Channel } from "./channel.ts"
 import { linuxUpdates } from "./linux/install.ts"
 import { macUpdates } from "./macos/install.ts"
 
+/**
+ * What the video editor downloaded and made for itself in the app data folder: the tools, copies of recordings that
+ * play, the sample, and the pieces of a video that was not finished. They take gigabytes and are worth nothing without
+ * Workbench. The member's own settings and finished videos stay.
+ */
+const VIDEO_FOLDERS = ["tools", "cache", "sample", "exports"]
+
 /** How often a removal looks again for the program's file, which Windows holds for a moment, and how long it waits in between. */
 const REMOVE_TRIES = 120
 const REMOVE_PAUSE_MS = 250
@@ -66,8 +73,10 @@ export async function removeMacStartup(entry: string, system: MacStartup): Promi
  * leaves such a file behind without a word, so a removal deletes the folder again until the program's file is gone.
  *
  * electron-builder's installer keeps a copy of itself in a folder of its own, which its uninstaller leaves behind.
+ *
+ * The program registers the links that open it by itself, for this member only, so its removal takes them away.
  */
-export function windowsInstallerHooks({ productName, executable, startupEntry }: Channel): string {
+export function windowsInstallerHooks({ productName, executable, startupEntry, scheme }: Channel): string {
   const leftBehind = `${productName} was removed, but its startup entry ${startupEntry} could not be deleted. Delete it in Task Scheduler.`
   const installed = "Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase')}"
   const withoutWindow = [
@@ -134,7 +143,9 @@ ${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quo
         MessageBox MB_OK|MB_ICONEXCLAMATION "${leftBehind}" /SD IDOK
       \${endIf}
     \${endIf}
+    DeleteRegKey HKCU "Software\\Classes\\${scheme}"
     RMDir /r "$LOCALAPPDATA\\${executable}-updater"
+${VIDEO_FOLDERS.map(folder => `    RMDir /r "$APPDATA\\${productName}\\video\\${folder}"`).join("\n")}
     SetOutPath $TEMP
     StrCpy $0 0
     removeFolder:
@@ -153,7 +164,7 @@ ${POWERSHELL_QUOTES.map(quote => `  \${WordReplace} "$INSTDIR" "${quote}" "${quo
 /**
  * Runs as root before dpkg or rpm deletes the files. Each member's own entry is removed as that member, then
  * every running helper ends, and every Workbench that a helper started for a routine, and then each member's newer
- * versions go. An open window is the member's to close.
+ * versions go, and what the video editor downloaded and made for itself. An open window is the member's to close.
  * dpkg passes "remove" or "upgrade". rpm passes how many versions stay.
  */
 export function linuxBeforeRemove({ productName, executable, startupEntry }: Channel): string {
@@ -189,10 +200,11 @@ for attempt in 1 2 3 4 5 6; do
 done
 
 getent passwd | while IFS=: read -r user _ _ _ _ home _; do
-  updates="$home/${linuxUpdates(executable)}"
-  if [ -d "$updates" ]; then
-    runuser -u "$user" -- rm -rf -- "$updates" || true
-  fi
+  for own in "${linuxUpdates(executable)}" ${VIDEO_FOLDERS.map(folder => `".config/${productName}/video/${folder}"`).join(" ")}; do
+    if [ -d "$home/$own" ]; then
+      runuser -u "$user" -- rm -rf -- "$home/$own" || true
+    fi
+  done
 done
 `
 }

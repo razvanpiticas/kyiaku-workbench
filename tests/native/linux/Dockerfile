@@ -11,6 +11,8 @@ COPY apps/helper/package.json apps/helper/
 COPY packages/agents/package.json packages/agents/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/products/package.json packages/products/
+COPY packages/programs/package.json packages/programs/
+COPY packages/video-engine/package.json packages/video-engine/
 COPY packaging/package.json packaging/
 # Electron downloads itself at its first use, which would count as a test's own time.
 RUN pnpm install --frozen-lockfile && pnpm exec install-electron
@@ -19,6 +21,10 @@ FROM packages AS build
 COPY . .
 # The released channel with throwaway keys. It comes first, because the test build that the other tests use takes its place.
 # Every Linux file it makes must carry a good detached signature, and the rpm its own one.
+# A released package needs the list of the video tools. Nothing downloads them here, so this one only has the right form.
+RUN mkdir -p artifacts/video-tools \
+  && node -e 'const { arch } = process; console.log(JSON.stringify({ kind: "video-tools", version: "1.0.0", os: "linux", arch, url: "https://release.test/video-tools", digest: "0".repeat(64), size: 1, unpacked: 1 }))' \
+    > "artifacts/video-tools/video-tools-linux-$(node -p process.arch).json"
 RUN openssl genpkey -algorithm ed25519 -out /tmp/release.pem \
   && gpg --batch --passphrase '' --quick-gen-key "Workbench Container Releases" ed25519 sign never \
   && touch /tmp/gpg-passphrase \

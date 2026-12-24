@@ -1,20 +1,25 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process"
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { createServer as freePort, type AddressInfo, type Socket } from "node:net"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { parseArgs } from "node:util"
 
 import react from "@vitejs/plugin-react"
+import { VIDEO_TOOLS_FILE } from "@workbench/contracts"
+import { LOCAL_BENEVOX } from "@workbench/products/benevox-local"
 import electron from "electron"
 import { build, createServer, type Rolldown } from "vite"
 
-import { DEV_SERVER_VARIABLE, desktop, dist, launcher, program, renderer } from "./bundles.ts"
+import { VIDEO_TOOLS_HOOK, VideoToolsHost } from "../tests/fixtures/video-tools-host.ts"
+import { DEV_BENEVOX_VARIABLE, DEV_SERVER_VARIABLE, desktop, dist, EDITOR_PRELOAD, launcher, program, renderer, VIDEO_ENGINE } from "./bundles.ts"
 import { currentChannel } from "./channel.ts"
+import { readBuiltVideoTools, VIDEO_TOOLS_OUTPUT } from "./video-tools/built.ts"
 
 /**
  * `pnpm dev [--fake]`: the window's page comes from Vite's development server and changes as a file is saved, the main
  * process and the preload are built again on every change, and Electron starts again by itself after a main change.
- * `--fake` starts it with the fake products, agents and computer of tests/fixtures instead of the real ones.
+ * `--fake` starts it with the fake products, agents and computer of tests/fixtures instead of the real ones. Without it, the
+ * Benevox tab opens the local Benevox when one answers on this computer.
  */
 const { values: { fake } } = parseArgs({ options: { fake: { type: "boolean", default: false } } })
 const root = join(import.meta.dirname, "..")
@@ -22,6 +27,8 @@ const root = join(import.meta.dirname, "..")
 const own = join(root, ".dev")
 const debugPort = Number(process.env["WORKBENCH_DEBUG_PORT"] ?? 9333)
 const HOOK = join(import.meta.dirname, "dev-hook.mjs")
+/** The first answer of a Next.js in development has to be compiled. Where nothing runs, the refusal comes at once. */
+const LOCAL_WAIT_MS = 15_000
 const log = (text: string) => console.log(`[dev] ${text}`)
 
 await mkdir(own, { recursive: true })
@@ -44,6 +51,12 @@ await page.listen()
 const server = `http://127.0.0.1:${port}`
 log(`page served from ${server}`)
 
+const hasLocalBenevox = !fake && await answers(`${LOCAL_BENEVOX.site}/api/health`)
+if (!fake) log(hasLocalBenevox ? `the Benevox tab opens ${LOCAL_BENEVOX.site}` : `no Benevox runs at ${LOCAL_BENEVOX.site}, so its tab opens the live one`)
+
+// A package that was made here left its own list, which names a release that may not be there yet.
+await rm(join(dist, "main", VIDEO_TOOLS_FILE), { force: true })
+const tools = await offerVideoTools()
 const world = fake ? await (await import("../tests/fixtures/dev-world.ts")).startWorld(own) : undefined
 const data = world?.computer.data ?? join(own, "profile")
 await writeFile(join(own, "dev.json"), JSON.stringify({ server, debug: `http://127.0.0.1:${debugPort}`, data, fake }, null, 2))
@@ -85,7 +98,9 @@ function start(): void {
   const env = {
     ...world ? world.computer.env : process.env,
     [DEV_SERVER_VARIABLE]: server,
+    ...hasLocalBenevox && { [DEV_BENEVOX_VARIABLE]: "local" },
     WORKBENCH_DEV_CONTROL: String((orders.address() as AddressInfo).port),
+    ...tools && { ...tools.env, WORKBENCH_DEV_VIDEO_TOOLS_HOOK: VIDEO_TOOLS_HOOK },
     ...world && {
       WORKBENCH_DEV_WORLD: JSON.stringify(world.link),
       WORKBENCH_DEV_WORLD_HOOK: join(root, "tests", "fixtures", "dev-world.mjs"),
@@ -169,9 +184,14 @@ async function watch(entry: string, folder: string, format: "es" | "cjs", changi
 await Promise.all([
   // The old copy starts to leave as soon as a change is seen, while the new one builds.
   watch("main.ts", "main", "es", () => void stop(app), restart),
+  watch(VIDEO_ENGINE.entry, VIDEO_ENGINE.folder, "es", () => void stop(app), restart),
   watch("preload/index.ts", "preload", "cjs", () => undefined, () => {
     log("reloading the window")
     app?.control?.write("reload\n")
+  }),
+  watch(EDITOR_PRELOAD.entry, EDITOR_PRELOAD.folder, "cjs", () => undefined, () => {
+    log("reloading the sites")
+    app?.control?.write("reload-sites\n")
   }),
 ])
 start()
@@ -184,6 +204,7 @@ async function leave(code: number): Promise<void> {
   orders.close()
   await page.close()
   await world?.stop()
+  await tools?.stop()
   process.exit(code)
 }
 process.on("SIGINT", () => void leave(0))
@@ -194,6 +215,20 @@ function end(copy: ChildProcess | undefined): void {
   if (!copy?.pid || copy.exitCode !== null) return
   if (process.platform === "win32") execFile("taskkill", ["/PID", String(copy.pid), "/T", "/F"], () => undefined)
   else copy.kill("SIGKILL")
+}
+
+/** Offers the video tools that `pnpm video-tools` made here. Without them this Workbench offers none. */
+async function offerVideoTools(): Promise<VideoToolsHost | undefined> {
+  const { platform, arch } = process
+  const built = (platform === "win32" || platform === "linux") && (arch === "x64" || arch === "arm64") ? await readBuiltVideoTools(platform, arch) : undefined
+  if (built) return VideoToolsHost.start(join(VIDEO_TOOLS_OUTPUT, basename(built.url)), built)
+  log("no video tools were made here, so none are offered. `pnpm video-tools` makes them")
+  return undefined
+}
+
+/** True when something at this address says that it works. */
+function answers(address: string): Promise<boolean> {
+  return fetch(address, { signal: AbortSignal.timeout(LOCAL_WAIT_MS) }).then(({ ok }) => ok, () => false)
 }
 
 /** A free port of this computer, so two checkouts can each run one. */

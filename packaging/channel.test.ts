@@ -8,7 +8,7 @@ test("there are the test, dev and production channels", () => {
   expect(channels.map(channel => channel.name)).toEqual<Channel["name"][]>(["test", "dev", "production"])
 })
 
-test.each(["appId", "productName", "executable", "startupEntry", "updates"] as const)("no two channels share their %s", field => {
+test.each(["appId", "productName", "executable", "startupEntry", "scheme", "updates"] as const)("no two channels share their %s", field => {
   const values = channels.map(channel => channel[field])
   expect(new Set(values).size).toBe(values.length)
 })

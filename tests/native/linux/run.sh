@@ -53,7 +53,11 @@ if want install.linux tools.linux remove.linux; then
   as_member --project=native install.linux --grep @publishers
 fi
 if want update; then as_member --project=native update.spec; fi
-if want full-disk.linux; then as_member --project=native full-disk.linux; fi
+if want full-disk.linux; then
+  # The video engine writes with ffmpeg. The system's own says of a full disk what ours does.
+  apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+  as_member --project=native full-disk.linux
+fi
 if want install.linux tools.linux; then
   apt-get install -y -qq git python3 > /dev/null
   # Both agents reach a stand-in for Treg at its real address. Only this container trusts it.

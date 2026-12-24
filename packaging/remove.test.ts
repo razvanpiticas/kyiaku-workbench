@@ -54,6 +54,10 @@ test("every system removes only this channel's entry, and never during an update
   expect(linux).toContain(`.config/autostart/${startupEntry}.desktop`)
   expect(linux).toContain("/opt/Workbench Test/workbench-test")
   expect(linux).toContain("/.local/share/workbench-test/versions/")
+  expect(windows).toContain('DeleteRegKey HKCU "Software\\Classes\\kyiaku-workbench-test"')
+  // What the video editor downloaded goes along, and the settings beside it stay.
+  for (const folder of ["tools", "cache", "sample", "exports"]) expect(windows).toContain(`RMDir /r "$APPDATA\\Workbench Test\\video\\${folder}"`)
+  expect(linux).toContain('for own in ".local/share/workbench-test" ".config/Workbench Test/video/tools" ".config/Workbench Test/video/cache" ".config/Workbench Test/video/sample" ".config/Workbench Test/video/exports"; do')
   expect(linux).toContain('"/opt/Workbench Test/workbench-test "*"--background "*')
 })
 
@@ -68,5 +72,6 @@ test("Workbench Dev's hooks name only its own folder, data and entry, never the 
   expect(linux).toContain("/.local/share/workbench-dev/versions/")
   expect(linux).not.toContain(`${production.startupEntry}.desktop`)
   expect(linux).not.toContain("/opt/Workbench/")
-  expect(linux).not.toContain("/.local/share/workbench/")
+  expect(linux).not.toContain(".local/share/workbench/")
+  expect(linux).not.toContain(".config/Workbench/")
 })

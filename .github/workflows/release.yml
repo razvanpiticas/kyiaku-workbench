@@ -1,6 +1,7 @@
 # Publishes Workbench on every push to main and a Workbench Dev pre-release on every push to dev. It runs only for a
 # push to this repository: a pull request, also one from a fork, starts nothing here, so no secret reaches its code.
-# The release is made public only once every file is in it, so a failure at any stage publishes nothing.
+# A release is made public only once every file is in it, so a failure at any stage publishes nothing. The video tools,
+# which Workbench downloads later, have a release of their own, made public right before the first Workbench that offers them.
 name: Release
 
 on:
@@ -35,6 +36,8 @@ jobs:
       prerelease: ${{ steps.plan.outputs.prerelease }}
       base: ${{ steps.plan.outputs.base }}
       tested: ${{ steps.tested.outputs.tested }}
+      video-tools: ${{ steps.video-tools.outputs.tag }}
+      video-tools-made: ${{ steps.video-tools.outputs.made }}
     steps:
       # The whole history and its tags: the plan reads the last production tag and the commits since it.
       - uses: actions/checkout@v4
@@ -62,6 +65,11 @@ jobs:
             count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=dev&head_sha=$GITHUB_SHA&status=success" --jq .total_count)
           fi
           echo "tested=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - id: video-tools
+        name: Find the release of the video tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/video-tools/find-release.sh
       - uses: actions/upload-artifact@v4
         with:
           name: release-notes
@@ -238,11 +246,65 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Puts ffmpeg, whisper-cli and the speech model together from their publishers, checks each against sources.ts, and has
+  # the finished tools write down the sample on their own kind of computer.
+  build-video-tools:
+    needs: plan
+    if: needs.plan.outputs.video-tools-made != 'true'
+    strategy:
+      matrix:
+        include:
+          - { runner: windows-latest, os: win, arch: x64 }
+          - { runner: windows-11-arm, os: win, arch: arm64 }
+          - { runner: ubuntu-24.04, os: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm video-tools
+      # The licence of ffmpeg asks for its source code beside it, and for that of every library inside. Two of them come
+      # with these programs.
+      - if: matrix.os == 'linux' && matrix.arch == 'x64'
+        name: Collect the source code
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends subversion meson autoconf automake libtool
+          pnpm video-tools source-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-tools-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            artifacts/video-tools/*.zip
+            artifacts/video-tools/*.tar.gz
+            artifacts/video-tools/*.tar.xz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      # Apart from the archives, because packaging needs nothing else.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-tools-list-${{ matrix.os }}-${{ matrix.arch }}
+          path: artifacts/video-tools/*.json
+          retention-days: 7
+          if-no-files-found: error
+
   package:
-    needs: [plan, test-windows, test-linux]
-    # Tests skipped because dev passed this commit count as passed. Any failure or cancellation stops the release.
+    needs: [plan, test-windows, test-linux, build-video-tools]
+    # Tests skipped because dev passed this commit count as passed, and so do video tools that were made before. Any
+    # failure or cancellation stops the release.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
+      contains(fromJSON('["success","skipped"]'), needs.build-video-tools.result) &&
       contains(fromJSON('["success","skipped"]'), needs.test-windows.result) &&
       contains(fromJSON('["success","skipped"]'), needs.test-linux.result)
     strategy:
@@ -259,6 +321,7 @@ jobs:
         shell: bash
     env:
       WORKBENCH_CHANNEL: ${{ github.ref_name == 'main' && 'production' || 'dev' }}
+      TOOLS_FOR: ${{ matrix.os == 'win32' && 'win' || 'linux' }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -293,6 +356,19 @@ jobs:
           gpg --batch --list-secret-keys "$WORKBENCH_GPG_KEY" > /dev/null
           echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
           echo "WORKBENCH_GPG_PASSPHRASE_FILE=$RUNNER_TEMP/gpg-passphrase" >> "$GITHUB_ENV"
+      # Packaging signs what the build of the video tools says about them, and puts it into the program.
+      - if: needs.plan.outputs.video-tools-made == 'true'
+        name: Fetch the list of the published video tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.video-tools }}
+        run: gh release download "$TAG" --pattern "video-tools-$TOOLS_FOR.json" --dir artifacts/video-tools
+      - if: needs.plan.outputs.video-tools-made != 'true'
+        name: Fetch the list of the video tools that this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: video-tools-list-${{ env.TOOLS_FOR }}
+          path: artifacts/video-tools
       - name: Package
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -324,6 +400,10 @@ jobs:
     needs: [plan, package]
     # A skipped test job above would otherwise skip this one too, even after the packages passed.
     if: "!cancelled() && needs.plan.result == 'success' && needs.package.result == 'success'"
+    # One branch after the other: both may have built the same version of the video tools.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -334,6 +414,7 @@ jobs:
       TAG: ${{ needs.plan.outputs.tag }}
       TITLE: ${{ needs.plan.outputs.title }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+      VIDEO_TOOLS: ${{ needs.plan.outputs.video-tools }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -365,6 +446,21 @@ jobs:
             if [ "$signature" = release/workbench-release-key.asc ]; then continue; fi
             gpg --batch --status-fd 1 --verify "$signature" "${signature%.asc}" | grep -q "^\[GNUPG:\] VALIDSIG $WORKBENCH_GPG_KEY "
           done
+      - if: needs.plan.outputs.video-tools-made != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: video-tools-*
+          path: video-tools
+          merge-multiple: true
+      - if: needs.plan.outputs.video-tools-made != 'true'
+        name: Check that the tools of all four computers and the source code are there
+        run: |
+          [ "$(find video-tools -type f | wc -l)" -eq 11 ]
+          for list in video-tools/video-tools-{win,linux}-{x64,arm64}.json; do
+            file="video-tools/$(basename "$(jq -r .url "$list")")"
+            echo "$(jq -r .digest "$list")  $file" | sha256sum --check -
+            [ "$(jq -r '"video-tools-" + .version' "$list")" = "$VIDEO_TOOLS" ]
+          done
       - name: Create the release as a draft
         run: |
           if [ "$PRERELEASE" = true ]; then kind=--prerelease; else kind=--latest; fi
@@ -374,6 +470,21 @@ jobs:
           mkdir uploaded
           gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do touch "uploaded/$name"; done
           node packaging/release-files.ts uploaded
+      # Neither the latest release nor a pre-release: the sites and installed copies look for Workbench among those. The
+      # other branch may have published this version since the plan, and the packages here only fit the files they name.
+      - if: needs.plan.outputs.video-tools-made != 'true'
+        name: Publish the video tools
+        run: |
+          found=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$VIDEO_TOOLS" --jq "map(select(.ref == \"refs/tags/$VIDEO_TOOLS\")) | length")
+          if [ "$found" -eq 0 ]; then
+            notes="What Workbench downloads to edit videos in Benevox. SOURCES.txt in each archive names every file with its licence. The source code of ffmpeg and of every library inside it is here too."
+            gh release create "$VIDEO_TOOLS" --draft --latest=false --target "$GITHUB_SHA" --title "Video tools ${VIDEO_TOOLS#video-tools-}" --notes "$notes" video-tools/*
+            gh release edit "$VIDEO_TOOLS" --draft=false --latest=false
+          fi
+          gh release download "$VIDEO_TOOLS" --pattern "video-tools-*.json" --dir published
+          for list in video-tools/*.json; do
+            if ! cmp "$list" "published/$(basename "$list")"; then echo "Another run published $VIDEO_TOOLS with other files. Run all jobs again."; exit 1; fi
+          done
       - name: Publish
         run: |
           if [ "$PRERELEASE" = true ]; then
@@ -381,7 +492,9 @@ jobs:
           else
             gh release edit "$TAG" --draft=false --latest
           fi
-      - if: failure()
-        name: Delete the draft
+      - if: failure() || cancelled()
+        name: Delete the drafts
         run: |
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ]; then gh release delete "$TAG" --yes; fi
+          for tag in "$TAG" "$VIDEO_TOOLS"; do
+            if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then gh release delete "$tag" --yes; fi
+          done

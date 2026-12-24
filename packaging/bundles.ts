@@ -15,9 +15,19 @@ export const renderer = join(desktop, "src", "renderer")
 /** The variable that names the renderer's development server. Only `pnpm dev` builds a program that reads it. */
 export const DEV_SERVER_VARIABLE = "WORKBENCH_DEV_SERVER"
 
+/** The variable that makes the Benevox of this computer the product, in place of the live one. Read like the one above. */
+export const DEV_BENEVOX_VARIABLE = "WORKBENCH_DEV_BENEVOX"
+
+/** The built preload of the pages that edit videos, in a folder of its own, because every build empties its folder. */
+export const EDITOR_PRELOAD = { entry: "preload/editor.ts", folder: "editor-preload" } as const
+
+/** The built program of the video engine, which runs in a process of its own. */
+export const VIDEO_ENGINE = { entry: "engine.ts", folder: "engine" } as const
+
 /**
- * A released build can't serve its page from anywhere else: the reading of the variable is replaced by nothing, so the
- * whole branch and the module behind it drop out of the program. `pnpm dev` leaves the variable to be read at run time.
+ * A released build can't serve its page from anywhere else, and knows no other Benevox: the reading of each variable is
+ * replaced by nothing, so the whole branch and the module behind it drop out of the program. `pnpm dev` leaves them to be
+ * read at run time.
  */
 function shared(mode: "release" | "dev"): InlineConfig {
   return {
@@ -25,7 +35,7 @@ function shared(mode: "release" | "dev"): InlineConfig {
     logLevel: "warn",
     define: {
       "process.env.WORKBENCH_CHANNEL": JSON.stringify(currentChannel.name),
-      ...(mode === "release" && { [`process.env.${DEV_SERVER_VARIABLE}`]: "undefined" }),
+      ...(mode === "release" && Object.fromEntries([DEV_SERVER_VARIABLE, DEV_BENEVOX_VARIABLE].map(name => [`process.env.${name}`, "undefined"]))),
     },
   }
 }

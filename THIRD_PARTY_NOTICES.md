@@ -57,6 +57,42 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CO
 THIS SOFTWARE.
 ```
 
+## The video tools
+
+Workbench downloads these programs and models when the member installs video editing, and starts them as programs of their own. No package of Workbench holds them. They are published as the release `video-tools-<version>` of this repository. `packaging/video-tools/sources.ts` names the address and SHA-256 of everything that is downloaded for them, and `SOURCES.txt` in each archive names every file in it with its version, address and license. The license texts stand in the archive's `licenses/`.
+
+| Work | Version | Copyright | License |
+| --- | --- | --- | --- |
+| ffmpeg and ffprobe, built by [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) (`win64-gpl`, `winarm64-gpl`, `linux64-gpl`, `linuxarm64-gpl`) | n8.1.3-1018-g945159fc5b | The FFmpeg developers, and the authors of the libraries inside | GNU General Public License 3, `licenses/ffmpeg.txt` |
+| x264, inside ffmpeg | 0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee | The x264 project | GNU General Public License 2 or later |
+| whisper.cpp with ggml: `whisper-cli` and its libraries | 1.9.6, build b5907 | Copyright (c) 2023-2026 The ggml authors | MIT, `licenses/whisper.cpp.txt` |
+| Whisper small, the speech model, packed as q8_0 (`ggml-small-q8_0.bin`) | `ggerganov/whisper.cpp` on Hugging Face at 5359861c739e955e79d9a303bcbc70fb988958b1 | Copyright (c) 2022 OpenAI | MIT, `licenses/whisper-model.txt` |
+| Silero VAD, the voice detection (`ggml-silero-v6.2.0.bin`) | 6.2.0 | Copyright (c) 2020-present Silero Team | MIT, `licenses/silero-vad.txt` |
+| Microsoft Visual C++ runtime, Windows only: `msvcp140.dll`, `vcruntime140.dll`, on x64 also `vcruntime140_1.dll` and `vcomp140.dll` | Of the Visual Studio that made the archive, 2022 or later | Microsoft Corporation | Microsoft Software License Terms, `licenses/microsoft-visual-cpp-runtime.rtf`. Passed on as distributable code of Visual Studio, whose [list](https://learn.microsoft.com/visualstudio/releases/2026/redistribution) names `VC\Redist` without `debug_nonredist` |
+| LLVM OpenMP runtime, Windows on arm64 only: `libomp140.aarch64.dll`, which is `libomp.dll` of LLVM's own release under the name that `whisper-cli` asks for | 23.1.8 | The LLVM project, and Copyright (c) 1997-2019 Intel Corporation | Apache License 2.0 with LLVM Exceptions, `licenses/llvm-openmp.txt` |
+
+**The copyleft parts of ffmpeg.** The build is made with `--enable-gpl --enable-version3`, so the whole of both programs comes under the GNU General Public License 3. Some libraries stand only in the build for one kind of computer.
+
+| License | Libraries inside |
+| --- | --- |
+| GNU GPL 2 or later | x264, x265, Xvid, xavs2, davs2, libdvdcss, libdvdread, libdvdnav, Rubber Band, FFTW, and the interfaces to frei0r and AviSynth |
+| GNU GPL 3 or later | Two parts of Little CMS: `fast_float` and `threaded` |
+| GNU LGPL 3 | GMP, aribb24 |
+| GNU LGPL 2 or 2.1, or later | libiconv, FriBidi, libudfread, libbluray, PulseAudio's client, parts of Chromaprint, Game Music Emu, LAME, libplacebo, GLib, Cairo, Pango, librsvg, libssh, OpenAL Soft, SoX Resampler, TwoLAME, vid.stab, VapourSynth's interface |
+| Mozilla Public License 2.0 | ZeroMQ, SRT, and some of librsvg's own dependencies |
+
+The other libraries come under permissive terms. `ffmpeg -buildconf` lists what a build holds.
+
+**Source code.** The same release holds the source code of all of it, the permissive libraries included, at the versions that FFmpeg-Builds' scripts pin and fetched by those scripts' own steps:
+
+- `ffmpeg-945159fc5ba05803b630b64bfe62ace6d50b85ad.tar.gz`: ffmpeg.
+- `ffmpeg-build-scripts-c749f2e6531ef8ff4b83c5babe7af739d5243aa6.tar.gz`: the scripts, with their patches.
+- `ffmpeg-libraries-c749f2e6531ef8ff4b83c5babe7af739d5243aa6.tar.xz`: a folder for each library, with its license. `README.txt` in it names every address and version.
+
+**libgomp.** On Linux `whisper-cli` uses GCC's OpenMP runtime, `libgomp.so.1`, under the GNU General Public License 3 with the GCC Runtime Library Exception. The archives for Linux don't hold it: the deb and rpm packages of Workbench name it as a dependency, and it comes from the member's own system. The Windows build of ffmpeg for x64 has it built in.
+
+**The sample.** `packaging/video-tools/sample.mp4`, which the archive holds too, was recorded for Workbench by its maker and comes under the Apache License 2.0, as Workbench.
+
 ## Publisher files kept as test data
 
 `tests/fixtures/publishers/` holds files exactly as their publishers served them, so the tests can check Workbench against what the publishers really send. They are kept byte for byte (`.gitattributes` marks them `-text`), are not part of Workbench, and remain their publishers' work under the publishers' own terms.
