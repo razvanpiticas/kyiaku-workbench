@@ -148,7 +148,12 @@ test("how long everything takes that an agent does on the live sites", async ({ 
     await window.waitForTimeout(1500)
   }
   const handleIn = async (pattern: string) => {
-    const reply = await ask("read_page")
+    let reply = await ask("read_page")
+    // A site that draws itself anew right now can't be read for a moment, and the agent is told to read it again.
+    for (let again = 0; again < 3 && textOf(reply).startsWith("The page couldn't be used."); again += 1) {
+      await window.waitForTimeout(1000)
+      reply = await ask("read_page")
+    }
     const handle = new RegExp(`\\[(e\\d+-\\d+) ${pattern}`).exec(dataOf<{ text: string }>(reply).text)?.[1]
     if (handle === undefined) throw new Error(`No ${pattern} in ${dataOf<{ text: string }>(reply).text.slice(0, 3000)}`)
     return { reply, handle }
