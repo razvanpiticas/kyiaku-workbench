@@ -27,11 +27,13 @@ Keep the real terminal on the left and the member’s products on the right, wit
 
 ## After the MVP
 
-**Send precise feedback when the Benevox editor is ready.** A pinned comment reaches the intended agent with the frame and element. Benevox owns the editor.
+**Send precise feedback when the Benevox editor is ready.** A pinned comment reaches the intended agent with the frame and element.
+
+**Edit videos with the files on this computer.** Benevox's video editor opens a member's own recordings through Workbench, which writes down what is said and makes the finished file without a cloud. No recording leaves the computer.
 
 ## Limits
 
-The initial products are Mentat, Fuseki and Benevox. Leave room for another product without committing it to this release. Workbench excludes mobile and tablet clients, freehand page annotations, a new video editor, shared AI subscriptions, collecting provider credentials and cloud-hosted customer agents.
+The initial products are Mentat, Fuseki and Benevox. Leave room for another product without committing it to this release. Workbench excludes mobile and tablet clients, freehand page annotations, shared AI subscriptions, collecting provider credentials and cloud-hosted customer agents. The video editor's screens and method stay in Benevox: Workbench runs its video engine and gives Benevox's page the link to this computer.
 
 ## How we’ll know
 

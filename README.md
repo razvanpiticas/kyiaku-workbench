@@ -1,6 +1,6 @@
 # Workbench
 
-Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right. Tick the products' routines that this computer runs at their times, also while the window is closed.
+Work with an agent in a terminal on the left and follow its changes across Mentat, Fuseki and Benevox on the right. Tick the products' routines that this computer runs at their times, also while the window is closed. Edit videos in Benevox with the recordings on this computer, which never leave it.
 
 ## Build and run
 
@@ -11,6 +11,8 @@ pnpm install
 pnpm start
 ```
 
+`pnpm video-tools` puts together what Workbench downloads to edit videos (a download of about 400 MB, in `artifacts/video-tools`). `pnpm dev` then offers it, and so does a test package made after it. What it consists of stands in [`sources.ts`](packaging/video-tools/sources.ts), and under which terms in the [third-party notices](THIRD_PARTY_NOTICES.md#the-video-tools). `pnpm test:video` tries the video engine with it.
+
 `pnpm package` builds the signed test installer and the update for the current system in `artifacts/packages`. See [testing](.docs/wiki/system-wide/testing.md) for the checks.
 
 ## Releasing
@@ -19,6 +21,7 @@ A push to `dev` publishes a Workbench Dev pre-release. A push to `main` publishe
 
 - **Version:** major and minor come from `apps/desktop/package.json`; raise them there. The patch is the last production patch plus 1. A dev release is `<next version>-dev.<run number>`, such as `0.1.3-dev.24`.
 - **Notes:** one line per commit subject since the last production tag, so write subjects for members.
+- **Video tools:** they have a release of their own, `video-tools-<version>`, made with the first Workbench that offers them. After a change of `packaging/video-tools/sources.ts` the licence texts or the sample, raise the number in `version.json` beside it: a version is made once, and the run fails when its contents changed under the same number.
 - **Tests:** only what changed since the last production tag (`pnpm test:affected <tag>`). The live specs show their result but never stop a release.
 
 ### Dev release

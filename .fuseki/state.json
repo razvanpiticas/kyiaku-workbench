@@ -35,7 +35,9 @@
       "structure": ".docs/wiki/system-wide/structure.md",
       "testing": ".docs/wiki/system-wide/testing.md",
       "decisions": [
-        ".docs/wiki/system-wide/decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md"
+        ".docs/wiki/system-wide/decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md",
+        ".docs/wiki/system-wide/decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md",
+        ".docs/wiki/system-wide/decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md"
       ],
       "otherDocs": [
         ".docs/wiki/wiki-readme.md"
@@ -52,9 +54,15 @@
     "codingStandardsDeclined": false
   },
   "activity": {
-    "epic": "KWB-1",
-    "feature": "KWB-3",
+    "epic": "BEN-13",
+    "feature": "BEN-14",
     "recent": [
+      {
+        "atUtc": "2026-12-24T05:53:08.820Z",
+        "skill": "map-story",
+        "item": "BEN-20",
+        "note": "Mapped BEN-20: architecture, structure, testing, README, notices and product texts updated, 2 decision records"
+      },
       {
         "atUtc": "2026-12-23T06:03:51.858Z",
         "skill": "map-story",
@@ -66,18 +74,12 @@
         "skill": "map-story",
         "item": "KWB-6",
         "note": "Mapped KWB-6: 3 documents updated (testing, architecture, structure), 0 written"
-      },
-      {
-        "atUtc": "2026-12-22T12:13:49.555Z",
-        "skill": "plan-story",
-        "item": "KWB-9",
-        "note": "Planned KWB-9: product routines on this computer or in a session, 4 repos, 67 scenarios, Ready"
       }
     ],
     "implemented": [
+      "BEN-20",
       "KWB-9",
-      "KWB-6",
-      "KWB-5"
+      "KWB-6"
     ]
   },
   "uiTesting": {

@@ -1,6 +1,6 @@
 # Workbench delivery plan
 
-**The MVP covers areas 1–4.** Let one terminal agent drive the signed-in sites, read across authorized projects and show the records it changes. Then let the member choose which routines their computer runs. Frame comments follow when the Benevox editor is ready.
+**The MVP covers areas 1–4.** Let one terminal agent drive the signed-in sites, read across authorized projects and show the records it changes. Then let the member choose which routines their computer runs. Frame comments follow when the Benevox editor is ready. The editor's screens and method stay in Benevox. Workbench runs its [video engine](../wiki/system-wide/architecture.md#video-editing) and gives Benevox's page the link to this computer, built with [BEN-20](https://fuseki.dev/dashboard/items/BEN-20).
 
 ## Live backlog
 

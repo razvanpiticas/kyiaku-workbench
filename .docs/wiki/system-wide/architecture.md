@@ -3,9 +3,9 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record. The member also chooses which of the products' routines run on this computer.
-- **Status** — Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Built are setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the background helper, [the products' routines](#routines-on-this-computer) also while the window is closed, usage measures, updates and removal. The code for macOS is written, not verified.
+- **Status** — Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Built are setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the background helper, [the products' routines](#routines-on-this-computer) also while the window is closed, usage measures, updates and removal, and [this computer's part of Benevox's video editor](#video-editing). The code for macOS is written, not verified.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies the routines, the World scanner of Mentat's administrators included. Both must ship.
-- **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback. The editor stays in Benevox.
+- **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback.
 
 ## L1: System Context
 
@@ -25,7 +25,7 @@ C4Context
     Rel(operator, wb, "Chooses the computer of the World scanner")
     Rel(wb, agent, "Starts it in a tab, or for one start of a routine")
     Rel(wb, identity, "Starts sign-in")
-    Rel(wb, products, "Displays pages, asks what is due, claims and ends starts")
+    Rel(wb, products, "Displays pages, gives Benevox's editor the files of this computer, asks what is due, claims and ends starts")
     Rel(agent, products, "Uses authorized product MCP tools")
     Rel(agent, tools, "Uses connected tools")
     Rel(alternates, products, "Ask before each start of a routine")
@@ -38,7 +38,7 @@ C4Context
 | --- | --- | --- | --- |
 | Mentat | Both | Evidence, segments, project routines and, for its platform administrators, the World scanner | Web, product MCP and product APIs |
 | Fuseki | Both | Projects, work items, project routines and changes | Web, product MCP and product APIs |
-| Benevox | Both | Channels, content, channel routines and later frame context | Web, product MCP and product APIs |
+| Benevox | Both | Channels, content, channel routines, [video editing](#video-editing) and later frame context | Web, product MCP, product APIs and the editor's link on its own pages |
 | Identity providers | Both | Separate realm, agent provider and MCP consent flows | Supported authorization flow, system browser where required |
 | Claude Code and Codex | Both | Interactive terminal, or one run of a routine without anybody there | Provider-supported profile and session configuration |
 | last30days and Treg | Outbound | Agent skill or plugin, hosted MCP respectively | Verify profile, runtime and grants independently of spending |
@@ -46,6 +46,7 @@ C4Context
 | A collector named on this computer | Outbound | [Usage events](#usage-measures) | Off by default. Kyiaku's tracking service can't take them |
 | Publishers and release host | Inbound | Official installers and signed updates | Validate publisher, platform, integrity and requested changes |
 | GitHub Releases of `razvanpiticas/kyiaku-workbench`, behind kyiaku.com's update redirects | Inbound | Workbench's own installers, update archives and signed manifests | [Channels and releases](#channels-and-releases). The channel's release key and the digest decide, never the host |
+| GitHub release `video-tools-<version>` of the same repository | Inbound | [The video tools](#video-editing) | Named by a signed list inside the program, checked by digest. Fetched only when the member installs them |
 
 ## L2: Subsystem Overview
 
@@ -58,11 +59,13 @@ flowchart LR
         runner["Routine runner"]
         bridge["Session tools"]
         sites["Isolated product views"]
+        desk["Editor link"]
     end
     subgraph Local["Member processes"]
         terminal["Interactive agent in real shell"]
         worker["Agent of a routine"]
         helper["Per-user helper"]
+        engine["Video engine"]
     end
     state[("Device settings, the routines' book")]
     sessions[("Realm partitions")]
@@ -75,6 +78,8 @@ flowchart LR
     host -->|"View lifecycle"| sites
     host --> state
     sites --> sessions
+    sites <-->|"Benevox's own pages: questions, events, files"| desk
+    desk <-->|"Jobs, news"| engine
     sites -->|"HTTPS"| products
     bridge -->|"Product MCP"| products
     host <-->|"Per-user IPC: status and stop"| helper
@@ -92,12 +97,14 @@ flowchart LR
 | Workspace UI | Terminal, setup, console messages, routines and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
 | Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
 | Session tools | Show records in place, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the sign-in of each product's site | TypeScript, MCP, CDP |
+| Editor link | Answer Benevox's own pages about this computer: files, words, exports, video tools | The list of recordings, what was worked out from them, the exports | Abilities, events, `kyiaku-media://` | Questions of the page, the confirmed member | TypeScript, Zod, Electron `protocol` |
+| Video engine | Read, copy and write down recordings, and make the finished file | Nothing: it reads and writes where it is told | Parts of words, parts of copies, progress | The installed video tools | `utilityProcess`, ffmpeg, whisper.cpp |
 | Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
 | Routine runner | Ask the products what is due, start one agent for each claimed start and report its end | The book: what each product said last | Contacts, claims and ends, the time to wake | Due times and starting texts of the products | Electron main, `routine-runner` over REST |
 | Agent of a routine | Do the work of one start | An empty folder for as long as it works | Its report, through the product's tools | The starting text and the products' tools | Local Claude Code or Codex |
 | Helper | Check in, and start Workbench without its window at the planned time | Its private folder: secret, lock, last check-in, time to wake | Availability | The time in `wake.json` | Per-user TypeScript process |
 
-- One pnpm workspace builds two programs shipped together: the desktop, which works with and without its window, and the helper, which outlives both. Page tools belong to the window. Why the helper runs no routine itself is in [ADR-001](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md).
+- One pnpm workspace builds two programs shipped together: the desktop, which works with and without its window, and the helper, which outlives both. The desktop starts a third process, [the video engine](#video-editing), when a video needs it. Page tools and video editing belong to the window. Why the helper runs no routine itself is in [ADR-001](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md).
 - Shared contracts describe messages. Product adapters declare the realm, exact allowed origins, supported focus addresses and available capabilities. Agent adapters own detection, installation, authentication and launch for each provider.
 - Add a product by registering its adapter and contract tests. Missing capabilities stay unavailable. A fourth product requires no change to the terminal, the routine runner or existing realms.
 - Product services remain authoritative for records, memberships, method versions, which computer runs a routine, its starts and its history. Workbench keeps only local preferences and copies of what the products said last.
@@ -110,6 +117,8 @@ flowchart LR
 | Desktop host | UI | Bounded stream | Typed events | PTY output, progress, failure and cancellation |
 | Interactive agent | Session tools | Session-scoped request | Local MCP over stdio through a per-session bridge | Operate the visible site without exposing a debug port, and use the products' tools |
 | Session tools | Product view | Targeted command | Electron debugger attached to the bound web contents | Inspect, capture, navigate, click, type, press, scroll, mark or outline, one step or several |
+| Benevox's own page | Editor link | Questions, answers and events, version 1 | JSON through a preload of that view, and `kyiaku-media://` for bytes | Edit videos with the files of this computer |
+| Editor link | Video engine | Jobs with news, each can be stopped | Messages and ports of an Electron `utilityProcess` | Read, copy, write down and export |
 | Desktop host | Helper | Request, reply and status events | Per-user named pipe on Windows or Unix domain socket on macOS and Linux | Control opt-in, check version and show last check-in |
 | Helper | Desktop | Start of the installed program | `--background`, at the time in `wake.json` | Look for due routines while the window is closed |
 | Routine runner | Product | Request and reply, every 4 minutes or sooner | REST through the product's gateway with the token of its site, `routine-runner` version 1 | Learn what is due, claim, begin and end a start |
@@ -120,7 +129,7 @@ flowchart LR
 - Distinguish the agent provider account and the product account in every readiness check. Each product has one sign-in, the one on its own site. The agent uses it through Workbench and never gets the token, a cookie or a credential itself.
 - Act as the account that is signed in on the product's tab at the moment a request begins. Never finish a request that began as one account as another, and tell the agent when the account changed. Do not edit unrelated sessions or share the page bridge globally.
 - Carry product, account, organization where applicable, project or channel, and stable entity ID through every result. Resolve ambiguous names with the member. Require an explicit target before copying information between projects.
-- Product sites run in separate persistent [WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view) partitions with sandboxing, context isolation and Node disabled. Reserve privileged preload functions for the local UI. Validate IPC senders and restrict navigation per the [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security).
+- Product sites run in separate persistent [WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view) partitions with sandboxing, context isolation and Node disabled. Reserve privileged preload functions for the local UI. The one exception is [the link](#video-editing) of Benevox's own pages, which are the only ones that may also fill the screen, for a video. Every other wish of a site for the computer is refused (`limitPermissions`). Validate IPC senders and restrict navigation per the [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security).
 - Issue page control only to an interactive launch. Bind each invocation to the initiating session, realm, visible document and current account. Invalidate stale handles on navigation, sign-out, tab replacement or session exit.
 - Use the [Electron debugger](https://www.electronjs.org/docs/latest/api/debugger) internally. Expose bounded operations. Exclude arbitrary scripts, raw debugging commands, credential fields and identity-provider screens from page tools and screenshots.
 - Workbench asks no question of its own about a change or delete. The agent's own permission questions in the terminal, as the member set them, decide whether a tool runs. Say with every tool whether it can take something away. Page text cannot grant consent.
@@ -129,7 +138,7 @@ flowchart LR
 ### Setup and distribution
 
 - `Setup` in `apps/desktop/src/application/setup.ts` runs one operation per tool. A repeated request joins the running one. After a cancelled or failed step it reads the computer again, so the row shows what is really installed. Leaving skips that check. A copy opened while the last one still stops makes it start again once.
-- `start` in `packages/agents/src/process.ts` starts every outside program. It stops waiting for output one second after the program ended, because a background program can hold it open. Every request to `codex app-server` ends when the step is cancelled or its time is up.
+- `start` in `packages/programs/src/process.ts` starts every outside program. It stops waiting for output one second after the program ended, because a background program can hold it open. Every request to `codex app-server` ends when the step is cancelled or its time is up.
 - Every row names what its tool needs. A signed-in Codex without a working `app-server` is ready without an account name.
 - While a step runs, its button stays in place without effect and Cancel stands beside it. A double click therefore can't start and cancel the same step. Where a press closes a question or moves the page, `stray-press.ts` in the renderer ignores the second press of the double click when another control lies under the mouse by then.
 - A step that is pressed while its row is being checked waits for that check and then runs.
@@ -145,7 +154,7 @@ flowchart LR
 - Publisher requests use their own in-memory Electron session, and so do requests to the products' tool servers. Product sites each use a persistent one.
 - Chromium fetches a dictionary for its spell checker from Google as soon as a session exists, unless the system brings one. `ownSession` in `apps/desktop/src/infrastructure/own-session.ts` switches the checker off for Workbench's window and its own requests, so Workbench itself never asks for one. Product sites keep theirs, as in any browser, so opening one may fetch the dictionary of the system's language.
 - The packaged program is also the helper, started with `--helper`. Builds of a released channel, dev and production (`released` in `packaging/channel.ts`), turn off `runAsNode` and the inspector. They also end at once with any switch that opens Chromium's remote debugging by port or pipe, because whoever uses it could press anything and read product sessions. `main.ts` checks that before it starts, hands over or restarts anything. Test builds accept both for Playwright.
-- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version and a Workbench that it started for a routine, delete the one login entry named in `packaging/channel.ts` and take every updated version along. The routine's agent ends with its Workbench. A window that the member opened meanwhile stays theirs to close on Windows, and on Linux it ends too, because root can't see it. The Windows hook also ends a last program that electron-builder's own check misses. Windows holds a program's file for a moment after the program ended, and NSIS then leaves the file behind without a word. Waiting for the programs doesn't help, so the uninstaller deletes the folder again until the file is gone, for 30 seconds at most. Each channel's hooks name only its own folder and entry, so removing Workbench Dev leaves Workbench, and the other way round. macOS has an uninstall command in the app menu because deleting an app runs no code.
+- Windows installs per user with NSIS. Linux ships deb and rpm. `packaging/remove.ts` generates the hooks that end a running helper of any version and a Workbench that it started for a routine, delete the one login entry named in `packaging/channel.ts` and take every updated version along, and the video tools, copies, sample and unfinished exports of [the video editor](#video-editing). On Windows they also delete the channel's link scheme from the registry. The routine's agent ends with its Workbench. A window that the member opened meanwhile stays theirs to close on Windows, and on Linux it ends too, because root can't see it. The Windows hook also ends a last program that electron-builder's own check misses. Windows holds a program's file for a moment after the program ended, and NSIS then leaves the file behind without a word. Waiting for the programs doesn't help, so the uninstaller deletes the folder again until the file is gone, for 30 seconds at most. Each channel's hooks name only its own folder and entry, so removing Workbench Dev leaves Workbench, and the other way round. macOS has an uninstall command in the app menu because deleting an app runs no code.
 
 ### Updates
 
@@ -159,9 +168,9 @@ The installed program is never changed. Each newer version is a whole app with i
 
 - **Release** — `packaging/release.ts` signs a manifest with the version, system, architecture, helper protocol and SHA-256 of the file, its size and the size of the program inside. `<command>-<system>-<architecture>.json` on the release host always names the newest one.
 - **Trust** — Packaging writes the release host, the public key and the expected program signer into `release-trust.json` inside the app. Test, dev and production builds trust different keys, so a manifest of one channel never verifies in another. A test build accepts one untrusted certificate by its thumbprint. A trust without a signer skips the program's own signature on Windows and Linux; the signed manifest and the file's SHA-256 still decide. macOS refuses such a trust, because it starts no unsigned program.
-- **Download** — `Updates` in `apps/desktop/src/application/updates.ts` looks at every start and every four hours. It ignores a version that isn't newer. `SignedReleases` checks the manifest's signature and the file's checksum before it unpacks anything. It unpacks from inside the version's folder, because Windows' own `tar` can't open every member's home folder by path. Then it checks the program's own signature where the trust names a signer, and only then asks the new helper for its version. `isNewer` in `apps/desktop/src/domain/versions.ts` orders `0.1.5-dev.42` before `0.1.5-dev.43`, and both before `0.1.5`. A version with any other suffix is never newer.
+- **Download** — `Updates` in `apps/desktop/src/application/updates.ts` looks at every start and every four hours. It ignores a version that isn't newer. `SignedReleases` checks the manifest's signature, and `SignedDownload`, which the video tools use too, the file's checksum before it unpacks anything. It unpacks from inside the version's folder, because Windows' own `tar` can't open every member's home folder by path. Then it checks the program's own signature where the trust names a signer, and only then asks the new helper for its version. `isNewer` in `apps/desktop/src/domain/versions.ts` orders `0.1.5-dev.42` before `0.1.5-dev.43`, and both before `0.1.5`. A version with any other suffix is never newer.
 - **Disk space** — The download starts only if the file, the unpacked program and 256 MB more fit on the disk. A host can't send more than the signed size. Whatever goes wrong, also when Workbench closes in the middle, the files of that version are removed at once. A disk that others fill meanwhile is named as the cause too, even when it can't take the record. Choosing and starting a version writes nothing, so a full disk doesn't stop it.
-- **Restart** — `Restart` in `apps/desktop/src/application/restart.ts` starts at once only if that ends nothing. Otherwise the window first names every open tab, an agent whose start is still checked, a routine that runs here, the lists of saved changes, a step of the setup or the helper's start that would be cancelled, and an agent that updates itself. The member accepts exactly that list. Anything that came later asks again. An agent's own update goes on without Workbench, and until it is done the new window can show that agent as missing. The lists of changes live only in the window, so they go away, while the changes stay saved in their products. A page's unsaved text isn't checked.
+- **Restart** — `Restart` in `apps/desktop/src/application/restart.ts` starts at once only if that ends nothing. Otherwise the window first names every open tab, an agent whose start is still checked, a routine that runs here, the lists of saved changes, a step of the setup or the helper's start that would be cancelled, an agent that updates itself, the download of the video tools and every video that is made or waits. The member accepts exactly that list. Anything that came later asks again. An agent's own update goes on without Workbench, and until it is done the new window can show that agent as missing. The lists of changes live only in the window, so they go away, while the changes stay saved in their products. A page's unsaved text isn't checked.
 - **Record** — `bundles.json` beside the versions names the one that runs, the one that waits for a restart and the one that failed. A download counts as failed until it is complete, so closing Workbench in the middle shows "Update failed". Retry is the member's choice, and it also counts while a check is still waiting for the release host. A newer release is fetched by itself.
 - **Log** — An updated version writes its log where the installed program writes its own. Workbench's own fixed words appear in it. Any other error is named only by its code or kind.
 - **Trial** — `passOn` in `apps/desktop/src/infrastructure/updater.ts` tries a waiting version at the next start, unless a newer package was installed by hand. It ends the old helper, by its program file if the helper doesn't answer, keeps a copy of the settings and starts the new app with a hidden window. If the settings can't be copied or the helper can't be ended, nothing is tried and the version waits for the next start. The new app marks itself proven once its page said that it shows the state it was sent and, with background routines on, its helper answered. The record changes only then. The mark in the version's folder counts more than the record, because a full disk can refuse the record for many starts. Until it is proven, a version opens no product site, its first tab included, asks no site who is signed in, runs no routine and reports no use.
@@ -174,15 +183,15 @@ The installed program is never changed. Each newer version is a whole app with i
 
 ### Channels and releases
 
-`packaging/channel.ts` names everything an installed Workbench owns. The build fixes the channel from `WORKBENCH_CHANNEL`, so a program can't change it at run time. No two channels share an app id, name, command, startup entry or update address, so Workbench Dev installs beside Workbench with its own folder, data, startup entry, command, release key and updates.
+`packaging/channel.ts` names everything an installed Workbench owns. The build fixes the channel from `WORKBENCH_CHANNEL`, so a program can't change it at run time. No two channels share an app id, name, command, startup entry, link scheme or update address, so Workbench Dev installs beside Workbench with its own folder, data, startup entry, command, links, release key and updates.
 
-| Channel | Product name | App id | Linux command | Startup entry | Released | Update address |
-| --- | --- | --- | --- | --- | --- | --- |
-| `test` | Workbench Test | `com.kyiaku.workbench.test` | `workbench-test` | `com.kyiaku.workbench.test.helper` | No, local only | `https://release.test`, reserved by RFC 2606 |
-| `dev` | Workbench Dev | `com.kyiaku.workbench.dev` | `workbench-dev` | `com.kyiaku.workbench.dev.helper` | Yes, pre-release | `https://kyiaku.com/workbench/updates/dev/` |
-| `production` | Workbench | `com.kyiaku.workbench` | `workbench` | `com.kyiaku.workbench.helper` | Yes | `https://kyiaku.com/workbench/updates/` |
+| Channel | Product name | App id | Linux command | Startup entry | Link scheme | Released | Update address |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `test` | Workbench Test | `com.kyiaku.workbench.test` | `workbench-test` | `com.kyiaku.workbench.test.helper` | `kyiaku-workbench-test` | No, local only | `https://release.test`, reserved by RFC 2606 |
+| `dev` | Workbench Dev | `com.kyiaku.workbench.dev` | `workbench-dev` | `com.kyiaku.workbench.dev.helper` | `kyiaku-workbench-dev` | Yes, pre-release | `https://kyiaku.com/workbench/updates/dev/` |
+| `production` | Workbench | `com.kyiaku.workbench` | `workbench` | `com.kyiaku.workbench.helper` | `kyiaku-workbench` | Yes | `https://kyiaku.com/workbench/updates/` |
 
-- **Where releases come from** — `.github/workflows/release.yml` publishes a production release on every push to `main` and a Workbench Dev pre-release on every push to `dev`, both as GitHub releases of `razvanpiticas/kyiaku-workbench`. It publishes nothing unless the tests the change affects pass. The jobs are in [The Release Workflow](testing.md#the-release-workflow). The repository is open source under Apache 2.0 (`LICENSE`); `THIRD_PARTY_NOTICES.md` lists the fonts and the mock's libraries that come under other terms.
+- **Where releases come from** — `.github/workflows/release.yml` publishes a production release on every push to `main` and a Workbench Dev pre-release on every push to `dev`, both as GitHub releases of `razvanpiticas/kyiaku-workbench`. It publishes nothing unless the tests the change affects pass. The jobs are in [The Release Workflow](testing.md#the-release-workflow). The repository is open source under Apache 2.0 (`LICENSE`); `THIRD_PARTY_NOTICES.md` lists the fonts, the mock's libraries and the video tools, which come under other terms.
 - **Versions** — `planRelease` in `packaging/release-plan.ts` takes the major and minor from `apps/desktop/package.json`. Patch is the highest production patch of that major and minor plus 1, or 0. Production is tagged `v<version>`, such as `v0.1.5`. Dev is `<next production version>-dev.<run number>`, such as `v0.1.5-dev.42`. Only tags `vM.m.p` count as production. The last one is the base of the tests and the release notes, and before the first release it is `release-baseline`. A declared version older than the last release fails the plan. `releaseSchema` in `packages/contracts/src/release.ts` accepts only `M.m.p` and `M.m.p-dev.N`.
 - **Update addresses** — `Channel.updates`, written without the trailing slash, is the release host in `release-trust.json`. An installed app reads `<updates>/<command>-<system>-<arch>.json`, and the manifest names its archive at `<updates>/<file>`. kyiaku.com answers both with a redirect, from that site's own repository: `/workbench/updates/<file>` to `https://github.com/razvanpiticas/kyiaku-workbench/releases/latest/download/<file>`, and `/workbench/updates/dev/<file>` to the file in the newest Workbench Dev pre-release. A release published between the two requests fails the digest check, because the manifest signs the digest. `WORKBENCH_DOWNLOADS_URL` overrides the address when packaging; the container's released build uses it to stay at `https://release.test`.
 - **Signing** — `loadSigning` in `packaging/signing.ts` makes a throwaway key pair for the test channel. A released channel reads its release key from `WORKBENCH_RELEASE_KEY_FILE` only, the dev and the production key apart.
@@ -199,6 +208,7 @@ The installed program is never changed. Each newer version is a whole app with i
 | GPG signatures | `<file>.asc` for each Linux deb, rpm, archive and manifest: eight files |
 | Key | `workbench-release-key.asc`, the public GPG key |
 
+- **Video tools** — They have a release of their own, `video-tools-<version>`, neither the latest one nor a pre-release, because the sites and installed copies look for Workbench among those. Both channels offer the same files, each with its own signature. It holds an archive and its `.json` for each of the four computers, and the source code of ffmpeg, of every library inside it and the scripts that built them: 11 files. A version is made once. Its tag stands at the commit that it was made from, and `packaging/video-tools/find-release.sh` stops a release whose `sources.ts`, sample or licence texts differ from it under the same number in `version.json`.
 - **Limits** — No macOS release, and Windows shows its warning for an unsigned program until a certificate is given. No apt or dnf repository, Microsoft Store or winget.
 
 ### Background helper
@@ -260,7 +270,7 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 - **The book** — `RoutineBookFile` in `apps/desktop/src/infrastructure/routines/routine-book.ts` keeps what each product said last in `routines/book.json`, so the rows stay while nobody is signed in and a start without a window knows whom to ask. It gives access to nothing.
 - **Signed out** — A routine stays in the book as the account that turned it on, also while another account is signed in. The first time that comes while that account is away is kept as not started, and the row asks for the sign-in. The product hears of it afterwards, says the same of every later time, and offers one catch-up.
 - **Paused** — While background routines are off, nothing starts at its time and the products are told so, until they heard it. Run now still works.
-- **The agent** — `UnattendedAgents` in `apps/desktop/src/infrastructure/routines/unattended-agents.ts` starts the member's own Claude Code or Codex once for each start, in their own profile and an empty folder that goes afterwards. It asks nobody for permission, and what it would still ask is refused. `unattended.ts` of each agent in `packages/agents/src/` holds the arguments, and the first version of Claude Code that knows them. Codex may write in its folder and reach the web. A service that costs balance, today Treg, is switched off unless the routine's instructions name it. The agent doesn't outlive Workbench, whose tools it needs, even when Workbench is killed: Windows sees to that, and elsewhere a small watch in its process group reads a pipe that only Workbench holds (`endsWithUs` in `packages/agents/src/process.ts`). On Windows an agent behind a command file, as npm installs it, still goes on by itself.
+- **The agent** — `UnattendedAgents` in `apps/desktop/src/infrastructure/routines/unattended-agents.ts` starts the member's own Claude Code or Codex once for each start, in their own profile and an empty folder that goes afterwards. It asks nobody for permission, and what it would still ask is refused. `unattended.ts` of each agent in `packages/agents/src/` holds the arguments, and the first version of Claude Code that knows them. Codex may write in its folder and reach the web. A service that costs balance, today Treg, is switched off unless the routine's instructions name it. The agent doesn't outlive Workbench, whose tools it needs, even when Workbench is killed: Windows sees to that, and elsewhere a small watch in its process group reads a pipe that only Workbench holds (`endsWithUs` in `packages/programs/src/process.ts`). On Windows an agent behind a command file, as npm installs it, still goes on by itself.
 - **Its tools** — `serveRun` in `apps/desktop/src/composition/run-server.ts` gives it the tools of each product that the member is signed in to, each as one account for the whole run, and none that sees or moves the page, the tabs or the terminal.
 - **Leaving** — The running agents end and their products hear why. Then each site's cookies are written to the disk, after an answer that is still on its way, because it may renew the sign-in.
 
@@ -270,7 +280,7 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 - The keyboard reaches a page after its tabs and Reload. The slot under the page is the stop that hands the keyboard to the page through `enterSite`, and F6 in the page gives it back to the product's tab.
 - Every product has its tab from the start, also without a sign-in. Its mark and name are gray until the product confirmed the member, and gray again once nobody is signed in there. Such a tab shows the site's own public landing page, where the member signs in. Workbench has no sign-in screen of its own.
 - A tab that nobody looked at loads nothing. When one opens for the first time, `RealmMemberships` asks the product who is signed in. A member gets their own first page, and anybody else the landing page. The landing page counts as signed in too as soon as the product confirms the member there, because some sites come back to it after the sign-in.
-- `settings.json` keeps the size of the terminal text as `textSize` (smallest, smaller, standard, larger or largest, the schema version stays 1). A file from before the sizes says `large`: `FileSettingsStore` reads true as Larger and false as Standard, and the next change writes `textSize`. `settings.json` names the products the member is signed in to. A start asks each of them before its page opens. A sign-in that ended leaves the landing page in its tab and is taken off that list. A lost connection takes nothing away, and Reload or the tab itself tries again.
+- `settings.json` keeps the size of the terminal text as `textSize` (smallest, smaller, standard, larger or largest, the schema version stays 1). A file from before the sizes says `large`: `FileSettingsStore` reads true as Larger and false as Standard, and the next change writes `textSize`. `settings.json` names the products the member is signed in to. A start asks each of them before its page opens. A sign-in that ended leaves the landing page in its tab and is taken off that list. An opened project of the video editor stays instead (`keepsWork`, `isProjectPage` in the descriptor): it keeps what the member did and offers the sign-in itself, and the next look at the tab asks again. A lost connection takes nothing away, and Reload or the tab itself tries again.
 - A product's token can outlive the membership, so its site may still open for a removed account. After every sign-in the page stays hidden, and isn't counted or saved, until the product confirmed the member. Without an answer it stays hidden and offers Reload.
 - Somebody who never signed in can get an error in place of the sign-in. Workbench names it, and Reload lets the product decide again.
 - A revoked membership closes the view and deletes everything the site kept on this computer. Then the landing page opens under the words "Access denied", so the next sign-in starts with the form.
@@ -331,7 +341,7 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 
 ### Session tools
 
-Each agent in a tab has a tool server named `workbench` for the page on screen and the messages of its console, and one beside it for each product with the product's own tools.
+Each agent in a tab has a tool server named `workbench` for the page on screen, the messages of its console and [the videos of this computer](#video-editing), and one beside it for each product with the product's own tools.
 
 - **Link** — `SessionLinks` in `apps/desktop/src/infrastructure/session/` opens a private pipe or socket for each tool server of a session. The agent starts a link with `--session` for each. The link proves that it knows the server's secret, checks that the window knows it too, and then only passes bytes on. The same conversation protects the helper.
   - On Windows the link is `session-link.exe`, built from `apps/desktop/src/launcher/link.cs` with the C# compiler that every Windows has, as the launcher is. It takes about 10 MB instead of about 66 MB. It is built for 32 bits and without a console, so Windows starts no console host beside it and shows no window. It reads the window's two messages without a JSON library. It accepts the pipe's address with either slash, because Codex's settings turn every backslash around.
@@ -372,7 +382,7 @@ A server in the member's profile whose own script holds the product's address ca
 After an agent changed a record, its page opens beside the terminal, the record is outlined, and one line joins it to its title in the console.
 
 - **Receipts** — `LineTools` reads the product's own answer to a change with `saved` in each product's `focus.ts`, and never the terminal's text. Each receipt of the latest agent of a tab is a message of its own in the console, see [Console messages](#console-messages), at most 100. It lists no reads, unlike the Focus mock. The mock's Website options menu isn't built either: its one entry leads to a saved Benevox video, and agents save nothing there. Workbench names no change of Benevox yet, so only `show` opens its videos.
-- **Addresses** — `recordPage` in `packages/products/src/focus.ts` accepts only the exact own page of a Mentat canvas entry, a Fuseki work item or a Benevox video, and rebuilds it from its ids. Anything else is called untrusted and never opens.
+- **Addresses** — `recordPage` in `packages/products/src/focus.ts` accepts only the exact own page of a Mentat canvas entry, a Fuseki work item, a Benevox video or a project of its video editor, and rebuilds it from its ids. Anything else is called untrusted and never opens.
 - **The mark** — Each product puts `data-entity` with the id from the address on the record. The wiki of each product describes it as a contract. Workbench looks at nothing else on a page, apart from the `data-kyiaku-navigation` attribute of [the navigation contract](#session-tools). Elements under `aria-hidden="true"` don't count, because a list stays behind an open dialog.
 - **A site that moves by itself** — A site can write the address of a page once more just after it loaded, Fuseki loads its page anew a moment after it fetched its data again, and an overtaken document can still arrive after the newer one was asked for. None of the three means that the member went elsewhere. `realm-view.ts` therefore ignores the repeated address, loads the page it asked for instead of the one that reloads, and doesn't count the overtaken document.
 - **Finding a record** — `RevealChange` in `apps/desktop/src/application/reveal-change.ts` opens the record's own address, with the site's own navigation where it can. Lists may filter, page or leave out the row, and no list address shows every record for sure, so there is no "Show in list" command. A record that the member sees outlined already keeps its page, unless a product tool may have changed the product since it was loaded. Then a site of the navigation contract fetches its data again, and any other one loads the page.
@@ -387,13 +397,90 @@ After an agent changed a record, its page opens beside the terminal, the record 
 An agent can put three kinds of message into the console of its tab: a list of records, a change it made, and a question whose buttons answer it. The window draws them as cards, see [DESIGN.md](../../../DESIGN.md#console-messages).
 
 - **Where they stand** — In a strip at the foot of the terminal, directly under the agent's input and above the status strip, in the order they came. The owner accepted the strip on 21 December, with the newest message whole and every older one folded to one line. They don't stand between the lines of the agent's own output, because neither agent leaves room there that Workbench could rely on. Small trials with Claude Code 2.1.352 and Codex 0.179.0 in xterm's own buffer, in both renderers of each, found: Claude Code shows a tool's answer only as "Called workbench (ctrl+o to expand)", in the classic and the full-screen renderer, so lines that a tool's answer reserves never reach the screen. Codex shows the first three lines of an answer inline and none in its full screen, which is its default. The full-screen renderers of both draw on the alternate screen and scroll their transcript themselves, so a decoration on a line of the terminal would stay where it was while the text moved under it. Codex inline and Claude Code in full screen clear the screen and the scroll-back when the terminal changes size and draw everything again, which removes every marker. Writing lines of Workbench's own into the agent's output would break the cursor positions that both agents count on. The strip covers nothing, and the terminal keeps all its text.
-- **Lists** — `show_list` takes a title, a short summary and up to 25 rows, each with the own address of a Mentat canvas entry, Fuseki work item or Benevox video, a title, a code and a state. `RevealChange` checks every address with `recordPage`, and lists nothing when one row isn't a record's own page. Each row is a record like a receipt, with `list` naming its list, so a press opens its page, outlines it and draws the line from that row, and what the product says about it stands below it. The product's own title replaces the agent's once the product answered. A Fuseki item gets its code by itself, because members call it by the id in its address. A Mentat entry's address holds only an id, so it gets the reference code, such as CH.NOTES-36, that Mentat answers for a change or for the record, with `codeOf` in its `focus.ts`.
+- **Lists** — `show_list` takes a title, a short summary and up to 25 rows, each with the own address of a Mentat canvas entry, Fuseki work item, Benevox video or project of its video editor, a title, a code and a state. `RevealChange` checks every address with `recordPage`, and lists nothing when one row isn't a record's own page. Each row is a record like a receipt, with `list` naming its list, so a press opens its page, outlines it and draws the line from that row, and what the product says about it stands below it. The product's own title replaces the agent's once the product answered. A Fuseki item gets its code by itself, because members call it by the id in its address. A Mentat entry's address holds only an id, so it gets the reference code, such as CH.NOTES-36, that Mentat answers for a change or for the record, with `codeOf` in its `focus.ts`.
 - **Changes** — A saved change stands as a message by itself, as before, and opens its record without a press.
 - **Questions** — `ask` takes a question and two to four answers. `Questions` in `apps/desktop/src/application/questions.ts` keeps it open until the member presses one, the agent takes its call back, or 25 minutes have passed, and answers the text of that button. Claude Code ends a call to a local tool server that stays silent for 30 minutes. Codex ends one after a minute by default, so `connectCodex` gives the Workbench server `tool_timeout_sec` of 26 minutes. A question that no longer waits keeps its buttons, disabled. While one waits, the tab shows that its agent needs an answer.
 - **Order** — `RevealChange` and `Questions` take a place for each message from one counter in `bootstrap.ts`, and the window sorts by it.
 - **Data only** — Every text is checked by `messageInputSchema` in `packages/contracts/src/console-messages.ts` for its length, and refused with control characters or signs that turn the direction of text. The window sets it as text, never as HTML, and links only to the records of the three sites, which open in their tabs. A tab keeps its latest 40 lists and 40 questions. They go with the agent, like its receipts.
 - **Folding** — The newest message is whole. Every older one is one line: a list its title and the number of its records, a change its code, title and verb, a question that no longer waits the question and its answer. A press or Enter opens it, and its first line folds it again, until the next message comes. A question that waits and the message whose record is outlined or opening stay whole, so the line always has its row. `Messages` in `apps/desktop/src/renderer/messages.tsx` keeps this in the window alone.
 - **Keyboard and screen readers** — The strip is a list that announces new messages. A folded line is a button with `aria-expanded`, named by what it says, such as "Fuseki · Workbench, 2 records" or "Who should approve the menu? Answered Ramona". The keyboard stays on a message that the member opened or folded. F6 moves the keyboard from the terminal to the open question, or to the last button, and back, and Escape goes back too. A press on an answer gives the keyboard back to the terminal.
+
+### Video editing
+
+A founder edits recordings in Benevox's video editor with the files of this computer. Benevox's page draws, plays and cuts, and Benevox keeps the projects. Workbench keeps the files, writes down what is said and makes the finished file. No picture and no sound leaves the computer. The editor's screens and its method belong to Benevox and aren't described here. Why it is split this way: [ADR-002](decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md) and [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md).
+
+| Word | Means |
+| --- | --- |
+| Link | `window.kyiakuEditor` on Benevox's own pages: a version, questions with answers, and events |
+| Ability | What this Workbench can do for the page: `tools`, `update`, `recordings`, `words`, `exports`. The page offers only what `hello` names |
+| Video tools | ffmpeg, ffprobe, whisper-cli, the speech model, the voice detection and a sample. A download of its own, about 400 MB |
+| Engine | The program in `packages/video-engine` that starts the video tools, in a process beside the window |
+| Copy | A recording in parts of 4 seconds that every page can read, for one that the page can't read well |
+| Stretch | A piece of an export that the page draws in one go |
+
+**Where it runs** — The link, the download, the engine, writing words down and exporting need the window and end with it. Nothing of them runs in the helper or in a start without a window. `openEditor` in `apps/desktop/src/composition/editor.ts` puts them together, and `openWindow` calls it.
+
+**The link**
+
+- **Who gets it** — `RealmViews` gives a preload only to the view of the product whose descriptor has `videos`. That preload, `apps/desktop/src/preload/editor.ts`, shows the frozen object only to pages of the product's own origin. A frame in the page, the product's sign-in, another product and a browser get nothing. It passes text on and decides nothing.
+- **Who is answered** — `EditorLinkDesk` in `apps/desktop/src/presentation/editor-link.ts` answers the main frame of that origin alone, and only while the product confirms the member. A `hello` waits up to 15 seconds for that. Questions and answers are JSON of at most 8 million characters. They and the events are checked with Zod.
+- **The contract** — Version 1 stands in `packages/contracts/src/editor.ts` and the names without Zod in `editor-wire.ts` beside it. Benevox keeps schemas of its own, and both repositories check the same bytes of `tests/fixtures/editor-link-v1.json` with its SHA-256. What one side doesn't know is left out, and an unknown question is answered `Unsupported`. A new question comes with an ability. The version rises only when an older page could no longer use a newer Workbench.
+- **Paths** — The page gets ids, names and facts of files, never a path. A dropped file's path is read in the preload and goes to the main process alone. The page learns a chosen folder's name, not its place. Of a question that fails it hears only that it failed, because the error may name a folder: the log has the cause.
+- **Files** — The page reads them at `kyiaku-media://<key>/`, which `MediaAddress` in `infrastructure/editor/media-address.ts` answers: `recording`, `still`, `levels`, `copy`, the picture of a `project`, and `stretch` for the encoded pieces of an export. Every page gets a key of its own that ends with it. Electron names who asks (`initiatorOrigin`), and whoever may not ask gets 404 for everything. The handler answers a range with 206 itself.
+- **Update** — A page that needs a newer Workbench asks `workbench.update`. `WorkbenchUpdate` looks for it and starts it as soon as it is ready. The window asks first when the restart ends something.
+
+**The video tools**
+
+- **What they are** — `packaging/video-tools/sources.ts` names every address with its SHA-256, and `version.json` the version. `pnpm video-tools` puts them together for the computer it runs on, starts ffmpeg once, and has the finished tools write down the sample. It stops unless they find the two long pauses and three ums that the sample has. `parts.json` inside says where each part is, so no code holds the name of a model. `SOURCES.txt` names every file with its version, address and licence, and the build stops at a file that no part in `sources.ts` holds. On Windows arm64 whisper-cli takes LLVM's own OpenMP runtime under the name `libomp140.aarch64.dll`, because Microsoft's may not be passed on.
+- **How they are trusted** — The list of the download, `video-tools.json`, stands inside the program and is signed with the channel's key. What is signed starts with the kind `video-tools`, so neither this signature nor that of a release passes as the other. Its size is known without a connection, and a Workbench gets only the tools that it knows.
+- **Download** — Nothing is fetched before the member presses **Install**, on the page or in Settings. `SignedDownload` checks the room, the digest and only then unpacks, as for [updates](#updates). `SignedVideoToolsFolder` keeps one folder for each version, which has its name only once it is whole. A download that stops or fails leaves nothing. An older version stays until the newer one is there, and while an export runs.
+- **In Settings** — The row "Video editing" shows only to a confirmed member of Benevox, once the tools are there or a page asked for them (`VideoToolsRow`). **Remove** is refused while an export runs. Projects, recordings and finished videos stay.
+- **Without them** — A copy without the signed list, such as a build from the source or one for macOS, names none of the abilities but `update`.
+
+**The engine**
+
+- `EngineProcess` starts `dist/engine/engine.js` as an Electron `utilityProcess` with the first job, so a heavy file or a crash holds up no window. One that ended unexpectedly fails its jobs, and the next job starts a new one. Its programs end with it.
+- `ENGINE_JOBS` in `packages/video-engine/src/jobs.ts` lists its jobs: `read`, `levels`, `sound`, `listen`, `still`, `copy`, `stretch` and `finish`. A job can tell news while it runs and can be stopped. A full disk is an answer of its own.
+- Every program opens a recording with `opened`, which allows files only and two readers, those of MP4 and MOV and of MKV and WebM. A playlist that calls itself a video can't name another file or address.
+
+**Recordings**
+
+- `LocalFiles` keeps the files that the founder picked or dropped. A file is known by its fingerprint: SHA-256 of its size and of 16 blocks spread over it. So one that was moved is found again, and another one under the same name isn't taken for it. A recording is only read.
+- `RecordingCache` keeps what was worked out from a recording: loudness, small pictures, words and copies. The longest unused goes first above 20 GB, except what this Workbench used since it started.
+- `Copies` makes parts from the watched place on, one run at a time. `Play` is for watching, at most 1080 rows. `Full` is for the export. HDR becomes normal colour in one place, `HDR_TO_NORMAL`. A copy is made only while somebody needs it: `copies.stop`, a page that goes, or the end of the last export stops it, and its parts stay. While words are written down only the minute after the watched place is made. A copy made in advance also runs below the other programs (`givesWay` in `packages/programs/src/process.ts`), because at the same priority it made listening more than ten times slower. One that the page waits for, because it can show nothing else, as with HDR, does not. A part that found no room on the disk is answered with 507, and the page then says that the disk is full.
+
+**Words**
+
+- `Transcriptions` writes down one sound of one recording after the other, in parts of about a minute and then five. Each part is kept before the page hears of it, so writing goes on after a restart where it stopped.
+- `WhisperListener` starts whisper-cli on the processor, never on the graphics chip, with half of the logical processors. It corrects two things in the word times: whisper.cpp gives the moment at which a piece of text ends, and leaves out the silence that the voice detection took away.
+- `atQuietPoints` finds where each word begins and ends, because the program knows it only roughly. It chooses all edges of a part together from the loudness: near the heard times, every silence between two words rather than in one, and each word about as long as its letters let expect. The time of a comma or full stop may hold the beginning of the next word. An edge lies at most 120 ms from where it was heard, or at a silence that comes within 300 ms of it. Then each one moves to the quietest 10 ms beside it: within 20 ms where two words touch, which then share the point, and within 120 ms in a silence. Words never overlap, and the same recording gives the same times.
+- `pausesOf` finds the pauses from the loudness.
+
+**Exports**
+
+- `Exports` makes one after another. The page orders the stretches, the sound and the subtitle lines. `ExportRun` asks the page for one stretch at a time, also again after a reload. The page encodes H.264 on the video chip. If it can't, the export begins anew with whole pictures, which go through a port to the engine and are encoded with x264: players follow only one encoder's settings in a file. While no page of Benevox is open, or nobody is signed in, it waits.
+- `finishFilm` makes the sound in one go, joins the stretches without encoding them again, and refuses a file whose number of pictures is wrong. SRT and VTT files stand beside the video when there are lines.
+- The page goes on drawing while its tab is hidden (`DrawingPages`). In the founder's folder the files have a name that starts with a dot until they are whole. A cancelled or failed export leaves nothing, and one that was cut off by the end of Workbench is cleared at the next start.
+- The room is counted twice, for the stretches and for the file. A disk that fills up all the same is named with what the largest possible file would still need.
+
+**An agent's part** — The `workbench` server of a session has `transcribe_recording`, `export_video` and `follow_export`. `VideoAgentTools` asks Benevox first whether the organisation has an active plan or trial and whether the project is the member's, opens the project's page and has that page order the export. The tools name projects, recordings and exports by id: a path or folder is answered with "Only the founder adds recordings." Reading and cutting are Benevox's own tools. The three are listed, and named in the server's instructions, only where Benevox offers its own tools, so the agent of somebody who uses Mentat or Fuseki alone never hears of videos.
+
+**A member who never opens Benevox** — Nothing of the editor runs or stands on the disk for them: no engine, no folder, and no browser storage of Benevox. `kyiaku-media://` is answered from the first page of Benevox on, and the storage for the download is made with it.
+
+**Opened from outside** — `kyiaku-workbench://benevox/dashboard/editor`, with or without `/projects/<id>`, opens that page in Benevox's tab, after the sign-in when nobody is signed in. `linkFrom` in `apps/desktop/src/domain/open-link.ts` takes no other address, because anybody can write such a link. Each channel has [a scheme of its own](#channels-and-releases). On Windows the installed program registers it at its start, on Linux the package does.
+
+**On the disk** — In `video/` of the app data folder:
+
+| Name | Holds | Removing Workbench |
+| --- | --- | --- |
+| `tools/<version>/` | The video tools | Takes it |
+| `cache/<fingerprint>/` | What was worked out from a recording | Takes it |
+| `sample/<fingerprint>/` | The sample, copied out of the tools, so projects made from it survive their removal | Takes it |
+| `files.json` | The only place with the paths of the recordings | Leaves it |
+| `habits.json` | This Workbench's random id, whether a page asked for the video tools, the export folder and the last export's speed | Leaves it |
+| `exports/<id>/` | The stretches of the video that is made | Takes it |
+| `exports.json` | The exports | Leaves it |
+| `projects/<id>.jpg` | The picture of a project for the list | Leaves it |
 
 ### Open points for the owner
 
@@ -415,6 +502,9 @@ The owner answered the four points of 20 December on 21 December. The strip of c
 - **Ends of a list** — A tab keeps its latest 40 lists and 40 questions. At 300 px and less a long code ends in an ellipsis, and the full code stands in the row's description.
 - **Routines** — The computer has to be on, awake, connected and signed in. A routine kept for an account that never signs in again can be unticked only as that account. A plugin's entry that couldn't be removed is no longer named after a restart; it starts nothing. While the window is closed, the site of a product without a routine here is asked only when a run begins. If that is more than 30 days after its last use, its sign-in has ended and the agent works without its tools.
 - **Routines on macOS** — Clicking the Dock icon opens no window while Workbench runs without one.
+- **Video editing** — There are no video tools for macOS. Those for arm64 are built by the release workflow and were never tried on such a computer. The exports were tried on one Windows computer with Intel graphics, and with its video chip turned off. AMD and Linux with the real page weren't. An export that finds no room for the full-size copy of an HDR recording says only that it could not be made. HDR comes out a little darker than the same picture in normal colours.
+- **Workbench that was first installed as 0.1.3 or older** — An update in place changes neither the installed package nor its removal hooks, which knew no video editing. Removing such a copy leaves `video/` with its gigabytes, and on Windows the registry entry of the links. On Linux its package registers no links and doesn't ask for `libgomp1`, without which whisper-cli doesn't start. Installing the newest package over it puts all of that right.
+- **How well it hears** — "Um" and "uh" are written down in English only, and how many are found isn't settled, see [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md). Beside other busy programs writing down took up to 13 times as long, because the threads of whisper-cli wait for each other. A lower priority makes that worse, so it runs at the normal one.
 
 ### Usage measures
 
@@ -524,6 +614,43 @@ sequenceDiagram
 - **What was missed** — A computer that was off, asleep or signed out gets one catch-up at its next contact, however many times passed. Nothing is made up for while a routine is off.
 - **What a routine may not do** — See or move the member's page. A step that a person decides is raised in the product's inbox, and the row says "Waiting for you".
 
+### A recording becomes a finished video
+
+```mermaid
+sequenceDiagram
+    actor F as Founder
+    participant P as Benevox's page
+    participant W as Workbench
+    participant E as Video engine
+    participant B as Benevox's service
+    F->>P: Add your recording
+    P->>W: recordings.pick
+    W->>E: read
+    E-->>W: Length, size, sounds, fingerprint
+    W-->>P: An id and the facts, no path
+    P->>W: GET kyiaku-media://key/recording/id, by range
+    P->>W: words.write
+    loop Each part
+        W->>E: listen
+        E-->>W: Words and pauses
+        W-->>P: The part, after it was kept
+    end
+    F->>P: Delete words
+    P->>B: The change, no picture and no sound
+    F->>P: Export the video
+    P->>W: exports.start with stretches, sound and lines
+    loop Each stretch
+        W-->>P: Draw this one
+        P->>W: H.264, or whole pictures through a port
+        W->>E: stretch
+    end
+    W->>E: finish
+    E-->>W: One file with its sound, and the subtitles
+    W-->>P: Completed
+```
+
+- Benevox applies the changes. Workbench knows neither a cut nor a project: it hears of stretches, sounds and lines.
+
 ## Tech Stack
 
 | Area | Choice | Version policy |
@@ -531,6 +658,7 @@ sequenceDiagram
 | Workspace | pnpm 9, TypeScript 6, Node 24 | Exact versions in each `package.json` and the lockfile. TypeScript 7 waits for typescript-eslint |
 | Desktop | Electron 45, React 19 and Vite 8 | Change together after the native smoke test |
 | Terminal | xterm.js and node-pty | Rebuild and verify native binaries per Electron ABI, platform and architecture |
+| Video | ffmpeg 8.1 with x264, whisper.cpp 1.9.6 with Whisper small q8_0, Silero VAD 6.2.0 | Each file pinned by SHA-256 in `packaging/video-tools/sources.ts`, apart from Workbench's own version |
 | Integration | Product MCP, local MCP and embedded CDP | Test supported agent profiles and the bundled Chromium version |
 | Verification | Vitest 5 and Playwright 1.66 | Pinned |
 | Release | GitHub Actions on GitHub-hosted runners, electron-builder (NSIS, deb, rpm), GPG and rpmsign | Actions pinned by major version, pnpm 9.15.1 and Node 24 in `release.yml` |
@@ -540,9 +668,11 @@ sequenceDiagram
 | Decision | Rationale |
 | --- | --- |
 | [ADR-001: Workbench runs routines without its window, and the helper only wakes it](decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md) | Two processes on one sign-in renew it against each other, and the token never leaves the main process |
+| [ADR-002: Benevox's pages reach this computer through one checked link](decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md) | A dropped file's path can be read only in a preload, and one narrow object keeps every other site and frame out |
+| [ADR-003: The page draws a film, and an engine beside Workbench makes the file](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md) | One drawing path for watching and for the file, and the video chip in the page was the fastest way without a fault |
 
 - The approved design uses Clean Architecture with constructor injection for application services and functional React views.
 - One signed distribution updates the desktop and helper together. A restart for an update names what it ends, a running routine included, and waits for the member's yes.
 - On removal, unregister only Workbench startup and helper resources. Leave independently installed agents, profiles, credentials and plugin schedules intact.
 - A push to `main` or `dev` releases, and the workflow makes the tag. `dev` reaches `main` by fast-forward only. Windows and Linux are released, Windows unsigned, see [Channels and releases](#channels-and-releases). Still to verify: Windows signing, macOS builds, signing and notarization, publisher terms, browser redirects and restricted-device recovery on supported targets.
-- The products own authorization, focused navigation and the starts of routines. A change of `routine-runner` is one piece of work in four repositories, because each tests the same bytes of the contract file. The products' servers are deployed before the Workbench that needs them.
+- The products own authorization, focused navigation and the starts of routines. A change of `routine-runner` is one piece of work in four repositories, because each tests the same bytes of the contract file. A change of the editor's link is one piece of work in two, for the same reason, and the Workbench that knows it is released first. The products' servers are deployed before the Workbench that needs them.
