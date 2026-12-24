@@ -1,6 +1,6 @@
 import { generateKeyPairSync, type KeyObject } from "node:crypto"
 import { once } from "node:events"
-import { createReadStream } from "node:fs"
+import { createReadStream, existsSync } from "node:fs"
 import { link, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { createServer, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -74,7 +74,8 @@ export class VideoToolsHost {
     const { platform: os, arch } = process
     if ((os !== "win32" && os !== "linux") || (arch !== "x64" && arch !== "arm64")) return undefined
     const built = await readBuiltVideoTools(os, arch)
-    if (!built) return undefined
+    // The Linux container has only a list of them, for its packages.
+    if (!built || !existsSync(TOOLS)) return undefined
     const folder = join(data, "video", "tools", built.version)
     for (const entry of await readdir(TOOLS, { withFileTypes: true, recursive: true })) {
       if (!entry.isFile()) continue

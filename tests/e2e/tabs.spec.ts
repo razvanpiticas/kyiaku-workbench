@@ -33,7 +33,7 @@ async function openIn(app: ElectronApplication, window: Page, folder: string, wh
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [chosen] })
   }, folder)
-  await openTab(window, what, "Other folder…")
+  await openTab(window, what, { picked: folder })
 }
 
 const marked = (window: Page, name: string | RegExp) => tabs(window).getByRole("button", { name }).first()

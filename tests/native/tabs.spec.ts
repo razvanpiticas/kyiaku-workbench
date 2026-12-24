@@ -67,7 +67,7 @@ async function openIn(app: ElectronApplication, window: Page, folder: string, na
   await app.evaluate(({ dialog }, chosen) => {
     dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [chosen] })
   }, folder)
-  await openTab(window, name, "Other folder…")
+  await openTab(window, name, { picked: folder })
   await expect(status(window)).toHaveText(`${name} ready`)
 }
 

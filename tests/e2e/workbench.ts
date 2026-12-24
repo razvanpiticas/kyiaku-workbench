@@ -182,16 +182,19 @@ export function tabs(window: Page): Locator {
   return window.getByRole("group", { name: "Sessions" })
 }
 
-/** Opens a new tab with an agent or a shell, as the list names it, in the folder of that name or in the last one. */
-export async function openTab(window: Page, name: string, folder?: string): Promise<void> {
+/** Opens a new tab with an agent or a shell, as the list names it, in the folder of that name, in one picked with Other folder…, or in the last one. */
+export async function openTab(window: Page, name: string, folder?: string | { readonly picked: string }): Promise<void> {
   const add = window.getByRole("button", { name: "New tab" })
   await base.expect(add).toBeVisible()
   // Without any tab the list stands in the console.
   const isFirst = await tabs(window).locator(".session").count() === 0
   const list = window.locator(isFirst ? ".console .new-tab" : ".popup .new-tab")
   if (!isFirst) await add.click()
-  if (folder === "Other folder…") await list.getByRole("button", { name: folder }).click()
-  else if (folder !== undefined) await list.getByRole("radio", { name: new RegExp(`^${folder}\\b`) }).check({ force: true })
+  if (typeof folder === "object") {
+    await list.getByRole("button", { name: "Other folder…" }).click()
+    // The folder is saved before it is chosen, which a slow disk takes its time for.
+    await base.expect(list.getByTitle(folder.picked, { exact: true }).getByRole("radio")).toBeChecked()
+  } else if (folder !== undefined) await list.getByRole("radio", { name: new RegExp(`^${folder}\\b`) }).check({ force: true })
   await list.getByRole("button", { name, exact: true }).click()
 }
 
