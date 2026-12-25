@@ -146,7 +146,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The program's start, window, settings and bridge",
     sources: [
-      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/{core,product-lines,run-server,session-server,window}.ts", "apps/desktop/src/presentation/{ipc,host-events}.ts",
+      "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/{core,product-lines,run-server,window}.ts", "apps/desktop/src/presentation/{ipc,host-events}.ts",
       "apps/desktop/src/preload/index.ts", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
       "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
     ],
@@ -287,7 +287,7 @@ export const MAP: readonly Entry[] = [
     why: "The products' tools in a session, as the account on each site",
     sources: [
       "apps/desktop/src/application/{product-tools,compare,account-news}.ts", "apps/desktop/src/infrastructure/access/{catalogue-store,line-tools,product-line,product-source,site-access}.ts",
-      "apps/desktop/src/presentation/{desk,product-desk,bridge}.ts", "packages/products/src/{tool-server,reads,account}.ts",
+      "apps/desktop/src/composition/session-server.ts", "apps/desktop/src/presentation/{desk,product-desk,bridge}.ts", "packages/products/src/{tool-server,reads,account}.ts",
       "packages/products/src/lists.ts", "packages/products/src/*/{reads,projects}.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
     ],
     e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents"],
@@ -367,8 +367,13 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "What the packages hold and how they are signed",
-    sources: ["packaging/{package,signing,folder-size}.ts", "packaging/resources/**"],
+    sources: ["packaging/{package,signing,folder-size}.ts", "packaging/resources/*"],
     native: PACKAGED,
+  },
+  {
+    why: "The licence texts that a package only carries along, and no program reads",
+    sources: ["packaging/resources/licenses/**"],
+    native: ["install", "install.linux"],
   },
   {
     why: "Where versions are kept, and the signed manifest that an update is checked with",

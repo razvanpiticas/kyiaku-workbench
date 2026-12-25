@@ -29,3 +29,26 @@
 - Pro: one drawing path, and a crash of the engine leaves the window alone.
 - Con: an export ends with Workbench, and waits while no signed-in page of Benevox is there to draw it.
 - Con: about 400 MB to download, with GPL programs. The source code of ffmpeg and of every library inside it is published beside them.
+
+## Added on 25 December 2026, with BEN-21
+Nothing above changed. A film now has a camera, pictures, clips, music, short sounds and a clean voice too, and four more proofs settled how its sound is made.
+
+- **One list of sounds for both sides**: which file from which moment on, when in the film, how fast its clock runs, and lines of loudness. The page plays such a list, and the engine makes the file from the one in the order. Fades, music under speech and the loudness of a part are only lines, so neither side holds a rule that the other lacks.
+- **One mixing file for both repositories**: `packages/video-engine/src/sound-mix.ts`, byte for byte the same in Benevox, with its SHA-256 in a test on each side.
+- **The model that knows a voice from noise is part of the program**: RNNoise's own, `std.rnnn`, under the BSD 3-Clause license. The video tools are the same as before.
+
+| Proof | Chosen | Measured | How sure |
+| --- | --- | --- | --- |
+| Where a camera's file stands | A search of our own, `line-up.ts`: first by how the loudness goes up and down, then by the sound itself. The answer is a start and the speed of the clock | A made pair of 31 min with 60 parts in a million between the clocks: at most 0.2 ms off at its start, middle and end, in 1.2 to 2.1 s (once 5.0) after 4 s of reading. A made voice of 31 min behind echo, a fan or a camera that ran for only a part: within 0.13 ms. Of 800 short pairs without a common sound, none was lined up | Made files: sure. No real camera's file was measured; the product owner left that for later. A made room with six echoes nearly as loud as the voice was not found, but nothing was ever put in a wrong place |
+| Clean voice | ffmpeg's `arnndn` with that model, then `agate`, `deesser` and `dynaudnorm`. The aim: a fan 6, 12 and 20 dB further below the voice in Light, Medium and Strong | The sample with the made noise of a fan: 9.9, 15.6 and 23.6 dB. A real recording beside a loud fan: 9.6, 17.4 and 28.5. Sentences stand at most 3.8, 2.7 and 2.7 dB apart. Nothing moves by more than 0.23 ms. The speech model hears 100, 100 and 98.3 of 100 words of the sample as before | The values were chosen on the recordings that are named here. The aim of 98 words was missed in 7 of 12 cases on four other real recordings (lowest 93.9). By a larger model's text 95.5 of 100 of their words are right, and 95.2 as recorded. Where a recording's own noise is near -53 dB already, Strong gained only 13 to 15 dB. By ear, the sample was good in all three, before the gate was added. With the gate, on a real recording with a loud laptop fan close to the microphone, the fan was still heard well even in Strong: it is gone in the pauses, and under the words only about 2 dB quieter. A trial that first learns the fan's own sound took 6 to 7 dB of it there, and no difference was heard, so it wasn't built. More needs a larger voice model |
+| -14 LUFS and no peak over -1 dB | How loud the film gets is reckoned from its files beforehand. The engine measures the finished sound with `ebur128` and makes it again, at most twice, when it is off by more than 0.5 dB | Ten films of 40 s to 30 min: at most 0.5 off without a second time. Two of 30 min had a peak of -0.9 dB. More or less loudness before the limiter left it there, and 0.2 dB less behind it was enough | Sure for these films. One voice in two microphones was reckoned 2.2 dB too loud. The file is set right, the preview is not |
+
+**Turned down for it**
+- **ffmpeg's `afftdn` for the noise**: it took 1.5 to 3.6 dB of the fan away and moved the sound by 25 ms.
+- **A threshold in `dynaudnorm` in place of the gate**: the last 0.2 s of a sentence got 4 to 10 dB quieter.
+- **A mixer of its own on each side, as before**: the preview and the file would be alike only for as long as somebody keeps both alike.
+- **ffmpeg's `loudnorm` in the engine alone**: the preview could not sound like the file.
+
+**What it costs**
+- A change of the mixer is made in both repositories at once.
+- A film that was reckoned wrongly has its sound made up to three times.

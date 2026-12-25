@@ -1,9 +1,8 @@
-import type { ExportOrder } from "@workbench/contracts"
+import { PICTURES_DONE_PERCENT, type ExportOrder } from "@workbench/contracts"
 
 import type { FinishJob, PagePort, VideoEngine } from "./video-engine.ts"
 
-/** Of 100, the pictures of the film. The sound and the joining share the rest. */
-const PICTURES_SHARE = 90
+/** The sound and the joining share what the pictures leave of it. */
 const WHOLE = 100
 const MS_PER_SECOND = 1000
 
@@ -65,11 +64,11 @@ export class ExportRun {
         this.#needsPictures = true
         index = 0
       }
-      onShare(index / stretches.length * PICTURES_SHARE)
+      onShare(index / stretches.length * PICTURES_DONE_PERCENT)
     }
     await engine.finish(
       { stretches: stretches.map((_, index) => fileOf(index)), ...target, lengthMs: frames / frameRate * MS_PER_SECOND, frames, sound: await sound(), loudness, lines: [...lines] },
-      share => onShare(PICTURES_SHARE + share * (WHOLE - PICTURES_SHARE)), signal,
+      share => onShare(PICTURES_DONE_PERCENT + share * (WHOLE - PICTURES_DONE_PERCENT)), signal,
     )
   }
 

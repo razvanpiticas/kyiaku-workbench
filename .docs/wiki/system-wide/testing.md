@@ -69,13 +69,13 @@ A change runs only the tests it can affect, and everything runs only when the se
 - **main after dev** — `main` reaches a commit only by a fast-forward to `dev`. When this workflow already passed on `dev` for the same commit, it compared with the same production tag, so `main` skips both test jobs and only packages and publishes.
 - **Secrets** — `WORKBENCH_PRODUCTION_RELEASE_KEY` on `main` or `WORKBENCH_DEV_RELEASE_KEY` on `dev` signs the manifests. `WORKBENCH_GPG_PRIVATE_KEY` and `WORKBENCH_GPG_PASSPHRASE` sign each rpm and every Linux file's `.asc`. `MENTAT_UI_USERNAME`, `MENTAT_UI_PASSWORD` and the same pairs for `FUSEKI`, `BENEVOX` and `KYIAKU` are the live test logins, written only in `test-live`; that job fails when one is missing. Each goes to a file in the runner's temporary folder, never to a command line, and is deleted at the end of its job. The GPG key's fingerprint is public and stands in the workflow as `WORKBENCH_GPG_KEY`.
 - **The Windows runner** — Its screen starts at 1024 by 768, smaller than the app's window of 1440 by 900, so the first step sets 1920 by 1080, the most its display takes, and fails when the screen stays smaller. `TEMP` and `TMP` point at the runner's temporary folder, because the runner's own is a short name, `C:\Users\RUNNER~1`, that the app writes out in full. The end-to-end workers are a quarter of the processors as everywhere, one on this runner. The runner has PowerShell 7 and runs as an elevated administrator, see [Common Patterns](#common-patterns).
-- **Not run there** — The video specs, and in `editor.spec.ts` the test with a recording, which is skipped where `pnpm video-tools` never ran. Run both here before a push that changes the engine or its tools.
+- **Not run there** — The video specs, and in `editor.spec.ts` the two tests with files of a member, which are skipped where `pnpm video-tools` never ran. Run both here before a push that changes the engine or its tools.
 - **What a failure leaves** — The `test-results` of the `e2e`, `e2e-alone` and `native` projects and `artifacts/screens/*.png`, as an artifact of the run for seven days. The live specs' results stay out, because they show the real sites' test accounts. The container mounts `test-results/` to keep its own.
 - **CI is never the debug loop** (`CLAUDE.md`) — Read a failed run's log once with `gh run view <id> --log-failed` and list every failing spec. Reproduce each one locally on its own: `pnpm test:e2e:dev <spec>` or `pnpm test:e2e <spec>` on Windows, `pnpm test:native <spec>`, or `tests/native/linux/run.sh <spec>` in the container. Push once, with every known failure fixed. A spec that fails only on the runner gets its own small job or `workflow_dispatch` input that runs just that spec. Never push a guess, and never fix one failure per run.
 
 ## Measured Times
 
-Of 22 to 24 December 2026. A change that makes one of these clearly slower is fixed before it is committed.
+Of 22 to 25 December 2026. A change that makes one of these clearly slower is fixed before it is committed.
 
 | Suite | Tests | A release on GitHub that runs everything | This computer, beside other sessions |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Of 22 to 24 December 2026. A change that makes one of these clearly slower is fi
 | Unit and contract | 1196 | 41 s, for 903 tests | 1 min 20 s |
 | `e2e` | 175 | 12 min with one worker | 10.9 min with four workers |
 | `e2e-alone` | 28 | 2.3 min | 4.5 min |
-| `video` | 8 | not run there | 1.2 min |
+| `video` | 16 | not run there | 1.2 min for 15 of them, with their files there already |
 | `native`, Windows | 50 | 4 to 8 min for each of the eight lanes | 31.7 min with both real agents, after 15 min for the packages |
 | Linux container | | 33 min, 6 of them for the image | 18 min native and 20 min end-to-end |
 | `live` | | 28 min | not measured whole; `routines.spec.ts` 28 s for two products |
@@ -122,7 +122,15 @@ The workflow runs the container on GitHub too, see [The Release Workflow](#the-r
 
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `/small` is the disk that `full-disk.linux.spec.ts` fills to its last byte. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
-The video specs need `pnpm video-tools` once. Their first run makes thirteen recordings with `tests/video/make-recordings.ts` in `artifacts/video-recordings`, 260 MB, and later runs use them: one for each kind of file that a founder may add, and those that must be refused. `sounds.spec.ts` makes songs and pictures beside them with `makeFilmFiles`, and with `makeCameraPair` a recording of 31 minutes with its camera's file, 460 MB, which takes four minutes once. Each has a clock and a number in the picture, and a corner that turns white while the sound beeps, so `flash-and-beep.ts` can tell whether sound and picture belong together. None has a voice.
+The video specs need `pnpm video-tools` once. `tests/video/make-recordings.ts` makes their files in `artifacts/video-recordings` when a spec first asks for them, and later runs use them. `node tests/video/make-recordings.ts <ffmpeg>` makes all of them.
+
+| Function | Makes | Size |
+| --- | --- | --- |
+| `makeRecordings` | Thirteen recordings: one for each kind of file that a founder may add, and those that must be refused | 260 MB, a minute |
+| `makeFilmFiles` | What a video gets beside its recordings: a voice with the noise of a fan, a song in six kinds, a short sound, a see-through, a turned and a large picture, a WebP, and three pictures that stop in the middle and must be refused | 40 MB |
+| `makeCameraPair` | A recording of 31 minutes and its camera's file, which starts 1.84 s earlier, has a clock that runs 60 parts in a million faster and another microphone | 460 MB, four minutes |
+
+The recordings and the pair have a clock and a number in the picture, and a corner that turns white while the sound beeps, so `flash-and-beep.ts` can tell whether sound and picture belong together. Nobody speaks in them. The one voice is that of the recorded sample, `packaging/video-tools/sample.mp4`, which `makeFilmFiles` mixes with the noise of a fan.
 
 The live tests read `MENTAT_UI_USERNAME`, `MENTAT_UI_PASSWORD` and the same pair for `FUSEKI` and `BENEVOX`. Load them from a file, so no value reaches a command line:
 
@@ -206,7 +214,9 @@ The live tests need Microsoft Edge, which plays the member's own browser with an
 - Video editing is proven in parts:
   - The contract, who may ask, the download, the files, the words, the exports and an agent's tools in unit tests beside their source.
   - The engine with the real tools in `tests/video/recordings.spec.ts`: every kind of recording read and left as it was, copies, silence, a joined film whose sound stays with its picture, x264, and subtitles.
-  - The whole way through the window with a small recording in `editor.spec.ts`. The test's page plays Benevox's and hands over whole pictures. Drawing, the video chip and playing are proven in Benevox's own repository.
+  - Everything beside the recordings in `tests/video/sounds.spec.ts`: songs and pictures read or refused, the camera of the made pair within one picture at three places, loudness as ffmpeg measures it, a voice cleaned in `Medium` beside a fan that swells and goes on alone, a song made readable, and a finished film as loud as it should be. `Light`, `Strong`, words that stay understandable and a real fan were measured by hand, see [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md).
+  - The mixer in `sound-mix.test.ts`, by the cases of `tests/fixtures/sound-mix-v1.json`. Benevox runs the same cases on the same file, and the test on each side fails when the SHA-256 of either changes. `line-up.test.ts` finds made sounds, also a camera's beside a short recording, and refuses files without a common sound.
+  - The whole way through the window in `editor.spec.ts`: with a small recording, and with a camera, a picture, a clip, music and a cleaned voice. Both prove that no picture and no sound leaves the computer. The test's page plays Benevox's and hands over whole pictures. Drawing, the video chip and playing are proven in Benevox's own repository.
   - `whisper-listener.test.ts` reads made-up output of the speech program. That it hears a voice right is proven only when `pnpm video-tools` hears the sample.
   - No test uses a computer with arm64, another graphics card, the real download from GitHub, or a link that a browser opens.
 - `pnpm measure:words` needs recordings of your own and a yardstick, named in `artifacts/measure-words/settings.json`, and for the "um"s the marks of a person. Run it on a computer that does nothing else, because other programs slow it down. Its last numbers are in [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md).

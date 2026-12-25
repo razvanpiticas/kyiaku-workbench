@@ -19,6 +19,9 @@ const PICTURE_MS = 1000 / 30
 /** What a recording program dropped of its sound: 60 ms, after ten seconds. */
 const DROPPED_LEVELS = 6
 const WITH_A_GAP = `asetpts='if(gte(T,10),PTS+${DROPPED_LEVELS / 100}/TB,PTS)'`
+/** A louder fan that swells once a second, and goes on alone for a while after the last word. */
+const ALONE_S = 3
+const WITH_AN_UNEVEN_FAN = `[0:a:0]apad=pad_dur=${ALONE_S}[voice];anoisesrc=color=pink:seed=5:amplitude=0.05:sample_rate=48000,tremolo=f=1:d=0.7[fan];[voice][fan]amix=normalize=0:duration=first`
 /** A sound with one channel is heard on both sides. */
 const ON_BOTH_SIDES = "pan=stereo|c0=c0|c1=c0"
 
@@ -107,11 +110,11 @@ test("how loud a sound is comes out as ffmpeg measures it, at its own time", asy
   expect(bell[0]).toBeGreaterThan((bell[14] ?? 1) * 100)
 })
 
-test("a voice with a fan is quieter between the words, as long as before, and at the same time", async ({ filmFiles, tools, engine, folder }) => {
+test("a voice with an uneven fan is quieter between the words and after them, as long as before, and at the same time", async ({ filmFiles, tools, engine, folder }) => {
   const [recording, levels, file] = [join(folder, "gap.mkv"), join(folder, "levels"), join(folder, "voice-0-Medium.mkv")]
   await engine.do("levels", { path: filmFiles["voice-with-fan.mp4"], kind: "Recording", track: 0, file: levels })
   const { length: wholeLength } = await readFile(levels)
-  await ffmpegDoes(tools, folder, "-i", filmFiles["voice-with-fan.mp4"], "-map", "0:a", "-af", WITH_A_GAP, "-c:a", "pcm_s16le", recording)
+  await ffmpegDoes(tools, folder, "-i", filmFiles["voice-with-fan.mp4"], "-filter_complex", `${WITH_AN_UNEVEN_FAN},${WITH_A_GAP}`, "-c:a", "pcm_s16le", recording)
   await engine.do("levels", { path: recording, kind: "Recording", track: 0, file: levels })
   const shares: number[] = []
   await engine.do("clean", { path: recording, track: 0, strength: "Medium", levels, file }, share => shares.push(share))
@@ -121,7 +124,8 @@ test("a voice with a fan is quieter between the words, as long as before, and at
   const cleanLevels = join(folder, "clean-levels")
   await engine.do("levels", { path: file, kind: "Recording", track: 0, file: cleanLevels })
   const [before, after] = [await readFile(levels), await readFile(cleanLevels)]
-  expect(Math.abs(before.length - wholeLength - DROPPED_LEVELS)).toBeLessThanOrEqual(1)
+  const aloneLevels = ALONE_S * 100
+  expect(Math.abs(before.length - wholeLength - aloneLevels - DROPPED_LEVELS)).toBeLessThanOrEqual(1)
   expect(Math.abs(after.length - before.length)).toBeLessThanOrEqual(1)
 
   // A level is a third of a decibel. The fan is what the quiet tenth of all moments holds, and the voice what the loud tenth does.
@@ -129,6 +133,9 @@ test("a voice with a fan is quieter between the words, as long as before, and at
   const [fanLess, voiceLess] = [0.1, 0.9].map(share => (shareOf(before, share) - shareOf(after, share)) / 3)
   expect(fanLess).toBeGreaterThan(12)
   expect(Math.abs(voiceLess ?? Infinity)).toBeLessThan(6)
+  // Alone, the fan isn't taken for a quiet voice and made louder again.
+  const [aloneBefore, aloneAfter] = [before, after].map(all => shareOf(all.subarray(before.length - aloneLevels), 0.5))
+  expect(((aloneBefore ?? 0) - (aloneAfter ?? 0)) / 3).toBeGreaterThan(12)
   // Moved by one level or more, the two would fit each other better.
   const middle = (all: Buffer) => all.reduce((sum, level) => sum + level, 0) / all.length
   const [beforeMean, afterMean] = [middle(before), middle(after)]

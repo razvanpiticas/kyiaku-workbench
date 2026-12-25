@@ -14,7 +14,7 @@
 | `apps/helper/src/` | The helper in the same layers. It waits, and starts Workbench without its window at the time in `wake.json`. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/programs/src/` | Starting and ending outside programs, downloads that are checked by digest, and the failures of both. The agents, the desktop, the engine and packaging use it |
-| `packages/video-engine/src/` | The jobs of the video engine: reading, copying and writing down recordings, and making the finished file with ffmpeg and whisper-cli. It knows neither Electron nor the desktop |
+| `packages/video-engine/src/` | The jobs of the video engine: reading, measuring, copying and writing down recordings, lining up a camera, cleaning a voice, mixing sound and making the finished file, with ffmpeg and whisper-cli. It knows neither Electron nor the desktop |
 | `packages/video-engine/measure/` | Measures for a person to run: `pnpm measure:words`, `pnpm measure:edges` with `edge-speech.py`, which makes its sounds. They aren't part of the app |
 | `packages/agents/src/` | Detection, verified installation, sign-in, the connection of a session and the unattended work of a routine for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects that Workbench reads, the shapes of the `routine-runner` contract with its addresses, the names of the plugins' scheduler entries, the addresses that video editing needs, and how a record is addressed and found on a page |
@@ -22,6 +22,7 @@
 | `packaging/bundles.ts` | How the page, the main process, the preload and the launcher are built, for `packaging/build.ts` and for the dev runner |
 | `packaging/dev.ts`, `packaging/dev-hook.mjs`, `packaging/dev-e2e.ts` | `pnpm dev`: the page from Vite's server with hot reload, the main process and preload rebuilt on change, Electron restarted by itself, and e2e specs against that build. See [The Development Loop](testing.md#the-development-loop) |
 | `packaging/video-tools/` | What the video tools consist of (`sources.ts`), their version, `pnpm video-tools`, which puts them together, the signature of their list, and the recorded sample |
+| `packaging/resources/licenses/` | The licenses of the fonts and of the voice model, installed beside every packaged Workbench |
 | `packaging/csharp.ts` | Compiles Workbench's C# programs with the compiler that every Windows has, for the build and for their tests |
 | `packaging/{windows,macos,linux}/install.ts` | Where each system keeps updated versions and how it unpacks one |
 | `tests/` | Cross-package tests, fakes and recorded publisher data. Unit tests sit beside their source |
@@ -36,7 +37,7 @@ No subsystem has its own guide yet.
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
 - `.dev/` is ignored. `pnpm dev` keeps its own profile, the fake world of `--fake` and the address of its running server there.
-- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings that the tests make (`video-recordings/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
+- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings, songs and pictures that the tests make (`video-recordings/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
 
 ## Root Configuration
 
@@ -59,4 +60,5 @@ No subsystem has its own guide yet.
 - `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.
 - `tests/fixtures/routine-runner-v1.json` is the contract for routines, byte for byte the same in Mentat, Fuseki, Benevox and here. Git must not change its bytes, and a change is made in all four.
 - `tests/fixtures/editor-link-v1.json` is the contract of the video editor's link, byte for byte the same in Benevox and here. Git must not change its bytes, and a change is made in both, with its SHA-256 in both tests and the schemas on both sides.
+- `packages/video-engine/src/sound-mix.ts` mixes the sounds of a video, and `tests/fixtures/sound-mix-v1.json` holds its cases. Both are byte for byte the same in Benevox and here, so that a video sounds alike in its preview and in its file. Git must not change their bytes, the mixer imports nothing, and a change is made in both, with the SHA-256 in both tests.
 - Every new source file and spec needs its place in `tests/affected/map.ts`. `tests/affected/affected.test.ts` fails until it has one.

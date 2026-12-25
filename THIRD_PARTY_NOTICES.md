@@ -13,7 +13,7 @@ The app ships these fonts in `apps/desktop/src/renderer/fonts/`. Their licenses 
 
 ## The voice model
 
-The app holds this model in `packages/video-engine/src/voice-model.ts`. It tells a voice from noise when a sound is cleaned. Its license is in `packaging/resources/licenses/` and is installed beside every packaged Workbench.
+The app holds this model in `packages/video-engine/src/voice-model.ts`, compressed and otherwise unchanged. It tells a voice from noise when a sound is cleaned. Its license is in `packaging/resources/licenses/` and is installed beside every packaged Workbench.
 
 | Work | File | Copyright | License |
 | --- | --- | --- | --- |

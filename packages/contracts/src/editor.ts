@@ -196,6 +196,9 @@ export const exportOrderSchema = z.object({
 })
 export type ExportOrder = z.infer<typeof exportOrderSchema>
 
+/** An export stands here once all its pictures are made. The page tells by it that only the sound is missing, and says when that waits for a clean voice. */
+export const PICTURES_DONE_PERCENT = 90
+
 export const videoExportSchema = z.object({
   id: z.uuid(),
   projectId: z.uuid(),

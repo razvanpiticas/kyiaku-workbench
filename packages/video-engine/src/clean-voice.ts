@@ -12,7 +12,10 @@ import { atItsTime } from "./sound-reading.ts"
 import type { Tools } from "./tools.ts"
 import { voiceModel } from "./voice-model.ts"
 
-/** What each strength does: which share of the noise's height goes, from 0 to 1 off sharp sounds, and how many times louder a quiet sentence may get. */
+/**
+ * What each strength does: which share of the noise's height goes, from 0 to 1 off sharp sounds, and how many times louder a quiet
+ * sentence may get. Whoever changes how a cleaned voice sounds raises `CLEANING_RULE` in `recording-cache.ts`.
+ */
 const STRENGTHS = {
   Light: { offNoise: 0.5, offSharpSounds: 0.2, largestGain: 2 },
   Medium: { offNoise: 0.8, offSharpSounds: 0.35, largestGain: 4 },
@@ -30,7 +33,18 @@ const MODEL_DELAY = 480
 const LOWEST_HZ = 80
 /** The model leaves this share of the noise's height, or less. */
 const LEAST_LEFT = 0.2
-/** The loudness is evened out over 5 pieces of 250 ms, towards this mean and never over this value. */
+/** No fan is even: its loud moments are up to this many times as high as its quiet ones. */
+const UNEVEN = 2
+/** What no voice reaches is made quieter within milliseconds, and let go of slowly, so that the ends of words stay. The louder of two channels decides for both. */
+const HELD_DOWN = "ratio=4:attack=5:link=maximum"
+/** ffmpeg takes no threshold over full scale. */
+const FULL_SCALE = 1
+/** Between the words the sound is first made as much quieter as evening out can make it louder there, and then this many times its height. */
+const LEFT_BETWEEN_WORDS = 0.7
+/**
+ * The loudness is evened out over 5 pieces of 250 ms, towards this mean and never over this value. The filter has a threshold of its
+ * own, but takes a piece under it for silence that belongs to its neighbours too, and so swallows the ends of words.
+ */
 const EVENED = "f=250:g=5:r=0.1:p=0.7"
 
 /** Writes one sound of a recording with a clean voice, without loss as FLAC in Matroska, in which a page can begin anywhere. The file is there once all of it is. */
@@ -61,11 +75,12 @@ function cleaningFilter(strength: CleaningStrength, levels: Levels): string {
   return [
     `aresample=${RATE}:${atItsTime("Recording")}`, `apad=pad_len=${MODEL_DELAY}`,
     `highpass=f=${LOWEST_HZ}`, `arnndn=m=${VOICE_MODEL_FILE}:mix=${offNoise}`, `atrim=start_sample=${MODEL_DELAY}`, "asetpts=PTS-STARTPTS",
-    `deesser=i=${offSharpSounds}`, `dynaudnorm=${EVENED}:m=${largestGain}:t=${(noiseOf(levels) * leftOf(offNoise)).toFixed(6)}`,
+    `agate=threshold=${Math.min(FULL_SCALE, noiseOf(levels) * leftOf(offNoise) * UNEVEN).toFixed(6)}:range=${(LEFT_BETWEEN_WORDS / largestGain).toFixed(6)}:${HELD_DOWN}`,
+    `deesser=i=${offSharpSounds}`, `dynaudnorm=${EVENED}:m=${largestGain}`,
   ].join(",")
 }
 
-/** How much of the noise's height is still there. Only what is louder than that is made louder, so what is quiet between the words stays quiet. */
+/** How much of the noise's height the model leaves in the sound. */
 function leftOf(offNoise: number): number {
   return 1 - offNoise * (1 - LEAST_LEFT)
 }

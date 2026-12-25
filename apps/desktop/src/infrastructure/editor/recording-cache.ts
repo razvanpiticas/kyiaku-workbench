@@ -17,6 +17,8 @@ const READABLE_FILE = "readable.mkv"
 const LIMIT_BYTES = 20_000_000_000
 /** Of the time that a clean voice takes, the cleaning itself. The rest is measuring what came out. */
 const CLEANING_SHARE = 0.85
+/** Stands in the names of a cleaned voice and of what is measured of it. It goes up when the engine cleans in another way, so that a voice kept from before is made again. */
+const CLEANING_RULE = 3
 
 /** What is measured of a sound: its loudest point every 10 ms, for its wave, or how loud an ear hears it every 100 ms. */
 const MEASURES = {
@@ -88,7 +90,7 @@ export class RecordingCache implements Sounds, CleanedVoices {
   async measuredVoice(what: Measure, recording: Known, track: number, strength: CleaningStrength): Promise<string | undefined> {
     const path = await this.voice(recording, track, strength)
     // It is alone in its file.
-    return path === undefined ? undefined : this.#file(recording, [`${what}-${track}-${strength}`], file => MEASURES[what](this.#engine, { path, kind: "Recording", track: 0, file }))
+    return path === undefined ? undefined : this.#file(recording, [`${what}-${cleanedName(track, strength)}`], file => MEASURES[what](this.#engine, { path, kind: "Recording", track: 0, file }))
   }
 
   /** Where a page reads a song: the founder's own file, or one that was made of it when no page can decode that. */
@@ -193,7 +195,11 @@ export class RecordingCache implements Sounds, CleanedVoices {
 }
 
 function voiceFile(track: number, strength: CleaningStrength): string {
-  return `voice-${track}-${strength}.mkv`
+  return `voice-${cleanedName(track, strength)}.mkv`
+}
+
+function cleanedName(track: number, strength: CleaningStrength): string {
+  return `${track}-${strength}-${CLEANING_RULE}`
 }
 
 function isThere(file: string): Promise<boolean> {

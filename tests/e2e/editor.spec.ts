@@ -1,12 +1,12 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import type { ElectronApplication, Frame } from "@playwright/test"
+import type { ElectronApplication, Frame, Page } from "@playwright/test"
 import { run } from "@workbench/programs"
 
 import { TOOLS } from "../../packaging/video-tools/built.ts"
 import { INSTALLED_VIDEO_TOOLS_HOOK, VIDEO_TOOLS_HOOK, VideoToolsHost } from "../fixtures/video-tools-host.ts"
-import { DECLARED_VERSION, expect, openSettings, row, siteOf, test } from "./workbench.ts"
+import { DECLARED_VERSION, expect, openSettings, row, siteOf, test, type Products, type Workbench } from "./workbench.ts"
 
 /** What a page of a site can reach of this computer, and what a hello from there is answered. */
 const reach = async (frame: Frame) => frame.evaluate(async () => {
@@ -161,32 +161,25 @@ const watchRequests = (app: ElectronApplication) => app.evaluate(({ app: program
   Object.assign(globalThis, { sentRequests: () => sent })
 })
 
-test.describe("with the video tools installed", () => {
-  test.use({ before: INSTALLED_VIDEO_TOOLS_HOOK })
+/** What leaves the computer: every request with a body, but for those that the page sends to the scheme of the video editor. */
+const sentAway = async (app: ElectronApplication) => {
+  const sent = await app.evaluate(() => (globalThis as unknown as { sentRequests(): { url: string, bytes: number }[] }).sentRequests())
+  expect(sent.some(({ url }) => url.startsWith("https://"))).toBe(true)
+  return sent.filter(({ url, bytes }) => bytes > 0 && !url.startsWith("kyiaku-media://"))
+}
 
-  test("a recording that is added, cut and exported sends no picture and no sound anywhere, and its pictures reach the engine through a port", async ({ computer, products, start }) => {
-    const host = await VideoToolsHost.installed(computer.data)
-    test.skip(host === undefined, "Needs the video tools of this computer: pnpm video-tools")
-    if (!host) return
-    const [recording, chosen, folder] = [join(computer.home, "first-cut.mp4"), join(computer.home, "chosen"), join(computer.home, "Finished")]
-    const made = await run({
-      file: join(TOOLS, "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"), cwd: computer.home, env: process.env,
-      args: ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-c:a", "aac", recording],
-    }, new AbortController().signal)
-    expect(made.code, made.stderr).toBe(0)
-    await mkdir(folder)
+/** Works with the link as Benevox's own page does. */
+class EditorPage {
+  readonly #site: Page
+  readonly #chosen: string
 
-    products.benevox.member = "member"
-    const { app, window } = await start({ ...host.env, WORKBENCH_FILE_WINDOW: chosen })
-    await watchRequests(app)
-    await products.serve(app, "benevox")
-    await window.getByRole("button", { name: "Set up later" }).click()
-    await window.getByRole("button", { name: "Benevox", exact: true }).click()
-    await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Product page")
-    const site = siteOf(app, products.benevox)
-    if (!site) throw new Error("Benevox has no view")
+  private constructor(site: Page, chosen: string) {
+    this.#site = site
+    this.#chosen = chosen
+  }
 
-    /** Works with the link as Benevox's own page does. */
+  /** @param chosen The file that answers the computer's window for choosing one. */
+  static async of(site: Page, chosen: string): Promise<EditorPage> {
     await site.evaluate(() => {
       const link = (window as unknown as { kyiakuEditor: { ask(question: string): Promise<string>, hear(listener: (event: string) => void): () => void } }).kyiakuEditor
       const told: { readonly kind: string }[] = []
@@ -194,28 +187,44 @@ test.describe("with the video tools installed", () => {
       const ask = async (name: string, input: object) => (JSON.parse(await link.ask(JSON.stringify({ v: 1, do: name, with: input }))) as { value: unknown }).value
       Object.assign(window, { ask, told })
     })
-    const ask = <Value>(name: string, input: object = {}) => site.evaluate(([question, what]) => (window as unknown as { ask(name: string, input: object): Promise<unknown> }).ask(question, what), [name, input] as const) as Promise<Value>
-    const { media } = await ask<{ media: string }>("hello")
-    await writeFile(chosen, recording)
-    const { files: [file] } = await ask<{ files: { id: string }[] }>("recordings.pick")
-    if (!file) throw new Error("The recording wasn't added")
-    expect(await site.evaluate(async address => (await (await fetch(address)).arrayBuffer()).byteLength, `${media}/recording/${file.id}`)).toBeGreaterThan(10_000)
-    await writeFile(chosen, folder)
-    const { id: chosenFolder } = await ask<{ id: string }>("folder.choose")
+    return new EditorPage(site, chosen)
+  }
 
-    // The first second and the last one.
-    const id = "0199f0d0-0000-7000-8000-0000000000e1"
-    const sound = [{ recording: file.id, track: 0, startMs: 0, endMs: 1000, atMs: 0 }, { recording: file.id, track: 0, startMs: 2000, endMs: 3000, atMs: 1000 }]
-    await ask("exports.start", {
-      id, projectId: "0199f0d0-0000-7000-8000-0000000000a1", fileName: "My video", folder: chosenFolder, whenTaken: "KeepBoth", size: "AsRecorded",
-      width: 320, height: 180, frameRate: 30, bitsPerSecond: 1_000_000, filmVersion: 1, frames: 60, stretches: [{ fromFrame: 0, toFrame: 60 }], sound, lines: [{ startMs: 0, endMs: 900, text: "Hi." }],
+  ask<Value>(name: string, input: object = {}): Promise<Value> {
+    return this.#site.evaluate(([question, what]) => (window as unknown as { ask(name: string, input: object): Promise<unknown> }).ask(question, what), [name, input] as const) as Promise<Value>
+  }
+
+  /** Lets the member choose a file. */
+  async pick(path: string, use?: "Camera" | "PictureOrClip" | "Music"): Promise<string> {
+    await writeFile(this.#chosen, path)
+    const { files: [file] } = await (use === undefined ? this.ask<{ files: { id: string }[] }>("recordings.pick") : this.ask<{ files: { id: string }[] }>("files.pick", { for: use }))
+    if (!file) throw new Error(`${path} wasn't added`)
+    return file.id
+  }
+
+  async folder(path: string): Promise<string> {
+    await writeFile(this.#chosen, path)
+    return (await this.ask<{ id: string }>("folder.choose")).id
+  }
+
+  /** How many bytes the page reads at an address of the editor's scheme. */
+  async read(address: string): Promise<number> {
+    const { media } = await this.ask<{ media: string }>("hello")
+    return this.#site.evaluate(async from => (await (await fetch(from)).arrayBuffer()).byteLength, `${media}/${address}`)
+  }
+
+  /** Orders an export of 60 pictures of 320 by 180, and draws it for Workbench to encode. */
+  async exportDrawn(order: { readonly id: string, readonly folder: string, readonly sound: readonly object[], readonly files?: readonly string[], readonly loudness?: object }): Promise<void> {
+    await this.ask("exports.start", {
+      projectId: "0199f0d0-0000-7000-8000-0000000000a1", fileName: "My video", whenTaken: "KeepBoth", size: "AsRecorded", width: 320, height: 180, frameRate: 30, bitsPerSecond: 1_000_000,
+      filmVersion: 1, frames: 60, stretches: [{ fromFrame: 0, toFrame: 60 }], lines: [{ startMs: 0, endMs: 900, text: "Hi." }], ...order,
     })
-    const isAsked = (needsPictures: boolean) => site.evaluate(wanted => (window as unknown as { told: object[] }).told.some(event => JSON.stringify(event).includes(`"needsPictures":${wanted}`)), needsPictures)
+    const isAsked = (needsPictures: boolean) => this.#site.evaluate(wanted => (window as unknown as { told: object[] }).told.some(event => JSON.stringify(event).includes(`"needsPictures":${wanted}`)), needsPictures)
     await expect.poll(() => isAsked(false)).toBe(true)
     // This page has no encoder of its own.
-    await ask("stretches.failed", { exportId: id, index: 0 })
+    await this.ask("stretches.failed", { exportId: order.id, index: 0 })
     await expect.poll(() => isAsked(true)).toBe(true)
-    await site.evaluate(async exportId => {
+    await this.#site.evaluate(async exportId => {
       const page = globalThis as unknown as Window & { ask(name: string, input: object): Promise<unknown> }
       const { ask: askLink } = page
       const arrived = new Promise<MessagePort>(resolve => page.addEventListener("message", ({ source, data, ports: [port] }) => {
@@ -230,14 +239,86 @@ test.describe("with the video tools installed", () => {
       }
       port.close()
       await askLink("stretches.done", { exportId, index: 0 })
-    }, id)
-    await expect.poll(async () => (await ask<{ status: string }[]>("exports.list")).map(({ status }) => status)).toEqual(["Completed"])
-    expect((await readdir(folder)).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
+    }, order.id)
+    await expect.poll(async () => (await this.ask<{ status: string }[]>("exports.list")).map(({ status }) => status), { timeout: 30_000 }).toEqual(["Completed"])
+  }
+}
 
-    const sent = await app.evaluate(() => (globalThis as unknown as { sentRequests(): { url: string, bytes: number }[] }).sentRequests())
-    expect(sent.some(({ url }) => url.startsWith("https://"))).toBe(true)
-    // What the page asks the scheme of the video editor never leaves the computer.
-    expect(sent.filter(({ url, bytes }) => bytes > 0 && !url.startsWith("kyiaku-media://"))).toEqual([])
+test.describe("with the video tools installed", () => {
+  test.use({ before: INSTALLED_VIDEO_TOOLS_HOOK })
+  /** Somebody speaks for a minute, over pictures. */
+  const SAMPLE = join(import.meta.dirname, "..", "..", "packaging", "video-tools", "sample.mp4")
+
+  const ffmpeg = async (home: string, args: readonly string[]) => {
+    const { code, stderr } = await run({ file: join(TOOLS, "ffmpeg", process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg"), cwd: home, env: process.env, args: ["-v", "error", ...args] }, new AbortController().signal)
+    expect(code, stderr).toBe(0)
+  }
+
+  /** Benevox's page in a Workbench with its tools, whose requests are watched from the start. */
+  const openEditor = async (start: (env: Readonly<Record<string, string>>) => Promise<Workbench>, products: Products, chosen: string, env: Readonly<Record<string, string>>) => {
+    products.benevox.member = "member"
+    const { app, window } = await start({ ...env, WORKBENCH_FILE_WINDOW: chosen })
+    await watchRequests(app)
+    await products.serve(app, "benevox")
+    await window.getByRole("button", { name: "Set up later" }).click()
+    await window.getByRole("button", { name: "Benevox", exact: true }).click()
+    await expect.poll(() => siteOf(app, products.benevox)?.getByRole("heading").textContent()).toBe("Product page")
+    const site = siteOf(app, products.benevox)
+    if (!site) throw new Error("Benevox has no view")
+    return { app, page: await EditorPage.of(site, chosen) }
+  }
+
+  test("a recording that is added, cut and exported sends no picture and no sound anywhere, and its pictures reach the engine through a port", async ({ computer, products, start }) => {
+    const host = await VideoToolsHost.installed(computer.data)
+    test.skip(host === undefined, "Needs the video tools of this computer: pnpm video-tools")
+    if (!host) return
+    const [recording, folder] = [join(computer.home, "first-cut.mp4"), join(computer.home, "Finished")]
+    await ffmpeg(computer.home, ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264", "-c:a", "aac", recording])
+    await mkdir(folder)
+    const { app, page } = await openEditor(start, products, join(computer.home, "chosen"), host.env)
+
+    const file = await page.pick(recording)
+    expect(await page.read(`recording/${file}`)).toBeGreaterThan(10_000)
+    // The first second and the last one.
+    await page.exportDrawn({
+      id: "0199f0d0-0000-7000-8000-0000000000e1", folder: await page.folder(folder),
+      sound: [{ recording: file, track: 0, startMs: 0, endMs: 1000, atMs: 0 }, { recording: file, track: 0, startMs: 2000, endMs: 3000, atMs: 1000 }],
+    })
+    expect((await readdir(folder)).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
+    expect(await sentAway(app)).toEqual([])
+    await host.stop()
+  })
+
+  test("a camera, a picture, a clip and music that are added, a voice that is cleaned and the video of them all send no picture and no sound anywhere", async ({ computer, products, start }) => {
+    const host = await VideoToolsHost.installed(computer.data)
+    test.skip(host === undefined, "Needs the video tools of this computer: pnpm video-tools")
+    if (!host) return
+    const [recording, camera, picture, clip, song] = ["talk.mp4", "camera.mp4", "logo.png", "clip.mp4", "song.mp3"].map(name => join(computer.home, name)) as [string, string, string, string, string]
+    const folder = join(computer.home, "Finished")
+    const small = ["-vf", "scale=320:180", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"]
+    await ffmpeg(computer.home, ["-ss", "1", "-t", "40", "-i", SAMPLE, ...small, recording])
+    await ffmpeg(computer.home, ["-t", "42", "-i", SAMPLE, ...small, camera])
+    await ffmpeg(computer.home, ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=3", "-f", "lavfi", "-i", "sine=frequency=440:duration=3", ...small, clip])
+    await ffmpeg(computer.home, ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=1:duration=1", "-frames:v", "1", picture])
+    await ffmpeg(computer.home, ["-f", "lavfi", "-i", "sine=frequency=330:duration=5", "-c:a", "libmp3lame", song])
+    await mkdir(folder)
+    const { app, page } = await openEditor(start, products, join(computer.home, "chosen"), host.env)
+
+    const talk = await page.pick(recording)
+    const [filmed, shown, laid, music] = [await page.pick(camera, "Camera"), await page.pick(picture, "PictureOrClip"), await page.pick(clip, "PictureOrClip"), await page.pick(song, "Music")]
+    // The page reads each of them to draw it, to play it and to say how loud it is.
+    for (const id of [talk, filmed, shown, laid, music]) expect(await page.read(`recording/${id}`)).toBeGreaterThan(1000)
+    for (const id of [talk, filmed, laid, music]) expect(await page.read(`loudness/${id}/0`)).toBeGreaterThan(0)
+    expect(await page.ask("camera.lineUp", { recording: talk, track: 0, camera: filmed })).toMatchObject({ isLinedUp: true })
+    await expect.poll(async () => (await page.ask<{ isDone: boolean }>("voice.clean", { id: talk, track: 0, strength: "Medium" })).isDone, { timeout: 30_000 }).toBe(true)
+    expect(await page.read(`voice/${talk}/0/Medium`)).toBeGreaterThan(10_000)
+
+    await page.exportDrawn({
+      id: "0199f0d0-0000-7000-8000-0000000000e2", folder: await page.folder(folder), files: [talk, filmed, shown, laid, music], loudness: { liftDb: 0, lufs: -14, peakDb: -1 },
+      sound: [{ recording: talk, track: 0, cleaned: "Medium", startMs: 0, endMs: 2000, atMs: 0 }, ...[filmed, laid, music].map(id => ({ recording: id, track: 0, startMs: 0, endMs: 2000, atMs: 0 }))],
+    })
+    expect((await readdir(folder)).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
+    expect(await sentAway(app)).toEqual([])
     await host.stop()
   })
 })

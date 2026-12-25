@@ -19,7 +19,7 @@ const RELEASES = "https://github.com/razvanpiticas/kyiaku-workbench/releases/dow
 const WORK = join(VIDEO_TOOLS_OUTPUT, "work")
 
 /** What the engine asks of ffmpeg: the encoder that always works, the sound's, the way from HDR to normal colour, what measures a finished sound, and what cleans a voice. */
-const NEEDED_OF_FFMPEG = { "-encoders": ["libx264", "aac"], "-decoders": ["h264", "hevc", "libdav1d", "vp9"], "-filters": ["zscale", "tonemap", "ebur128", "highpass", "arnndn", "deesser", "dynaudnorm"] } as const
+const NEEDED_OF_FFMPEG = { "-encoders": ["libx264", "aac"], "-decoders": ["h264", "hevc", "libdav1d", "vp9"], "-filters": ["zscale", "tonemap", "ebur128", "highpass", "arnndn", "agate", "deesser", "dynaudnorm"] } as const
 
 const { signal } = new AbortController()
 

@@ -2,14 +2,14 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { ABILITIES, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, helloSchema, linkEventSchema, problemSchema, stretchPortSchema, type Answer, type Hello } from "@workbench/contracts"
+import { ABILITIES, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, helloSchema, linkEventSchema, PICTURES_DONE_PERCENT, problemSchema, stretchPortSchema, type Answer, type Hello } from "@workbench/contracts"
 import type { MessagePortMain, WebContents } from "electron"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "53c1ec5e29075240c1fbbae43aba05ba3be5b676a2cd7bc7c13472478067b896"
+const SHA_256 = "06660cb9da970e6340c3a6dac3e55cf58678679e5a93891511d877d23c77efd0"
 
 interface Exchange {
   readonly name: string
@@ -18,6 +18,7 @@ interface Exchange {
 }
 interface ContractFile {
   readonly contract: number
+  readonly picturesDonePercent: number
   readonly questions: readonly Exchange[]
   readonly problems: readonly { readonly name: string, readonly answer: { readonly ok: false, readonly problem: { readonly code: string } } }[]
   readonly events: readonly { readonly name: string, readonly value: unknown }[]
@@ -52,6 +53,7 @@ describe("the contract file", () => {
   test("is the one that Benevox keeps, and names every question, problem and event", () => {
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(SHA_256)
     expect(contract.contract).toBe(EDITOR_LINK_VERSION)
+    expect(contract.picturesDonePercent).toBe(PICTURES_DONE_PERCENT)
     expect(new Set(contract.questions.map(({ ask }) => ask.do))).toEqual(new Set(Object.keys(EDITOR_QUESTIONS)))
     expect(new Set(contract.problems.map(({ answer }) => answer.problem.code))).toEqual(new Set(problemSchema.shape.code.options))
     expect(new Set(contract.events.map(({ value }) => linkEventSchema.parse(value).kind))).toEqual(new Set(linkEventSchema.options.map(({ shape }) => shape.kind.value)))
