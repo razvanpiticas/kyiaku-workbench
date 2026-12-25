@@ -1,6 +1,7 @@
 import { namesAFile, ONLY_THE_FOUNDER_ADDS, VIDEO_ACTION, videoInputSchema, type Result, type VideoExport } from "@workbench/contracts"
 import { beforeEach, expect, test, vi } from "vitest"
 
+import { AgentLooks } from "./agent-looks.ts"
 import { VideoAgentTools, type MemberProject } from "./agent-tools.ts"
 import type { RecordingFile } from "./file-kinds.ts"
 
@@ -17,6 +18,12 @@ let here: Record<string, { readonly id: string, readonly isMissing: boolean }>
 let opened: Result<unknown>
 let exports: VideoExport[]
 let tools: VideoAgentTools
+let looks: AgentLooks
+const usedFor = vi.fn(() => Promise.resolve([
+  { use: "Music", file: { kind: "Sound", id: "file-2", fingerprint: "b".repeat(64), fileName: "quiet-morning.mp3", sizeBytes: 3_000_000, lengthMs: 182_000, soundTracks: [{ index: 0, name: null }] } },
+  { use: "PictureOrClip", file: { kind: "Video", id: "file-3", fingerprint: "c".repeat(64), fileName: "phone.mp4", lengthMs: 3_000 } },
+  { use: "PictureOrClip", file: { kind: "Picture", id: "file-4", fingerprint: "d".repeat(64), fileName: "logo.png", sizeBytes: 20_000 } },
+]))
 const page = { open: vi.fn(() => Promise.resolve(opened)) }
 const write = vi.fn(() => Promise.resolve({ key: "words", writtenMs: 12_000, lengthMs: 94_000, isWriting: true, parts: [] }))
 const read = vi.fn(() => Promise.resolve(project))
@@ -34,9 +41,10 @@ beforeEach(() => {
   here = { [FINGERPRINT]: { id: "file-1", isMissing: false } }
   opened = { ok: true, value: {} }
   exports = []
+  looks = new AgentLooks({ tell, newId: () => EXPORT })
   tools = new VideoAgentTools({
     projects: { mayWrite: () => Promise.resolve(hasPlan), read },
-    files: { here: () => Promise.resolve(here), open: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
+    looks, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
     transcriptions: { write }, exports: { list: () => exports },
     plans: "https://benevox.dev/dashboard/billing", tell, newId: () => EXPORT, failed: vi.fn(),
   } as unknown as ConstructorParameters<typeof VideoAgentTools>[0])
@@ -44,6 +52,7 @@ beforeEach(() => {
 
 const reasonOf = (result: Result<unknown>) => result.ok ? "done" : result.error.reason
 const both = async () => [await tools.transcribe({ projectId: PROJECT, recordingId: RECORDING }, page, signal), await tools.export({ projectId: PROJECT }, page, signal)].map(reasonOf)
+const look = (momentsMs: number[]) => tools.lookAt({ projectId: PROJECT, momentsMs }, page, signal)
 const nothingHappened = () => {
   expect(write).not.toHaveBeenCalled()
   expect(tell).not.toHaveBeenCalled()
@@ -52,7 +61,7 @@ const nothingHappened = () => {
 test("without a plan nothing begins, and the agent hears where the plans are", async () => {
   hasPlan = false
   exports = [video()]
-  const reasons = [...await both(), reasonOf(await tools.follow(EXPORT, signal))]
+  const reasons = [...await both(), reasonOf(await tools.follow(EXPORT, signal)), reasonOf(await look([0])), reasonOf(await tools.listFiles({ projectId: PROJECT }, signal))]
   for (const reason of reasons) expect(reason).toMatch(/active plan or trial.*https:\/\/benevox\.dev\/dashboard\/billing/)
   expect(read).not.toHaveBeenCalled()
   expect(page.open).not.toHaveBeenCalled()
@@ -68,6 +77,10 @@ test("a path gets nowhere, in whatever place it stands", () => {
   expect(namesAFile(VIDEO_ACTION.export, intoFolder)).toBe(true)
   expect(videoInputSchema[VIDEO_ACTION.export].safeParse({ projectId: PROJECT, fileName: "../elsewhere" }).success).toBe(false)
   expect(namesAFile(VIDEO_ACTION.export, { projectId: PROJECT, fileName: "Talk" })).toBe(false)
+  expect(namesAFile(VIDEO_ACTION.files, { projectId: PROJECT, folder: "Desktop" })).toBe(true)
+  const misspelt = { projectId: PROJECT, moments: [0] }
+  expect(namesAFile(VIDEO_ACTION.look, misspelt)).toBe(false)
+  expect(videoInputSchema[VIDEO_ACTION.look].safeParse(misspelt).error?.issues).toContainEqual(expect.objectContaining({ code: "unrecognized_keys", keys: ["moments"] }))
 })
 
 test("a recording that the founder didn't add on this computer is refused, and one that went missing is named", async () => {
@@ -98,4 +111,41 @@ test("the open page orders the agent's export once, and a page that came meanwhi
   const followed = tools.follow(EXPORT, signal)
   await vi.waitFor(() => { exports = [video({ status: "Completed", percentDone: 100 })]; tools.exportsChanged() })
   expect(await followed).toMatchObject({ ok: true, value: { status: "Completed", percentDone: 100 } })
+})
+
+test("the open page draws what an agent looks at, up to 10 moments, and says which file is missing", async () => {
+  const eleven = videoInputSchema[VIDEO_ACTION.look].safeParse({ projectId: PROJECT, momentsMs: Array.from({ length: 11 }, (_, second) => second * 1000) })
+  expect(eleven.error?.issues.map(({ message }) => message)).toEqual(["At most 10 moments at once."])
+
+  const seen = look([12_000, 99_000])
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledWith({ kind: "agentLook", projectId: PROJECT, momentsMs: [12_000, 99_000], request: EXPORT }))
+  const [first, last] = [Uint8Array.of(1), Uint8Array.of(2)]
+  expect([looks.take(EXPORT, 1, last), looks.take(EXPORT, 0, first), looks.take(EXPORT, 2, last), looks.take(PROJECT, 0, first)]).toEqual([true, true, false, false])
+  looks.done({ request: EXPORT, moments: [{ atMs: 12_000, isAfterTheEnd: false }, { atMs: 93_967, isAfterTheEnd: true }] })
+  expect(await seen).toEqual({ ok: true, value: [{ atMs: 12_000, isAfterTheEnd: false, jpeg: first }, { atMs: 93_967, isAfterTheEnd: true, jpeg: last }] })
+
+  const missing = look([0])
+  await vi.waitFor(() => expect(looks.failed({ request: EXPORT, why: "FileMissing", fileName: "camera.mp4" })).toBe(true))
+  expect(reasonOf(await missing)).toMatch(/^camera\.mp4 isn't where it was.*Find it/)
+  expect(looks.failed({ request: EXPORT, why: "CantDraw", fileName: null })).toBe(false)
+})
+
+test("the page opens the next project only when it is done with the one before", async () => {
+  const [first, second] = [look([0]), look([1000])]
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(1))
+  expect(page.open).toHaveBeenCalledTimes(1)
+  looks.failed({ request: EXPORT, why: "CantDraw", fileName: null })
+  expect((await first).ok).toBe(false)
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(2))
+  looks.take(EXPORT, 0, Uint8Array.of(1))
+  looks.done({ request: EXPORT, moments: [{ atMs: 1000, isAfterTheEnd: false }] })
+  expect((await second).ok).toBe(true)
+})
+
+test("an agent hears of the files that the founder used by their names, and never where they are", async () => {
+  expect(await tools.listFiles({ projectId: PROJECT }, signal)).toEqual({ ok: true, value: { files: [
+    { file: "b".repeat(64), name: "quiet-morning.mp3", kind: "Music", lengthMs: 182_000 },
+    { file: "c".repeat(64), name: "phone.mp4", kind: "Clip", lengthMs: 3_000 },
+    { file: "d".repeat(64), name: "logo.png", kind: "Picture", lengthMs: null },
+  ] } })
 })

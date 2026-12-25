@@ -9,7 +9,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const milliseconds = z.int().nonnegative()
@@ -237,6 +237,11 @@ export type Hello = z.infer<typeof helloSchema>
 /** How many files may be asked for that were used before. */
 const MOST_USED_BEFORE = 200
 
+/** How many moments of a film an agent sees at once. */
+export const MOST_MOMENTS = 10
+/** Why an agent gets no picture: the project was closed meanwhile, a file isn't where it was, or this computer couldn't draw it. */
+const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw"])
+
 interface QuestionShape {
   readonly ability: Ability | undefined
   readonly with: z.ZodType
@@ -280,6 +285,9 @@ export const EDITOR_QUESTIONS = {
   "voice.clean": oneVoice,
   /** Nobody wants it any more. It goes on for as long as an export waits for it. */
   "voice.stop": oneVoice,
+  /** Every picture that an agent asked for was sent to the address `look`, in the order asked. `atMs` is when each stands in the film: a moment after the end gets the last picture. */
+  "look.done": { ability: "moments", with: z.object({ request: z.uuid(), moments: z.array(z.object({ atMs: milliseconds, isAfterTheEnd: z.boolean() })).min(1).max(MOST_MOMENTS) }), value: done },
+  "look.failed": { ability: "moments", with: z.object({ request: z.uuid(), why: lookFailureSchema, fileName: z.string().min(1).nullable() }), value: done },
   "words.write": { ability: "words", with: spoken, value: transcriptionSchema },
   "words.stop": { ability: "words", with: spoken, value: transcriptionSchema },
   /** Minus one asks for every part. */
@@ -328,6 +336,8 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   /** A file was added, moved or found again. */
   z.object({ kind: z.literal("files") }),
   z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),
+  /** An agent wants to see the finished picture at these moments of the film. */
+  z.object({ kind: z.literal("agentLook"), projectId: z.uuid(), momentsMs: z.array(milliseconds).min(1).max(MOST_MOMENTS), request: z.uuid() }),
 ])
 export type LinkEvent = z.infer<typeof linkEventSchema>
 

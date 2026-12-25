@@ -157,7 +157,7 @@ export class EditorLinkDesk {
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
     const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice }
+    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments }
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {

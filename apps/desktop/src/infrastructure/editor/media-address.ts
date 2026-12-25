@@ -8,6 +8,7 @@ import type { ReadableStream as NodeStream } from "node:stream/web"
 import { MEDIA_SCHEME, cleaningStrengthSchema } from "@workbench/contracts"
 import type { Session } from "electron"
 
+import type { AgentLooks } from "../../application/editor/agent-looks.ts"
 import type { Copies, CopyKind } from "../../application/editor/copies.ts"
 import type { Exports } from "../../application/editor/exports.ts"
 import type { FileEnding, HeardFile, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
@@ -34,12 +35,15 @@ const NUMBER = /^\d{1,9}$/
 const PICTURE_LIMIT = 200_000
 /** A picture that is pasted: a larger one is better kept as a file of the founder's own. The page says so before it sends it. */
 const PASTED_LIMIT = 50_000_000
+/** One picture for an agent. */
+const LOOK_LIMIT = 1_000_000
 /** What the page asks for is still being made. It may ask again. */
 const NOT_YET = 503
 /** The disk is full, so what the page asks for can't be made before something goes. */
 const NO_ROOM = 507
 const FAULT = 500
 const TOO_LARGE = 413
+const NO_JPEG = 415
 const JPEG_START = [0xff, 0xd8]
 /** One piece that is read from a file, and how much of it may wait for a page that is busy. */
 const PIECE_BYTES = 1024 * 1024
@@ -58,6 +62,7 @@ interface MediaAddressDependencies {
   readonly copies: Pick<Copies, "part">
   readonly voices: Pick<VoiceCleaning, "read">
   readonly exports: Pick<Exports, "take">
+  readonly looks: Pick<AgentLooks, "take">
   readonly pictures: ProjectPictures
 }
 
@@ -161,6 +166,12 @@ export class MediaAddress {
       if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index)) return nothing()
       return await this.#deps.exports.take(id, Number(index), body) ? new Response(null, { status: 204 }) : nothing()
     },
+    look: async ([request = "", place = "", ...rest], { method, body }) => {
+      if (rest.length > 0 || method !== "POST" || !body || !ID.test(request) || !NUMBER.test(place)) return nothing()
+      const picture = await jpegUpTo(LOOK_LIMIT, body)
+      if (typeof picture === "number") return new Response(null, { status: picture })
+      return this.#deps.looks.take(request, Number(place), picture) ? new Response(null, { status: 204 }) : nothing()
+    },
     project: async ([project = "", ...rest], request) => {
       if (rest.length > 0 || !ID.test(project)) return nothing()
       if (request.method === "PUT") return this.#keepPicture(project, request)
@@ -192,9 +203,8 @@ export class MediaAddress {
   }
 
   async #keepPicture(project: string, request: Request): Promise<Response> {
-    const picture = await upTo(PICTURE_LIMIT, request.body)
-    if (!picture) return new Response(null, { status: TOO_LARGE })
-    if (!JPEG_START.every((byte, index) => picture[index] === byte)) return new Response(null, { status: 415 })
+    const picture = await jpegUpTo(PICTURE_LIMIT, request.body)
+    if (typeof picture === "number") return new Response(null, { status: picture })
     await this.#deps.pictures.write(project, picture)
     return new Response(null, { status: 204 })
   }
@@ -237,6 +247,13 @@ async function stream(path: string, type: string, request: Request): Promise<Res
   bytes.on("error", () => undefined)
   const body = Readable.toWeb(bytes, { strategy: new ByteLengthQueuingStrategy({ highWaterMark: WAITING_BYTES }) }) as NodeStream<Uint8Array>
   return new Response(body as unknown as ReadableStream<Uint8Array>, { status: range ? 206 : 200, headers })
+}
+
+/** A picture that was sent, or the status that says why it isn't taken. */
+async function jpegUpTo(limit: number, body: Request["body"]): Promise<Uint8Array | typeof TOO_LARGE | typeof NO_JPEG> {
+  const picture = await upTo(limit, body)
+  if (!picture) return TOO_LARGE
+  return JPEG_START.every((byte, index) => picture[index] === byte) ? picture : NO_JPEG
 }
 
 /** Everything that was sent, or nothing when it is more than allowed. */

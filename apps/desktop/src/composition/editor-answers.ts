@@ -1,6 +1,7 @@
 import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport, type VoiceState } from "@workbench/contracts"
 import type { MessagePortMain } from "electron"
 
+import type { AgentLooks } from "../application/editor/agent-looks.ts"
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import type { Copies } from "../application/editor/copies.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
@@ -95,6 +96,15 @@ export function answerVoice(files: LocalFiles, voices: VoiceCleaning): AbilityAn
   return {
     "voice.clean": ({ id, track, strength }) => about(files, id, file => voices.clean(file, track, strength)),
     "voice.stop": ({ id, track, strength }) => about(files, id, file => voices.stop(file, track, strength)),
+  }
+}
+
+export function answerMoments(looks: AgentLooks): AbilityAnswers<"moments"> {
+  // An agent may have given up meanwhile.
+  const waited = (isWaited: boolean): Promise<Answer<null>> => Promise.resolve(isWaited ? { ok: true, value: null } : { ok: false, problem: { code: "NotHere" } })
+  return {
+    "look.done": drawn => waited(looks.done(drawn)),
+    "look.failed": failed => waited(looks.failed(failed)),
   }
 }
 

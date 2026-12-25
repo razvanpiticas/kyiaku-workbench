@@ -79,6 +79,8 @@ function actionsOn({ tools, projectPage }: AgentVideos, pages: PageTools, lines:
     transcribe: (input, signal) => tools.transcribe(input, page, signal),
     export: (input, signal) => tools.export(input, page, signal),
     follow: (exportId, signal) => tools.follow(exportId, signal),
+    lookAt: (input, signal) => tools.lookAt(input, page, signal),
+    listFiles: (input, signal) => tools.listFiles(input, signal),
   }
 }
 

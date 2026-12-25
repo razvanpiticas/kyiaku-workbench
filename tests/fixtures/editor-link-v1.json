@@ -109,7 +109,8 @@
             "files",
             "camera",
             "voice",
-            "mix"
+            "mix",
+            "moments"
           ],
           "workbench": "0.2.0",
           "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
@@ -731,6 +732,62 @@
           "isDone": false,
           "isRunning": false
         }
+      }
+    },
+    {
+      "name": "look.done",
+      "ask": {
+        "v": 1,
+        "do": "look.done",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f2",
+          "moments": [
+            {
+              "atMs": 12000,
+              "isAfterTheEnd": false
+            },
+            {
+              "atMs": 65967,
+              "isAfterTheEnd": true
+            }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "look.failed",
+      "ask": {
+        "v": 1,
+        "do": "look.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f2",
+          "why": "FileMissing",
+          "fileName": "camera.mp4"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "look.failed, without a file that could be named",
+      "ask": {
+        "v": 1,
+        "do": "look.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f2",
+          "why": "CantDraw",
+          "fileName": null
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
       }
     },
     {
@@ -1818,6 +1875,18 @@
         "fileName": null,
         "size": null,
         "request": "0199f0d0-0000-7000-8000-0000000000f1"
+      }
+    },
+    {
+      "name": "agentLook",
+      "value": {
+        "kind": "agentLook",
+        "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+        "momentsMs": [
+          12000,
+          70000
+        ],
+        "request": "0199f0d0-0000-7000-8000-0000000000f2"
       }
     }
   ],

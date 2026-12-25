@@ -7,6 +7,7 @@ import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
 import { app, shell, type BrowserWindow } from "electron"
 
+import { AgentLooks } from "../application/editor/agent-looks.ts"
 import { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { Copies } from "../application/editor/copies.ts"
 import { ExportFolders } from "../application/editor/export-folders.ts"
@@ -43,7 +44,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -148,15 +149,16 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     },
     failed: error => console.error(`an export failed: ${safeCause(error)}`),
   })
+  const looks = new AgentLooks({ tell, newId: randomUUID })
   const agentTools = new VideoAgentTools({
-    files, transcriptions, exports, tell,
+    files, transcriptions, exports, looks, tell,
     projects: new ProductProjects(site),
     plans: videos.plans,
     newId: randomUUID,
     failed: error => console.error(`an agent's work on a video failed: ${safeCause(error)}`),
   })
   const { tools, row, toolsFolder } = await openTools({ folder, habits, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
-  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, voices, exports, pictures: new ProjectPictures(folder) })
+  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, voices, exports, looks, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
@@ -170,6 +172,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         setImmediate(() => {
           exports.pageCame()
           agentTools.pageCame()
+          looks.pageCame()
         })
         return media.open(view)
       },
@@ -191,6 +194,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         files: answerFiles(files, choose),
         camera: answerCamera(lineUps),
         voice: answerVoice(files, voices),
+        moments: answerMoments(looks),
         // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
         mix: {},
       },

@@ -27,6 +27,12 @@ export interface PastedFiles {
   }>
 }
 
+/** A file as a page hears of it, and what it was used for last. */
+export interface UsedFile {
+  readonly file: Answered<LocalFileKind>
+  readonly use: FileUse
+}
+
 interface LocalFilesDependencies {
   readonly list: FileList
   readonly disk: Disk
@@ -88,12 +94,19 @@ export class LocalFiles {
 
   /** The files that were put into any video for one of these uses and are still there, the last used first. */
   async usedBefore(uses: readonly FileUse[], atMost: number): Promise<Answered<LocalFileKind>[]> {
-    const lastUse = ({ usedAtMs }: LocalFile) => Math.max(...uses.map(use => usedAtMs?.[use] ?? 0))
-    const used = (await this.#deps.list.read()).filter(file => lastUse(file) > 0).toSorted((one, other) => lastUse(other) - lastUse(one))
-    const there: Answered<LocalFileKind>[] = []
-    for (const file of used) {
+    return (await this.usedFor(uses, atMost)).map(({ file }) => file)
+  }
+
+  /** The same with what each was used for last. */
+  async usedFor(uses: readonly FileUse[], atMost: number): Promise<UsedFile[]> {
+    const used = (await this.#deps.list.read()).flatMap(file => {
+      const [last] = uses.flatMap(use => file.usedAtMs?.[use] === undefined ? [] : [{ use, atMs: file.usedAtMs[use] }]).toSorted((one, other) => other.atMs - one.atMs)
+      return last ? [{ file, ...last }] : []
+    })
+    const there: UsedFile[] = []
+    for (const { file, use } of used.toSorted((one, other) => other.atMs - one.atMs)) {
       if (there.length === atMost) break
-      if (await this.#isThere(file)) there.push(answered(file))
+      if (await this.#isThere(file)) there.push({ file: answered(file), use })
     }
     return there
   }

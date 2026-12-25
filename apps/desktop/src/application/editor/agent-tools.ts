@@ -1,6 +1,10 @@
-import { ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type LinkEvent, type Problem, type Result, type TranscribeInput, type Transcription, type VideoExport } from "@workbench/contracts"
+import {
+  ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type FileUse, type LinkEvent, type ListVideoFilesInput, type LookInput, type Problem, type Result,
+  type TranscribeInput, type Transcription, type VideoExport,
+} from "@workbench/contracts"
 
-import type { LocalFiles } from "./local-files.ts"
+import type { AgentLooks, SeenMoment } from "./agent-looks.ts"
+import type { LocalFiles, UsedFile } from "./local-files.ts"
 import type { Transcriptions } from "./transcriptions.ts"
 
 /** A project as its product answers it for the member. */
@@ -32,9 +36,10 @@ export interface ProjectPage {
 
 interface VideoAgentDependencies {
   readonly projects: MemberProjects
-  readonly files: Pick<LocalFiles, "here" | "openRecording">
+  readonly files: Pick<LocalFiles, "here" | "openRecording" | "usedFor">
   readonly transcriptions: Pick<Transcriptions, "write">
   readonly exports: { list(): readonly VideoExport[] }
+  readonly looks: Pick<AgentLooks, "look">
   /** Where the plans are. */
   readonly plans: string
   readonly tell: (event: Extract<LinkEvent, { kind: "agentExport" }>) => void
@@ -46,6 +51,20 @@ interface VideoAgentDependencies {
 export type WordsReport = Pick<Transcription, "writtenMs" | "lengthMs" | "isWriting">
 /** An export as an agent hears of it. */
 export type ExportReport = Pick<VideoExport, "status" | "fileName" | "folder" | "percentDone" | "secondsLeft" | "failure" | "missingBytes"> & { readonly exportId: string }
+
+/** A file that the founder used, as an agent may name it to Benevox. It holds no path. */
+export interface NamedVideoFile {
+  /** Its fingerprint. */
+  readonly file: string
+  readonly name: string
+  readonly kind: "Picture" | "Clip" | "Music" | "ShortSound"
+  /** Null for a picture. */
+  readonly lengthMs: number | null
+}
+
+/** What an agent may lay over a video or play under it. A camera's file belongs to its recording. */
+const NAMED_USES: readonly FileUse[] = ["PictureOrClip", "Music", "ShortSound"]
+const MOST_NAMED = 200
 
 type AgentExport = Extract<LinkEvent, { kind: "agentExport" }>
 interface Ready {
@@ -69,6 +88,8 @@ export class VideoAgentTools {
   /** The exports that a page was asked for and hasn't ordered yet. */
   readonly #asked = new Map<string, { readonly event: AgentExport, readonly answered: (answer: Answer<VideoExport>) => void }>()
   readonly #following = new Set<() => void>()
+  /** Settles when the page is done with everything that was asked of it so far. */
+  #page: Promise<void> = Promise.resolve()
 
   constructor(deps: VideoAgentDependencies) {
     this.#deps = deps
@@ -82,12 +103,12 @@ export class VideoAgentTools {
     const used = project.used.find(({ id }) => id === recordingId)
     if (!used) return refusal("invalid", project.recordings.some(({ id }) => id === recordingId) ? "This recording was taken out of the video, so nobody needs its words." : ONLY_THE_FOUNDER_ADDS)
     if (!used.hasSound) return refusal("invalid", "This recording has no sound, so there are no words to write down.")
-    const opened = await page.open(projectId, signal)
-    if (!opened.ok) return opened
-    const file = await this.#deps.files.openRecording(fileOf.get(recordingId) ?? "")
-    if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
-    const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.write(file, used.spokenTrack, used.language)
-    return { ok: true, value: { writtenMs, lengthMs, isWriting } }
+    return this.#inPage(projectId, page, signal, async () => {
+      const file = await this.#deps.files.openRecording(fileOf.get(recordingId) ?? "")
+      if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
+      const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.write(file, used.spokenTrack, used.language)
+      return { ok: true, value: { writtenMs, lengthMs, isWriting } }
+    })
   }
 
   /** Has the open page order the export, into the folder that was used last. */
@@ -95,11 +116,13 @@ export class VideoAgentTools {
     const ready = await this.#ready(projectId, signal)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to export in this project. Bring something back first.")
-    const opened = await page.open(projectId, signal)
-    if (!opened.ok) return opened
-    const request = this.#deps.newId()
+    return this.#inPage(projectId, page, signal, () => this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
+  }
+
+  /** Asks the open page for an export, and waits until it ordered one. */
+  async #order(event: AgentExport, signal: AbortSignal): Promise<Result<ExportReport>> {
+    const { request } = event
     const { promise: ordered, resolve } = Promise.withResolvers<Answer<VideoExport> | undefined>()
-    const event: AgentExport = { kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request }
     this.#asked.set(request, { event, answered: resolve })
     const late = setTimeout(() => resolve(undefined), START_MS)
     const gaveUp = () => resolve(undefined)
@@ -140,6 +163,21 @@ export class VideoAgentTools {
     return video ? { ok: true, value: reportOf(video) } : refusal("invalid", "This export isn't in the list any more.")
   }
 
+  /** The finished picture at some moments, drawn by the page as it draws an export. */
+  async lookAt({ projectId, momentsMs }: LookInput, page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[]>> {
+    const ready = await this.#ready(projectId, signal)
+    if (!ready.ok) return ready
+    if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to look at in this project. Bring something back first.")
+    return this.#inPage(projectId, page, signal, () => this.#deps.looks.look(projectId, momentsMs, signal))
+  }
+
+  /** The pictures, clips and sounds that the founder used in any project on this computer and that are still there, the last used first. */
+  async listFiles({ projectId }: ListVideoFilesInput, signal: AbortSignal): Promise<Result<{ readonly files: readonly NamedVideoFile[] }>> {
+    const known = await this.#project(projectId, signal)
+    if (!known.ok) return known
+    return { ok: true, value: { files: (await this.#deps.files.usedFor(NAMED_USES, MOST_NAMED)).map(named) } }
+  }
+
   /** Something changed in the list of exports. */
   exportsChanged(): void {
     for (const look of [...this.#following]) look()
@@ -160,13 +198,37 @@ export class VideoAgentTools {
     this.#asked.get(exportId)?.answered(answer)
   }
 
-  /** The project, once the plan allows it and every recording in its film lies on this computer. */
-  async #ready(projectId: string, signal: AbortSignal): Promise<Result<Ready>> {
+  /**
+   * Opens a project and has the page do something in it. The page shows one project at a time, so an agent that asks for two
+   * things at once gets the second when the first is done; otherwise the first one's project would be left under it.
+   */
+  async #inPage<T>(projectId: string, page: ProjectPage, signal: AbortSignal, work: () => Promise<Result<T>>): Promise<Result<T>> {
+    const before = this.#page
+    const { promise, resolve } = Promise.withResolvers<undefined>()
+    this.#page = promise.then(() => before)
+    try {
+      await before
+      if (signal.aborted) return refusal("cancelled", "Cancelled")
+      const opened = await page.open(projectId, signal)
+      return opened.ok ? await work() : opened
+    } finally {
+      resolve(undefined)
+    }
+  }
+
+  /** The project, once the plan allows it. */
+  async #project(projectId: string, signal: AbortSignal): Promise<Result<MemberProject>> {
     const allowed = await this.#allowed(signal)
     if (!allowed.ok) return allowed
     const project = await this.#asking(() => this.#deps.projects.read(projectId, signal), signal)
     if (!project.ok) return project
-    if (!project.value) return refusal("invalid", "There is no such project. Benevox's list_edit_projects answers those there are.")
+    return project.value ? { ok: true, value: project.value } : refusal("invalid", "There is no such project. Benevox's list_edit_projects answers those there are.")
+  }
+
+  /** The project, once every recording in its film lies on this computer too. */
+  async #ready(projectId: string, signal: AbortSignal): Promise<Result<Ready>> {
+    const project = await this.#project(projectId, signal)
+    if (!project.ok) return project
     const { recordings, used } = project.value
     if (used.length === 0) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
     const inFilm = recordings.filter(({ id }) => used.some(recording => recording.id === id))
@@ -210,6 +272,13 @@ function isUnderWay(video: VideoExport | undefined): boolean {
 
 function reportOf({ id, status, fileName, folder, percentDone, secondsLeft, failure, missingBytes }: VideoExport): ExportReport {
   return { exportId: id, status, fileName, folder, percentDone, secondsLeft, failure, missingBytes }
+}
+
+function named({ file, use }: UsedFile): NamedVideoFile {
+  const { fingerprint, fileName } = file
+  const lengthMs = file.kind === "Picture" ? null : file.lengthMs
+  if (use === "Music" || use === "ShortSound") return { file: fingerprint, name: fileName, kind: use, lengthMs }
+  return { file: fingerprint, name: fileName, kind: file.kind === "Picture" ? "Picture" : "Clip", lengthMs }
 }
 
 function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"] = "review"): { readonly ok: false, readonly error: Failure } {
