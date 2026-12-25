@@ -1,7 +1,10 @@
-import type { ExportOrder, HeardPart, LinkInput, LocalRecording, Problem } from "@workbench/contracts"
+import type { ExportOrder, HeardPart, LineUp, LinkInput, LocalFile, LocalRecording, Problem } from "@workbench/contracts"
 
 /** What a video file is, whatever it is called and wherever it lies. */
 export type RecordingFacts = Omit<LocalRecording, "id" | "fileName">
+/** What a picture is, and what a song or a short sound is. */
+export type PictureFacts = Omit<Extract<LocalFile, { kind: "Picture" }>, "kind" | "id" | "fileName">
+export type SoundFacts = Omit<Extract<LocalFile, { kind: "Sound" }>, "kind" | "id" | "fileName">
 
 export interface ListenJob {
   readonly heard: string
@@ -11,6 +14,13 @@ export interface ListenJob {
   readonly language: string
   /** Minus one for every part. */
   readonly after: number
+}
+
+/** Two files of which one may have filmed what the other recorded. */
+export interface LineUpJob {
+  /** Its sounds are listened to in this order until one is in both files. */
+  readonly recording: { readonly path: string, readonly tracks: number[] }
+  readonly camera: { readonly path: string, readonly track: number }
 }
 
 export interface CopyJob {
@@ -63,16 +73,22 @@ export interface FinishJob {
   readonly lines: ExportOrder["lines"]
 }
 
-/** Reads and makes video files, apart from everything else that Workbench does. It opens a recording for reading only. */
+/** Reads and makes video files, apart from everything else that Workbench does. It opens a file of the founder for reading only. */
 export interface VideoEngine {
   /** Rejects with `UnusableRecording` when the file is the reason. */
   read(path: string): Promise<RecordingFacts>
+  /** The same for a picture. How large it is seen is for the page to say. */
+  readPicture(path: string): Promise<PictureFacts>
+  /** The same for a song or a short sound. */
+  readSound(path: string): Promise<SoundFacts>
   /** Writes how loud one sound of a recording is into a file: one byte for each 10 ms. */
   writeLevels(job: { readonly path: string, readonly track: number, readonly file: string }): Promise<void>
   /** Writes one sound as the speech model wants it into a file, and how loud it is into another, unless that is there already. */
   writeSound(job: { readonly path: string, readonly track: number, readonly heard: string, readonly levels: string | null }): Promise<void>
   /** Writes down what is said, from the two files of `writeSound`, after the part `after`. Every part comes as soon as it is there. */
   listen(job: ListenJob, onPart: (part: HeardPart) => void, signal: AbortSignal): Promise<void>
+  /** Finds where a camera's file stands beside a recording, by a sound that is in both. */
+  lineUp(job: LineUpJob, signal: AbortSignal): Promise<LineUp>
   /** Copies the parts from one up to another into a folder. Each is told as soon as it can be read. */
   copy(job: CopyJob, onPart: (part: number) => void, signal: AbortSignal): Promise<void>
   /** Writes a small picture of one moment into a file. */

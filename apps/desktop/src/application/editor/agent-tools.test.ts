@@ -2,14 +2,14 @@ import { namesAFile, ONLY_THE_FOUNDER_ADDS, VIDEO_ACTION, videoInputSchema, type
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { VideoAgentTools, type MemberProject } from "./agent-tools.ts"
-import type { LocalFile } from "./local-files.ts"
+import type { RecordingFile } from "./file-kinds.ts"
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
 const RECORDING = "22222222-2222-4222-8222-222222222222"
 const EXPORT = "33333333-3333-4333-8333-333333333333"
 const FINGERPRINT = "a".repeat(64)
 const signal = new AbortController().signal
-const FILE = { id: "file-1" } as LocalFile
+const FILE = { id: "file-1" } as RecordingFile
 
 let hasPlan: boolean
 let project: MemberProject | undefined

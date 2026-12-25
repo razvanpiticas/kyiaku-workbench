@@ -1,11 +1,11 @@
 import { beforeEach, expect, test, vi } from "vitest"
 
 import { Copies } from "./copies.ts"
-import type { LocalFile } from "./local-files.ts"
+import type { RecordingFile } from "./file-kinds.ts"
 import { FullDisk, type CopyJob } from "./video-engine.ts"
 
 const PARTS = 60
-const recording = (id: string): LocalFile => ({
+const recording = (id: string): RecordingFile => ({
   id, kind: "Recording", name: `${id}.mov`, path: `/videos/${id}.mov`, changedAtMs: 1,
   facts: { fingerprint: id.repeat(64), sizeBytes: 1, lengthMs: PARTS * 4000, width: 3840, height: 2160, frameRate: 60, rotation: 0, isHdr: true, isCutOff: false, soundTracks: [] },
 })

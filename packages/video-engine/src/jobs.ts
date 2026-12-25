@@ -1,7 +1,7 @@
-import { exportOrderSchema, heardPartSchema, localRecordingSchema } from "@workbench/contracts"
+import { exportOrderSchema, heardPartSchema, lineUpSchema, localPictureSchema, localRecordingSchema, localSoundSchema } from "@workbench/contracts"
 import { z } from "zod"
 
-/** The files are chosen by the main process: the engine opens a recording for reading only, and writes where it is told. */
+/** The files are chosen by the main process: the engine opens a file of the founder for reading only, and writes where it is told. */
 const path = z.string().min(1)
 const milliseconds = z.int().nonnegative()
 const part = z.int().nonnegative()
@@ -10,6 +10,14 @@ const written = z.null()
 /** What the engine reads from a recording. */
 export const recordingFactsSchema = localRecordingSchema.omit({ id: true, fileName: true })
 export type RecordingFacts = z.infer<typeof recordingFactsSchema>
+
+/** What it reads from a picture. */
+export const pictureFactsSchema = localPictureSchema.omit({ kind: true, id: true, fileName: true })
+export type PictureFacts = z.infer<typeof pictureFactsSchema>
+
+/** What it reads from a song or a short sound. */
+export const soundFactsSchema = localSoundSchema.omit({ kind: true, id: true, fileName: true })
+export type SoundFacts = z.infer<typeof soundFactsSchema>
 
 interface JobShape {
   readonly with: z.ZodType
@@ -21,6 +29,8 @@ interface JobShape {
 /** Everything the engine does: what comes with each job, what it tells meanwhile, and what a good answer holds. */
 export const ENGINE_JOBS = {
   read: { with: z.object({ path }), value: recordingFactsSchema },
+  readPicture: { with: z.object({ path }), value: pictureFactsSchema },
+  readSound: { with: z.object({ path }), value: soundFactsSchema },
   /** One byte for each 10 ms of one sound, in `file`. */
   levels: { with: z.object({ path, track: z.int().nonnegative(), file: path }), value: written },
   /** One sound as the speech model wants it, in `heard`. Its loudness comes from the same reading, unless that is there already. */
@@ -30,6 +40,8 @@ export const ENGINE_JOBS = {
     with: z.object({ levels: path, heard: path, lengthMs: milliseconds, language: z.string().min(2), after: z.int().min(-1) }),
     value: written, news: heardPartSchema,
   },
+  /** Finds where a camera's file stands beside a recording, whose sounds are listened to in this order until one is in both. */
+  lineUp: { with: z.object({ recording: z.object({ path, tracks: z.array(z.int().nonnegative()).min(1) }), camera: z.object({ path, track: z.int().nonnegative() }) }), value: lineUpSchema },
   /** A small picture of one moment as a JPEG, in `file`. */
   still: { with: z.object({ path, atMs: milliseconds, isHdr: z.boolean(), file: path }), value: written },
   /** Copies the parts from one up to another into `folder`, and tells each as soon as it can be read. It can let the other programs go first. */

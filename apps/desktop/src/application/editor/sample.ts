@@ -1,6 +1,7 @@
 import type { Answer, HeardPart, LinkValue } from "@workbench/contracts"
 
-import type { LocalFile, LocalFiles } from "./local-files.ts"
+import type { RecordingFile } from "./file-kinds.ts"
+import type { LocalFiles } from "./local-files.ts"
 import type { HeardWords } from "./transcriptions.ts"
 
 /** The recording to practise on, as the video tools brought it. */
@@ -16,10 +17,10 @@ export interface BroughtSample {
 interface SampleDependencies {
   /** Nothing while no video tools are installed. */
   readonly bring: () => Promise<BroughtSample | undefined>
-  readonly files: Pick<LocalFiles, "add" | "open">
+  readonly files: Pick<LocalFiles, "add" | "openRecording">
   readonly words: Pick<HeardWords, "write">
   /** Keeps the loudness of a sound that was measured before. */
-  readonly keepLevels: (recording: LocalFile, track: number, levels: string) => Promise<void>
+  readonly keepLevels: (recording: RecordingFile, track: number, levels: string) => Promise<void>
 }
 
 /** Opens the sample like any recording of the founder, only that nobody has to listen to it first. */
@@ -34,9 +35,9 @@ export class Sample {
     const { bring, files, words, keepLevels } = this.#deps
     const brought = await bring()
     if (!brought) return { ok: false, problem: { code: "Unsupported" } }
-    const added = await files.add(brought.path, "Recording")
+    const added = await files.add(brought.path, ["Recording"])
     if (!added.ok) return added
-    const recording = await files.open(added.value.id)
+    const recording = await files.openRecording(added.value.id)
     const [first] = added.value.soundTracks
     if (!recording || !first) throw new Error("The sample is gone, or has no sound")
     await words.write({ fingerprint: added.value.fingerprint, track: first.index, language: "auto" }, brought.heard)

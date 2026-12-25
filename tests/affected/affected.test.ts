@@ -109,7 +109,7 @@ describe("a change selects", () => {
   test("a change of the video engine selects its own specs with the real tools, and the editor's", () => {
     const { everything, specs } = select(["packages/video-engine/src/read-recording.ts"], graph, "win32")
     expect(everything).toEqual([])
-    expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/recordings.spec.ts"] })
+    expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/recordings.spec.ts", "tests/video/sounds.spec.ts"] })
   })
 
   test("a change of shared contracts selects what uses that contract", () => {

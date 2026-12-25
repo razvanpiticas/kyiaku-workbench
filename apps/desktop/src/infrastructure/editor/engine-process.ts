@@ -1,8 +1,8 @@
-import type { HeardPart } from "@workbench/contracts"
+import type { HeardPart, LineUp } from "@workbench/contracts"
 import { ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron"
 
-import { FullDisk, UnusableRecording, type FinishJob, type PictureTaker, type RecordingFacts, type StretchJob, type StretchTaker, type VideoEngine } from "../../application/editor/video-engine.ts"
+import { FullDisk, UnusableRecording, type FinishJob, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type StretchJob, type StretchTaker, type VideoEngine } from "../../application/editor/video-engine.ts"
 import { PlainError } from "../safe-cause.ts"
 import { PieceSender, wayForPieces } from "./stretch-ports.ts"
 
@@ -55,6 +55,14 @@ export class EngineProcess implements VideoEngine {
     return this.#ask("read", { path })
   }
 
+  readPicture(path: string): Promise<PictureFacts> {
+    return this.#ask("readPicture", { path })
+  }
+
+  readSound(path: string): Promise<SoundFacts> {
+    return this.#ask("readSound", { path })
+  }
+
   async writeLevels(job: JobInput<"levels">): Promise<void> {
     await this.#ask("levels", job)
   }
@@ -65,6 +73,10 @@ export class EngineProcess implements VideoEngine {
 
   async listen(job: JobInput<"listen">, onPart: (part: HeardPart) => void, signal: AbortSignal): Promise<void> {
     await this.#ask("listen", job, { signal, onNews: onPart })
+  }
+
+  lineUp(job: LineUpJob, signal: AbortSignal): Promise<LineUp> {
+    return this.#ask("lineUp", job, { signal })
   }
 
   async copy(job: JobInput<"copy">, onPart: (part: number) => void, signal: AbortSignal): Promise<void> {

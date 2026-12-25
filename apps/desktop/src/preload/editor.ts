@@ -11,7 +11,7 @@ const editor: KyiakuEditor = {
     return () => { ipcRenderer.off(EDITOR_CHANNEL.event, receive) }
   },
   // A path is read off a file that somebody really dropped. The page never sees it, and one that it made up has none.
-  takeDropped: files => ipcRenderer.invoke(EDITOR_CHANNEL.drop, files.map((file): DroppedFile => ({ name: file.name, path: webUtils.getPathForFile(file) }))),
+  takeDropped: (files, use) => ipcRenderer.invoke(EDITOR_CHANNEL.drop, files.map((file): DroppedFile => ({ name: file.name, path: webUtils.getPathForFile(file) })), use),
 }
 
 // The view also shows the product's sign-in, which is another origin and gets nothing.

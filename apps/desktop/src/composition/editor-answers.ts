@@ -1,16 +1,25 @@
-import { COPY_PART_MS, type Answer, type DroppedFile, type LocalRecording, type Transcription, type VideoExport } from "@workbench/contracts"
+import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport } from "@workbench/contracts"
 import type { MessagePortMain } from "electron"
 
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import type { Copies } from "../application/editor/copies.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
 import type { Exports } from "../application/editor/exports.ts"
-import type { LocalFile, LocalFiles } from "../application/editor/local-files.ts"
+import { KINDS_FOR, type RecordingFile } from "../application/editor/file-kinds.ts"
+import type { LineUps } from "../application/editor/line-ups.ts"
+import type { LocalFiles } from "../application/editor/local-files.ts"
 import type { Sample } from "../application/editor/sample.ts"
 import type { Transcriptions } from "../application/editor/transcriptions.ts"
 import type { VideoTools } from "../application/editor/video-tools.ts"
 import type { VideoToolsRow } from "../application/editor/video-tools-row.ts"
 import type { AbilityAnswers, EditorLinkDesk } from "../presentation/editor-link.ts"
+
+const RECORDING = ["Recording"] as const
+/** What the computer's window says, for each thing a file is chosen for. */
+const PICK_TITLES: Readonly<Record<FileUse, string>> = { Camera: "Choose the camera's file", PictureOrClip: "Choose a picture or a clip", Music: "Choose a song", ShortSound: "Choose a sound" }
+
+/** Opens the computer's window for a file of one use. Nothing when it was closed. */
+type ChooseFile = (title: string, use: FileUse) => Promise<string | undefined>
 
 export function answerTools(tools: VideoTools, row: VideoToolsRow): AbilityAnswers<"tools"> {
   return {
@@ -22,20 +31,20 @@ export function answerTools(tools: VideoTools, row: VideoToolsRow): AbilityAnswe
   }
 }
 
-export function answerRecordings(files: LocalFiles, copies: Copies, sample: Sample, choose: (title: string) => Promise<string | undefined>): AbilityAnswers<"recordings"> {
+export function answerRecordings(files: LocalFiles, copies: Copies, sample: Sample, choose: ChooseFile): AbilityAnswers<"recordings"> {
   return {
     "recordings.pick": async () => {
-      const path = await choose("Add a recording")
-      return path === undefined ? { ok: true, value: { files: [] } } : inList(await files.add(path, "Recording"))
+      const path = await choose("Add a recording", "Camera")
+      return path === undefined ? { ok: true, value: { files: [] } } : inList(await files.add(path, RECORDING))
     },
     "recordings.sample": () => sample.open(),
     "recordings.here": async ({ fingerprints }) => ({ ok: true, value: await files.here(fingerprints) }),
     "recordings.find": async ({ fingerprint }) => {
-      const path = await choose("Find the recording")
-      return path === undefined ? { ok: false, problem: { code: "Closed" } } : files.pointTo(fingerprint, path, "Recording")
+      const path = await choose("Find the recording", "Camera")
+      return path === undefined ? { ok: false, problem: { code: "Closed" } } : files.pointTo(fingerprint, path, RECORDING)
     },
     "copies.prepare": async ({ id, kind, atMs }) => {
-      const file = await files.open(id)
+      const file = await files.openRecording(id)
       if (!file) return { ok: false, problem: { code: "NotHere" } }
       await copies.prepare(file, kind, atMs)
       return { ok: true, value: { partMs: COPY_PART_MS } }
@@ -47,9 +56,37 @@ export function answerRecordings(files: LocalFiles, copies: Copies, sample: Samp
   }
 }
 
+export function answerFiles(files: LocalFiles, choose: ChooseFile): AbilityAnswers<"files"> {
+  return {
+    "files.pick": async ({ for: use }) => {
+      const path = await choose(PICK_TITLES[use], use)
+      return path === undefined ? { ok: true, value: { files: [] } } : inList(await files.add(path, KINDS_FOR[use]))
+    },
+    "files.find": async ({ fingerprint, for: use }) => {
+      const path = await choose("Find the file", use)
+      return path === undefined ? { ok: false, problem: { code: "Closed" } } : files.pointTo(fingerprint, path, KINDS_FOR[use])
+    },
+    "files.used": async ({ id, for: use }) => {
+      await files.used(id, use)
+      return { ok: true, value: null }
+    },
+    "files.usedBefore": async ({ for: uses, atMost }) => ({ ok: true, value: { files: await files.usedBefore(uses, atMost) } }),
+  }
+}
+
+export function answerCamera(lineUps: LineUps): AbilityAnswers<"camera"> {
+  return {
+    "camera.lineUp": asked => lineUps.lineUp(asked),
+    "camera.stop": ({ camera }) => {
+      lineUps.stop(camera)
+      return Promise.resolve({ ok: true, value: null })
+    },
+  }
+}
+
 export function answerWords(files: LocalFiles, transcriptions: Transcriptions): AbilityAnswers<"words"> {
-  const about = async (id: string, answer: (file: LocalFile) => Promise<Transcription>): Promise<Answer<Transcription>> => {
-    const file = await files.open(id)
+  const about = async (id: string, answer: (file: RecordingFile) => Promise<Transcription>): Promise<Answer<Transcription>> => {
+    const file = await files.openRecording(id)
     return file ? { ok: true, value: await answer(file) } : { ok: false, problem: { code: "NotHere" } }
   }
   return {
@@ -92,13 +129,24 @@ export function answerExports(exports: Exports, folders: ExportFolders, agents: 
 export async function addDropped(files: LocalFiles, dropped: readonly DroppedFile[]): Promise<Answer<{ files: LocalRecording[] }>> {
   const added: LocalRecording[] = []
   for (const { name, path } of dropped) {
-    const answer: Answer<LocalRecording> = path === "" ? { ok: false, problem: { code: "CantBeRead", fileName: name } } : await files.add(path, "Recording")
+    const answer: Answer<LocalRecording> = path === "" ? { ok: false, problem: { code: "CantBeRead", fileName: name } } : await files.add(path, RECORDING)
     if (!answer.ok) return answer
     added.push(answer.value)
   }
   return { ok: true, value: { files: added } }
 }
 
-function inList(answer: Answer<LocalRecording>): Answer<{ files: LocalRecording[] }> {
+/** The same for files of every kind. One without a place on the disk isn't here: the page may still hand over a picture itself. */
+export async function addDroppedFor(files: LocalFiles, dropped: readonly DroppedFile[], use: FileUse | "Anything"): Promise<Answer<{ files: LocalFile[] }>> {
+  const added: LocalFile[] = []
+  for (const { name, path } of dropped) {
+    const answer: Answer<LocalFile> = path === "" ? { ok: false, problem: { code: "NotHere", fileName: name } } : await files.add(path, KINDS_FOR[use])
+    if (!answer.ok) return answer
+    added.push(answer.value)
+  }
+  return { ok: true, value: { files: added } }
+}
+
+function inList<File>(answer: Answer<File>): Answer<{ files: File[] }> {
   return answer.ok ? { ok: true, value: { files: [answer.value] } } : answer
 }

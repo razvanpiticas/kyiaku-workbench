@@ -9,7 +9,8 @@ import { macUpdates } from "./macos/install.ts"
 /**
  * What the video editor downloaded and made for itself in the app data folder: the tools, copies of recordings that
  * play, the sample, and the pieces of a video that was not finished. They take gigabytes and are worth nothing without
- * Workbench. The member's own settings and finished videos stay.
+ * Workbench. The member's own settings and finished videos stay, and so do the pictures that were pasted into a video
+ * ("pasted"): they are nowhere else.
  */
 const VIDEO_FOLDERS = ["tools", "cache", "sample", "exports"]
 

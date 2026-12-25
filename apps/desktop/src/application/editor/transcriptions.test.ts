@@ -1,13 +1,13 @@
 import type { HeardPart } from "@workbench/contracts"
 import { beforeEach, expect, test, vi } from "vitest"
 
-import type { LocalFile } from "./local-files.ts"
+import type { RecordingFile } from "./file-kinds.ts"
 import { Transcriptions } from "./transcriptions.ts"
 import type { ListenJob } from "./video-engine.ts"
 
 const LENGTH_MS = 660_000
 const ENDS_MS = [60_000, 360_000, LENGTH_MS]
-const recording: LocalFile = {
+const recording: RecordingFile = {
   id: "id-1", kind: "Recording", name: "week.mkv", path: "/videos/week.mkv", changedAtMs: 1,
   facts: {
     fingerprint: "a".repeat(64), sizeBytes: 1, lengthMs: LENGTH_MS, width: 1920, height: 1080, frameRate: 30, rotation: 0, isHdr: false, isCutOff: false,

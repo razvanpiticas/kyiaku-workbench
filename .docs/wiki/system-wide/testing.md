@@ -122,7 +122,7 @@ The workflow runs the container on GitHub too, see [The Release Workflow](#the-r
 
 The seccomp option lets Chromium build its own sandbox. Never start the app with `--no-sandbox`. `/small` is the disk that `full-disk.linux.spec.ts` fills to its last byte. `tests/native/linux/rpm.sh` checks the rpm on Fedora.
 
-The video specs need `pnpm video-tools` once. Their first run makes thirteen recordings with `tests/video/make-recordings.ts` in `artifacts/video-recordings`, 260 MB, and later runs use them: one for each kind of file that a founder may add, and those that must be refused. Each has a clock and a number in the picture, and a corner that turns white while the sound beeps, so `flash-and-beep.ts` can tell whether sound and picture belong together. None has a voice.
+The video specs need `pnpm video-tools` once. Their first run makes thirteen recordings with `tests/video/make-recordings.ts` in `artifacts/video-recordings`, 260 MB, and later runs use them: one for each kind of file that a founder may add, and those that must be refused. `sounds.spec.ts` makes songs and pictures beside them with `makeFilmFiles`, and with `makeCameraPair` a recording of 31 minutes with its camera's file, 460 MB, which takes four minutes once. Each has a clock and a number in the picture, and a corner that turns white while the sound beeps, so `flash-and-beep.ts` can tell whether sound and picture belong together. None has a voice.
 
 The live tests read `MENTAT_UI_USERNAME`, `MENTAT_UI_PASSWORD` and the same pair for `FUSEKI` and `BENEVOX`. Load them from a file, so no value reaches a command line:
 

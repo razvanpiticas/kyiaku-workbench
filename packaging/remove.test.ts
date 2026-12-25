@@ -55,7 +55,8 @@ test("every system removes only this channel's entry, and never during an update
   expect(linux).toContain("/opt/Workbench Test/workbench-test")
   expect(linux).toContain("/.local/share/workbench-test/versions/")
   expect(windows).toContain('DeleteRegKey HKCU "Software\\Classes\\kyiaku-workbench-test"')
-  // What the video editor downloaded goes along, and the settings beside it stay.
+  // What the video editor downloaded goes along. The settings beside it stay, and the pictures that were pasted.
+  for (const script of [windows, linux]) expect(script).not.toMatch(/video[\\/]pasted/)
   for (const folder of ["tools", "cache", "sample", "exports"]) expect(windows).toContain(`RMDir /r "$APPDATA\\Workbench Test\\video\\${folder}"`)
   expect(linux).toContain('for own in ".local/share/workbench-test" ".config/Workbench Test/video/tools" ".config/Workbench Test/video/cache" ".config/Workbench Test/video/sample" ".config/Workbench Test/video/exports"; do')
   expect(linux).toContain('"/opt/Workbench Test/workbench-test "*"--background "*')

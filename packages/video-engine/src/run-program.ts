@@ -16,6 +16,9 @@ export interface Program {
 
 const MAX_REASON = 2000
 
+/** The program ran and didn't manage. Its message is the end of what it said. */
+export class ProgramFailed extends Error {}
+
 /** Runs a program to its end. One that fails is an error with the end of its log. A signal ends its whole tree first. */
 export async function runProgram({ file, args, folder, input = [] }: Program, signal: AbortSignal): Promise<Ran> {
   signal.throwIfAborted()
@@ -36,7 +39,7 @@ export async function runProgram({ file, args, folder, input = [] }: Program, si
       child.once("close", resolve)
     })
     signal.throwIfAborted()
-    if (code !== 0) throw new Error(`${file} ended with ${code}: ${log.slice(-MAX_REASON)}`)
+    if (code !== 0) throw new ProgramFailed(`${file} ended with ${code}: ${log.slice(-MAX_REASON)}`)
     return { output: Buffer.concat(pieces), log }
   } finally {
     signal.removeEventListener("abort", abort)

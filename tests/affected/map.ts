@@ -166,10 +166,10 @@ export const MAP: readonly Entry[] = [
     e2e: ["editor"],
   },
   {
-    why: "The recordings that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
+    why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
     sources: [
-      "apps/desktop/src/application/editor/{local-files,copies,sample,transcriptions}.ts",
-      "apps/desktop/src/infrastructure/editor/{file-list-store,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
+      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,sample,transcriptions}.ts",
+      "apps/desktop/src/infrastructure/editor/{file-list-store,pasted-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
     ],
     e2e: ["editor"],
   },

@@ -1,6 +1,6 @@
 import {
-  EDITOR_CHANNEL, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, LINK_LIMIT, linkEventSchema, questionSchema,
-  type Ability, type Answer, type DroppedFile, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type ToolsState,
+  EDITOR_CHANNEL, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, LINK_LIMIT, fileUseSchema, linkEventSchema, questionSchema,
+  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type ToolsState,
 } from "@workbench/contracts"
 import type { IpcMainInvokeEvent, MessagePortMain, WebContents } from "electron"
 import { z } from "zod"
@@ -9,6 +9,8 @@ import { z } from "zod"
 const MEMBER_WAIT_MS = 15_000
 
 const droppedSchema: z.ZodType<readonly DroppedFile[]> = z.array(z.object({ name: z.string().min(1), path: z.string() })).min(1)
+/** Nothing from a page that knows of recordings only. */
+const dropUseSchema = z.union([fileUseSchema, z.literal("Anything")]).optional()
 
 /** Who sent a question, as Chromium says it. */
 export interface Asker {
@@ -24,6 +26,7 @@ type Run<Name extends QuestionName> = (input: LinkInput<Name>, asker: Asker) => 
 export type AbilityAnswers<Kind extends Ability> = { readonly [Name in QuestionsOf<Kind>]: Run<Name> }
 /** What can come with the pages of the product, beside their questions. */
 type TakeDropped = (files: readonly DroppedFile[]) => Promise<Answer<LinkValue<"recordings.pick">>>
+type TakeDroppedFor = (files: readonly DroppedFile[], use: FileUse | "Anything") => Promise<Answer<LinkValue<"files.pick">>>
 
 interface EditorLinkDependencies {
   /** The only origin whose pages are answered. */
@@ -40,6 +43,8 @@ interface EditorLinkDependencies {
   readonly abilities: { readonly [Kind in Ability]?: AbilityAnswers<Kind> }
   /** Takes files that were dropped on the page. Comes with the ability "recordings". */
   readonly takeDropped?: TakeDropped
+  /** The same for files of every kind. Comes with the ability "files". */
+  readonly takeDroppedFor?: TakeDroppedFor
   /** Hears why a question was not answered. The page never does: the cause may name folders of the member. */
   readonly failed: (error: unknown) => void
 }
@@ -61,7 +66,7 @@ export class EditorLinkDesk {
       return { isMainFrame: senderFrame === contents.mainFrame, origin: senderFrame.origin, view: contents }
     }
     contents.ipc.handle(EDITOR_CHANNEL.ask, (event, question: unknown) => this.#answered(async () => this.answer(question, asker(event))))
-    contents.ipc.handle(EDITOR_CHANNEL.drop, (event, files: unknown) => this.#answered(async () => this.drop(files, asker(event))))
+    contents.ipc.handle(EDITOR_CHANNEL.drop, (event, files: unknown, use: unknown) => this.#answered(async () => this.drop(files, use, asker(event))))
     this.#views.add(contents)
     // Whatever page comes next has to say hello itself before it reads a file.
     contents.on("did-navigate", () => this.#deps.media.close(contents))
@@ -109,13 +114,16 @@ export class EditorLinkDesk {
     return answer
   }
 
-  /** Takes files that somebody dropped on the page, and answers like "recordings.pick". */
-  async drop(files: unknown, asker: Asker): Promise<string> {
+  /** Takes files that somebody dropped on the page, and answers like "recordings.pick", or like "files.pick" when the page says what they are for. */
+  async drop(files: unknown, use: unknown, asker: Asker): Promise<string> {
     this.#requireOwn(asker)
     this.#requireMember()
-    const { takeDropped } = this.#deps
-    const answer = takeDropped ? await takeDropped(droppedSchema.parse(files)) : UNSUPPORTED
-    return JSON.stringify(answer.ok ? { ok: true, value: EDITOR_QUESTIONS["recordings.pick"].value.parse(answer.value) } : answer)
+    const { takeDropped, takeDroppedFor } = this.#deps
+    const [dropped, wanted] = [droppedSchema.parse(files), dropUseSchema.parse(use)]
+    const [answer, { value }] = wanted === undefined
+      ? [await takeDropped?.(dropped) ?? UNSUPPORTED, EDITOR_QUESTIONS["recordings.pick"]]
+      : [await takeDroppedFor?.(dropped, wanted) ?? UNSUPPORTED, EDITOR_QUESTIONS["files.pick"]]
+    return JSON.stringify(answer.ok ? { ok: true, value: value.parse(answer.value) } : answer)
   }
 
   async #answered(work: () => Promise<string>): Promise<string> {
@@ -149,7 +157,7 @@ export class EditorLinkDesk {
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
     const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports }
+    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera }
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {

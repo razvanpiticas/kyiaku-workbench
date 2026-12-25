@@ -426,7 +426,7 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 - **Who is answered** — `EditorLinkDesk` in `apps/desktop/src/presentation/editor-link.ts` answers the main frame of that origin alone, and only while the product confirms the member. A `hello` waits up to 15 seconds for that. Questions and answers are JSON of at most 8 million characters. They and the events are checked with Zod.
 - **The contract** — Version 1 stands in `packages/contracts/src/editor.ts` and the names without Zod in `editor-wire.ts` beside it. Benevox keeps schemas of its own, and both repositories check the same bytes of `tests/fixtures/editor-link-v1.json` with its SHA-256. What one side doesn't know is left out, and an unknown question is answered `Unsupported`. A new question comes with an ability. The version rises only when an older page could no longer use a newer Workbench.
 - **Paths** — The page gets ids, names and facts of files, never a path. A dropped file's path is read in the preload and goes to the main process alone. The page learns a chosen folder's name, not its place. Of a question that fails it hears only that it failed, because the error may name a folder: the log has the cause.
-- **Files** — The page reads them at `kyiaku-media://<key>/`, which `MediaAddress` in `infrastructure/editor/media-address.ts` answers: `recording`, `still`, `levels`, `copy`, the picture of a `project`, and `stretch` for the encoded pieces of an export. Every page gets a key of its own that ends with it. Electron names who asks (`initiatorOrigin`), and whoever may not ask gets 404 for everything. The handler answers a range with 206 itself.
+- **Files** — The page reads them at `kyiaku-media://<key>/`, which `MediaAddress` in `infrastructure/editor/media-address.ts` answers: `recording` for a file of any kind, `still`, `levels`, `copy`, the picture of a `project`, `stretch` for the encoded pieces of an export, and `pasted`, which takes a picture that is nowhere on the disk. Every page gets a key of its own that ends with it. Electron names who asks (`initiatorOrigin`), and whoever may not ask gets 404 for everything. The handler answers a range with 206 itself.
 - **Update** — A page that needs a newer Workbench asks `workbench.update`. `WorkbenchUpdate` looks for it and starts it as soon as it is ready. The window asks first when the restart ends something.
 
 **The video tools**
@@ -440,12 +440,13 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 **The engine**
 
 - `EngineProcess` starts `dist/engine/engine.js` as an Electron `utilityProcess` with the first job, so a heavy file or a crash holds up no window. One that ended unexpectedly fails its jobs, and the next job starts a new one. Its programs end with it.
-- `ENGINE_JOBS` in `packages/video-engine/src/jobs.ts` lists its jobs: `read`, `levels`, `sound`, `listen`, `still`, `copy`, `stretch` and `finish`. A job can tell news while it runs and can be stopped. A full disk is an answer of its own.
-- Every program opens a recording with `opened`, which allows files only and two readers, those of MP4 and MOV and of MKV and WebM. A playlist that calls itself a video can't name another file or address.
+- `ENGINE_JOBS` in `packages/video-engine/src/jobs.ts` lists its jobs: `read`, `readPicture`, `readSound`, `levels`, `sound`, `listen`, `lineUp`, `still`, `copy`, `stretch` and `finish`. A job can tell news while it runs and can be stopped. A full disk is an answer of its own.
+- Every program opens a file with `opened`, which allows files only and the readers of its kind: for a recording those of MP4 and MOV and of MKV and WebM, for a sound five others. A playlist that calls itself a video or a song can't name another file or address. A picture is given to ffmpeg as bytes, because ffmpeg takes a `%d` or a bracket in its name for a row of pictures, and is read strictly, or one that stops in the middle would pass.
 
 **Recordings**
 
-- `LocalFiles` keeps the files that the founder picked or dropped. A file is known by its fingerprint: SHA-256 of its size and of 16 blocks spread over it. So one that was moved is found again, and another one under the same name isn't taken for it. A recording is only read.
+- `LocalFiles` keeps the files that the founder picked or dropped. A file is known by its fingerprint: SHA-256 of its size and of 16 blocks spread over it. So one that was moved is found again, and another one under the same name isn't taken for it. A recording is only read. `FILE_KINDS` in `file-kinds.ts` lists the kinds, each with its endings and its reader: recordings, which a camera's file and a clip are too, pictures and sounds. `KINDS_FOR` says which of them each use takes.
+- `LineUps` finds where a camera's file stands beside a recording: the engine reads one sound of each at 8 kHz, the recording's spoken one first, and `line-up.ts` compares them. The answer is how much later the camera started and how much faster its clock runs, or that the two share no sound. A page that goes away stops it. Nothing of it is kept here.
 - `RecordingCache` keeps what was worked out from a recording: loudness, small pictures, words and copies. The longest unused goes first above 20 GB, except what this Workbench used since it started.
 - `Copies` makes parts from the watched place on, one run at a time. `Play` is for watching, at most 1080 rows. `Full` is for the export. HDR becomes normal colour in one place, `HDR_TO_NORMAL`. A copy is made only while somebody needs it: `copies.stop`, a page that goes, or the end of the last export stops it, and its parts stay. While words are written down only the minute after the watched place is made. A copy made in advance also runs below the other programs (`givesWay` in `packages/programs/src/process.ts`), because at the same priority it made listening more than ten times slower. One that the page waits for, because it can show nothing else, as with HDR, does not. A part that found no room on the disk is answered with 507, and the page then says that the disk is full.
 
@@ -476,7 +477,9 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 | `tools/<version>/` | The video tools | Takes it |
 | `cache/<fingerprint>/` | What was worked out from a recording | Takes it |
 | `sample/<fingerprint>/` | The sample, copied out of the tools, so projects made from it survive their removal | Takes it |
-| `files.json` | The only place with the paths of the recordings | Leaves it |
+| `files.json` | The paths of the recordings, in the form that every older Workbench reads | Leaves it |
+| `added-files.json` | The paths of pictures and sounds, and what each file was last used for | Leaves it |
+| `pasted/<hash>/` | Pictures that were pasted. They are nowhere else | Leaves it |
 | `habits.json` | This Workbench's random id, whether a page asked for the video tools, the export folder and the last export's speed | Leaves it |
 | `exports/<id>/` | The stretches of the video that is made | Takes it |
 | `exports.json` | The exports | Leaves it |

@@ -7,7 +7,7 @@ import { ENGINE_JOBS, readNews, type EngineAnswer, type EngineOrder, type JobInp
 import { serveEngine, type PiecePort } from "@workbench/video-engine/serve"
 
 import { VIDEO_TOOLS_OUTPUT } from "../../packaging/video-tools/built.ts"
-import { makeRecordings, type RecordingName } from "./make-recordings.ts"
+import { makeCameraPair, makeFilmFiles, makeRecordings, type FilmFileName, type RecordingName } from "./make-recordings.ts"
 import { readTools, type Tools } from "../../packages/video-engine/src/tools.ts"
 
 /** The video engine at work in this process, asked the way Workbench asks it. */
@@ -66,6 +66,10 @@ interface Shared {
   readonly tools: Tools
   /** The path of each made recording. They are made once and kept. */
   readonly recordings: Record<RecordingName, string>
+  /** The same for the other files of a video: songs, a short sound and pictures. */
+  readonly filmFiles: Record<FilmFileName, string>
+  /** A recording of 31 minutes and the file of its camera. */
+  readonly cameraPair: Awaited<ReturnType<typeof makeCameraPair>>
   readonly engine: Engine
 }
 
@@ -74,6 +78,9 @@ export const test = base.extend<{ readonly folder: string }, Shared>({
   tools: [async ({}, use) => { await use(await readTools(join(VIDEO_TOOLS_OUTPUT, "video-tools"))) }, { scope: "worker" }],
   // The first run makes them, which takes a minute.
   recordings: [async ({ tools }, use) => { await use(await makeRecordings(tools.ffmpeg)) }, { scope: "worker", timeout: 300_000 }],
+  filmFiles: [async ({ tools }, use) => { await use(await makeFilmFiles(tools.ffmpeg)) }, { scope: "worker", timeout: 300_000 }],
+  // The first run makes them, which takes four minutes on a quiet computer.
+  cameraPair: [async ({ tools }, use) => { await use(await makeCameraPair(tools.ffmpeg)) }, { scope: "worker", timeout: 900_000 }],
   engine: [async ({ tools }, use) => {
     const engine = new Engine(tools.folder)
     await use(engine)

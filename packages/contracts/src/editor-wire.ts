@@ -45,6 +45,10 @@ export interface KyiakuEditor {
   ask(question: string): Promise<string>
   /** Calls the listener for every event until the returned function runs. */
   hear(listener: (event: string) => void): () => void
-  /** Adds dropped files, and answers like "recordings.pick". Comes with the ability "recordings". */
-  takeDropped(files: readonly File[]): Promise<string>
+  /**
+   * Adds dropped files, and answers like "recordings.pick". Comes with the ability "recordings". With what they are for, one
+   * of `fileUseSchema` or "Anything", it answers like "files.pick" and comes with "files"; one without a place on the disk is
+   * then "NotHere".
+   */
+  takeDropped(files: readonly File[], use?: string): Promise<string>
 }

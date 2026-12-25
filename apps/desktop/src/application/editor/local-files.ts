@@ -1,24 +1,7 @@
-import type { Answer, LinkValue, LocalRecording, Problem } from "@workbench/contracts"
+import type { Answer, FileUse, LinkValue, Problem } from "@workbench/contracts"
 
-import { UnusableRecording, type RecordingFacts, type VideoEngine } from "./video-engine.ts"
-
-/** What a file is for. A later kind, such as a picture or music, gets endings of its own. */
-export type LocalFileKind = "Recording"
-
-/** The endings of the files that can be edited, without their dot. */
-export const RECORDING_ENDINGS = ["mp4", "mov", "mkv", "webm"] as const
-const ENDINGS: Readonly<Record<LocalFileKind, readonly string[]>> = { Recording: RECORDING_ENDINGS }
-
-/** A file that the founder added. Its path stays in here and in the engine. */
-export interface LocalFile {
-  readonly id: string
-  readonly kind: LocalFileKind
-  readonly name: string
-  readonly path: string
-  /** When the file last changed, by the computer's own clock. */
-  readonly changedAtMs: number
-  readonly facts: RecordingFacts
-}
+import { FILE_KINDS, kindOf, type Answered, type FileReader, type LocalFile, type LocalFileKind, type ReadFile, type RecordingFile } from "./file-kinds.ts"
+import { UnusableRecording } from "./video-engine.ts"
 
 /** The files as they were kept last. */
 export interface FileList {
@@ -34,11 +17,23 @@ export interface Disk {
   fingerprint(path: string): Promise<string>
 }
 
+/** Where pictures lie that came without a place on the disk. */
+export interface PastedFiles {
+  /** Writes a picture and answers where. It is called by its name, as far as a file can have that. */
+  keep(name: string, bytes: Uint8Array): Promise<{
+    readonly path: string
+    /** Takes it off the disk again, unless it was there before. */
+    readonly takeBack: () => Promise<void>
+  }>
+}
+
 interface LocalFilesDependencies {
   readonly list: FileList
   readonly disk: Disk
-  readonly engine: Pick<VideoEngine, "read">
+  readonly pasted: PastedFiles
+  readonly engine: FileReader
   readonly newId: () => string
+  readonly now: () => number
   /** A file was added or found again. */
   readonly changed: () => void
 }
@@ -55,18 +50,52 @@ export class LocalFiles {
     this.#deps = deps
   }
 
-  async add(path: string, kind: LocalFileKind): Promise<Answer<LocalRecording>> {
-    const read = await this.#read(path, kind)
+  /** @param kinds What it may be. Its name says which of them it is. */
+  async add<Kind extends LocalFileKind>(path: string, kinds: readonly Kind[]): Promise<Answer<Answered<Kind>>> {
+    const read = await this.#read(path, kinds)
     return read.ok ? { ok: true, value: await this.#keep(read.value) } : read
   }
 
   /** Learns where a file is now. Only the same one is taken. */
-  async pointTo(fingerprint: string, path: string, kind: LocalFileKind): Promise<Answer<LocalRecording>> {
-    const read = await this.#read(path, kind)
+  async pointTo<Kind extends LocalFileKind>(fingerprint: string, path: string, kinds: readonly Kind[]): Promise<Answer<Answered<Kind>>> {
+    const read = await this.#read(path, kinds)
     if (!read.ok) return read
     const { name, facts } = read.value
-    if (facts.fingerprint !== fingerprint) return refuse({ code: "AnotherRecording", fileName: name, lengthMs: facts.lengthMs })
+    if (facts.fingerprint !== fingerprint) return refuse({ code: "AnotherRecording", fileName: name, ..."lengthMs" in facts && { lengthMs: facts.lengthMs } })
     return { ok: true, value: await this.#keep(read.value) }
+  }
+
+  /** Adds a picture that is nowhere on the disk yet: one that was copied out of another program. From then on it is a file like the others. */
+  async paste(name: string, bytes: Uint8Array): Promise<Answer<Answered<"Picture">>> {
+    if (kindOf(name, ["Picture"]) === undefined) return refuse({ code: "NotUsable", fileName: name })
+    const { path, takeBack } = await this.#deps.pasted.keep(name, bytes)
+    let isAdded = false
+    try {
+      const added = await this.add(path, ["Picture"])
+      isAdded = added.ok
+      return added
+    } finally {
+      // Nothing would ever name it.
+      if (!isAdded) await takeBack()
+    }
+  }
+
+  /** Remembers that a file was put into a video now. Nothing happens for one that isn't known. */
+  async used(id: string, use: FileUse): Promise<void> {
+    const atMs = this.#deps.now()
+    await this.#change(files => [files.map(file => file.id === id ? { ...file, usedAtMs: { ...file.usedAtMs, [use]: atMs } } : file), undefined])
+  }
+
+  /** The files that were put into any video for one of these uses and are still there, the last used first. */
+  async usedBefore(uses: readonly FileUse[], atMost: number): Promise<Answered<LocalFileKind>[]> {
+    const lastUse = ({ usedAtMs }: LocalFile) => Math.max(...uses.map(use => usedAtMs?.[use] ?? 0))
+    const used = (await this.#deps.list.read()).filter(file => lastUse(file) > 0).toSorted((one, other) => lastUse(other) - lastUse(one))
+    const there: Answered<LocalFileKind>[] = []
+    for (const file of used) {
+      if (there.length === atMost) break
+      if (await this.#isThere(file)) there.push(answered(file))
+    }
+    return there
   }
 
   /** The files with these fingerprints that were ever added on this computer. */
@@ -76,40 +105,54 @@ export class LocalFiles {
     return Object.fromEntries(await Promise.all(asked.map(async file => [file.facts.fingerprint, { id: file.id, isMissing: !await this.#isThere(file) }] as const)))
   }
 
-  /** The file behind an id as it was last seen. It may be gone from there. */
-  async find(id: string): Promise<LocalFile | undefined> {
-    return (await this.#deps.list.read()).find(candidate => candidate.id === id)
+  /** The recording behind an id as it was last seen. It may be gone from there. */
+  async findRecording(id: string): Promise<RecordingFile | undefined> {
+    const file = await this.#find(id)
+    return file?.kind === "Recording" ? file : undefined
   }
 
   /** The file behind an id, or nothing when it isn't where it was. */
   async open(id: string): Promise<LocalFile | undefined> {
-    const file = await this.find(id)
+    const file = await this.#find(id)
     return file && await this.#isThere(file) ? file : undefined
   }
 
-  async #read(path: string, kind: LocalFileKind): Promise<Answer<Omit<LocalFile, "id">>> {
+  /** The same for whoever works on recordings only. */
+  async openRecording(id: string): Promise<RecordingFile | undefined> {
+    const file = await this.open(id)
+    return file?.kind === "Recording" ? file : undefined
+  }
+
+  async #find(id: string): Promise<LocalFile | undefined> {
+    return (await this.#deps.list.read()).find(candidate => candidate.id === id)
+  }
+
+  async #read<Kind extends LocalFileKind>(path: string, kinds: readonly Kind[]): Promise<Answer<ReadFile<Kind>>> {
     const { disk, engine } = this.#deps
     const name = disk.nameOf(path)
-    if (!ENDINGS[kind].some(ending => name.toLowerCase().endsWith(`.${ending}`))) return refuse({ code: "NotAVideo", fileName: name })
+    const kind = kindOf(name, kinds)
+    if (kind === undefined) return refuse({ code: kinds.every(known => known === "Recording") ? "NotAVideo" : "NotUsable", fileName: name })
     const found = await disk.look(path)
     if (!found) return refuse({ code: "CantBeRead", fileName: name })
     try {
-      return { ok: true, value: { kind, name, path, changedAtMs: found.changedAtMs, facts: await engine.read(path) } }
+      // The table pairs each kind with its own facts, which TypeScript can't follow through a type parameter.
+      const facts = await FILE_KINDS[kind].read(engine, path) as ReadFile<Kind>["facts"]
+      return { ok: true, value: { kind, name, path, changedAtMs: found.changedAtMs, facts } }
     } catch (error) {
       if (error instanceof UnusableRecording) return refuse({ code: error.problem, fileName: name })
       throw error
     }
   }
 
-  /** The same file keeps its id, wherever it was added from this time. */
-  async #keep(added: Omit<LocalFile, "id">): Promise<LocalRecording> {
+  /** The same file keeps its id and what it was used for, wherever it was added from this time. */
+  async #keep<Kind extends LocalFileKind>(added: ReadFile<Kind>): Promise<Answered<Kind>> {
     const file = await this.#change(files => {
       const known = files.find(({ kind, facts }) => kind === added.kind && facts.fingerprint === added.facts.fingerprint)
-      const kept: LocalFile = { ...added, id: known?.id ?? this.#deps.newId() }
+      const kept = { ...added, id: known?.id ?? this.#deps.newId(), ...known?.usedAtMs && { usedAtMs: known.usedAtMs } } as LocalFile
       return [[...files.filter(other => other !== known), kept], kept]
     })
     this.#deps.changed()
-    return { id: file.id, fileName: file.name, ...file.facts }
+    return answered(file) as Answered<Kind>
   }
 
   /** Looks closer only when the file isn't as it was: a program may have touched it without changing it. */
@@ -138,4 +181,17 @@ export class LocalFiles {
 
 function refuse(problem: Problem): Answer<never> {
   return { ok: false, problem }
+}
+
+/** What a page hears of a file: everything but where it is, and when it was touched and used. */
+function answered(file: LocalFile): Answered<LocalFileKind> {
+  const { id, name: fileName } = file
+  switch (file.kind) {
+    case "Recording":
+      return { kind: "Video", id, fileName, ...file.facts }
+    case "Picture":
+      return { kind: "Picture", id, fileName, ...file.facts }
+    case "Sound":
+      return { kind: "Sound", id, fileName, ...file.facts }
+  }
 }

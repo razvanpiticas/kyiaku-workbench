@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { CopyFolders, CopyKind } from "../../application/editor/copies.ts"
-import type { LocalFile } from "../../application/editor/local-files.ts"
+import type { RecordingFile } from "../../application/editor/file-kinds.ts"
 import type { RecordingCache } from "./recording-cache.ts"
 
 const PART_FILE = /^(\d+)\.mkv$/
@@ -15,7 +15,7 @@ export class CachedCopies implements CopyFolders {
     this.#cache = cache
   }
 
-  folder(recording: LocalFile, kind: CopyKind): Promise<string> {
+  folder(recording: RecordingFile, kind: CopyKind): Promise<string> {
     return this.#cache.folder(recording, `copy-${kind.toLowerCase()}`)
   }
 

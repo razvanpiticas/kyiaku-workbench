@@ -1,6 +1,6 @@
 import { COPY_PART_MS, type LinkEvent } from "@workbench/contracts"
 
-import type { LocalFile } from "./local-files.ts"
+import type { RecordingFile } from "./file-kinds.ts"
 import type { VideoEngine } from "./video-engine.ts"
 
 /** For watching, or for the export. */
@@ -9,7 +9,7 @@ export type CopyKind = Extract<LinkEvent, { kind: "copy" }>["copy"]
 /** Where the parts lie on this computer. */
 export interface CopyFolders {
   /** The folder of one copy, which is there from now on. */
-  folder(recording: LocalFile, kind: CopyKind): Promise<string>
+  folder(recording: RecordingFile, kind: CopyKind): Promise<string>
   /** The parts that were made so far, in this Workbench or an earlier one. */
   made(folder: string): Promise<readonly number[]>
   fileOf(folder: string, part: number): string
@@ -28,7 +28,7 @@ interface CopiesDependencies {
 
 /** One copy of one recording. */
 interface Copy {
-  readonly recording: LocalFile
+  readonly recording: RecordingFile
   readonly kind: CopyKind
   readonly folder: string
   readonly count: number
@@ -79,14 +79,14 @@ export class Copies {
   }
 
   /** Begins to make a copy, nearest a moment of the recording first. What is there already is told at once. */
-  async prepare(recording: LocalFile, kind: CopyKind, atMs: number): Promise<void> {
+  async prepare(recording: RecordingFile, kind: CopyKind, atMs: number): Promise<void> {
     const copy = await this.#open(recording, kind)
     for (const part of copy.made) this.#tell(copy, part)
     this.#want(copy, Math.min(Math.floor(atMs / COPY_PART_MS), copy.count - 1))
   }
 
   /** The file of a part, `NotYet` when it wasn't made in time, or nothing when the recording has no such part. */
-  async part(recording: LocalFile, kind: CopyKind, part: number): Promise<string | "NotYet" | undefined> {
+  async part(recording: RecordingFile, kind: CopyKind, part: number): Promise<string | "NotYet" | undefined> {
     const copy = await this.#open(recording, kind)
     if (part >= copy.count) return undefined
     if (copy.made.has(part)) {
@@ -125,7 +125,7 @@ export class Copies {
     await this.#working
   }
 
-  #open(recording: LocalFile, kind: CopyKind): Promise<Copy> {
+  #open(recording: RecordingFile, kind: CopyKind): Promise<Copy> {
     const key = keyOf(recording, kind)
     const known = this.#copies.get(key)
     if (known) return known
@@ -135,7 +135,7 @@ export class Copies {
     return opened
   }
 
-  async #read(recording: LocalFile, kind: CopyKind): Promise<Copy> {
+  async #read(recording: RecordingFile, kind: CopyKind): Promise<Copy> {
     const { folders } = this.#deps
     const folder = await folders.folder(recording, kind)
     const count = Math.max(1, Math.ceil(recording.facts.lengthMs / COPY_PART_MS))
@@ -202,7 +202,7 @@ export class Copies {
 }
 
 /** The file may have been found at another place meanwhile, so its path belongs to the name. */
-function keyOf({ path, facts }: LocalFile, kind: CopyKind): string {
+function keyOf({ path, facts }: RecordingFile, kind: CopyKind): string {
   return `${facts.fingerprint} ${kind} ${path}`
 }
 

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { ExportFolders, type ChosenFolder } from "../../application/editor/export-folders.ts"
 import { FileInUse } from "../../application/editor/export-ports.ts"
 import { Exports } from "../../application/editor/exports.ts"
-import type { LocalFile } from "../../application/editor/local-files.ts"
+import type { RecordingFile } from "../../application/editor/file-kinds.ts"
 import { FullDisk, type FinishJob, type StretchJob, type VideoEngine } from "../../application/editor/video-engine.ts"
 import { FoundersFolders } from "./computer-folders.ts"
 import { ExportFiles } from "./export-store.ts"
@@ -92,7 +92,7 @@ async function start(): Promise<void> {
   folders = new ExportFolders({ computer, habits, newId: () => `chosen ${next}`, promised: path => exports.underWay(path) })
   exports = await Exports.open({
     engine, habits, store: new ExportFiles(own), files: computer, folderAt: id => folders.at(id),
-    recordings: { open: id => Promise.resolve(id === RECORDING ? { path: "recording.mkv" } as LocalFile : undefined) },
+    recordings: { open: id => Promise.resolve(id === RECORDING ? { path: "recording.mkv" } as RecordingFile : undefined) },
     tell: event => events.push(event), changed: isRunning => isBusy.push(isRunning), failed: error => faults.push(error),
   })
   await folders.usual()

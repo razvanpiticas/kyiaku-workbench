@@ -5,7 +5,10 @@ import { isFullDisk } from "./full-disk.ts"
 import { hearRecording } from "./hear-recording.ts"
 import { ENGINE_JOBS, type EngineAnswer, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "./jobs.ts"
 import { finishFilm } from "./join.ts"
+import { lineUpFiles } from "./line-up-files.ts"
+import { readPicture } from "./read-picture.ts"
 import { readRecording } from "./read-recording.ts"
+import { readSound } from "./read-sound.ts"
 import { writeLevels, writeSound } from "./sound-levels.ts"
 import { writeStill } from "./stills.ts"
 import { writeStretch, type PiecePort } from "./stretch-intake.ts"
@@ -36,6 +39,8 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
   const stills = new Turns(STILLS_AT_ONCE)
   const work: Work = {
     read: ({ path }, programs, signal) => readRecording(path, programs, signal),
+    readPicture: ({ path }, programs, signal) => readPicture(path, programs, signal),
+    readSound: ({ path }, programs, signal) => readSound(path, programs, signal),
     levels: async (job, programs, signal) => {
       await writeLevels(job, programs, signal)
       return null
@@ -48,6 +53,7 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       await hearRecording(job, new WhisperListener({ ...programs.speech, folder: programs.folder, threads: LISTENING_THREADS }), signal, tell)
       return null
     },
+    lineUp: (job, programs, signal) => lineUpFiles(job, programs, signal),
     still: async (job, programs, signal) => {
       await stills.take(() => writeStill(job, programs, signal))
       return null

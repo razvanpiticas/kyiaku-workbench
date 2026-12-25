@@ -90,6 +90,41 @@
       }
     },
     {
+      "name": "hello, of a Workbench with every ability that these examples ask for",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "tools",
+            "update",
+            "recordings",
+            "words",
+            "exports",
+            "files",
+            "camera"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": {
+            "status": "Installed",
+            "installed": "1.0.0",
+            "offered": "1.0.0",
+            "downloadBytes": 640000000,
+            "installedBytes": 912000000,
+            "downloadedBytes": 0,
+            "missingBytes": 0
+          }
+        }
+      }
+    },
+    {
       "name": "tools.install",
       "ask": {
         "v": 1,
@@ -383,6 +418,249 @@
         "with": {
           "id": "0199f0d0-0000-7000-8000-000000000002",
           "kind": "Play"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "files.pick",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "PictureOrClip"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Picture",
+              "id": "0199f0d0-0000-7000-8000-000000000004",
+              "fingerprint": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+              "fileName": "logo.png",
+              "sizeBytes": 48213
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "files.pick, of a camera's file",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "Camera"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Video",
+              "id": "0199f0d0-0000-7000-8000-000000000003",
+              "fingerprint": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
+              "fileName": "product-tour.mp4",
+              "sizeBytes": 31000000,
+              "lengthMs": 8000,
+              "width": 1920,
+              "height": 1080,
+              "frameRate": 29.97,
+              "rotation": 0,
+              "isHdr": false,
+              "isCutOff": false,
+              "soundTracks": [
+                {
+                  "index": 0,
+                  "name": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "files.pick, of a song",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "Music"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Sound",
+              "id": "0199f0d0-0000-7000-8000-000000000005",
+              "fingerprint": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+              "fileName": "quiet-morning.mp3",
+              "sizeBytes": 4368000,
+              "lengthMs": 182000,
+              "soundTracks": [
+                {
+                  "index": 0,
+                  "name": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "files.pick, closed without a choice",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "ShortSound"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": []
+        }
+      }
+    },
+    {
+      "name": "files.find",
+      "ask": {
+        "v": 1,
+        "do": "files.find",
+        "with": {
+          "fingerprint": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+          "for": "PictureOrClip"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "kind": "Picture",
+          "id": "0199f0d0-0000-7000-8000-000000000004",
+          "fingerprint": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+          "fileName": "logo.png",
+          "sizeBytes": 48213
+        }
+      }
+    },
+    {
+      "name": "files.used",
+      "ask": {
+        "v": 1,
+        "do": "files.used",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000004",
+          "for": "PictureOrClip"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "files.usedBefore",
+      "ask": {
+        "v": 1,
+        "do": "files.usedBefore",
+        "with": {
+          "for": [
+            "PictureOrClip"
+          ],
+          "atMost": 4
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Video",
+              "id": "0199f0d0-0000-7000-8000-000000000003",
+              "fingerprint": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
+              "fileName": "product-tour.mp4",
+              "sizeBytes": 31000000,
+              "lengthMs": 8000,
+              "width": 1920,
+              "height": 1080,
+              "frameRate": 29.97,
+              "rotation": 0,
+              "isHdr": false,
+              "isCutOff": false,
+              "soundTracks": [
+                {
+                  "index": 0,
+                  "name": null
+                }
+              ]
+            },
+            {
+              "kind": "Picture",
+              "id": "0199f0d0-0000-7000-8000-000000000004",
+              "fingerprint": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+              "fileName": "logo.png",
+              "sizeBytes": 48213
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "camera.lineUp",
+      "ask": {
+        "v": 1,
+        "do": "camera.lineUp",
+        "with": {
+          "recording": "0199f0d0-0000-7000-8000-000000000001",
+          "track": 0,
+          "camera": "0199f0d0-0000-7000-8000-000000000003"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "isLinedUp": true,
+          "startsLaterMs": -1840,
+          "clockPpm": 59.98
+        }
+      }
+    },
+    {
+      "name": "camera.lineUp, of two files that share no sound",
+      "ask": {
+        "v": 1,
+        "do": "camera.lineUp",
+        "with": {
+          "recording": "0199f0d0-0000-7000-8000-000000000001",
+          "track": 0,
+          "camera": "0199f0d0-0000-7000-8000-000000000003"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "isLinedUp": false
+        }
+      }
+    },
+    {
+      "name": "camera.stop",
+      "ask": {
+        "v": 1,
+        "do": "camera.stop",
+        "with": {
+          "camera": "0199f0d0-0000-7000-8000-000000000003"
         }
       },
       "answer": {
@@ -925,6 +1203,16 @@
         "problem": {
           "code": "NotAVideo",
           "fileName": "notes.pdf"
+        }
+      }
+    },
+    {
+      "name": "a file that a video takes nowhere",
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NotUsable",
+          "fileName": "plan.docx"
         }
       }
     },

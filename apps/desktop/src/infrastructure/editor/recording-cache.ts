@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { folderSize } from "@workbench/packaging/folder-size"
 
 import type { VideoEngine } from "../../application/editor/video-engine.ts"
-import type { LocalFile } from "../../application/editor/local-files.ts"
+import type { RecordingFile } from "../../application/editor/file-kinds.ts"
 import type { Sounds } from "../../application/editor/transcriptions.ts"
 import { removeFolder } from "../folders.ts"
 
@@ -34,23 +34,23 @@ export class RecordingCache implements Sounds {
   }
 
   /** The file with the loudness of one sound. */
-  levels(recording: LocalFile, track: number): Promise<string> {
+  levels(recording: RecordingFile, track: number): Promise<string> {
     return this.#file(recording, [`levels-${track}`], file => this.#engine.writeLevels({ path: recording.path, track, file }))
   }
 
   /** Keeps the loudness of a sound that was measured elsewhere, unless it is there already. */
-  async keepLevels(recording: LocalFile, track: number, measured: string): Promise<void> {
+  async keepLevels(recording: RecordingFile, track: number, measured: string): Promise<void> {
     await this.#file(recording, [`levels-${track}`], file => copyFile(measured, file))
   }
 
   /** The same file when it was made before, which needs no recording. */
-  async keptLevels(recording: LocalFile, track: number): Promise<string | undefined> {
+  async keptLevels(recording: RecordingFile, track: number): Promise<string | undefined> {
     const file = this.#place(recording, `levels-${track}`)
     return await isThere(file) ? file : undefined
   }
 
   /** The files that writing down one sound needs: how loud it is, and the sound itself, which is large. */
-  async sound(recording: LocalFile, track: number): Promise<{ readonly levels: string, readonly heard: string }> {
+  async sound(recording: RecordingFile, track: number): Promise<{ readonly levels: string, readonly heard: string }> {
     const levels = this.#place(recording, `levels-${track}`)
     const heard = this.#place(recording, `sound-${track}`)
     const beside = this.#making.get(levels)
@@ -66,17 +66,17 @@ export class RecordingCache implements Sounds {
   }
 
   /** Lets go of the sound itself, once all of it is written down. */
-  async dropSound(recording: LocalFile, track: number): Promise<void> {
+  async dropSound(recording: RecordingFile, track: number): Promise<void> {
     await rm(this.#place(recording, `sound-${track}`), { force: true })
   }
 
   /** The file with a small picture of one moment. */
-  still(recording: LocalFile, atMs: number): Promise<string> {
+  still(recording: RecordingFile, atMs: number): Promise<string> {
     return this.#file(recording, [STILLS_FOLDER, `${atMs}.jpg`], file => this.#engine.writeStill({ path: recording.path, atMs, isHdr: recording.facts.isHdr, file }))
   }
 
   /** A folder of the recording for files that come one by one. It is there from now on. */
-  async folder(recording: LocalFile, name: string): Promise<string> {
+  async folder(recording: RecordingFile, name: string): Promise<string> {
     const folder = this.#place(recording, name)
     await mkdir(folder, { recursive: true })
     await this.#use(this.#place(recording))
@@ -102,7 +102,7 @@ export class RecordingCache implements Sounds {
     }
   }
 
-  async #file(recording: LocalFile, name: readonly string[], make: (file: string) => Promise<void>): Promise<string> {
+  async #file(recording: RecordingFile, name: readonly string[], make: (file: string) => Promise<void>): Promise<string> {
     const file = this.#place(recording, ...name)
     await this.#once([file], async () => {
       await this.#prepare(recording, file)
@@ -111,7 +111,7 @@ export class RecordingCache implements Sounds {
     return file
   }
 
-  #place({ facts: { fingerprint } }: LocalFile, ...name: readonly string[]): string {
+  #place({ facts: { fingerprint } }: RecordingFile, ...name: readonly string[]): string {
     return join(this.folderOf(fingerprint), ...name)
   }
 
@@ -125,7 +125,7 @@ export class RecordingCache implements Sounds {
     return made
   }
 
-  async #prepare(recording: LocalFile, file: string): Promise<void> {
+  async #prepare(recording: RecordingFile, file: string): Promise<void> {
     await mkdir(join(file, ".."), { recursive: true })
     await this.#use(this.#place(recording))
   }

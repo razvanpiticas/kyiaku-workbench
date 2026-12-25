@@ -10,26 +10,35 @@ import type { Session } from "electron"
 
 import type { Copies, CopyKind } from "../../application/editor/copies.ts"
 import type { Exports } from "../../application/editor/exports.ts"
-import { RECORDING_ENDINGS, type LocalFile, type LocalFiles } from "../../application/editor/local-files.ts"
+import type { FileEnding, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
+import type { LocalFiles } from "../../application/editor/local-files.ts"
 import { FullDisk } from "../../application/editor/video-engine.ts"
 import { safeCause } from "../safe-cause.ts"
 import { byteRange } from "./byte-range.ts"
 import type { ProjectPictures } from "./project-pictures.ts"
 import type { RecordingCache } from "./recording-cache.ts"
 
-const VIDEO_TYPES: Readonly<Record<(typeof RECORDING_ENDINGS)[number], string>> = { mp4: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska", webm: "video/webm" }
 const JPEG = "image/jpeg"
+/** What the files of the founder are, by the endings of every kind. */
+const FILE_TYPES: Readonly<Record<FileEnding, string>> = {
+  mp4: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska", webm: "video/webm",
+  png: "image/png", jpg: JPEG, jpeg: JPEG, webp: "image/webp",
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg", flac: "audio/flac",
+}
 const BYTES = "application/octet-stream"
 const KEY = /^[0-9a-f]{32}$/
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const NUMBER = /^\d{1,9}$/
 /** A project's picture. */
 const PICTURE_LIMIT = 200_000
+/** A picture that is pasted: a larger one is better kept as a file of the founder's own. The page says so before it sends it. */
+const PASTED_LIMIT = 50_000_000
 /** What the page asks for is still being made. It may ask again. */
 const NOT_YET = 503
 /** The disk is full, so what the page asks for can't be made before something goes. */
 const NO_ROOM = 507
 const FAULT = 500
+const TOO_LARGE = 413
 const JPEG_START = [0xff, 0xd8]
 /** One piece that is read from a file, and how much of it may wait for a page that is busy. */
 const PIECE_BYTES = 1024 * 1024
@@ -43,7 +52,7 @@ interface MediaAddressDependencies {
   readonly origin: string
   /** True while the product confirms the member. */
   readonly admits: () => boolean
-  readonly files: Pick<LocalFiles, "open" | "find">
+  readonly files: Pick<LocalFiles, "open" | "openRecording" | "findRecording" | "paste">
   readonly cache: RecordingCache
   readonly copies: Pick<Copies, "part">
   readonly exports: Pick<Exports, "take">
@@ -116,12 +125,19 @@ export class MediaAddress {
       const file = rest.length === 0 && request.method === "GET" ? await this.#open(id) : undefined
       return file ? stream(file.path, typeOf(file.path), request) : nothing()
     },
+    /** A picture without a place on the disk, from the page that it was pasted into. */
+    pasted: async ({ length }, { method, url, body }) => {
+      const name = new URL(url).searchParams.get("name")
+      if (length > 0 || method !== "POST" || !body || name === null || name === "") return nothing()
+      const bytes = await upTo(PASTED_LIMIT, body)
+      return bytes ? Response.json(await this.#deps.files.paste(name, bytes)) : new Response(null, { status: TOO_LARGE })
+    },
     still: async ([id = "", atMs = "", ...rest], request) => {
-      const file = rest.length === 0 && request.method === "GET" && NUMBER.test(atMs) ? await this.#open(id) : undefined
+      const file = rest.length === 0 && request.method === "GET" && NUMBER.test(atMs) ? await this.#openRecording(id) : undefined
       return file ? stream(await this.#deps.cache.still(file, Number(atMs)), JPEG, request) : nothing()
     },
     copy: async ([id = "", kind = "", part = "", ...rest], request) => {
-      const file = rest.length === 0 && request.method === "GET" && isCopyKind(kind) && NUMBER.test(part) ? await this.#open(id) : undefined
+      const file = rest.length === 0 && request.method === "GET" && isCopyKind(kind) && NUMBER.test(part) ? await this.#openRecording(id) : undefined
       if (!file || !isCopyKind(kind)) return nothing()
       const path = await this.#deps.copies.part(file, kind, Number(part))
       if (path === "NotYet") return new Response(null, { status: NOT_YET })
@@ -129,7 +145,7 @@ export class MediaAddress {
     },
     levels: async ([id = "", track = "", ...rest], request) => {
       const { files, cache } = this.#deps
-      const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.find(id) : undefined
+      const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.findRecording(id) : undefined
       if (!file?.facts.soundTracks.some(({ index }) => index === Number(track))) return nothing()
       // What was measured is still shown while the recording isn't where it was.
       const levels = await cache.keptLevels(file, Number(track)) ?? (await files.open(id) && await cache.levels(file, Number(track)))
@@ -151,9 +167,13 @@ export class MediaAddress {
     return ID.test(id) ? this.#deps.files.open(id) : undefined
   }
 
+  async #openRecording(id: string): Promise<RecordingFile | undefined> {
+    return ID.test(id) ? this.#deps.files.openRecording(id) : undefined
+  }
+
   async #keepPicture(project: string, request: Request): Promise<Response> {
-    const picture = await upTo(PICTURE_LIMIT, request)
-    if (!picture) return new Response(null, { status: 413 })
+    const picture = await upTo(PICTURE_LIMIT, request.body)
+    if (!picture) return new Response(null, { status: TOO_LARGE })
     if (!JPEG_START.every((byte, index) => picture[index] === byte)) return new Response(null, { status: 415 })
     await this.#deps.pictures.write(project, picture)
     return new Response(null, { status: 204 })
@@ -161,8 +181,12 @@ export class MediaAddress {
 }
 
 function typeOf(path: string): string {
-  const ending = RECORDING_ENDINGS.find(known => extname(path).toLowerCase() === `.${known}`)
-  return ending === undefined ? BYTES : VIDEO_TYPES[ending]
+  const ending = extname(path).slice(1).toLowerCase()
+  return isKnownEnding(ending) ? FILE_TYPES[ending] : BYTES
+}
+
+function isKnownEnding(ending: string): ending is FileEnding {
+  return Object.hasOwn(FILE_TYPES, ending)
 }
 
 function isCopyKind(kind: string): kind is CopyKind {
@@ -192,7 +216,7 @@ async function stream(path: string, type: string, request: Request): Promise<Res
 }
 
 /** Everything that was sent, or nothing when it is more than allowed. */
-async function upTo(limit: number, { body }: Request): Promise<Uint8Array | undefined> {
+async function upTo(limit: number, body: Request["body"]): Promise<Uint8Array | undefined> {
   const pieces: Uint8Array[] = []
   let size = 0
   for await (const piece of body ?? []) {

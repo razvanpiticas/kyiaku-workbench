@@ -32,7 +32,7 @@ export interface ProjectPage {
 
 interface VideoAgentDependencies {
   readonly projects: MemberProjects
-  readonly files: Pick<LocalFiles, "here" | "open">
+  readonly files: Pick<LocalFiles, "here" | "openRecording">
   readonly transcriptions: Pick<Transcriptions, "write">
   readonly exports: { list(): readonly VideoExport[] }
   /** Where the plans are. */
@@ -84,7 +84,7 @@ export class VideoAgentTools {
     if (!used.hasSound) return refusal("invalid", "This recording has no sound, so there are no words to write down.")
     const opened = await page.open(projectId, signal)
     if (!opened.ok) return opened
-    const file = await this.#deps.files.open(fileOf.get(recordingId) ?? "")
+    const file = await this.#deps.files.openRecording(fileOf.get(recordingId) ?? "")
     if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
     const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.write(file, used.spokenTrack, used.language)
     return { ok: true, value: { writtenMs, lengthMs, isWriting } }

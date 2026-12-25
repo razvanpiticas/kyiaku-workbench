@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-import { EDITOR_ORIGIN_SWITCH, type HostEvent, type LinkEvent } from "@workbench/contracts"
+import { EDITOR_ORIGIN_SWITCH, type FileUse, type HostEvent, type LinkEvent } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
 import { app, shell, type BrowserWindow } from "electron"
@@ -11,6 +11,7 @@ import { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { Copies } from "../application/editor/copies.ts"
 import { ExportFolders } from "../application/editor/export-folders.ts"
 import { Exports } from "../application/editor/exports.ts"
+import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
 import { Sample } from "../application/editor/sample.ts"
 import { Transcriptions } from "../application/editor/transcriptions.ts"
@@ -24,13 +25,14 @@ import { DrawingPages } from "../infrastructure/editor/drawing-pages.ts"
 import { EngineProcess } from "../infrastructure/editor/engine-process.ts"
 import { ExportFiles } from "../infrastructure/editor/export-store.ts"
 import { FileListStore } from "../infrastructure/editor/file-list-store.ts"
-import { chooseFolder, chooseVideo } from "../infrastructure/editor/file-window.ts"
+import { chooseFile, chooseFolder } from "../infrastructure/editor/file-window.ts"
 import { HabitsFile } from "../infrastructure/editor/habits-file.ts"
 import { HeardWordsStore } from "../infrastructure/editor/heard-words-store.ts"
 import { bringSample } from "../infrastructure/editor/kept-sample.ts"
 import { localDisk } from "../infrastructure/editor/local-disk.ts"
 import { MediaAddress } from "../infrastructure/editor/media-address.ts"
 import { ProductProjects } from "../infrastructure/editor/member-projects.ts"
+import { PastedPictures } from "../infrastructure/editor/pasted-files.ts"
 import { ProjectPictures } from "../infrastructure/editor/project-pictures.ts"
 import { RecordingCache } from "../infrastructure/editor/recording-cache.ts"
 import { readOffered, SignedVideoToolsFolder } from "../infrastructure/editor/signed-video-tools.ts"
@@ -40,7 +42,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, answerExports, answerRecordings, answerTools, answerWords } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerRecordings, answerTools, answerWords } from "./editor-answers.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -111,10 +113,11 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     failed: error => console.error(`writing words down failed: ${safeCause(error)}`),
   })
   const release = async () => {
-    await Promise.all([copies.stop(), transcriptions.stopAll()])
+    await Promise.all([copies.stop(), transcriptions.stopAll(), lineUps.stopAll()])
     await engine.stop()
   }
-  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, engine, newId: randomUUID, changed: () => tell({ kind: "files" }) })
+  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
+  const lineUps = new LineUps({ files, engine })
   const sample = new Sample({
     files, words,
     bring: async () => {
@@ -153,6 +156,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const { tools, row, toolsFolder } = await openTools({ folder, habits, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
   const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, exports, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
+  const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
     origin: product.origin,
     admits: isMember,
@@ -171,15 +175,16 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         media.close(view)
         // The project that was watched is gone with its page.
         copies.leave("Play")
+        lineUps.stop()
       },
     },
     tools: () => tools?.state,
     abilities: {
       // Without the tools' programs nothing here can open a recording.
-      ...tools && row && { tools: answerTools(tools, row), recordings: answerRecordings(files, copies, sample, title => chooseVideo(window, title)), words: answerWords(files, transcriptions), exports: answerExports(exports, folders, agentTools, (...handed) => desk.hand(...handed)) },
+      ...tools && row && { tools: answerTools(tools, row), recordings: answerRecordings(files, copies, sample, choose), words: answerWords(files, transcriptions), exports: answerExports(exports, folders, agentTools, (...handed) => desk.hand(...handed)), files: answerFiles(files, choose), camera: answerCamera(lineUps) },
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
-    ...tools && { takeDropped: dropped => addDropped(files, dropped) },
+    ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },
     failed: error => console.error(`answering a page of the video editor failed: ${safeCause(error)}`),
   })
   const link: SiteLink = {

@@ -9,7 +9,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const milliseconds = z.int().nonnegative()
@@ -53,6 +53,30 @@ export const localRecordingSchema = z.object({
   soundTracks: z.array(z.object({ index: z.int().nonnegative(), name: z.string().min(1).nullable() })),
 })
 export type LocalRecording = z.infer<typeof localRecordingSchema>
+
+const facts = { id: z.uuid(), fingerprint, fileName: z.string().min(1), sizeBytes: bytes }
+
+/** How large it is seen isn't said: the page draws it, and finds out. */
+export const localPictureSchema = z.object({ kind: z.literal("Picture"), ...facts })
+
+/** A song or a short sound. */
+export const localSoundSchema = z.object({ kind: z.literal("Sound"), ...facts, lengthMs: milliseconds, soundTracks: localRecordingSchema.shape.soundTracks })
+
+/** A file of any kind that the founder added. */
+export const localFileSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("Video"), ...localRecordingSchema.shape }), localPictureSchema, localSoundSchema])
+export type LocalFile = z.infer<typeof localFileSchema>
+
+/** What the founder adds a file for. It decides which kinds are taken, and which files are offered again. */
+export const fileUseSchema = z.enum(["Camera", "PictureOrClip", "Music", "ShortSound"])
+export type FileUse = z.infer<typeof fileUseSchema>
+
+/** Where a camera's file stands beside a recording. Its moment is `(t - startsLaterMs) * (1 + clockPpm / 1,000,000)`. */
+export const lineUpSchema = z.discriminatedUnion("isLinedUp", [
+  z.object({ isLinedUp: z.literal(true), startsLaterMs: z.int(), clockPpm: z.number() }),
+  /** The two files share no sound. */
+  z.object({ isLinedUp: z.literal(false) }),
+])
+export type LineUp = z.infer<typeof lineUpSchema>
 
 /** Its times are the quiet points beside it, so a cut of whole words starts and ends in the quiet. */
 export const heardWordSchema = z.object({ text: z.string().min(1), startMs: milliseconds, endMs: milliseconds, sentence: z.int().nonnegative() })
@@ -98,7 +122,8 @@ export type ExportSize = z.infer<typeof exportSizeSchema>
 /** Twice what the largest picture that YouTube takes needs. */
 const MOST_BITS_PER_SECOND = 500_000_000
 
-const FILE_NAME_LENGTH = 120
+/** The most letters that the name of a file gets which Workbench writes. */
+export const FILE_NAME_LENGTH = 120
 const REFUSED_LETTERS = /[\\/:*?"<>|]/
 /** Windows keeps these for devices, also with an ending behind them. */
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i
@@ -170,6 +195,9 @@ export const helloSchema = z.object({
 }).refine(({ abilities, tools }) => abilities.includes("tools" satisfies Ability) === (tools !== null), "The state of the video tools and their ability come together")
 export type Hello = z.infer<typeof helloSchema>
 
+/** How many files may be asked for that were used before. */
+const MOST_USED_BEFORE = 200
+
 interface QuestionShape {
   readonly ability: Ability | undefined
   readonly with: z.ZodType
@@ -197,6 +225,17 @@ export const EDITOR_QUESTIONS = {
   "copies.prepare": { ability: "recordings", with: z.object({ id: z.uuid(), kind: z.enum(["Play", "Full"]), atMs: milliseconds }), value: z.object({ partMs: z.int().positive() }) },
   /** Nobody watches a copy any more, so no more of it is made. The parts that are there stay. */
   "copies.stop": { ability: "recordings", with: z.object({ id: z.uuid(), kind: z.enum(["Play", "Full"]) }), value: done },
+  /** Opens the computer's own window. No file when it was closed. */
+  "files.pick": { ability: "files", with: z.object({ for: fileUseSchema }), value: z.object({ files: z.array(localFileSchema) }) },
+  /** The same for a file that is not where it was. Only the same one is taken. */
+  "files.find": { ability: "files", with: z.object({ fingerprint, for: fileUseSchema }), value: localFileSchema },
+  /** Remembers that it was used now. */
+  "files.used": { ability: "files", with: z.object({ id: z.uuid(), for: fileUseSchema }), value: done },
+  /** The last used first, and only those that are still there. */
+  "files.usedBefore": { ability: "files", with: z.object({ for: z.array(fileUseSchema).min(1), atMost: z.int().positive().max(MOST_USED_BEFORE) }), value: z.object({ files: z.array(localFileSchema) }) },
+  /** Listens for the same sound in both files, first in the sound of the recording that is named. Stopped before that is found, it is "Closed". */
+  "camera.lineUp": { ability: "camera", with: z.object({ recording: z.uuid(), track: z.int().nonnegative(), camera: z.uuid() }), value: lineUpSchema },
+  "camera.stop": { ability: "camera", with: z.object({ camera: z.uuid() }), value: done },
   "words.write": { ability: "words", with: spoken, value: transcriptionSchema },
   "words.stop": { ability: "words", with: spoken, value: transcriptionSchema },
   /** Minus one asks for every part. */
@@ -225,7 +264,7 @@ export type LinkValue<Name extends QuestionName> = z.output<(typeof EDITOR_QUEST
 export const questionSchema = z.object({ v: z.literal(EDITOR_LINK_VERSION), do: z.string().min(1), with: z.record(z.string(), z.unknown()) })
 
 export const problemSchema = z.object({
-  code: z.enum(["NotAVideo", "NoPicture", "CantBeRead", "AnotherRecording", "NotHere", "Closed", "NoRoom", "FolderRefused", "Unsupported"]),
+  code: z.enum(["NotAVideo", "NotUsable", "NoPicture", "CantBeRead", "AnotherRecording", "NotHere", "Closed", "NoRoom", "FolderRefused", "Unsupported"]),
   fileName: z.string().min(1).optional(),
   lengthMs: milliseconds.optional(),
   missingBytes: bytes.optional(),
@@ -241,7 +280,7 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("copy"), id: z.uuid(), copy: z.enum(["Play", "Full"]), part: z.int().nonnegative() }),
   /** A stretch of an export that the page draws now. With `needsPictures` it hands over whole pictures, and Workbench encodes them. */
   z.object({ kind: z.literal("stretch"), exportId: z.uuid(), index: z.int().nonnegative(), needsPictures: z.boolean() }),
-  /** A recording was added, moved or found again. */
+  /** A file was added, moved or found again. */
   z.object({ kind: z.literal("files") }),
   z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),
 ])

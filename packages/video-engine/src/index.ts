@@ -1,1 +1,1 @@
-export { ENGINE_JOBS, engineAnswerSchema, readNews, recordingFactsSchema, type EngineAnswer, type EngineOrder, type FileProblem, type JobInput, type JobName, type JobNews, type JobValue, type RecordingFacts } from "./jobs.ts"
+export { ENGINE_JOBS, engineAnswerSchema, pictureFactsSchema, readNews, recordingFactsSchema, soundFactsSchema, type EngineAnswer, type EngineOrder, type FileProblem, type JobInput, type JobName, type JobNews, type JobValue, type PictureFacts, type RecordingFacts, type SoundFacts } from "./jobs.ts"

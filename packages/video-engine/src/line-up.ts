@@ -1,14 +1,11 @@
 import { setImmediate } from "node:timers/promises"
 
+import type { LineUp } from "@workbench/contracts"
+
 import { Fourier } from "./fourier.ts"
 
 /** Samples a second of the sounds that are compared: one channel, with silence where a file has no sound. */
 export const LINE_UP_RATE = 8_000
-
-/** Where a camera file stands beside a recording. Its moment is `(t - startsLaterMs) * (1 + clockPpm / 1,000,000)`. */
-export type LineUp =
-  | { readonly isLinedUp: true, readonly startsLaterMs: number, readonly clockPpm: number }
-  | { readonly isLinedUp: false }
 
 /** Where a moment of one sound stands in another: at `from + speed * t`, in seconds. */
 interface Line {
@@ -22,6 +19,8 @@ interface Match {
   readonly inOther: number
 }
 
+/** A hundredth of a millionth is a twentieth of a millisecond after an hour, far below what is found. */
+const CLOCK_STEPS = 100
 /** Clocks of real cameras differ by less. */
 const LARGEST_CLOCK_ERROR = 500 / 1_000_000
 /** What is found counts when at least this share of it lies on one line. */
@@ -53,7 +52,7 @@ export async function lineUp({ recording, camera }: { readonly recording: Int16A
   const line = rough && fineLine(await finePlaces({ short, long, energies, rough }, signal))
   if (!line) return NOT_LINED_UP
   const toCamera = isCameraShorter ? turned(line) : line
-  return { isLinedUp: true, startsLaterMs: Math.round(turned(toCamera).from * 1000), clockPpm: (toCamera.speed - 1) * 1_000_000 }
+  return { isLinedUp: true, startsLaterMs: Math.round(turned(toCamera).from * 1000), clockPpm: Math.round((toCamera.speed - 1) * 1_000_000 * CLOCK_STEPS) / CLOCK_STEPS }
 }
 
 /** The energy of every 10 ms. The steps between samples count, not the samples, so a hum says little. */

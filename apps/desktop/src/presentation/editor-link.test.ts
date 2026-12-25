@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "f3b5364274ceb47b199d62fc329759ef3dcc41278ccf8265e0e94238a31a2b21"
+const SHA_256 = "9b30550a20d184c7f85016ed8fb2d7e0a471edd68fc2eacaf456b9ebdc0c330e"
 
 interface Exchange {
   readonly name: string
@@ -33,6 +33,9 @@ const [, HELLO] = contract.questions
 if (!HELLO) throw new Error("The contract has no hello")
 const hello = helloSchema.parse(HELLO.answer.value)
 const ASK_HELLO = JSON.stringify(HELLO.ask)
+/** What a Workbench with every ability says. The examples of an ability go with it. */
+const EVERY = contract.questions.findLast(({ ask }) => ask.do === "hello")
+const everyAbility = helloSchema.parse(EVERY?.answer.value)
 
 /** A desk with these answers to every question but hello, whose own is put together from `said`. */
 function deskWith({ isMember = () => true, said = hello, answers = {}, failed = () => undefined }: { isMember?: () => boolean, said?: Hello, answers?: Partial<Record<string, unknown>>, failed?: (error: unknown) => void } = {}): EditorLinkDesk {
@@ -61,15 +64,14 @@ describe("the contract file", () => {
       heard.push(input)
       return Promise.resolve(answer)
     } }
-    const said = ask.do === "hello" ? helloSchema.parse(answer.value) : helloSchema.parse(contract.questions[0]?.answer.value)
+    const said = ask.do === "hello" ? helloSchema.parse(answer.value) : everyAbility
     expect(read(await deskWith({ said, answers }).answer(JSON.stringify(ask), PAGE))).toEqual(answer)
     if (ask.do !== "hello") expect(heard).toEqual([ask.with])
   })
 
   test.each(contract.problems.map(({ name, answer }) => [name, answer] as const))("%s: reaches the page as it is", async (_name, answer) => {
     expect(problemSchema.parse(answer.problem)).toEqual(answer.problem)
-    const said = helloSchema.parse(contract.questions[0]?.answer.value)
-    const desk = deskWith({ said, answers: { "recordings.pick": () => Promise.resolve(answer) } })
+    const desk = deskWith({ said: everyAbility, answers: { "recordings.pick": () => Promise.resolve(answer) } })
     expect(read(await desk.answer(JSON.stringify({ v: 1, do: "recordings.pick", with: {} }), PAGE))).toEqual(answer)
   })
 
@@ -79,8 +81,7 @@ describe("the contract file", () => {
 
   test.each(contract.refused.map(({ name, ask }) => [name, ask] as const))("%s: is refused before anybody works on it", async (_name, ask) => {
     const work = vi.fn()
-    const said = helloSchema.parse(contract.questions[0]?.answer.value)
-    await expect(deskWith({ said, answers: { "exports.start": work, "copies.prepare": work, "words.read": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
+    await expect(deskWith({ said: everyAbility, answers: { "exports.start": work, "copies.prepare": work, "words.read": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
     expect(work).not.toHaveBeenCalled()
   })
 })

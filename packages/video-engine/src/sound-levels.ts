@@ -44,7 +44,7 @@ async function whole<const Files extends readonly string[]>(files: Files, write:
 }
 
 /** Sound that starts later than the picture gets its silence, so a sample's place is its time. */
-function soundOutput(track: number, rate: number, to: readonly string[]): string[] {
+export function soundOutput(track: number, rate: number, to: readonly string[]): string[] {
   return ["-map", `0:a:${track}`, "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", String(rate), "-f", "s16le", ...to]
 }
 
@@ -55,7 +55,8 @@ async function levelsOf({ path, track }: SoundTrack, also: readonly string[], to
   return loudness.levels()
 }
 
-async function decode(path: string, outputs: readonly string[], hear: (bytes: Buffer) => void, tools: Tools, signal: AbortSignal): Promise<void> {
+/** Reads a recording's sounds, and hands over what goes to the program's own output. */
+export async function decode(path: string, outputs: readonly string[], hear: (bytes: Buffer) => void, tools: Tools, signal: AbortSignal): Promise<void> {
   const program = new RunningProgram({ file: tools.ffmpeg, args: ["-v", "error", "-copyts", ...opened(path), ...outputs], folder: tools.folder }, signal)
   program.output.on("data", hear)
   await program.finish()
