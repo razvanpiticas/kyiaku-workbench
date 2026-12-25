@@ -9,7 +9,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const milliseconds = z.int().nonnegative()
@@ -20,6 +20,9 @@ const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
 /** Names what was heard in one sound of a recording: its fingerprint, the number of the sound, and the language or "auto". */
 export const TRANSCRIPTION_KEY = /^([0-9a-f]{64}):(\d{1,3}):(auto|[a-z]{2,3})$/
 const transcriptionKey = z.string().regex(TRANSCRIPTION_KEY)
+/** How strongly a voice is cleaned. */
+export const cleaningStrengthSchema = z.enum(["Light", "Medium", "Strong"])
+export type CleaningStrength = z.infer<typeof cleaningStrengthSchema>
 const nothing = z.object({})
 const done = z.null()
 
@@ -104,6 +107,17 @@ export const transcriptionSchema = z.object({
 })
 export type Transcription = z.infer<typeof transcriptionSchema>
 
+/** One sound of a recording that is cleaned in one strength. */
+export const voiceStateSchema = z.object({
+  /** The recording's fingerprint, the number of the sound, and the strength. */
+  key: z.string().regex(/^[0-9a-f]{64}:\d{1,3}:(Light|Medium|Strong)$/),
+  percent: z.int().min(0).max(100),
+  isDone: z.boolean(),
+  /** Also while it waits for its turn. Neither running nor done: it was stopped, or it couldn't be done. */
+  isRunning: z.boolean(),
+})
+export type VoiceState = z.infer<typeof voiceStateSchema>
+
 /** A folder of the computer. The page gets its name, never its path. */
 export const exportFolderSchema = z.object({
   id: z.string().min(1),
@@ -136,6 +150,27 @@ export const fileNameSchema = z.string().min(1).max(FILE_NAME_LENGTH).refine(
   "This name can't be a file's name",
 )
 
+/** How loud a sound is over the film's time: straight between two points, level before the first and after the last. Two at one moment are a jump. */
+const loudnessLineSchema = z.array(z.tuple([z.number(), z.number().nonnegative()])).min(1)
+
+/** One sound of one file, in the film from `atMs` on for `endMs - startMs`. At `atMs` the file stands at `startMs`. */
+const orderedSoundSchema = z.object({
+  /** The file's id, whatever kind it is. */
+  recording: z.uuid(),
+  track: z.int().nonnegative(),
+  startMs: milliseconds,
+  endMs: milliseconds,
+  atMs: milliseconds,
+  /** The voice in this sound was cleaned so strongly. */
+  cleaned: cleaningStrengthSchema.optional(),
+  /** Comes with a voice that is still being cleaned: nobody knows yet how loud it will be, so its lines go by this, how loud it was recorded. */
+  recordedLufs: z.number().optional(),
+  /** How many parts in a million the file's clock runs faster than the film's. */
+  clockPpm: z.number().optional(),
+  /** Every line counts, all multiplied. Without them the sound comes in and goes out over 10 ms. */
+  lines: z.array(loudnessLineSchema).optional(),
+})
+
 export const exportOrderSchema = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -152,7 +187,11 @@ export const exportOrderSchema = z.object({
   filmVersion: z.int().nonnegative(),
   frames: z.int().positive(),
   stretches: z.array(z.object({ fromFrame: frame, toFrame: frame })).min(1),
-  sound: z.array(z.object({ recording: z.uuid(), track: z.int().nonnegative(), startMs: milliseconds, endMs: milliseconds, atMs: milliseconds })),
+  sound: z.array(orderedSoundSchema),
+  /** How much louder the whole film gets, and what the finished file has to measure. Without it the sounds are only put together. */
+  loudness: z.object({ liftDb: z.number(), lufs: z.number(), peakDb: z.number() }).optional(),
+  /** Everything that the film shows or plays, by the files' ids. */
+  files: z.array(z.uuid()).optional(),
   lines: z.array(z.object({ startMs: milliseconds, endMs: milliseconds, text: z.string().min(1) })),
 })
 export type ExportOrder = z.infer<typeof exportOrderSchema>
@@ -207,6 +246,7 @@ interface QuestionShape {
 const oneExport = { ability: "exports", with: z.object({ id: z.uuid() }), value: videoExportSchema } as const
 const oneStretch = { ability: "exports", with: z.object({ exportId: z.uuid(), index: z.int().nonnegative() }), value: done } as const
 const spoken = z.object({ id: z.uuid(), track: z.int().nonnegative(), language: z.string().min(2).max(35) })
+const oneVoice = { ability: "voice", with: z.object({ id: z.uuid(), track: z.int().nonnegative(), strength: cleaningStrengthSchema }), value: voiceStateSchema } as const
 
 /** Every question of version 1: the ability it belongs to, what comes with it, and what a good answer holds. */
 export const EDITOR_QUESTIONS = {
@@ -236,6 +276,10 @@ export const EDITOR_QUESTIONS = {
   /** Listens for the same sound in both files, first in the sound of the recording that is named. Stopped before that is found, it is "Closed". */
   "camera.lineUp": { ability: "camera", with: z.object({ recording: z.uuid(), track: z.int().nonnegative(), camera: z.uuid() }), value: lineUpSchema },
   "camera.stop": { ability: "camera", with: z.object({ camera: z.uuid() }), value: done },
+  /** Begins, goes on, or says that it is done. The voice is then read under the address `voice`. */
+  "voice.clean": oneVoice,
+  /** Nobody wants it any more. It goes on for as long as an export waits for it. */
+  "voice.stop": oneVoice,
   "words.write": { ability: "words", with: spoken, value: transcriptionSchema },
   "words.stop": { ability: "words", with: spoken, value: transcriptionSchema },
   /** Minus one asks for every part. */
@@ -276,6 +320,7 @@ export type Answer<Value> = { readonly ok: true, readonly value: Value } | { rea
 export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("tools"), state: toolsStateSchema }),
   z.object({ kind: z.literal("words"), key: transcriptionKey, writtenMs: milliseconds, part: heardPartSchema.nullable() }),
+  z.object({ kind: z.literal("voice"), state: voiceStateSchema }),
   z.object({ kind: z.literal("exports"), exports: z.array(videoExportSchema) }),
   z.object({ kind: z.literal("copy"), id: z.uuid(), copy: z.enum(["Play", "Full"]), part: z.int().nonnegative() }),
   /** A stretch of an export that the page draws now. With `needsPictures` it hands over whole pictures, and Workbench encodes them. */

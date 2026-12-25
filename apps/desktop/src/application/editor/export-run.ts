@@ -57,7 +57,7 @@ export class ExportRun {
 
   async make(signal: AbortSignal): Promise<void> {
     const { order, fileOf, engine, target, sound, onShare } = this.#parts
-    const { stretches, frames, frameRate, lines } = order
+    const { stretches, frames, frameRate, loudness, lines } = order
     for (let index = 0; index < stretches.length;) {
       if (await this.#draw(index, signal)) index += 1
       else if (this.#needsPictures) throw new Error("The page could not draw a stretch of the film")
@@ -68,7 +68,7 @@ export class ExportRun {
       onShare(index / stretches.length * PICTURES_SHARE)
     }
     await engine.finish(
-      { stretches: stretches.map((_, index) => fileOf(index)), ...target, lengthMs: frames / frameRate * MS_PER_SECOND, frames, sound: await sound(), lines: [...lines] },
+      { stretches: stretches.map((_, index) => fileOf(index)), ...target, lengthMs: frames / frameRate * MS_PER_SECOND, frames, sound: await sound(), loudness, lines: [...lines] },
       share => onShare(PICTURES_SHARE + share * (WHOLE - PICTURES_SHARE)), signal,
     )
   }

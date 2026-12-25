@@ -1,10 +1,17 @@
-import type { ExportOrder, HeardPart, LineUp, LinkInput, LocalFile, LocalRecording, Problem } from "@workbench/contracts"
+import type { CleaningStrength, ExportOrder, HeardPart, LineUp, LinkInput, LocalFile, LocalRecording, Problem } from "@workbench/contracts"
 
 /** What a video file is, whatever it is called and wherever it lies. */
 export type RecordingFacts = Omit<LocalRecording, "id" | "fileName">
 /** What a picture is, and what a song or a short sound is. */
 export type PictureFacts = Omit<Extract<LocalFile, { kind: "Picture" }>, "kind" | "id" | "fileName">
 export type SoundFacts = Omit<Extract<LocalFile, { kind: "Sound" }>, "kind" | "id" | "fileName">
+
+/** One sound of a file, and how the file is opened: as a video, or as a song. */
+export interface SoundPlace {
+  readonly path: string
+  readonly kind: "Recording" | "Sound"
+  readonly track: number
+}
 
 export interface ListenJob {
   readonly heard: string
@@ -14,6 +21,15 @@ export interface ListenJob {
   readonly language: string
   /** Minus one for every part. */
   readonly after: number
+}
+
+export interface CleanJob {
+  readonly path: string
+  readonly track: number
+  readonly strength: CleaningStrength
+  /** How loud the sound is, as "writeLevels" wrote it. */
+  readonly levels: string
+  readonly file: string
 }
 
 /** Two files of which one may have filmed what the other recorded. */
@@ -69,7 +85,9 @@ export interface FinishJob {
   readonly subtitles: { readonly srt: string, readonly vtt: string } | null
   readonly lengthMs: number
   readonly frames: number
-  readonly sound: { path: string, track: number, startMs: number, endMs: number, atMs: number }[]
+  readonly sound: (Omit<ExportOrder["sound"][number], "recording" | "cleaned" | "recordedLufs"> & SoundPlace)[]
+  /** Missing when a page from before orders its film. */
+  readonly loudness: ExportOrder["loudness"]
   readonly lines: ExportOrder["lines"]
 }
 
@@ -81,8 +99,16 @@ export interface VideoEngine {
   readPicture(path: string): Promise<PictureFacts>
   /** The same for a song or a short sound. */
   readSound(path: string): Promise<SoundFacts>
-  /** Writes how loud one sound of a recording is into a file: one byte for each 10 ms. */
-  writeLevels(job: { readonly path: string, readonly track: number, readonly file: string }): Promise<void>
+  /** Writes how loud one sound of a file is into another: one byte for each 10 ms. */
+  writeLevels(job: SoundPlace & { readonly file: string }): Promise<void>
+  /** The same as an ear weighs it: one `float32` for each 100 ms, the energy of both sides added. */
+  writeLoudness(job: SoundPlace & { readonly file: string }): Promise<void>
+  /** How loud all of one sound is, in LUFS. Null for one in which nothing is heard. */
+  lufs(sound: SoundPlace, signal: AbortSignal): Promise<number | null>
+  /** Writes one sound of a recording with a clean voice, behind every other program. Tells which share of that is done. */
+  cleanVoice(job: CleanJob, onShare: (share: number) => void, signal: AbortSignal): Promise<void>
+  /** Writes a song that no page can decode as one that every page can. False when pages read the song itself, and nothing is written. */
+  writeReadable(job: { readonly path: string, readonly file: string }): Promise<boolean>
   /** Writes one sound as the speech model wants it into a file, and how loud it is into another, unless that is there already. */
   writeSound(job: { readonly path: string, readonly track: number, readonly heard: string, readonly levels: string | null }): Promise<void>
   /** Writes down what is said, from the two files of `writeSound`, after the part `after`. Every part comes as soon as it is there. */

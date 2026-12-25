@@ -17,6 +17,7 @@ import { Sample } from "../application/editor/sample.ts"
 import { Transcriptions } from "../application/editor/transcriptions.ts"
 import { VideoTools } from "../application/editor/video-tools.ts"
 import { VideoToolsRow } from "../application/editor/video-tools-row.ts"
+import { VoiceCleaning } from "../application/editor/voice-cleaning.ts"
 import { WorkbenchUpdate } from "../application/editor/workbench-update.ts"
 import type { Updates } from "../application/updates.ts"
 import { CachedCopies } from "../infrastructure/editor/cached-copies.ts"
@@ -42,7 +43,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerRecordings, answerTools, answerWords } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -112,8 +113,9 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     rested: () => copies.goOn(),
     failed: error => console.error(`writing words down failed: ${safeCause(error)}`),
   })
+  const voices = new VoiceCleaning({ voices: cache, tell, failed: error => console.error(`cleaning a voice failed: ${safeCause(error)}`) })
   const release = async () => {
-    await Promise.all([copies.stop(), transcriptions.stopAll(), lineUps.stopAll()])
+    await Promise.all([copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll()])
     await engine.stop()
   }
   const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
@@ -135,7 +137,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const pages = new DrawingPages()
   const folders: ExportFolders = new ExportFolders({ computer, habits, newId: randomUUID, promised: path => exports.underWay(path) })
   const exports: Exports = await Exports.open({
-    engine, habits, tell,
+    engine, habits, tell, voices,
     store: new ExportFiles(folder),
     files: computer,
     recordings: files,
@@ -154,7 +156,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     failed: error => console.error(`an agent's work on a video failed: ${safeCause(error)}`),
   })
   const { tools, row, toolsFolder } = await openTools({ folder, habits, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
-  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, exports, pictures: new ProjectPictures(folder) })
+  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, voices, exports, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
@@ -181,7 +183,17 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     tools: () => tools?.state,
     abilities: {
       // Without the tools' programs nothing here can open a recording.
-      ...tools && row && { tools: answerTools(tools, row), recordings: answerRecordings(files, copies, sample, choose), words: answerWords(files, transcriptions), exports: answerExports(exports, folders, agentTools, (...handed) => desk.hand(...handed)), files: answerFiles(files, choose), camera: answerCamera(lineUps) },
+      ...tools && row && {
+        tools: answerTools(tools, row),
+        recordings: answerRecordings(files, copies, sample, choose),
+        words: answerWords(files, transcriptions),
+        exports: answerExports(exports, folders, agentTools, (...handed) => desk.hand(...handed)),
+        files: answerFiles(files, choose),
+        camera: answerCamera(lineUps),
+        voice: answerVoice(files, voices),
+        // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
+        mix: {},
+      },
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },

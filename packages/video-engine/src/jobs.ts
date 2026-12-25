@@ -1,4 +1,4 @@
-import { exportOrderSchema, heardPartSchema, lineUpSchema, localPictureSchema, localRecordingSchema, localSoundSchema } from "@workbench/contracts"
+import { cleaningStrengthSchema, exportOrderSchema, heardPartSchema, lineUpSchema, localPictureSchema, localRecordingSchema, localSoundSchema } from "@workbench/contracts"
 import { z } from "zod"
 
 /** The files are chosen by the main process: the engine opens a file of the founder for reading only, and writes where it is told. */
@@ -6,6 +6,9 @@ const path = z.string().min(1)
 const milliseconds = z.int().nonnegative()
 const part = z.int().nonnegative()
 const written = z.null()
+/** One sound of a file, and how the file is opened: as a video, or as a song. */
+const soundPlaceSchema = z.object({ path, kind: z.enum(["Recording", "Sound"]), track: z.int().nonnegative() })
+export type SoundPlace = z.infer<typeof soundPlaceSchema>
 
 /** What the engine reads from a recording. */
 export const recordingFactsSchema = localRecordingSchema.omit({ id: true, fileName: true })
@@ -32,7 +35,15 @@ export const ENGINE_JOBS = {
   readPicture: { with: z.object({ path }), value: pictureFactsSchema },
   readSound: { with: z.object({ path }), value: soundFactsSchema },
   /** One byte for each 10 ms of one sound, in `file`. */
-  levels: { with: z.object({ path, track: z.int().nonnegative(), file: path }), value: written },
+  levels: { with: soundPlaceSchema.extend({ file: path }), value: written },
+  /** One `float32` for each 100 ms of one sound, in `file`: its energy as an ear weighs it, both sides added. */
+  loudness: { with: soundPlaceSchema.extend({ file: path }), value: written },
+  /** How loud all of one sound is, in LUFS. Null for one in which nothing is heard. */
+  lufs: { with: soundPlaceSchema, value: z.number().nullable() },
+  /** Writes one sound of a recording into `file` with a clean voice, by its `levels`. Tells which share of it is done. Every other program goes first. */
+  clean: { with: z.object({ path, track: z.int().nonnegative(), strength: cleaningStrengthSchema, levels: path, file: path }), value: written, news: z.number().min(0).max(1) },
+  /** Writes a song that no page can decode into `file` as one that every page can. False when pages read the song itself, and nothing is written. */
+  readable: { with: z.object({ path, file: path }), value: z.boolean() },
   /** One sound as the speech model wants it, in `heard`. Its loudness comes from the same reading, unless that is there already. */
   sound: { with: z.object({ path, track: z.int().nonnegative(), heard: path, levels: path.nullable() }), value: written },
   /** Writes down what is said, part by part, from what "sound" wrote. Begins after the part `after`: minus one for all of them. */
@@ -67,7 +78,8 @@ export const ENGINE_JOBS = {
       lengthMs: z.number().positive(),
       /** How many pictures the film has. A file with more or fewer is refused. */
       frames: z.int().positive(),
-      sound: z.array(z.object({ path, track: z.int().nonnegative(), startMs: milliseconds, endMs: milliseconds, atMs: milliseconds })),
+      sound: z.array(exportOrderSchema.shape.sound.element.omit({ recording: true, track: true, cleaned: true, recordedLufs: true }).extend(soundPlaceSchema.shape)),
+      loudness: exportOrderSchema.shape.loudness,
       lines: exportOrderSchema.shape.lines,
     }),
     value: written, news: z.number().min(0).max(1),

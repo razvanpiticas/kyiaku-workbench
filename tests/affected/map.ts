@@ -168,7 +168,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
     sources: [
-      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,sample,transcriptions}.ts",
+      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,sample,transcriptions,voice-cleaning}.ts",
       "apps/desktop/src/infrastructure/editor/{file-list-store,pasted-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
     ],
     e2e: ["editor"],
@@ -176,7 +176,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The finished videos: the line of exports, their folders, and the pages that draw them",
     sources: [
-      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-ports,export-progress,export-run,export-size}.ts",
+      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-ports,export-progress,export-run,export-size,export-sound}.ts",
       "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages}.ts",
     ],
     e2e: ["editor"],
@@ -188,7 +188,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "How the video engine writes, and what it says when nothing more fits",
-    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,film-sound,join,serve-engine}.ts"],
+    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,film-sound,loudness-check,join,serve-engine}.ts"],
     native: ["full-disk.linux"],
   },
   {

@@ -29,6 +29,9 @@ interface FileOfKind<Kind extends LocalFileKind> extends ReadFile<Kind> {
   readonly usedAtMs?: Partial<Record<FileUse, number>>
 }
 export type RecordingFile = FileOfKind<"Recording">
+export type SoundFile = FileOfKind<"Sound">
+/** A file that can have sounds. */
+export type HeardFile = RecordingFile | SoundFile
 export type LocalFile = { [Kind in LocalFileKind]: FileOfKind<Kind> }[LocalFileKind]
 
 /** To a page every recording is a video: only the founder knows what it was made for. */

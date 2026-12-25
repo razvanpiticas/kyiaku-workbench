@@ -1,19 +1,35 @@
-/** The loudness of a sound, as BS.1770 weighs it: https://www.itu.int/rec/R-REC-BS.1770 */
+import { writeFile } from "node:fs/promises"
+
+import type { JobInput } from "./jobs.ts"
+import { decode, whole } from "./sound-levels.ts"
+import { atItsTime, readingOf } from "./sound-reading.ts"
+import type { Tools } from "./tools.ts"
 
 /** The filters are given for this rate. */
 const RATE = 48_000
 const CHANNELS = 2
+const PAIR_BYTES = CHANNELS * Float32Array.BYTES_PER_ELEMENT
 /** One value stands for this much of a sound. */
-export const ENERGY_MS = 100
+const ENERGY_MS = 100
 const FRAMES_FOR_A_VALUE = RATE * ENERGY_MS / 1000
-/** Loudness is measured over 400 ms, begun anew every 100 ms. */
-const VALUES_FOR_A_BLOCK = 4
-/** What a sound at 0 LUFS is over its energy. */
-const OFFSET_DB = -0.691
-/** What is under this is silence. */
-const SILENT_LUFS = -70
-/** What is so much quieter than the rest isn't counted, or every pause would make a film louder. */
-const QUIET_PART_DB = -10
+/**
+ * Writes how loud one sound of a file is, as BS.1770 weighs it (https://www.itu.int/rec/R-REC-BS.1770), one value for each 100 ms
+ * of the file's own time. Nothing is written into the file of a sound that can't be read.
+ */
+export async function writeLoudness({ file, ...sound }: JobInput<"loudness">, tools: Tools, signal: AbortSignal): Promise<void> {
+  const energy = new SoundEnergy()
+  const reading = await readingOf(sound, tools, signal)
+  if (reading) {
+    let rest: Buffer = Buffer.alloc(0)
+    await decode(sound, ["-map", `0:a:${sound.track}`, "-af", `${reading.stereo},aresample=${RATE}:${atItsTime(sound.kind)}`, "-f", "f32le", "pipe:1"], bytes => {
+      const all = Buffer.concat([rest, bytes])
+      const pairs = all.length - all.length % PAIR_BYTES
+      energy.hear(new Float32Array(Uint8Array.from(all.subarray(0, pairs)).buffer))
+      rest = all.subarray(pairs)
+    }, tools, signal)
+  }
+  await whole([file], ([part]) => writeFile(part, new Uint8Array(energy.values().buffer)))
+}
 
 /** How much of the last values that came in and that went out goes into the next one: [now, before, last, out before, out last]. */
 type FilterShares = readonly [number, number, number, number, number]
@@ -55,7 +71,7 @@ class Ear {
 }
 
 /** Hears a sound of two channels piece by piece and keeps its energy, one value for each 100 ms, both sides added. */
-export class SoundEnergy {
+class SoundEnergy {
   readonly #left = new Ear()
   readonly #right = new Ear()
   readonly #values: number[] = []
@@ -83,16 +99,3 @@ export class SoundEnergy {
     this.#heard = 0
   }
 }
-
-/** How loud a whole sound is in LUFS, from its energy per 100 ms. Null for one in which nothing is heard. */
-export function integratedLoudness(energy: Float32Array): number | null {
-  const blocks: number[] = []
-  for (let at = 0; at + VALUES_FOR_A_BLOCK <= energy.length; at += 1) blocks.push(meanOf(energy.subarray(at, at + VALUES_FOR_A_BLOCK)))
-  const heard = blocks.filter(block => loudnessOf(block) > SILENT_LUFS)
-  if (heard.length === 0) return null
-  const quiet = loudnessOf(meanOf(heard)) + QUIET_PART_DB
-  return loudnessOf(meanOf(heard.filter(block => loudnessOf(block) > quiet)))
-}
-
-const loudnessOf = (energy: number): number => OFFSET_DB + 10 * Math.log10(energy)
-const meanOf = (values: ArrayLike<number>): number => Array.from(values).reduce((sum, value) => sum + value, 0) / values.length

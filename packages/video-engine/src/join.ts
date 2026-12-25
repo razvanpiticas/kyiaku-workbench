@@ -3,8 +3,9 @@ import { basename, dirname, join } from "node:path"
 
 import { z } from "zod"
 
-import { makeSound } from "./film-sound.ts"
 import type { JobInput } from "./jobs.ts"
+import { makeLoudSound } from "./loudness-check.ts"
+import { hearProgress, SAYS_PROGRESS } from "./progress.ts"
 import { runProgram } from "./run-program.ts"
 import { RunningProgram } from "./running-program.ts"
 import { srtOf, vttOf } from "./subtitle-files.ts"
@@ -16,8 +17,6 @@ const SOUND_FILE = "sound.m4a"
 const LIST_FILE = "stretches.txt"
 /** The sound takes about as long as the joining. */
 const SOUND_SHARE = 0.5
-/** How far ffmpeg is, in microseconds of the film. */
-const PROGRESS = /^out_time_us=(\d+)$/gm
 
 const picturesSchema = z.object({ streams: z.tuple([z.object({ nb_frames: z.coerce.number().int() })]) })
 
@@ -27,20 +26,17 @@ export async function finishFilm(job: FinishJob, tools: Tools, signal: AbortSign
   if (first === undefined) throw new Error("A film without a stretch can't be joined")
   const folder = dirname(first)
   const [sound, list] = [join(folder, SOUND_FILE), join(folder, LIST_FILE)]
-  await makeSound(job, sound, tools, signal, share => onShare(share * SOUND_SHARE))
+  await makeLoudSound(job, sound, tools, signal, share => onShare(share * SOUND_SHARE))
   // The files are named from the folder of the list, so no name has to be escaped.
   await writeFile(list, stretches.map(file => `file '${basename(file)}'\n`).join(""))
   const program = new RunningProgram({
     file: tools.ffmpeg, folder,
     args: [
-      "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-f", "concat", "-safe", "0", "-i", list, "-i", sound,
+      "-hide_banner", "-loglevel", "error", "-y", ...SAYS_PROGRESS, "-f", "concat", "-safe", "0", "-i", list, "-i", sound,
       "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", "-f", "mp4", video,
     ],
   }, signal)
-  program.output.on("data", (text: Buffer) => {
-    const doneMs = Math.max(0, ...[...text.toString("utf8").matchAll(PROGRESS)].map(([, us]) => Number(us) / 1000))
-    if (doneMs > 0) onShare(SOUND_SHARE + (1 - SOUND_SHARE) * Math.min(1, doneMs / lengthMs))
-  })
+  hearProgress(program, lengthMs, share => onShare(SOUND_SHARE + (1 - SOUND_SHARE) * share))
   await program.finish()
   await rm(sound)
   const joined = await picturesIn(video, tools, signal)

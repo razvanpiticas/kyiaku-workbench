@@ -5,18 +5,19 @@ import { extname } from "node:path"
 import { Readable } from "node:stream"
 import type { ReadableStream as NodeStream } from "node:stream/web"
 
-import { MEDIA_SCHEME } from "@workbench/contracts"
+import { MEDIA_SCHEME, cleaningStrengthSchema } from "@workbench/contracts"
 import type { Session } from "electron"
 
 import type { Copies, CopyKind } from "../../application/editor/copies.ts"
 import type { Exports } from "../../application/editor/exports.ts"
-import type { FileEnding, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
+import type { FileEnding, HeardFile, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
 import type { LocalFiles } from "../../application/editor/local-files.ts"
 import { FullDisk } from "../../application/editor/video-engine.ts"
+import type { VoiceCleaning } from "../../application/editor/voice-cleaning.ts"
 import { safeCause } from "../safe-cause.ts"
 import { byteRange } from "./byte-range.ts"
 import type { ProjectPictures } from "./project-pictures.ts"
-import type { RecordingCache } from "./recording-cache.ts"
+import type { Measure, RecordingCache } from "./recording-cache.ts"
 
 const JPEG = "image/jpeg"
 /** What the files of the founder are, by the endings of every kind. */
@@ -52,9 +53,10 @@ interface MediaAddressDependencies {
   readonly origin: string
   /** True while the product confirms the member. */
   readonly admits: () => boolean
-  readonly files: Pick<LocalFiles, "open" | "openRecording" | "findRecording" | "paste">
+  readonly files: Pick<LocalFiles, "open" | "openRecording" | "find" | "paste">
   readonly cache: RecordingCache
   readonly copies: Pick<Copies, "part">
+  readonly voices: Pick<VoiceCleaning, "read">
   readonly exports: Pick<Exports, "take">
   readonly pictures: ProjectPictures
 }
@@ -123,7 +125,9 @@ export class MediaAddress {
   readonly #answers: Readonly<Partial<Record<string, Answer>>> = {
     recording: async ([id = "", ...rest], request) => {
       const file = rest.length === 0 && request.method === "GET" ? await this.#open(id) : undefined
-      return file ? stream(file.path, typeOf(file.path), request) : nothing()
+      if (!file) return nothing()
+      const path = file.kind === "Sound" ? await this.#deps.cache.readable(file) : file.path
+      return stream(path, typeOf(path), request)
     },
     /** A picture without a place on the disk, from the page that it was pasted into. */
     pasted: async ({ length }, { method, url, body }) => {
@@ -143,14 +147,16 @@ export class MediaAddress {
       if (path === "NotYet") return new Response(null, { status: NOT_YET })
       return path === undefined ? nothing() : stream(path, typeOf(path), request)
     },
-    levels: async ([id = "", track = "", ...rest], request) => {
-      const { files, cache } = this.#deps
-      const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.findRecording(id) : undefined
-      if (!file?.facts.soundTracks.some(({ index }) => index === Number(track))) return nothing()
-      // What was measured is still shown while the recording isn't where it was.
-      const levels = await cache.keptLevels(file, Number(track)) ?? (await files.open(id) && await cache.levels(file, Number(track)))
-      return levels === undefined ? nothing() : stream(levels, BYTES, request)
+    voice: async ([id = "", track = "", asked = "", ...rest], request) => {
+      const { success, data: strength } = cleaningStrengthSchema.safeParse(asked)
+      const file = rest.length === 0 && request.method === "GET" && success && NUMBER.test(track) ? await this.#openRecording(id) : undefined
+      if (!file || !success || !hasSound(file, Number(track))) return nothing()
+      const path = await this.#deps.voices.read(file, Number(track), strength)
+      if (path === "NotYet") return new Response(null, { status: NOT_YET })
+      return path === undefined ? nothing() : stream(path, typeOf(path), request)
     },
+    levels: (parts, request) => this.#measured("levels", parts, request),
+    loudness: (parts, request) => this.#measured("loudness", parts, request),
     stretch: async ([id = "", index = "", ...rest], { method, body }) => {
       if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index)) return nothing()
       return await this.#deps.exports.take(id, Number(index), body) ? new Response(null, { status: 204 }) : nothing()
@@ -161,6 +167,20 @@ export class MediaAddress {
       const picture = request.method === "GET" ? await this.#deps.pictures.read(project) : undefined
       return picture ? new Response(picture, { headers: { "content-type": JPEG, "cache-control": "no-store" } }) : nothing()
     },
+  }
+
+  async #measured(what: Measure, [id = "", track = "", asked, ...rest]: readonly string[], request: MediaRequest): Promise<Response> {
+    const { files, cache } = this.#deps
+    const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.find(id) : undefined
+    if (!file || file.kind === "Picture" || !hasSound(file, Number(track))) return nothing()
+    if (asked !== undefined) {
+      const { success, data: strength } = cleaningStrengthSchema.safeParse(asked)
+      const ofVoice = success ? await cache.measuredVoice(what, file, Number(track), strength) : undefined
+      return ofVoice === undefined ? nothing() : stream(ofVoice, BYTES, request)
+    }
+    // What was measured is still shown while the file isn't where it was.
+    const measured = await cache.keptMeasure(what, file, Number(track)) ?? (await files.open(id) && await cache.measured(what, file, Number(track)))
+    return measured === undefined ? nothing() : stream(measured, BYTES, request)
   }
 
   async #open(id: string): Promise<LocalFile | undefined> {
@@ -187,6 +207,10 @@ function typeOf(path: string): string {
 
 function isKnownEnding(ending: string): ending is FileEnding {
   return Object.hasOwn(FILE_TYPES, ending)
+}
+
+function hasSound({ facts: { soundTracks } }: HeardFile, track: number): boolean {
+  return soundTracks.some(({ index }) => index === track)
 }
 
 function isCopyKind(kind: string): kind is CopyKind {

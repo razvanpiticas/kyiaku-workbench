@@ -105,15 +105,14 @@ export class LocalFiles {
     return Object.fromEntries(await Promise.all(asked.map(async file => [file.facts.fingerprint, { id: file.id, isMissing: !await this.#isThere(file) }] as const)))
   }
 
-  /** The recording behind an id as it was last seen. It may be gone from there. */
-  async findRecording(id: string): Promise<RecordingFile | undefined> {
-    const file = await this.#find(id)
-    return file?.kind === "Recording" ? file : undefined
+  /** The file behind an id as it was last seen. It may be gone from there. */
+  async find(id: string): Promise<LocalFile | undefined> {
+    return (await this.#deps.list.read()).find(candidate => candidate.id === id)
   }
 
   /** The file behind an id, or nothing when it isn't where it was. */
   async open(id: string): Promise<LocalFile | undefined> {
-    const file = await this.#find(id)
+    const file = await this.find(id)
     return file && await this.#isThere(file) ? file : undefined
   }
 
@@ -121,10 +120,6 @@ export class LocalFiles {
   async openRecording(id: string): Promise<RecordingFile | undefined> {
     const file = await this.open(id)
     return file?.kind === "Recording" ? file : undefined
-  }
-
-  async #find(id: string): Promise<LocalFile | undefined> {
-    return (await this.#deps.list.read()).find(candidate => candidate.id === id)
   }
 
   async #read<Kind extends LocalFileKind>(path: string, kinds: readonly Kind[]): Promise<Answer<ReadFile<Kind>>> {

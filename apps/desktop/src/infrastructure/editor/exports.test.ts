@@ -8,13 +8,17 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { ExportFolders, type ChosenFolder } from "../../application/editor/export-folders.ts"
 import { FileInUse } from "../../application/editor/export-ports.ts"
 import { Exports } from "../../application/editor/exports.ts"
-import type { RecordingFile } from "../../application/editor/file-kinds.ts"
+import type { LocalFile } from "../../application/editor/file-kinds.ts"
+import type { VoiceCleaning } from "../../application/editor/voice-cleaning.ts"
 import { FullDisk, type FinishJob, type StretchJob, type VideoEngine } from "../../application/editor/video-engine.ts"
 import { FoundersFolders } from "./computer-folders.ts"
 import { ExportFiles } from "./export-store.ts"
 import { HabitsFile } from "./habits-file.ts"
 
 const RECORDING = "0199f0d0-0000-7000-8000-000000000001"
+const SONG = "0199f0d0-0000-7000-8000-000000000003"
+/** It was added, and isn't where it was any more. */
+const MOVED = "0199f0d0-0000-7000-8000-000000000004"
 const PROJECT = "0199f0d0-0000-7000-8000-0000000000a1"
 const idOf = (number: number) => `0199f0d0-0000-7000-8000-0000000000e${number}`
 const orderOf = (number: number, changes: Partial<ExportOrder> = {}): ExportOrder => ({
@@ -24,8 +28,10 @@ const orderOf = (number: number, changes: Partial<ExportOrder> = {}): ExportOrde
   sound: [{ recording: RECORDING, track: 0, startMs: 0, endMs: 20_000, atMs: 0 }], lines: [{ startMs: 0, endMs: 900, text: "Hi." }], ...changes,
 })
 
+const here = new Map([[RECORDING, { kind: "Recording", path: "recording.mkv" } as LocalFile], [SONG, { kind: "Sound", path: "song.mp3" } as LocalFile]])
+
 /** An engine that writes what it is given, and stops where the test says. */
-class Stand implements Pick<VideoEngine, "takeEncoded" | "takePictures" | "finish"> {
+class Stand implements Pick<VideoEngine, "takeEncoded" | "takePictures" | "finish" | "lufs"> {
   /** Every stretch that was begun: whether as whole pictures, and its file. */
   readonly begun: { readonly isWhole: boolean, readonly file: string }[] = []
   /** What the next stretch fails with. */
@@ -34,6 +40,11 @@ class Stand implements Pick<VideoEngine, "takeEncoded" | "takePictures" | "finis
   /** Until this resolves a stopped program holds its file. */
   leaves: PromiseWithResolvers<undefined> | undefined
   jobs: FinishJob[] = []
+
+  /** How loud every cleaned voice turns out. */
+  lufs() {
+    return Promise.resolve(-25)
+  }
 
   takeEncoded({ file }: StretchJob, signal: AbortSignal) {
     this.begun.push({ isWhole: false, file })
@@ -72,6 +83,10 @@ let folder: string
 let own: string
 let videos: string
 let engine: Stand
+/** Until this resolves no voice is clean. */
+let cleaned: PromiseWithResolvers<undefined>
+/** The voices that exports need. */
+let held: string[]
 let events: LinkEvent[]
 let chosen: ChosenFolder | undefined
 let speed: number | undefined
@@ -86,13 +101,23 @@ const habits = {
   exportFolder: () => Promise.resolve(chosen), rememberExportFolder: (folder: ChosenFolder) => Promise.resolve(void (chosen = folder)),
   exportSpeed: () => Promise.resolve(speed), rememberExportSpeed: (made: number) => Promise.resolve(void (speed = made)),
 }
+const voices: Pick<VoiceCleaning, "hold" | "whenDone"> = { hold: (...[, track, strength]) => {
+  const name = `${track}/${strength}`
+  held.push(name)
+  return () => { held = held.filter(other => other !== name) }
+}, whenDone: async (_recording, track, strength, signal) => {
+  const stopped = Promise.withResolvers<never>()
+  signal.addEventListener("abort", () => stopped.reject(signal.reason))
+  await Promise.race([cleaned.promise, stopped.promise])
+  return `voice-${track}-${strength}.mkv`
+} }
 /** Workbench as it starts, on the same folders as before. */
 async function start(): Promise<void> {
   computer = new FoundersFolders({ videos, choose: () => Promise.resolve(next), reveal: () => undefined, open: () => Promise.resolve("") })
   folders = new ExportFolders({ computer, habits, newId: () => `chosen ${next}`, promised: path => exports.underWay(path) })
   exports = await Exports.open({
-    engine, habits, store: new ExportFiles(own), files: computer, folderAt: id => folders.at(id),
-    recordings: { open: id => Promise.resolve(id === RECORDING ? { path: "recording.mkv" } as RecordingFile : undefined) },
+    engine, habits, voices, store: new ExportFiles(own), files: computer, folderAt: id => folders.at(id),
+    recordings: { open: id => Promise.resolve(here.get(id)), find: id => Promise.resolve(here.get(id) ?? (id === MOVED ? { name: "logo.png" } as LocalFile : undefined)) },
     tell: event => events.push(event), changed: isRunning => isBusy.push(isRunning), failed: error => faults.push(error),
   })
   await folders.usual()
@@ -104,6 +129,8 @@ beforeEach(async () => {
   videos = join(folder, "Videos")
   await Promise.all([mkdir(own), mkdir(videos)])
   engine = new Stand()
+  cleaned = Promise.withResolvers()
+  held = []
   events = []
   chosen = speed = next = undefined
   isBusy = []
@@ -140,11 +167,48 @@ test("a file is seen in its folder only when all of it is whole, with its subtit
   await ended(1, "Completed")
   expect((await readdir(target())).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
   expect(await readFile(target("My video.mp4"), "utf8")).toBe("0|1")
-  expect(engine.jobs[0]).toMatchObject({ lengthMs: 20_000, frames: 600, sound: [{ path: "recording.mkv", track: 0, startMs: 0, endMs: 20_000, atMs: 0 }] })
+  expect(engine.jobs[0]).toMatchObject({ lengthMs: 20_000, frames: 600, sound: [{ path: "recording.mkv", kind: "Recording", track: 0, startMs: 0, endMs: 20_000, atMs: 0 }] })
+  expect(engine.jobs[0]?.loudness).toBeUndefined()
   expect(video(1)).toMatchObject({ percentDone: 100, secondsLeft: null, tookSeconds: 1, sizeBytes: 3, isSeen: false })
   expect(speed).toBeCloseTo(20)
   expect(await readdir(join(own, "exports"))).toEqual([])
   expect([isBusy.at(0), isBusy.at(-1)]).toEqual([true, false])
+})
+
+test("a film is refused with the name of the first file that isn't here, and else its engine hears how loud everything is", async () => {
+  const lines: ExportOrder["sound"][number]["lines"] = [[[0, 0], [10, 1]], [[0, 0.28]]]
+  const loudness = { liftDb: 6.2, lufs: -14, peakDb: -1 }
+  const song = { recording: SONG, track: 0, startMs: 500, endMs: 20_500, atMs: 0, lines, clockPpm: 60 }
+  expect(await exports.start(orderOf(1, { files: [RECORDING, MOVED, PROJECT] }), "Person")).toEqual({ ok: false, problem: { code: "NotHere", fileName: "logo.png" } })
+  expect(await exports.start(orderOf(1, { files: [RECORDING, SONG], sound: [song], loudness }), "Person")).toMatchObject({ ok: true })
+  await draw(1, 0)
+  await draw(1, 1)
+  await ended(1, "Completed")
+  expect(engine.jobs[0]).toMatchObject({ loudness, sound: [{ path: "song.mp3", kind: "Sound", track: 0, startMs: 500, endMs: 20_500, atMs: 0, lines, clockPpm: 60 }] })
+})
+
+test("an export waits for a clean voice, sets right how loud it was expected, and ends with Cancel meanwhile", async () => {
+  const lines: ExportOrder["sound"][number]["lines"] = [[[0, 1]]]
+  const voice = { recording: RECORDING, track: 0, startMs: 0, endMs: 20_000, atMs: 0, lines }
+  const changes: Partial<ExportOrder> = { sound: [{ ...voice, cleaned: "Medium", recordedLufs: -31 }, { ...voice, track: 1, cleaned: "Light" }, { ...voice, atMs: 20_000, cleaned: "Medium" }, { ...voice, track: 1 }] }
+  await exports.start(orderOf(1, changes), "Person")
+  // Nobody may stop them from the first picture on.
+  expect(held).toEqual(["0/Medium", "1/Light"])
+  await draw(1, 0)
+  await draw(1, 1)
+  await vi.waitFor(() => expect(video(1)).toMatchObject({ status: "Running", percentDone: 90, secondsLeft: null }), 3_000)
+  expect(await exports.cancel(idOf(1))).toMatchObject({ status: "Cancelled", failure: null })
+  expect(engine.jobs).toEqual([])
+  expect(held).toEqual([])
+
+  await exports.start(orderOf(2, changes), "Person")
+  await draw(2, 0)
+  await draw(2, 1)
+  await vi.waitFor(() => expect(video(2)).toMatchObject({ percentDone: 90, secondsLeft: null }), 3_000)
+  cleaned.resolve(undefined)
+  await ended(2, "Completed")
+  // It is 6 dB louder than it was recorded, so it gets as much quieter. How loud the other one is was known.
+  expect(engine.jobs[0]?.sound).toMatchObject([{ path: "voice-0-Medium.mkv", kind: "Recording", track: 0, lines: [...lines, [[0, expect.closeTo(0.501, 3)]]] }, { path: "voice-1-Light.mkv", track: 0, lines }, { path: "voice-0-Medium.mkv" }, { path: "recording.mkv", track: 1, lines }])
 })
 
 test("exports are made one after another, and the next one begins by itself", async () => {

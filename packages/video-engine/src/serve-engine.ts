@@ -1,14 +1,18 @@
 import { availableParallelism } from "node:os"
 
+import { cleanVoice } from "./clean-voice.ts"
 import { writeCopy } from "./copies.ts"
 import { isFullDisk } from "./full-disk.ts"
 import { hearRecording } from "./hear-recording.ts"
 import { ENGINE_JOBS, type EngineAnswer, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "./jobs.ts"
 import { finishFilm } from "./join.ts"
 import { lineUpFiles } from "./line-up-files.ts"
+import { lufsOf } from "./loudness-check.ts"
+import { writeLoudness } from "./loudness-file.ts"
 import { readPicture } from "./read-picture.ts"
 import { readRecording } from "./read-recording.ts"
 import { readSound } from "./read-sound.ts"
+import { writeReadable } from "./readable-sound.ts"
 import { writeLevels, writeSound } from "./sound-levels.ts"
 import { writeStill } from "./stills.ts"
 import { writeStretch, type PiecePort } from "./stretch-intake.ts"
@@ -45,6 +49,16 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       await writeLevels(job, programs, signal)
       return null
     },
+    loudness: async (job, programs, signal) => {
+      await writeLoudness(job, programs, signal)
+      return null
+    },
+    lufs: (sound, programs, signal) => lufsOf(sound, programs, signal),
+    clean: async (job, programs, signal, tell) => {
+      await cleanVoice(job, programs, signal, tell)
+      return null
+    },
+    readable: (job, programs, signal) => writeReadable(job, programs, signal),
     sound: async (job, programs, signal) => {
       await writeSound(job, programs, signal)
       return null

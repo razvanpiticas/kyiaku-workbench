@@ -1,4 +1,4 @@
-import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport } from "@workbench/contracts"
+import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport, type VoiceState } from "@workbench/contracts"
 import type { MessagePortMain } from "electron"
 
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
@@ -12,6 +12,7 @@ import type { Sample } from "../application/editor/sample.ts"
 import type { Transcriptions } from "../application/editor/transcriptions.ts"
 import type { VideoTools } from "../application/editor/video-tools.ts"
 import type { VideoToolsRow } from "../application/editor/video-tools-row.ts"
+import type { VoiceCleaning } from "../application/editor/voice-cleaning.ts"
 import type { AbilityAnswers, EditorLinkDesk } from "../presentation/editor-link.ts"
 
 const RECORDING = ["Recording"] as const
@@ -84,14 +85,23 @@ export function answerCamera(lineUps: LineUps): AbilityAnswers<"camera"> {
   }
 }
 
-export function answerWords(files: LocalFiles, transcriptions: Transcriptions): AbilityAnswers<"words"> {
-  const about = async (id: string, answer: (file: RecordingFile) => Promise<Transcription>): Promise<Answer<Transcription>> => {
-    const file = await files.openRecording(id)
-    return file ? { ok: true, value: await answer(file) } : { ok: false, problem: { code: "NotHere" } }
-  }
+/** Answers about one recording, when it is where it was. */
+async function about<State extends Transcription | VoiceState>(files: LocalFiles, id: string, answer: (file: RecordingFile) => Promise<State>): Promise<Answer<State>> {
+  const file = await files.openRecording(id)
+  return file ? { ok: true, value: await answer(file) } : { ok: false, problem: { code: "NotHere" } }
+}
+
+export function answerVoice(files: LocalFiles, voices: VoiceCleaning): AbilityAnswers<"voice"> {
   return {
-    "words.write": ({ id, track, language }) => about(id, file => transcriptions.write(file, track, language)),
-    "words.stop": ({ id, track, language }) => about(id, file => transcriptions.stop(file, track, language)),
+    "voice.clean": ({ id, track, strength }) => about(files, id, file => voices.clean(file, track, strength)),
+    "voice.stop": ({ id, track, strength }) => about(files, id, file => voices.stop(file, track, strength)),
+  }
+}
+
+export function answerWords(files: LocalFiles, transcriptions: Transcriptions): AbilityAnswers<"words"> {
+  return {
+    "words.write": ({ id, track, language }) => about(files, id, file => transcriptions.write(file, track, language)),
+    "words.stop": ({ id, track, language }) => about(files, id, file => transcriptions.stop(file, track, language)),
     "words.read": async ({ key, afterPart }) => ({ ok: true, value: await transcriptions.read(key, afterPart) }),
   }
 }

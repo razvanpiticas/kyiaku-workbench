@@ -15,18 +15,42 @@ export class ExportProgress {
   #lastAt = this.#startedAt
   /** How long it stood still, which says nothing about the shares to come. */
   #stillMs = 0
+  /** How much of that it waited for something else. */
+  #waitedMs = 0
+  #isWaiting = false
   /** When it will be done, by what the share took so far. */
   #readyAt: number | undefined
 
   constructor(tell: (percentDone: number, secondsLeft: number | null) => void) {
     this.#tell = tell
     // The time left goes down between two shares too.
-    this.#clock = setInterval(() => { if (this.#readyAt !== undefined) this.#say() }, MS_PER_SECOND)
+    this.#clock = setInterval(() => { if (this.#isWaiting || this.#readyAt !== undefined) this.#say() }, MS_PER_SECOND)
   }
 
   /** How long it has taken. */
   get seconds(): number {
     return Math.max(1, (Date.now() - this.#startedAt) / MS_PER_SECOND)
+  }
+
+  /** How long of that it worked. */
+  get workSeconds(): number {
+    return Math.max(1, (Date.now() - this.#startedAt - this.#waitedMs) / MS_PER_SECOND)
+  }
+
+  /** Waits for something that others do. Meanwhile nobody knows how long it still takes, and that time counts for nothing. */
+  async waitFor<T>(work: Promise<T>): Promise<T> {
+    const from = Date.now()
+    this.#isWaiting = true
+    try {
+      return await work
+    } finally {
+      const waited = Date.now() - from
+      this.#isWaiting = false
+      this.#waitedMs += waited
+      this.#stillMs += waited
+      this.#lastAt += waited
+      if (this.#readyAt !== undefined) this.#readyAt += waited
+    }
   }
 
   /** So much of 100 is done. An export that begins anew is at 0 again. */
@@ -56,7 +80,7 @@ export class ExportProgress {
   }
 
   #say(): void {
-    const readyAt = this.#standsStill ? undefined : this.#readyAt
+    const readyAt = this.#isWaiting || this.#standsStill ? undefined : this.#readyAt
     this.#tell(Math.round(this.#share), readyAt === undefined ? null : Math.max(0, Math.round((readyAt - Date.now()) / MS_PER_SECOND)))
   }
 }

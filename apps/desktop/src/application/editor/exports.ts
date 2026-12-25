@@ -1,19 +1,22 @@
-import type { Answer, ExportOrder, LinkEvent, VideoExport } from "@workbench/contracts"
+import type { Answer, ExportOrder, LinkEvent, Problem, VideoExport } from "@workbench/contracts"
 
 import type { ExportHabits } from "./export-folders.ts"
 import { ExportList, isActive } from "./export-list.ts"
 import { FileInUse, type ExportStore, type FinishedFiles } from "./export-ports.ts"
 import { ExportProgress } from "./export-progress.ts"
 import { ExportRun } from "./export-run.ts"
+import { soundOf } from "./export-sound.ts"
 import { expectedBytes, largestBytes, missingBytes } from "./export-size.ts"
 import type { LocalFiles } from "./local-files.ts"
-import { FullDisk, type FinishJob, type PagePort, type VideoEngine } from "./video-engine.ts"
+import { FullDisk, type PagePort, type VideoEngine } from "./video-engine.ts"
+import type { Asked as AskedVoice, VoiceCleaning } from "./voice-cleaning.ts"
 
 interface ExportsDependencies {
   readonly store: ExportStore
   readonly files: FinishedFiles
-  readonly recordings: Pick<LocalFiles, "open">
-  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "finish">
+  readonly recordings: Pick<LocalFiles, "open" | "find">
+  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "finish" | "lufs">
+  readonly voices: Pick<VoiceCleaning, "hold" | "whenDone">
   readonly habits: Pick<ExportHabits, "rememberExportSpeed">
   /** Where a folder is that the page was told of. */
   readonly folderAt: (id: string) => string | undefined
@@ -28,6 +31,8 @@ interface Work {
   readonly order: ExportOrder
   readonly path: string
   readonly stop: AbortController
+  /** Lets go of the voices that it needs clean. */
+  readonly letGo: () => void
   run?: ExportRun
   readonly ended: PromiseWithResolvers<undefined>
 }
@@ -79,9 +84,11 @@ export class Exports {
     const { files, folderAt } = this.#deps
     const path = folderAt(order.folder)
     if (path === undefined || !await files.canSave(path)) return { ok: false, problem: { code: "FolderRefused" } }
-    if ((await this.#soundOf(order)).some(({ path: file }) => file === undefined)) return { ok: false, problem: { code: "NotHere" } }
+    const problem = await this.#missingFile(order)
+    if (problem) return { ok: false, problem }
     const missing = await this.#missing(expectedBytes(order), path)
     if (missing > 0) return { ok: false, problem: { code: "NoRoom", missingBytes: missing } }
+    const cleaned = await this.#cleanedVoices(order)
     const fileName = order.whenTaken === "Replace" ? order.fileName : freeName(order.fileName, [...await files.takenNames(path), ...this.underWay(path)])
     if (this.#list.has(order.id)) return { ok: true, value: this.#list.video(order.id) }
     const video: VideoExport = {
@@ -89,7 +96,9 @@ export class Exports {
       secondsLeft: null, tookSeconds: null, sizeBytes: expectedBytes(order), missingBytes: null, failure: null, startedAtUtc: new Date().toISOString(),
       filmVersion: order.filmVersion, whoAsked, isReported: false, isSeen: false,
     }
-    this.#work.set(order.id, { order, path, stop: new AbortController(), ended: Promise.withResolvers() })
+    // From now on, and not only once it waits for them: the founder may turn the cleaning off while its pictures are drawn.
+    const held = cleaned.map(voice => this.#deps.voices.hold(...voice))
+    this.#work.set(order.id, { order, path, stop: new AbortController(), letGo: () => { for (const letGo of held) letGo() }, ended: Promise.withResolvers() })
     this.#list.add({ video, path })
     this.#next()
     return { ok: true, value: this.#list.video(order.id) }
@@ -178,7 +187,7 @@ export class Exports {
       await this.#write(work, fileName, progress)
       const { name, sizeBytes } = await this.#keep(work, fileName)
       const tookSeconds = progress.seconds
-      await habits.rememberExportSpeed(lengthS / tookSeconds).catch(failed)
+      await habits.rememberExportSpeed(lengthS / progress.workSeconds).catch(failed)
       return { status: "Completed", fileName: name, percentDone: 100, tookSeconds: Math.round(tookSeconds), sizeBytes }
     } catch (error) {
       if (signal.aborted) return { status: "Cancelled" }
@@ -204,7 +213,7 @@ export class Exports {
       order, engine,
       fileOf: index => store.stretchFile(folder, index),
       target: { video, subtitles: order.lines.length === 0 ? null : subtitles },
-      sound: () => this.#wholeSoundOf(order),
+      sound: () => progress.waitFor(soundOf(order.sound, this.#deps, signal)),
       ask: (index, needsPictures) => tell({ kind: "stretch", exportId: order.id, index, needsPictures }),
       onShare: share => progress.reached(share),
     })
@@ -225,18 +234,27 @@ export class Exports {
     return { name, sizeBytes: await files.keep(path, fileName, name) }
   }
 
-  /** What is heard, by the files as they are now. */
-  async #soundOf({ sound }: ExportOrder): Promise<(Omit<FinishJob["sound"][number], "path"> & { readonly path: string | undefined })[]> {
-    const paths = new Map<string, string | undefined>()
-    for (const id of new Set(sound.map(({ recording }) => recording))) paths.set(id, (await this.#deps.recordings.open(id))?.path)
-    return sound.map(({ recording, ...heard }) => ({ ...heard, path: paths.get(recording) }))
+  /** The first file of the film that isn't where it was. A page from before names only those that are heard. */
+  async #missingFile({ files = [], sound }: ExportOrder): Promise<Problem | undefined> {
+    const { recordings } = this.#deps
+    for (const id of new Set([...files, ...sound.map(({ recording }) => recording)])) {
+      if (await recordings.open(id)) continue
+      const known = await recordings.find(id)
+      return { code: "NotHere", ...known && { fileName: known.name } }
+    }
+    return undefined
   }
 
-  async #wholeSoundOf(order: ExportOrder): Promise<FinishJob["sound"]> {
-    return (await this.#soundOf(order)).map(({ path, ...heard }) => {
-      if (path === undefined) throw new Error("A recording of the film was moved while it was exported")
-      return { path, ...heard }
-    })
+  /** The voices that the film wants clean, each once. */
+  async #cleanedVoices({ sound }: ExportOrder): Promise<AskedVoice[]> {
+    const voices = new Map<string, AskedVoice>()
+    for (const { recording, track, cleaned } of sound) {
+      const name = `${recording}:${track}:${cleaned}`
+      if (cleaned === undefined || voices.has(name)) continue
+      const file = await this.#deps.recordings.open(recording)
+      if (file?.kind === "Recording") voices.set(name, [file, track, cleaned])
+    }
+    return [...voices.values()]
   }
 
   async #missing(fileBytes: number, path: string): Promise<number> {
@@ -254,6 +272,7 @@ export class Exports {
   #end(work: Work, outcome: Partial<VideoExport>): void {
     this.#work.delete(work.order.id)
     this.#list.change(work.order.id, { secondsLeft: null, ...outcome })
+    work.letGo()
     work.ended.resolve(undefined)
   }
 

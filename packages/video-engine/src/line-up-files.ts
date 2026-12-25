@@ -18,7 +18,8 @@ export async function lineUpFiles({ recording, camera }: JobInput<"lineUp">, too
 /** One sound whole, where a sample's place is its time. */
 async function soundOf(path: string, track: number, tools: Tools, signal: AbortSignal): Promise<Int16Array> {
   const pieces: Buffer[] = []
-  await decode(path, soundOutput(track, LINE_UP_RATE, ["pipe:1"]), piece => pieces.push(piece), tools, signal)
+  const sound = { path, kind: "Recording", track } as const
+  await decode(sound, soundOutput(sound, LINE_UP_RATE, ["pipe:1"]), piece => pieces.push(piece), tools, signal)
   const bytes = Uint8Array.from(Buffer.concat(pieces))
   return new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / Int16Array.BYTES_PER_ELEMENT))
 }

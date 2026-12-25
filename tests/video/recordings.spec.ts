@@ -77,7 +77,7 @@ test("a recording whose length was never written is cut off only when it stops i
 test("the loudness of a sound stands at its own time, and of the sound that was asked for", async ({ recordings, engine, folder }) => {
   const levelsOf = async (track: number) => {
     const file = join(folder, `levels-${track}`)
-    await engine.do("levels", { path: recordings["two-sounds.mkv"], track, file })
+    await engine.do("levels", { path: recordings["two-sounds.mkv"], kind: "Recording", track, file })
     return readFile(file)
   }
   const [beeps, music] = [await levelsOf(0), await levelsOf(1)]
@@ -150,7 +150,7 @@ const filmOf = (...parts: readonly { readonly path: string, readonly tracks: rea
   return parts.flatMap(({ tracks, ...part }) => {
     const beginsAt = atMs
     atMs += part.endMs - part.startMs
-    return tracks.map(track => ({ ...part, track, atMs: beginsAt }))
+    return tracks.map(track => ({ ...part, kind: "Recording" as const, track, atMs: beginsAt }))
   })
 }
 
@@ -211,7 +211,7 @@ test("whole pictures are encoded without a video chip, and a sound that was left
   const sound = filmOf({ path: two, tracks: [1], startMs: 0, endMs: 1_000 }, { path: silent, tracks: [], startMs: 0, endMs: 1_000 }, { path: two, tracks: [0, 1], startMs: 4_000, endMs: 5_003 })
   await engine.do("finish", { stretches: [file], video, subtitles: null, lengthMs: 3_003, frames: 90, sound, lines: [] })
   const levels = join(folder, "levels")
-  await engine.do("levels", { path: video, track: 0, file: levels })
+  await engine.do("levels", { path: video, kind: "Recording", track: 0, file: levels })
   const heard = await readFile(levels)
   const loudest = (fromMs: number, toMs: number) => Math.max(...heard.subarray(fromMs / 10, toMs / 10))
   const [music, silence, both, musicAgain] = [loudest(50, 950), loudest(1_100, 1_900), loudest(2_020, 2_080), loudest(2_300, 2_900)]

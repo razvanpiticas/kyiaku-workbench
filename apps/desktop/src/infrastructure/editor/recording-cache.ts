@@ -1,28 +1,48 @@
 import { access, copyFile, mkdir, readdir, rm, stat, utimes } from "node:fs/promises"
 import { join } from "node:path"
 
+import type { CleaningStrength } from "@workbench/contracts"
 import { folderSize } from "@workbench/packaging/folder-size"
 
-import type { VideoEngine } from "../../application/editor/video-engine.ts"
-import type { RecordingFile } from "../../application/editor/file-kinds.ts"
+import type { SoundPlace, VideoEngine } from "../../application/editor/video-engine.ts"
+import type { HeardFile, RecordingFile, SoundFile } from "../../application/editor/file-kinds.ts"
 import type { Sounds } from "../../application/editor/transcriptions.ts"
+import type { CleanedVoices } from "../../application/editor/voice-cleaning.ts"
 import { removeFolder } from "../folders.ts"
 
 /** Its name in the folder of the video editor. */
 const CACHE_FOLDER = "cache"
 const STILLS_FOLDER = "stills"
+const READABLE_FILE = "readable.mkv"
 const LIMIT_BYTES = 20_000_000_000
+/** Of the time that a clean voice takes, the cleaning itself. The rest is measuring what came out. */
+const CLEANING_SHARE = 0.85
+
+/** What is measured of a sound: its loudest point every 10 ms, for its wave, or how loud an ear hears it every 100 ms. */
+const MEASURES = {
+  levels: (engine, job) => engine.writeLevels(job),
+  loudness: (engine, job) => engine.writeLoudness(job),
+} as const satisfies Readonly<Record<string, (engine: VideoEngine, job: SoundPlace & { readonly file: string }) => Promise<void>>>
+export type Measure = keyof typeof MEASURES
+const MEASURE_NAMES = ["levels", "loudness"] as const satisfies readonly Measure[]
+
+/** A file of the founder, by what it holds. */
+interface Known {
+  readonly facts: { readonly fingerprint: string }
+}
 
 /**
- * What was worked out from the recordings, in a folder for each fingerprint. All of it can be made again, so the longest
+ * What was worked out from the founder's files, in a folder for each fingerprint. All of it can be made again, so the longest
  * unused goes first when it takes more than 20 GB.
  */
-export class RecordingCache implements Sounds {
+export class RecordingCache implements Sounds, CleanedVoices {
   readonly #folder: string
   readonly #engine: VideoEngine
   /** What is being made, so that asking twice makes it once. */
   readonly #making = new Map<string, Promise<void>>()
   readonly #used = new Set<string>()
+  /** The songs that pages decode themselves, by their fingerprints. */
+  readonly #readAsTheyAre = new Set<string>()
 
   constructor(folder: string, engine: VideoEngine) {
     this.#folder = join(folder, CACHE_FOLDER)
@@ -33,9 +53,9 @@ export class RecordingCache implements Sounds {
     return join(this.#folder, fingerprint)
   }
 
-  /** The file with the loudness of one sound. */
-  levels(recording: RecordingFile, track: number): Promise<string> {
-    return this.#file(recording, [`levels-${track}`], file => this.#engine.writeLevels({ path: recording.path, track, file }))
+  /** The file with what was measured of one sound. */
+  measured(what: Measure, { path, kind, facts }: HeardFile, track: number): Promise<string> {
+    return this.#file({ facts }, [`${what}-${track}`], file => MEASURES[what](this.#engine, { path, kind, track, file }))
   }
 
   /** Keeps the loudness of a sound that was measured elsewhere, unless it is there already. */
@@ -43,10 +63,42 @@ export class RecordingCache implements Sounds {
     await this.#file(recording, [`levels-${track}`], file => copyFile(measured, file))
   }
 
-  /** The same file when it was made before, which needs no recording. */
-  async keptLevels(recording: RecordingFile, track: number): Promise<string | undefined> {
-    const file = this.#place(recording, `levels-${track}`)
+  /** The same file when it was made before, which needs nothing of the founder's. */
+  async keptMeasure(what: Measure, sound: HeardFile, track: number): Promise<string | undefined> {
+    const file = this.#place(sound, `${what}-${track}`)
     return await isThere(file) ? file : undefined
+  }
+
+  /** The file with a cleaned voice, or nothing when it isn't there. */
+  async voice(recording: Known, track: number, strength: CleaningStrength): Promise<string | undefined> {
+    const file = this.#place(recording, voiceFile(track, strength))
+    return await isThere(file) ? file : undefined
+  }
+
+  async makeVoice(recording: RecordingFile, track: number, strength: CleaningStrength, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
+    const levels = await this.measured("levels", recording, track)
+    const file = this.#place(recording, voiceFile(track, strength))
+    await this.#prepare(recording, file)
+    await this.#engine.cleanVoice({ path: recording.path, track, strength, levels, file }, share => onShare(share * CLEANING_SHARE), signal)
+    // Whoever hears it asks for these at once.
+    await Promise.all(MEASURE_NAMES.map(what => this.measuredVoice(what, recording, track, strength)))
+  }
+
+  /** The file with what was measured of a cleaned voice, or nothing while that isn't there. */
+  async measuredVoice(what: Measure, recording: Known, track: number, strength: CleaningStrength): Promise<string | undefined> {
+    const path = await this.voice(recording, track, strength)
+    // It is alone in its file.
+    return path === undefined ? undefined : this.#file(recording, [`${what}-${track}-${strength}`], file => MEASURES[what](this.#engine, { path, kind: "Recording", track: 0, file }))
+  }
+
+  /** Where a page reads a song: the founder's own file, or one that was made of it when no page can decode that. */
+  async readable(song: SoundFile): Promise<string> {
+    const { path, facts: { fingerprint } } = song
+    if (this.#readAsTheyAre.has(fingerprint)) return path
+    const made = await this.#file(song, [READABLE_FILE], async file => {
+      if (!await this.#engine.writeReadable({ path, file })) this.#readAsTheyAre.add(fingerprint)
+    })
+    return this.#readAsTheyAre.has(fingerprint) ? path : made
   }
 
   /** The files that writing down one sound needs: how loud it is, and the sound itself, which is large. */
@@ -102,7 +154,7 @@ export class RecordingCache implements Sounds {
     }
   }
 
-  async #file(recording: RecordingFile, name: readonly string[], make: (file: string) => Promise<void>): Promise<string> {
+  async #file(recording: Known, name: readonly string[], make: (file: string) => Promise<void>): Promise<string> {
     const file = this.#place(recording, ...name)
     await this.#once([file], async () => {
       await this.#prepare(recording, file)
@@ -111,7 +163,7 @@ export class RecordingCache implements Sounds {
     return file
   }
 
-  #place({ facts: { fingerprint } }: RecordingFile, ...name: readonly string[]): string {
+  #place({ facts: { fingerprint } }: Known, ...name: readonly string[]): string {
     return join(this.folderOf(fingerprint), ...name)
   }
 
@@ -125,7 +177,7 @@ export class RecordingCache implements Sounds {
     return made
   }
 
-  async #prepare(recording: RecordingFile, file: string): Promise<void> {
+  async #prepare(recording: Known, file: string): Promise<void> {
     await mkdir(join(file, ".."), { recursive: true })
     await this.#use(this.#place(recording))
   }
@@ -138,6 +190,10 @@ export class RecordingCache implements Sounds {
     const now = new Date()
     await utimes(folder, now, now)
   }
+}
+
+function voiceFile(track: number, strength: CleaningStrength): string {
+  return `voice-${track}-${strength}.mkv`
 }
 
 function isThere(file: string): Promise<boolean> {

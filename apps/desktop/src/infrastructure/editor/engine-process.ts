@@ -2,7 +2,7 @@ import type { HeardPart, LineUp } from "@workbench/contracts"
 import { ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron"
 
-import { FullDisk, UnusableRecording, type FinishJob, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type StretchJob, type StretchTaker, type VideoEngine } from "../../application/editor/video-engine.ts"
+import { FullDisk, UnusableRecording, type CleanJob, type FinishJob, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type SoundPlace, type StretchJob, type StretchTaker, type VideoEngine } from "../../application/editor/video-engine.ts"
 import { PlainError } from "../safe-cause.ts"
 import { PieceSender, wayForPieces } from "./stretch-ports.ts"
 
@@ -65,6 +65,22 @@ export class EngineProcess implements VideoEngine {
 
   async writeLevels(job: JobInput<"levels">): Promise<void> {
     await this.#ask("levels", job)
+  }
+
+  async writeLoudness(job: JobInput<"loudness">): Promise<void> {
+    await this.#ask("loudness", job)
+  }
+
+  lufs(sound: SoundPlace, signal: AbortSignal): Promise<number | null> {
+    return this.#ask("lufs", sound, { signal })
+  }
+
+  async cleanVoice(job: CleanJob, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("clean", job, { signal, onNews: onShare })
+  }
+
+  writeReadable(job: JobInput<"readable">): Promise<boolean> {
+    return this.#ask("readable", job)
   }
 
   async writeSound(job: JobInput<"sound">): Promise<void> {
