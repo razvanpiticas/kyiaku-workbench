@@ -70,11 +70,13 @@ export function rowOf(source: { readonly id: string, readonly label: string }, r
   const { id, scope, name, schedule, timeZone, nextUtc, canManage, last } = routine
   const state = stateOf(source.label, routine, own)
   const isTicked = routine.isOn && runsHere(routine, own.computer)
+  const projects = routine.hasNoProjects ? [] : routine.projects?.map(project => project.name)
   return {
     id: `${source.id}/${id}`,
     source: source.id,
     label: [source.label, ...scope === null ? [] : [scope], name].join(" · "),
     name, schedule, timeZone, canManage,
+    ...(projects && { projects }),
     // What was next came while nobody could ask for the time after it.
     ...(nextUtc !== null && state.kind !== "signedOut" && { nextUtc: utc(nextUtc) }),
     isTicked,

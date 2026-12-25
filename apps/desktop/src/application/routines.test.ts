@@ -365,6 +365,17 @@ test("an entry that an earlier plugin left for a routine without a computer goes
   expect(row()).not.toHaveProperty("leftEntry")
 })
 
+test.each<[string, Partial<ProductRoutine>, string[] | undefined]>([
+  ["names the projects that one for all projects covers, in its order", { projects: [{ id: "b", name: "Studio" }, { id: "a", name: "Shop" }] }, ["Studio", "Shop"]],
+  ["says that it covers none", { hasNoProjects: true }, []],
+  ["says nothing about projects for every other routine", {}, undefined],
+])("the row %s", async (_, given, projects) => {
+  const { source, routines, row } = await page()
+  source.routine = { ...ROUTINE, ...given }
+  await routines.refresh()
+  expect(row()?.projects).toEqual(projects)
+})
+
 test("one for all projects runs now on each that it covers, and on none when it covers none", async () => {
   const { source, routines, runner } = await page()
   source.routine = { ...ROUTINE, scope: "All projects", projects: [{ id: "a", name: "Shop" }, { id: "b", name: "Studio" }] }

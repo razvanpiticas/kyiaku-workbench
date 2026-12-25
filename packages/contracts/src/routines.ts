@@ -41,6 +41,8 @@ export const routineRowSchema = z.strictObject({
   /** Five cron fields, read in `timeZone`. */
   schedule: z.string().min(1),
   timeZone: z.string().min(1),
+  /** What one for all projects works on, by name and in that order. Empty while it covers none, missing for every other. */
+  projects: z.array(z.string().min(1)).optional(),
   /** When it is due next, as the product says, whether it is on or off. */
   nextUtc: z.iso.datetime().optional(),
   /** It is on, and its computer is this one. */

@@ -17,7 +17,7 @@ interface RoutinePanelProps {
 
 /** Everything the member should know before a routine runs on this computer, or moves to it. Nothing changes until they say so. */
 export function RoutinePanel({ row, agent: before, standing, finishSetup, close }: RoutinePanelProps) {
-  const { id, name, schedule, timeZone, nextUtc, state } = row
+  const { id, name, schedule, timeZone, projects, nextUtc, state } = row
   const [chosen, choose] = useState(before)
   const [plan, setPlan] = useState<RoutinePlan>()
   const [failure, setFailure] = useState<Failure>()
@@ -39,7 +39,10 @@ export function RoutinePanel({ row, agent: before, standing, finishSetup, close 
   const isChecked = plan !== undefined && plan.agent === agent
   const from = plan?.runsOn
   const other = plan ? from?.name : state.kind === "elsewhere" ? state.computer : undefined
-  const isOff = !isChecked || plan.needs.length > 0 || isWorking
+  const isMissing = isChecked && plan.needs.length > 0
+  const hasNoProjects = projects?.length === 0
+  const isOff = !isChecked || isMissing || hasNoProjects || isWorking
+  const reasons = [...hasNoProjects ? ["routine-scans"] : [], ...isMissing ? ["routine-needs"] : []].join(" ")
   const runHere = async () => {
     if (isOff || agent === undefined) return
     setWorking(true)
@@ -56,6 +59,7 @@ export function RoutinePanel({ row, agent: before, standing, finishSetup, close 
     {plan && agent !== undefined ? <dl className="plan">
       <div><dt>When</dt><dd>{scheduleWords(schedule, timeZone)}.{nextUtc !== undefined && ` Next ${moment(nextUtc)} on this computer’s clock.`}</dd></div>
       <div><dt>Computer</dt><dd>{plan.computer}</dd></div>
+      {projects && <div><dt>Scans</dt><dd id="routine-scans">{hasNoProjects ? `No project yet. In ${plan.product}, a project needs its idea written and, on its Routines tab, “Include this project” switched on. Then turn this on.` : projects.join(", ")}</dd></div>}
       <div><dt id="routine-agent">Who does the work?</dt><dd>
         <AgentChoice chosen={agent} choose={next => {
           setFailure(undefined)
@@ -70,15 +74,15 @@ export function RoutinePanel({ row, agent: before, standing, finishSetup, close 
     <p>It never touches your tabs, page or terminal.</p>
     {from && <p>Its instructions, schedule and earlier runs stay as they are. {from.isPluginHere ? "The plugin" : from.name} stops starting it.</p>}
     {plan?.pluginEntry && <p>The plugin’s entry is removed from this computer.</p>}
-    {isChecked && plan.needs.length > 0 && <ul className="missing">{plan.needs.map(need => <li key={need.kind}>
+    {isMissing && <ul className="missing">{plan.needs.map(need => <li key={need.kind}>
       <span>{needWords(need)}</span>
       <button type="button" className="outlined" aria-label={`Finish setup: ${needWords(need)}`} onClick={() => finishSetup(need, plan.agent)}>Finish setup</button>
     </li>)}</ul>}
     {failure && <p className="refused" role="alert">{from ? `Couldn’t move this routine. ${from.name} still runs it.` : `Couldn’t turn this on. ${failure.reason}`}</p>}
     <div className="choices">
-      {isChecked && plan.needs.length > 0 && <p id="routine-needs">Finish setup first.</p>}
+      {isMissing && <p id="routine-needs">Finish setup first.</p>}
       <button type="button" className="outlined" onClick={close}>Cancel</button>
-      <button type="button" className="primary" aria-disabled={isOff} aria-describedby={isChecked && plan.needs.length > 0 ? "routine-needs" : undefined} onClick={() => void runHere()}>
+      <button type="button" className="primary" aria-disabled={isOff} aria-describedby={reasons || undefined} onClick={() => void runHere()}>
         {isWorking ? from ? "Moving…" : "Turning on…" : failure ? "Retry" : other === undefined ? "Turn on" : "Move here"}
       </button>
     </div>

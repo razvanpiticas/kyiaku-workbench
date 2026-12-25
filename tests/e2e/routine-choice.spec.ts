@@ -116,6 +116,49 @@ test("Review before turning on, Turn on, Turn off", async ({ computer, products,
   expect(products.mentat.runner.standing("Nightly linker")).toEqual({ isOn: false, runner: null })
 })
 
+test("One tick scans every project: the panel names them before anything is switched on, and has nothing to turn on while there is none", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const onProjects: string[] = []
+  products.mentat.routines = [LINKER, { ...LINKER, project: "All projects", onProjects, name: "Environment Scanner", schedule: "0 6 * * *" }]
+  const { app, window } = await signedIn(products, start, turnOn)
+  const label = "Mentat · All projects · Environment Scanner"
+  const panel = panelOf(window, "Environment Scanner")
+  const scans = panel.locator("dl > div").filter({ has: window.getByText("Scans", { exact: true }) }).locator("dd")
+  const turnOnHere = panel.getByRole("button", { name: "Turn on" })
+  const none = "No project yet. In Mentat, a project needs its idea written and, on its Routines tab, “Include this project” switched on. Then turn this on."
+  const picture = async (name: string) => {
+    for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+      await resize(app, window, width, height)
+      await expectToFit(window)
+      await panel.scrollIntoViewIfNeeded()
+      await window.screenshot({ path: `artifacts/screens/routine-${name}-${width}.png` })
+    }
+  }
+
+  await tickOf(window, label).click()
+  await expect(scans).toHaveText(none)
+  await expect(turnOnHere).toHaveAttribute("aria-disabled", "true")
+  await expect(turnOnHere).toHaveAccessibleDescription(none)
+  await picture("scans-none")
+  await turnOnHere.click({ force: true })
+  expect(products.mentat.calls.filter(({ method }) => method === "PUT")).toEqual([])
+
+  // The open panel hears of each project's idea with the next look at the routines.
+  for (const name of ["Fuseki", "Mentat"]) {
+    onProjects.push(name)
+    await window.evaluate(() => self.workbench.routines({ action: "refresh" }))
+    await expect(scans).toHaveText(onProjects.join(", "))
+  }
+  await picture("scans")
+  expect(products.mentat.runner.standing("Environment Scanner")).toEqual({ isOn: false, runner: null })
+  await turnOnHere.click()
+  await expect(tickOf(window, label)).toBeChecked()
+
+  await tickOf(window, LINKER_LABEL).click()
+  await expect(panelOf(window, "Nightly linker")).toContainText("the inbox of Shop in Mentat")
+  await expect(panelOf(window, "Nightly linker").getByText("Scans", { exact: true })).toHaveCount(0)
+})
+
 test("a routine that couldn't be turned on or off says why, and stays as it is", async ({ computer, products, start }) => {
   await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
   products.mentat.routines = [LINKER]
