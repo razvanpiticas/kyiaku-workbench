@@ -10,7 +10,7 @@ import { serveEngine, type PiecePort } from "@workbench/video-engine/serve"
 import type { ExportOrder } from "@workbench/contracts"
 import type { ExportSound } from "../../apps/desktop/src/application/editor/export-sound.ts"
 import { FilmSoundParts, soundPartCount } from "../../apps/desktop/src/application/editor/film-sound-parts.ts"
-import type { KeptPart } from "../../apps/desktop/src/application/editor/kept-parts.ts"
+import type { KeptPart, PlacedPart } from "../../apps/desktop/src/application/editor/kept-parts.ts"
 import { VIDEO_TOOLS_OUTPUT } from "../../packaging/video-tools/built.ts"
 import { makeCameraPair, makeFilmFiles, makeRecordings, type FilmFileName, type RecordingName } from "./make-recordings.ts"
 import { readTools, type Tools } from "../../packages/video-engine/src/tools.ts"
@@ -22,12 +22,18 @@ export interface DrawnStretch extends WrittenPart {
   readonly uses?: number
 }
 
+/** Pictures that a film takes as they lie in a recording. */
+export interface CopiedStretch {
+  readonly frames: number
+  readonly copied: NonNullable<JobInput<"film">["pictures"][number]["copied"]>
+}
+
 /** What is heard in a film, by its files. */
 export type HeardSound = Omit<ExportSound, "name">
 
 /** A film whose stretches are all there. */
 interface DrawnFilm extends Omit<JobInput<"film">, "pictures" | "sounds">, Pick<ExportOrder, "loudness"> {
-  readonly stretches: readonly DrawnStretch[]
+  readonly stretches: readonly (DrawnStretch | CopiedStretch)[]
   readonly sound: readonly HeardSound[]
   readonly lengthMs: number
 }
@@ -76,8 +82,8 @@ export class Engine {
   /** Makes the finished file as Workbench does once every stretch is there. The parts of the sound lie beside the video. */
   async film({ stretches, sound, loudness, lengthMs, ...film }: DrawnFilm, onNews?: (news: JobNews<"film">, say: (told: JobHears<"film">) => void) => void): Promise<void> {
     const heard = await this.sound(`${film.video}.sound`, { sound, loudness, lengthMs })
-    const parts = [...stretches.map((stretch, index) => ({ what: "Picture" as const, index, ...stretch })), ...heard.map((part, index) => ({ what: "Sound" as const, index, ...part }))]
-    await this.do("film", { ...film, pictures: stretches.map(({ frames, uses = frames }) => ({ frames, uses })), sounds: soundPartCount(lengthMs) }, onNews, undefined, parts.map(part => ({ kind: "There", what: part.what, index: part.index, file: part.file, sha256: part.sha256 })))
+    const parts = [...stretches.flatMap((stretch, index) => "copied" in stretch ? [] : [{ what: "Picture" as const, index, ...stretch }]), ...heard.map((part, index) => ({ what: "Sound" as const, index, ...part }))]
+    await this.do("film", { ...film, pictures: stretches.map(stretch => "copied" in stretch ? { frames: stretch.frames, uses: stretch.frames, copied: stretch.copied } : { frames: stretch.frames, uses: stretch.uses ?? stretch.frames }), sounds: soundPartCount(lengthMs) }, onNews, undefined, parts.map(part => ({ kind: "There", what: part.what, index: part.index, file: part.file, sha256: part.sha256 })))
   }
 
   /** Makes the parts of a film's sound as Workbench does, and keeps them for the next call with the same beginning of their names. */
@@ -99,7 +105,11 @@ export class Engine {
       project: "project",
       files: { sound: index => `${name}-${index}`, move: rename },
     })
-    return parts.make({ sounds: sound.map(one => ({ ...one, name: `${one.path} ${one.track}` })), lengthMs, loudness }, new AbortController().signal, { more: () => undefined, did: () => undefined })
+    const made: PlacedPart[] = []
+    await parts.make({ sounds: sound.map(one => ({ ...one, name: `${one.path} ${one.track}` })), lengthMs, loudness }, new AbortController().signal, {
+      more: () => undefined, did: () => undefined, there: (index, part) => { made[index] = part }, anew: () => made.splice(0),
+    })
+    return made
   }
 
   async leave(): Promise<void> {

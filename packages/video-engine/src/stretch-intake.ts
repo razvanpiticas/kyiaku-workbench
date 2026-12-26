@@ -3,7 +3,7 @@ import { open, rm, type FileHandle } from "node:fs/promises"
 
 import { exactRate } from "./frame-rate.ts"
 import { saysFullRange } from "./h264-sps.ts"
-import { beginsPicture, kindOf, UNIT, UnitReader } from "./h264-units.ts"
+import { beginsPicture, kindOf, looksAhead, UNIT, UnitReader } from "./h264-units.ts"
 import type { JobInput, WrittenPart } from "./jobs.ts"
 import { RunningProgram } from "./running-program.ts"
 import type { Tools } from "./tools.ts"
@@ -90,15 +90,17 @@ class StretchFile {
     if (kindOf(unit) === UNIT.sequenceSet && saysFullRange(unit)) throw new Error("The pictures of a stretch go from 0 to 255 in their brightness")
     if (!beginsPicture(unit)) return
     if (this.#pictures === 0 && kindOf(unit) !== UNIT.wholeSlice) throw new Error("A stretch doesn't begin with a whole picture")
+    // A film shows the pictures of a stretch in the order they lie there, and may leave out the last ones.
+    if (looksAhead(unit)) throw new Error("A picture of a stretch waits for a later one")
     this.#pictures += 1
   }
 }
 
 /** Has x264 make the stretch out of whole pictures. */
 async function encode(job: StretchJob, port: PiecePort, file: StretchFile, tools: Tools, signal: AbortSignal): Promise<void> {
-  const program = new RunningProgram({ file: tools.ffmpeg, args: argumentsOf(job), folder: tools.folder }, signal)
+  const program = new RunningProgram({ file: tools.ffmpeg, args: argumentsOf(job), folder: tools.folder, givesWay: job.comesAs.kind === "Pictures" && job.comesAs.givesWay === true }, signal)
   try {
-    const written = (async () => { for await (const piece of program.output as AsyncIterable<Buffer>) await file.take(piece) })()
+    const written = (async () => { for await (const piece of program.outputInPieces()) await file.take(piece) })()
     // Whoever waits for the program hears of a fault first.
     written.catch(() => undefined)
     await Promise.race([hearAll(port, job, piece => program.give(piece), signal), written.then(() => program.ended).then(() => { throw new Error("ffmpeg ended before the stretch did") })])

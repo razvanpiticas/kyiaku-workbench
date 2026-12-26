@@ -1,4 +1,4 @@
-import { UPDATE_PROBLEM, type Failure, type Result, type SignedVideoTools, type ToolsState } from "@workbench/contracts"
+import { UPDATE_PROBLEM, type Failure, type PageTools, type Result, type SignedVideoTools } from "@workbench/contracts"
 
 import { isNewer } from "../../domain/versions.ts"
 import { UpdateFailure } from "../updates.ts"
@@ -27,7 +27,7 @@ interface VideoToolsDependencies {
   readonly source: ToolsSource
   /** An export runs, which needs the tools until it ends. */
   readonly isNeeded: () => boolean
-  readonly changed: (state: ToolsState) => void
+  readonly changed: (state: PageTools) => void
   readonly failed: (step: "read" | "tidy" | "download" | "remove", error: unknown) => void
 }
 
@@ -38,7 +38,8 @@ type Phase = Outcome | { readonly status: "Downloading", readonly downloadedByte
 /** The most often that a download says how far it is. */
 export const PROGRESS_INTERVAL_MS = 250
 
-const IN_USE: Failure = { code: "denied", reason: "Some files of video editing are in use. Try again in a moment.", recovery: "retry" }
+/** Said when some of them stay, and when some of the finished parts that go with them do. */
+export const IN_USE: Failure = { code: "denied", reason: "Some files of video editing are in use. Try again in a moment.", recovery: "retry" }
 
 /** Said of the tools, and of the finished parts that lie beside them. */
 export const NEEDED: Failure = { code: "denied", reason: "A video is being made. Wait until it is ready, or cancel it in Benevox.", recovery: "retry" }
@@ -66,7 +67,7 @@ export class VideoTools {
     return tools
   }
 
-  get state(): ToolsState {
+  get state(): PageTools {
     const { offered: { version, size } } = this.#deps.source
     const phase = this.#phase
     return {
@@ -85,7 +86,7 @@ export class VideoTools {
   }
 
   /** Begins the download, unless it runs already or nothing newer is offered. */
-  install(): ToolsState {
+  install(): PageTools {
     const { version } = this.#deps.source.offered
     if (this.#running || this.#isRemoving || this.#isLeaving || this.#installed && !isNewer(version, this.#installed.version)) return this.state
     const stop = new AbortController()
@@ -98,13 +99,13 @@ export class VideoTools {
   }
 
   /** Answers once nothing of the download is left. */
-  async stop(): Promise<ToolsState> {
+  async stop(): Promise<PageTools> {
     this.#running?.stop.abort()
     await this.#running?.done
     return this.state
   }
 
-  async remove(): Promise<Result<ToolsState>> {
+  async remove(): Promise<Result<PageTools>> {
     if (this.#deps.isNeeded()) return { ok: false, error: NEEDED }
     await this.stop()
     this.#isRemoving = true

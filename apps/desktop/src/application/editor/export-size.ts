@@ -16,7 +16,7 @@ type Format = Pick<ExportOrder, "width" | "height" | "frameRate" | "frames" | "b
 
 /** What of a film is here from before, and what isn't. */
 export interface Making {
-  /** How many bytes of the file are here. */
+  /** How many bytes of the file are here, as kept parts or in a recording that they are copied from. */
   readonly keptBytes: number
   /** How many of the film's pictures aren't. */
   readonly missingFrames: number

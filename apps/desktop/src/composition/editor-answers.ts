@@ -10,6 +10,7 @@ import { KINDS_FOR, type RecordingFile } from "../application/editor/file-kinds.
 import type { KeptParts } from "../application/editor/kept-parts.ts"
 import type { LineUps } from "../application/editor/line-ups.ts"
 import type { LocalFiles } from "../application/editor/local-files.ts"
+import type { MakingAhead } from "../application/editor/making-ahead.ts"
 import type { Sample } from "../application/editor/sample.ts"
 import type { Transcriptions } from "../application/editor/transcriptions.ts"
 import type { VideoTools } from "../application/editor/video-tools.ts"
@@ -117,7 +118,18 @@ export function answerWords(files: LocalFiles, transcriptions: Transcriptions): 
   }
 }
 
-export function answerExports(exports: Exports, folders: ExportFolders, agents: VideoAgentTools, hand: (...handed: Parameters<EditorLinkDesk["hand"]>) => void): AbilityAnswers<"exports"> {
+/** What a page draws goes to whoever asked it for that: an export, or what is made ahead. */
+export type AskedStretches = Pick<Exports, "take" | "port" | "drawn">
+
+export function askedStretches(exports: Exports, ahead: MakingAhead): AskedStretches {
+  return {
+    take: async (...given) => await exports.take(...given) || ahead.take(...given),
+    port: async (...asked) => await exports.port(...asked) ?? ahead.port(...asked),
+    drawn: async (...told) => await exports.drawn(...told) || ahead.drawn(...told),
+  }
+}
+
+export function answerExports(exports: Exports, stretches: AskedStretches, folders: ExportFolders, agents: VideoAgentTools, hand: (...handed: Parameters<EditorLinkDesk["hand"]>) => void): AbilityAnswers<"exports"> {
   const known = async (video: VideoExport | Promise<VideoExport>): Promise<Answer<VideoExport>> => ({ ok: true, value: await video })
   // The page may still work on a stretch of an export that was cancelled.
   const wanted = (isWanted: boolean): Answer<null> => isWanted ? { ok: true, value: null } : { ok: false, problem: { code: "NotHere" } }
@@ -136,19 +148,27 @@ export function answerExports(exports: Exports, folders: ExportFolders, agents: 
     "exports.reported": ({ id }) => known(exports.reported(id)),
     "exports.list": () => Promise.resolve({ ok: true, value: exports.list() }),
     "stretches.port": async ({ exportId, index }, asker) => {
-      const port = await exports.port(exportId, index)
+      const port = await stretches.port(exportId, index)
       // The engine's own port, which the application only passes on.
       if (port) hand(asker, { exportId, index }, port as MessagePortMain)
       return wanted(port !== undefined)
     },
-    "stretches.done": async ({ exportId, index }) => wanted(await exports.drawn(exportId, index, true)),
-    "stretches.failed": async ({ exportId, index }) => wanted(await exports.drawn(exportId, index, false)),
+    "stretches.done": async ({ exportId, index }) => wanted(await stretches.drawn(exportId, index, true)),
+    "stretches.failed": async ({ exportId, index }) => wanted(await stretches.drawn(exportId, index, false)),
   }
 }
 
-/** What this Workbench keeps by keys. What is made ahead isn't answered yet. */
-export function answerParts(kept: KeptParts, exports: Exports): Partial<AbilityAnswers<"parts">> {
+/** What this Workbench keeps by keys, and what it makes of that before anybody asks for a file. */
+export function answerParts(kept: KeptParts, exports: Exports, ahead: MakingAhead): AbilityAnswers<"parts"> {
   return {
+    "ahead.begin": (offer, { view }) => {
+      ahead.begin(offer, view)
+      return Promise.resolve({ ok: true, value: null })
+    },
+    "ahead.stop": ({ id }) => {
+      ahead.stop(id)
+      return Promise.resolve({ ok: true, value: null })
+    },
     "exports.estimate": asked => exports.estimate(asked),
     "projects.copied": async ({ projectId, copyId }) => {
       await kept.copied(projectId, copyId)

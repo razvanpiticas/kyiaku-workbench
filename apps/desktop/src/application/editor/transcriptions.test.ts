@@ -40,7 +40,7 @@ function open(): Transcriptions {
     }) },
     sounds: { sound: () => Promise.resolve({ heard: "sound", levels: "levels" }), dropSound: () => Promise.resolve() },
     words: { read: spoken => Promise.resolve(kept.get(nameOf(spoken)) ?? []), write: (spoken, parts) => { kept.set(nameOf(spoken), parts); return Promise.resolve() } },
-    tell, failed, rested,
+    tell, failed, rested, began: () => undefined,
   })
 }
 

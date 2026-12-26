@@ -108,10 +108,36 @@ export interface SoundPartFacts extends WrittenPart {
   readonly peakDb: number | null
 }
 
+/** Pictures as they lie in a recording, from one of them on, with the two files that `writePictures` wrote of it. */
+export interface CopiedPictures {
+  readonly path: string
+  readonly index: string
+  readonly sets: string
+  readonly fromPicture: number
+}
+
+/** A picture of a film with those that follow it from the same place, and what it is compared with. */
+export interface CheckedPlace {
+  readonly picture: number
+  readonly count: number
+  /** A stretch that begins with it, or a recording. */
+  readonly from: { readonly kind: "Stretch", readonly file: string } | { readonly kind: "Recording" } & Omit<CopiedPictures, "sets">
+  /** The part of the sound that is heard with it, and when that begins in the film. */
+  readonly sound: { readonly file: string, readonly startsMs: number }
+}
+
+/** A finished file, and where it is compared with what it was made of. */
+export interface CheckJob extends Pick<FilmJob, "video" | "frames" | "frameRate"> {
+  readonly places: CheckedPlace[]
+}
+
+/** Which of the places are wrong. None is named when something is wrong that holds for all of the file. */
+export type FilmCheck = { readonly isRight: true } | { readonly isRight: false, readonly places: readonly number[] }
+
 /** What makes the finished file out of its parts. */
 export interface FilmJob extends Pick<ExportOrder, "frames" | "frameRate" | "lines"> {
-  /** How many pictures each stretch holds, and how many of them the film shows. */
-  readonly pictures: { readonly frames: number, readonly uses: number }[]
+  /** How many pictures each stretch holds once it is drawn, and how many of them the film shows. A copied one is drawn only when its recording doesn't give it, and then told as damaged. */
+  readonly pictures: { readonly frames: number, readonly uses: number, readonly copied?: CopiedPictures }[]
   /** How many parts the sound has. */
   readonly sounds: number
   readonly video: string
@@ -125,13 +151,15 @@ export interface FilmPart {
   readonly index: number
 }
 
-/** What is told while a film is written: how many bytes of its parts are in it, or that a part has other bytes than it had, or is gone. */
-export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | FilmPart & { readonly kind: "Damaged" }
+/** What is told while a film is written: how many bytes of its parts are in it, or that a part has other bytes than it had, or is gone. Why that is it says in words for the log, which name no file. */
+export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | FilmPart & { readonly kind: "Damaged", readonly why: string }
 
 /** A film that is being written. */
 export interface FilmWriting {
   /** Says where a part lies, as soon as it is there. A damaged one is waited for anew. */
   there(part: FilmPart & Pick<WrittenPart, "sha256"> & { readonly file: string }): void
+  /** Says that all parts of the sound come anew, also those that were there. Only while one of them is still missing. */
+  soundAnew(): void
   /** Resolves when the file is whole. Rejects with `FullDisk` as every other way of writing. */
   readonly written: Promise<void>
 }
@@ -164,14 +192,18 @@ export interface VideoEngine {
   copy(job: CopyJob, onPart: (part: number) => void, signal: AbortSignal): Promise<void>
   /** Writes a small picture of one moment into a file. */
   writeStill(job: { readonly path: string, readonly atMs: number, readonly isHdr: boolean, readonly file: string }): Promise<void>
+  /** Writes down when each picture of a recording is shown, how large it is and where a run of them can be copied, and what describes them. False when no film can take any, and nothing is written. */
+  writePictures(job: { readonly path: string, readonly file: string, readonly sets: string }): Promise<boolean>
   /** Writes a stretch from what the page encoded. */
   takeEncoded(job: StretchJob, signal: AbortSignal): StretchTaker
-  /** Writes a stretch from whole pictures, which come straight from the page through the port. */
-  takePictures(job: StretchJob & Pick<ExportOrder, "bitsPerSecond">, signal: AbortSignal): PictureTaker
+  /** Writes a stretch from whole pictures, which come straight from the page through the port. It can let the other programs go first. */
+  takePictures(job: StretchJob & Pick<ExportOrder, "bitsPerSecond"> & Pick<CopyJob, "givesWay">, signal: AbortSignal): PictureTaker
   /** Writes what is heard in one part of a film. Several can be asked for at once. */
   soundPart(job: SoundPartJob, signal: AbortSignal): Promise<SoundPartFacts>
   /** Makes the finished file with its subtitles, in the order of its parts, while the last ones are still made. */
   film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting
+  /** Compares a finished file with what it was made of. */
+  check(job: CheckJob, signal: AbortSignal): Promise<FilmCheck>
 }
 
 /** Nothing more fits on the disk that was written to. */

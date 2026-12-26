@@ -50,7 +50,11 @@ interface VideoAgentDependencies {
 /** How far the words of a recording are written down. */
 export type WordsReport = Pick<Transcription, "writtenMs" | "lengthMs" | "isWriting">
 /** An export as an agent hears of it. */
-export type ExportReport = Pick<VideoExport, "status" | "fileName" | "folder" | "percentDone" | "secondsLeft" | "failure" | "missingBytes"> & { readonly exportId: string }
+export type ExportReport = Pick<VideoExport, "status" | "fileName" | "folder" | "percentDone" | "secondsLeft" | "tookSeconds" | "failure" | "missingBytes"> & {
+  readonly exportId: string
+  /** How much of the video was drawn for it. Null until the file is there, as the time it took. */
+  readonly secondsMadeAgain: number | null
+}
 
 /** A file that the founder used, as an agent may name it to Benevox. It holds no path. */
 export interface NamedVideoFile {
@@ -270,8 +274,10 @@ function isUnderWay(video: VideoExport | undefined): boolean {
   return video?.status === "Waiting" || video?.status === "Running"
 }
 
-function reportOf({ id, status, fileName, folder, percentDone, secondsLeft, failure, missingBytes }: VideoExport): ExportReport {
-  return { exportId: id, status, fileName, folder, percentDone, secondsLeft, failure, missingBytes }
+function reportOf({ id, status, fileName, folder, percentDone, secondsLeft, tookSeconds, madeSeconds, failure, missingBytes }: VideoExport): ExportReport {
+  // A tenth of a second says enough: a picture more or less isn't worth a word.
+  const secondsMadeAgain = madeSeconds === undefined ? null : Math.round(madeSeconds * 10) / 10
+  return { exportId: id, status, fileName, folder, percentDone, secondsLeft, tookSeconds, secondsMadeAgain, failure, missingBytes }
 }
 
 function named({ file, use }: UsedFile): NamedVideoFile {

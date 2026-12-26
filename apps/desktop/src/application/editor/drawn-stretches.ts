@@ -11,6 +11,8 @@ interface DrawnStretchesParts {
   readonly fileOf: (index: number) => Promise<string>
   /** Asks the page for these stretches, in place of all that it was asked for before. None are left when it may stop. */
   readonly ask: (indexes: readonly number[], needsPictures: boolean) => void
+  /** Whether every other program goes first when the engine has to encode. */
+  readonly givesWay: boolean
   /** Whether the page takes only one at a time, as an older one does. Then it is asked again after each. */
   readonly takesOne: boolean
 }
@@ -87,9 +89,15 @@ export class DrawnStretches {
       return { stop, written: taker.written, give: piece => taker.give(piece), end: () => taker.end(), bytes: 0 }
     })
     if (!intake?.give) return false
-    for await (const piece of pieces) {
-      await intake.give(piece)
-      intake.bytes += piece.length
+    try {
+      for await (const piece of pieces) {
+        await intake.give(piece)
+        intake.bytes += piece.length
+      }
+    } catch (error) {
+      // It was given up while this piece was on its way.
+      if (!this.#wanted.has(index)) return false
+      throw error
     }
     return true
   }
@@ -101,7 +109,7 @@ export class DrawnStretches {
     this.#drop(wanted)
     let port: PagePort | undefined
     await this.#begin(index, wanted, (job, stop) => {
-      const taker = this.#parts.engine.takePictures({ ...job, bitsPerSecond: this.#parts.pictures.bitsPerSecond }, stop.signal)
+      const taker = this.#parts.engine.takePictures({ ...job, bitsPerSecond: this.#parts.pictures.bitsPerSecond, givesWay: this.#parts.givesWay }, stop.signal)
       port = taker.port
       return { stop, written: taker.written, bytes: 0 }
     })

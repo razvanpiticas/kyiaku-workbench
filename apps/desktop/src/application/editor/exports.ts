@@ -1,36 +1,36 @@
-import { PICTURES_DONE_PERCENT, type Answer, type ExportOrder, type LinkEvent, type LinkInput, type LinkValue, type Problem, type VideoExport } from "@workbench/contracts"
+import type { Answer, ExportOrder, LinkEvent, LinkInput, LinkValue, Problem, VideoExport } from "@workbench/contracts"
 
+import type { CopiedRecordings } from "./copied-recordings.ts"
+import type { DrawnStretches } from "./drawn-stretches.ts"
 import { ExportList, isActive } from "./export-list.ts"
-import { ExportNeeds, type ExportNeed } from "./export-needs.ts"
-import type { ExportPace, Work } from "./export-pace.ts"
+import { CameOutWrong, ExportMaking, type ExportMakingDependencies } from "./export-making.ts"
+import { ExportNeeds } from "./export-needs.ts"
+import type { ExportPace } from "./export-pace.ts"
 import { keysOf } from "./export-plan.ts"
-import { FileInUse, type ExportStore, type FinishedFiles } from "./export-ports.ts"
-import { ExportProgress } from "./export-progress.ts"
-import { ExportRun } from "./export-run.ts"
-import { cleanedVoicesOf, soundOf } from "./export-sound.ts"
+import { FileInUse } from "./export-ports.ts"
+import { cleanedVoicesOf } from "./export-sound.ts"
 import type { KeptParts } from "./kept-parts.ts"
 import type { LocalFiles } from "./local-files.ts"
-import { FullDisk, type PagePort, type VideoEngine } from "./video-engine.ts"
+import { FullDisk, type PagePort } from "./video-engine.ts"
 import type { Asked as AskedVoice, VoiceCleaning } from "./voice-cleaning.ts"
 
-interface ExportsDependencies {
-  readonly store: ExportStore
-  readonly files: FinishedFiles
+interface ExportsDependencies extends ExportMakingDependencies {
   readonly recordings: Pick<LocalFiles, "open" | "find">
-  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "lufs">
-  readonly kept: Pick<KeptParts, "open" | "find" | "unfinished" | "keep" | "forget" | "hold" | "use" | "madeOf" | "isWhole" | "canGiveWay" | "giveWay">
-  readonly voices: Pick<VoiceCleaning, "hold" | "isDone" | "nameOf" | "whenDone">
-  readonly pace: Pick<ExportPace, "open" | "secondsFor" | "secondsOf" | "paceOf" | "learn">
+  readonly kept: ExportMakingDependencies["kept"] & Pick<KeptParts, "open" | "isWhole" | "canGiveWay">
+  readonly copied: Pick<CopiedRecordings, "of">
+  readonly voices: ExportMakingDependencies["voices"] & Pick<VoiceCleaning, "hold">
+  readonly pace: ExportMakingDependencies["pace"] & Pick<ExportPace, "open">
   /** Where a folder is that the page was told of. */
   readonly folderAt: (id: string) => string | undefined
   readonly tell: (event: Extract<LinkEvent, { kind: "exports" | "stretch" | "stretches" }>) => void
   /** An export began, or one ended. */
   readonly changed: (isRunning: boolean) => void
-  readonly failed: (error: unknown) => void
+  /** Resolves once nobody else has the page draw, or writes a part. */
+  readonly makeWay: () => Promise<void>
 }
 
 /** An export that waits or is made. */
-interface Making {
+interface ExportWork {
   readonly order: ExportOrder
   readonly path: string
   readonly stop: AbortController
@@ -38,16 +38,12 @@ interface Making {
   readonly cleaned: readonly AskedVoice[]
   /** Lets go of them. */
   readonly letGo: () => void
-  run?: ExportRun
-  progress?: ExportProgress
+  making?: ExportMaking
   readonly ended: PromiseWithResolvers<undefined>
 }
 
 /** Said when a disk filled up although the file was expected to fit. */
 const LEAST_MISSING_BYTES = 10_000_000
-/** How much of 100 each kind of work is of an export whose stretches have no keys: its page says from the pictures' end on that it waits for a voice. */
-const SHARES_WITHOUT_KEYS: Work = { Pictures: PICTURES_DONE_PERCENT, Sound: (100 - PICTURES_DONE_PERCENT) / 2, Writing: (100 - PICTURES_DONE_PERCENT) / 2 }
-
 /**
  * The exports of this computer, one after another. They need the window: closing Workbench ends them. The page draws each
  * stretch, and nothing of a file is seen in the founder's folder before all of it is whole.
@@ -56,8 +52,8 @@ export class Exports {
   readonly #deps: ExportsDependencies
   readonly #list: ExportList
   readonly #needs: ExportNeeds
-  readonly #work = new Map<string, Making>()
-  #running: Making | undefined
+  readonly #work = new Map<string, ExportWork>()
+  #running: ExportWork | undefined
   #isLeaving = false
 
   private constructor(deps: ExportsDependencies, list: ExportList) {
@@ -169,34 +165,33 @@ export class Exports {
 
   /** Takes pieces of a stretch that the page encoded. False when they aren't wanted. @param at Where they begin in it. An older page doesn't say. */
   async take(id: string, index: number, pieces: AsyncIterable<Uint8Array>, at?: number): Promise<boolean> {
-    return await this.#runOf(id)?.drawn.take(index, pieces, at) ?? false
+    return await this.#drawnFor(id)?.take(index, pieces, at) ?? false
   }
 
   /** The way into the engine for the whole pictures of a stretch, or nothing when they aren't wanted. */
   async port(id: string, index: number): Promise<PagePort | undefined> {
-    return this.#runOf(id)?.drawn.port(index)
+    return this.#drawnFor(id)?.port(index)
   }
 
   /** The page gave all of a stretch, or can't. False when that one isn't wanted any more. */
   async drawn(id: string, index: number, isDrawn: boolean): Promise<boolean> {
-    const drawn = this.#runOf(id)?.drawn
+    const drawn = this.#drawnFor(id)
     return isDrawn ? await drawn?.done(index) ?? false : drawn?.failed(index) ?? false
   }
 
   /** Another page came, which knows of nothing that the one before had begun. */
   pageCame(): void {
-    this.#running?.run?.drawn.askAgain()
+    this.#running?.making?.drawn?.askAgain()
   }
 
   /** The computer goes to sleep, and nothing goes on. */
   sleeps(): void {
-    this.#running?.progress?.sleeps()
+    this.#running?.making?.sleeps()
   }
 
   /** What the page or its video chip had under way may be lost. */
   wakes(): void {
-    this.#running?.progress?.wakes()
-    this.#running?.run?.drawn.askAgain()
+    this.#running?.making?.wakes()
   }
 
   /** Workbench closes, which ends every export. */
@@ -223,88 +218,42 @@ export class Exports {
   }
 
   /** Makes one export to its end, whatever that is. Afterwards its finished file is left of it, and the parts that are kept. */
-  async #make(work: Making): Promise<Partial<VideoExport>> {
-    const { order, path, stop: { signal } } = work
-    const { files, pace, failed } = this.#deps
+  async #make(work: ExportWork): Promise<Partial<VideoExport>> {
+    const { order, path, cleaned, stop: { signal } } = work
+    const { files, pace, makeWay, failed } = this.#deps
     const { fileName } = this.#list.video(order.id)
-    this.#list.change(order.id, { status: "Running" })
+    const change = (changes: Partial<VideoExport>) => void this.#list.change(order.id, changes)
+    change({ status: "Running" })
     try {
+      await makeWay()
       await pace.open()
-      const need = await this.#needs.of(order)
-      const progress = new ExportProgress({
-        pace, expected: need.work, ...!keysOf(order) && { shares: SHARES_WITHOUT_KEYS },
-        tell: (percentDone, secondsLeft) => this.#list.progress(order.id, percentDone, secondsLeft),
+      const making = new ExportMaking(this.#deps, {
+        order, path, fileName, cleaned, change, needs: this.#needs, need: await this.#needs.of(order),
+        progress: (percentDone, secondsLeft) => this.#list.progress(order.id, percentDone, secondsLeft),
+        exportIds: () => this.#list.videos.map(({ id }) => id),
       })
-      work.progress = progress
-      const { madeFrames } = await this.#write(work, fileName, need, progress)
+      work.making = making
+      const madeFrames = await making.make(signal)
       const { name, sizeBytes } = await this.#keep(work, fileName)
-      const tookSeconds = progress.seconds
-      await pace.learn(progress.paces).catch(failed)
+      const tookSeconds = making.seconds
+      await making.learn().catch(failed)
       return { status: "Completed", fileName: name, percentDone: 100, tookSeconds: Math.round(tookSeconds), sizeBytes, madeSeconds: madeFrames / order.frameRate }
     } catch (error) {
       if (signal.aborted) return { status: "Cancelled" }
       failed(error)
+      if (error instanceof CameOutWrong) return { status: "Failed", failure: null, cameOutWrong: true }
       await this.#clean(order.id, path, fileName)
       // The film turned out larger than films usually are, so the founder hears what is enough in any case.
       if (error instanceof FullDisk) return { status: "Failed", failure: "DiskFull", missingBytes: Math.max(LEAST_MISSING_BYTES, await this.#needs.mostMissing(order, path)) }
       return { status: "Failed", failure: await files.canSave(path) ? null : "FolderRefused" }
     } finally {
-      work.progress?.end()
+      work.making?.end()
       await this.#clean(order.id, path, fileName)
     }
   }
 
-  async #write(work: Making, fileName: string, need: ExportNeed, progress: ExportProgress): Promise<Pick<ExportRun, "madeFrames">> {
-    const { order, order: { id, projectId }, path, stop: { signal } } = work
-    const { store, files, engine, kept, tell } = this.#deps
-    const keys = keysOf(order)
-    const letGo = kept.hold(keys ?? [])
-    try {
-      const { missingBytes, bytesToFree } = await this.#needs.roomFor(need, path)
-      if (missingBytes > 0) throw new FullDisk("Another export or the founder took the room meanwhile")
-      await kept.giveWay(bytesToFree, need.keys)
-      await files.makeFolder(path)
-      const folder = await store.folder(id)
-      const { video, ...subtitles } = files.parts(path, fileName)
-      if (keys) kept.use(projectId, keys)
-      const run = new ExportRun({
-        order, engine, kept,
-        files: { stretch: index => store.stretchFile(folder, index), sound: index => store.soundFile(folder, index), move: (from, to) => store.move(from, to) },
-        target: { video, subtitles: order.lines.length === 0 ? null : subtitles },
-        sound: stopped => soundOf(order.sound, this.#deps, stopped),
-        ask: (indexes, needsPictures) => {
-          if (keys) tell({ kind: "stretches", exportId: id, indexes: [...indexes], needsPictures })
-          else if (indexes[0] !== undefined) tell({ kind: "stretch", exportId: id, index: indexes[0], needsPictures })
-        },
-        progress,
-        waitFor: sound => this.#waitForVoice(work, progress, sound),
-      })
-      work.run = run
-      await run.make(signal)
-      if (keys) kept.madeOf(id, projectId, [...keys, ...run.soundKeys], this.#list.videos.map(video => video.id))
-      return run
-    } finally {
-      letGo()
-      work.run?.letGo()
-    }
-  }
-
-  /** Every picture is made. Only when a voice of the film isn't clean yet, that is what the export waits for. */
-  async #waitForVoice({ cleaned, order: { id } }: Making, progress: ExportProgress, sound: Promise<unknown>): Promise<void> {
-    if ((await Promise.all(cleaned.map(voice => this.#deps.voices.isDone(...voice)))).every(isDone => isDone)) {
-      await sound
-      return
-    }
-    this.#list.change(id, { waitsFor: "Voice" })
-    try {
-      await progress.waitFor(sound)
-    } finally {
-      this.#list.change(id, { waitsFor: null })
-    }
-  }
-
   /** Gives the finished files their names. A file that is to be replaced and is open in a player stays, and the new one goes beside it. */
-  async #keep({ order, path }: Making, fileName: string): Promise<{ readonly name: string, readonly sizeBytes: number }> {
+  async #keep({ order, path }: ExportWork, fileName: string): Promise<{ readonly name: string, readonly sizeBytes: number }> {
     const { files } = this.#deps
     if (order.whenTaken === "Replace") {
       const sizeBytes = await files.keep(path, fileName, fileName).catch((error: unknown) => {
@@ -334,15 +283,16 @@ export class Exports {
     await Promise.all([store.removeFolder(id).catch(failed), files.removeParts(path, fileName).catch(failed)])
   }
 
-  #end(work: Making, outcome: Partial<VideoExport>): void {
+  #end(work: ExportWork, outcome: Partial<VideoExport>): void {
     this.#work.delete(work.order.id)
     this.#list.change(work.order.id, { secondsLeft: null, ...outcome })
     work.letGo()
     work.ended.resolve(undefined)
   }
 
-  #runOf(id: string): ExportRun | undefined {
-    return this.#running?.order.id === id ? this.#running.run : undefined
+  /** What the page draws for an export, while that one is made. */
+  #drawnFor(id: string): DrawnStretches | undefined {
+    return this.#running?.order.id === id ? this.#running.making?.drawn : undefined
   }
 }
 

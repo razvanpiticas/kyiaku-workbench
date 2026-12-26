@@ -1,10 +1,13 @@
 import type { ExportOrder } from "@workbench/contracts"
 
+import type { CopySources } from "./copied-recordings.ts"
 import { DrawnStretches } from "./drawn-stretches.ts"
-import { keysOf, planOf, type PlannedStretch } from "./export-plan.ts"
+import { ExportCheck } from "./export-check.ts"
+import { ExportFault } from "./export-fault.ts"
+import { copiedBytesOf, drawingOf, drawnOnce, keysOf, planOf, type PlannedStretch } from "./export-plan.ts"
 import type { ExportProgress } from "./export-progress.ts"
 import type { ExportSound } from "./export-sound.ts"
-import { FilmSoundParts, soundPartCount } from "./film-sound-parts.ts"
+import { FilmSoundParts, soundPartAt, soundPartCount } from "./film-sound-parts.ts"
 import { placeOf, type KeptParts, type PlacedPart } from "./kept-parts.ts"
 import type { FilmJob, FilmNews, FilmPart, FilmWriting, VideoEngine, WrittenPart } from "./video-engine.ts"
 
@@ -12,8 +15,10 @@ const MS_PER_SECOND = 1000
 
 interface ExportRunParts {
   readonly order: ExportOrder
-  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film">
-  readonly kept: Pick<KeptParts, "find" | "unfinished" | "keep" | "forget" | "hold" | "use">
+  /** The recordings that pictures may be taken from as they are. */
+  readonly sources: CopySources
+  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "check">
+  readonly kept: Pick<KeptParts, "find" | "unfinished" | "keep" | "forget" | "hold" | "use" | "copying" | "rememberCopying">
   /** Where a stretch and a part of the sound lie that aren't kept, by their numbers. Both go with the export. */
   readonly files: { stretch(index: number): string, sound(index: number): string, move(from: string, to: string): Promise<void> }
   /** The finished files, still under other names. */
@@ -26,12 +31,14 @@ interface ExportRunParts {
   readonly progress: Pick<ExportProgress, "more" | "did">
   /** Hears that all pictures are made and nothing goes on until this resolves. */
   readonly waitFor: (sound: Promise<unknown>) => Promise<unknown>
+  /** Hears of what is mended without a word to the founder. */
+  readonly failed: (error: unknown) => void
 }
 
 /**
- * Makes the file of one export: out of the stretches that are here from before, and those that the page draws now. The file is
- * written meanwhile, and the sound is made beside the pictures. Every part of it is kept for the next export, a stretch only when
- * the order says what it shows.
+ * Makes the file of one export: out of pictures that a recording has as they should be, the stretches that are here from before,
+ * and those that the page draws now. The file is written meanwhile, and the sound is made beside the pictures. Every part of it is
+ * kept for the next export, a stretch only when the order says what it shows.
  */
 export class ExportRun {
   readonly drawn: DrawnStretches
@@ -45,20 +52,25 @@ export class ExportRun {
   /** What the engine was told of each part. */
   readonly #told = new Map<string, PlacedPart>()
   #writing: FilmWriting | undefined
+  /** The stretches that are taken out of recordings, by their numbers. */
+  readonly #copied: Set<number>
   /** The stretches that were drawn, by their numbers. */
   readonly #made = new Set<number>()
   /** How many bytes of the parts are in the file, and how many there are once all are there. */
   #wrote = 0
   #toWrite = 0
+  /** Why parts had to be made again. Each reason is told once: a run of a recording may be hundreds of stretches. */
+  readonly #reasons = new Set<string>()
 
   constructor(parts: ExportRunParts) {
     this.#parts = parts
-    const { order, engine, kept, files, ask } = parts
+    const { order, sources, engine, kept, files, ask } = parts
     this.#lengthMs = order.frames * MS_PER_SECOND / order.frameRate
     this.#sound = new FilmSoundParts({ engine, kept, files, project: order.projectId })
-    this.#plan = planOf(order, key => kept.find(key) !== undefined)
+    this.#plan = planOf(order, key => kept.find(key) !== undefined, sources)
+    this.#copied = new Set(this.#plan.filter(({ from }) => from === "Copied").map(({ index }) => index))
     this.drawn = new DrawnStretches({
-      pictures: order, engine, ask, takesOne: keysOf(order) === undefined,
+      pictures: order, engine, ask, givesWay: false, takesOne: keysOf(order) === undefined,
       framesOf: index => this.#stretch(index).frames,
       fileOf: index => {
         const { key } = this.#stretch(index)
@@ -73,9 +85,9 @@ export class ExportRun {
     return [...this.#made].reduce((sum, index) => sum + this.#stretch(index).uses, 0)
   }
 
-  /** What the parts of its sound are kept by. */
-  get soundKeys(): readonly string[] {
-    return this.#sound.keys
+  /** What the parts are kept by that the file was made of. */
+  get keys(): readonly string[] {
+    return [...this.#plan.filter(({ index }) => !this.#copied.has(index)).flatMap(({ key }) => key ?? []), ...this.#sound.keys]
   }
 
   /** The file is whole, or nobody wants it any more. */
@@ -87,7 +99,11 @@ export class ExportRun {
     const { order: { frames, frameRate, lines }, engine, target, sound } = this.#parts
     const signal = AbortSignal.any([cancelled, this.#stop.signal])
     signal.throwIfAborted()
-    const pictures = this.#plan.map(({ frames, uses }) => ({ frames, uses }))
+    const pictures = this.#plan.map(({ frames, uses, copied }) => {
+      if (!copied) return { frames, uses }
+      const { source: { path, index, sets }, fromPicture } = copied
+      return { frames, uses, copied: { path, index, sets, fromPicture } }
+    })
     this.#writing = engine.film({ pictures, sounds: soundPartCount(this.#lengthMs), ...target, frames, frameRate, lines }, news => this.#hear(news, signal), signal)
     const heard = sound(signal)
     const work = [this.#writing.written, this.#makePictures(heard, signal), this.#makeSound(heard, signal)]
@@ -101,6 +117,30 @@ export class ExportRun {
     }
   }
 
+  /** Whether the file holds what it was made of. What made it wrong is not used again: no recording there is copied from any more, and no part there stays. */
+  async isRight(signal: AbortSignal): Promise<boolean> {
+    const { order: { frames, frameRate }, engine, kept, target: { video } } = this.#parts
+    const check = new ExportCheck({
+      plan: this.#plan,
+      stretch: index => this.#told.get(nameOf({ what: "Picture", index })),
+      sound: picture => {
+        const { index, startsMs } = soundPartAt(picture * MS_PER_SECOND / frameRate)
+        const part = this.#told.get(nameOf({ what: "Sound", index }))
+        if (!part) throw new Error(`The film's sound has no part ${index}`)
+        return { index, startsMs, file: part.file }
+      },
+    }, fingerprint => kept.copying(fingerprint) === "Right")
+    const found = await engine.check({ video, frames, frameRate, places: check.places }, signal)
+    if (found.isRight) {
+      kept.rememberCopying(check.proven, "Right")
+      return true
+    }
+    const { recordings, stretches, sounds } = check.suspects(found.places)
+    kept.rememberCopying(recordings, "Wrong")
+    await kept.forget([...stretches.flatMap(index => this.#stretch(index).key ?? []), ...sounds.flatMap(index => this.#sound.keys[index] ?? [])])
+    return false
+  }
+
   /** @param heard Resolves once every voice is clean. */
   async #makePictures(heard: Promise<unknown>, signal: AbortSignal): Promise<void> {
     const { kept, waitFor, progress } = this.#parts
@@ -111,8 +151,7 @@ export class ExportRun {
       const part = from === "Kept" && key !== undefined ? kept.find(key) : undefined
       if (part) this.#there({ what: "Picture", index }, part)
     }
-    // The same pictures twice in one film are drawn once.
-    const missing = this.#plan.filter(({ from, index, key }) => from === "Drawn" && (key === undefined || this.#withKey(key)[0] === index)).map(({ index }) => index)
+    const missing = drawnOnce(this.#plan).map(({ index }) => index)
     progress.more("Pictures", missing.reduce((sum, index) => sum + this.#pointsOf(index), 0))
     await this.drawn.draw(missing, signal, (index, written) => this.#keep(index, written))
     if (!isHeard) await waitFor(heard)
@@ -120,9 +159,15 @@ export class ExportRun {
 
   async #makeSound(heard: Promise<readonly ExportSound[]>, signal: AbortSignal): Promise<void> {
     const { order: { loudness }, progress } = this.#parts
-    const work = { more: (parts: number) => progress.more("Sound", parts), did: () => progress.did("Sound", 1) }
-    const made = await this.#sound.make({ sounds: await heard, lengthMs: this.#lengthMs, loudness }, signal, work)
-    for (const [index, part] of made.entries()) this.#there({ what: "Sound", index }, part)
+    await this.#sound.make({ sounds: await heard, lengthMs: this.#lengthMs, loudness }, signal, {
+      more: parts => progress.more("Sound", parts),
+      did: () => progress.did("Sound", 1),
+      there: (index, part) => this.#there({ what: "Sound", index }, part),
+      anew: () => {
+        for (let index = 0; index < soundPartCount(this.#lengthMs); index += 1) this.#told.delete(nameOf({ what: "Sound", index }))
+        this.#writing?.soundAnew()
+      },
+    })
   }
 
   /** A stretch was written. */
@@ -136,8 +181,9 @@ export class ExportRun {
       return
     }
     const part = await placeOf({ ...written, key, ending: "h264", project: projectId, about: "" }, kept, files.stretch(index), files.move)
-    // Another place with the same pictures waits for them too, unless it was told of older ones.
-    for (const same of this.#withKey(key)) if (same === index || !this.#told.has(nameOf({ what: "Picture", index: same }))) this.#there({ what: "Picture", index: same }, part)
+    // Another place with the same pictures waits for them too, unless it was told of older ones, or has them out of its recording.
+    const isWaiting = (same: number) => !this.#copied.has(same) && !this.#told.has(nameOf({ what: "Picture", index: same }))
+    for (const same of this.#withKey(key)) if (same === index || isWaiting(same)) this.#there({ what: "Picture", index: same }, part)
   }
 
   #hear(news: FilmNews, signal: AbortSignal): void {
@@ -150,8 +196,10 @@ export class ExportRun {
   }
 
   /** Makes a damaged part again. */
-  async #mend({ what, index }: FilmPart, signal: AbortSignal): Promise<void> {
-    const { kept, progress } = this.#parts
+  async #mend({ what, index, why }: Extract<FilmNews, { kind: "Damaged" }>, signal: AbortSignal): Promise<void> {
+    const { order: { id }, kept, progress, failed } = this.#parts
+    if (!this.#reasons.has(why)) failed(new ExportFault(`${what} ${index} of the export ${id} is made anew: ${why}`))
+    this.#reasons.add(why)
     if (what === "Sound") {
       progress.more("Sound", 1)
       const part = await this.#sound.again(index, signal)
@@ -159,6 +207,8 @@ export class ExportRun {
       this.#there({ what, index }, part)
       return
     }
+    // Its recording didn't give it. From now on it is a stretch like every other.
+    this.#copied.delete(index)
     const { key } = this.#stretch(index)
     const now = key === undefined ? undefined : kept.find(key)
     // It stands twice in the film, and was made again for the other place.
@@ -174,15 +224,15 @@ export class ExportRun {
   #there(part: FilmPart, there: PlacedPart): void {
     this.#told.set(nameOf(part), there)
     this.#writing?.there({ what: part.what, index: part.index, file: there.file, sha256: there.sha256 })
-    if (this.#told.size < this.#plan.length + soundPartCount(this.#lengthMs)) return
-    const bytes = [...this.#told.values()].reduce((sum, { bytes }) => sum + bytes, 0)
+    if (this.#told.size + this.#copied.size < this.#plan.length + soundPartCount(this.#lengthMs)) return
+    const bytes = [...this.#told.values()].reduce((sum, { bytes }) => sum + bytes, 0) + [...this.#copied].reduce((sum, index) => sum + copiedBytesOf(this.#stretch(index)), 0)
     this.#parts.progress.more("Writing", bytes - this.#toWrite)
     this.#toWrite = bytes
   }
 
   #pointsOf(index: number): number {
     const { order: { width, height } } = this.#parts
-    return this.#stretch(index).frames * width * height
+    return drawingOf(this.#stretch(index)) * width * height
   }
 
   #stretch(index: number): PlannedStretch {

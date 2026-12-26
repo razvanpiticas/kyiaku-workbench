@@ -2,7 +2,7 @@ import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { ABILITIES, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, helloSchema, linkEventSchema, PICTURES_DONE_PERCENT, problemSchema, stretchPortSchema, type Answer, type Hello } from "@workbench/contracts"
+import { ABILITIES, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, helloSchema, linkEventSchema, PICTURES_DONE_PERCENT, problemSchema, stretchPortSchema, type Answer, type Hello, type LinkEvent } from "@workbench/contracts"
 import type { MessagePortMain, WebContents } from "electron"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
@@ -128,19 +128,33 @@ test("a page never hears what broke, which may name a folder of the member", asy
   expect(failed.mock.calls).toEqual([[broken]])
 })
 
-test("only a page of the product hears an event, and only while its member is confirmed", () => {
+test("only a page of the product hears an event, and only while its member is confirmed, or one page alone when it is for that one", () => {
   let isMember = true
   const view = (origin: string) => ({ ipc: { handle: vi.fn() }, on: vi.fn(), once: vi.fn(), mainFrame: { origin, isDestroyed: () => false }, send: vi.fn() })
   const crashed = { ...view(PAGE.origin), mainFrame: { isDestroyed: () => true, get origin() { throw new Error("Render frame was disposed") } } }
-  const [page, signIn] = [view(PAGE.origin), view("https://keycloak.quantarcane.io")]
+  const [page, other, signIn] = [view(PAGE.origin), view(PAGE.origin), view("https://keycloak.quantarcane.io")]
   const desk = deskWith({ isMember: () => isMember })
-  for (const contents of [crashed, page, signIn]) desk.attach(contents as unknown as WebContents)
+  for (const contents of [crashed, page, other, signIn]) desk.attach(contents as unknown as WebContents)
+  desk.tell({ kind: "files" }, other)
+  expect([page.send.mock.calls.length, other.send.mock.calls.length]).toEqual([0, 1])
   desk.tell({ kind: "files" })
   isMember = false
   desk.tell({ kind: "files" })
   expect(page.send.mock.calls).toEqual([["editor:event", "{\"kind\":\"files\"}"]])
   expect(signIn.send).not.toHaveBeenCalled()
   expect(crashed.send).not.toHaveBeenCalled()
+})
+
+test("a page hears nothing of the finished parts, which Workbench's own Settings show", async () => {
+  const tools = { ...everyAbility.tools, finishedParts: { bytes: 3_200_000_000, limitBytes: 20_000_000_000 } }
+  const view = { ipc: { handle: vi.fn() }, on: vi.fn(), once: vi.fn(), mainFrame: { origin: PAGE.origin, isDestroyed: () => false }, send: vi.fn<(channel: string, message: string) => void>() }
+  const desk = deskWith({ said: { ...everyAbility, tools } as Hello, answers: { "tools.install": () => Promise.resolve({ ok: true, value: tools }) } })
+  desk.attach(view as unknown as WebContents)
+  desk.tell({ kind: "tools", state: tools } as unknown as LinkEvent)
+  const heard = [await desk.answer(ASK_HELLO, PAGE), await desk.answer(JSON.stringify({ v: 1, do: "tools.install", with: {} }), PAGE), ...view.send.mock.calls.map(([, message]) => message)]
+  expect(heard).toHaveLength(3)
+  for (const message of heard) expect(message).toMatch(/"installedBytes"/)
+  expect(heard.join("")).not.toMatch(/finishedParts/)
 })
 
 test("the port of a stretch goes to the page that asked, and to nobody else", () => {

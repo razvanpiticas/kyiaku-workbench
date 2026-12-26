@@ -1,3 +1,5 @@
+import { BitReader, unguarded } from "./h264-bits.ts"
+
 /** What a unit of H.264 holds, by its number. Only these matter here. */
 export const UNIT = { slice: 1, wholeSlice: 5, sequenceSet: 7, pictureSet: 8 } as const
 
@@ -14,6 +16,18 @@ export const isSlice = (unit: Uint8Array): boolean => kindOf(unit) === UNIT.slic
 
 /** Whether a unit is the first slice of a picture. A chip may cut each picture in several. */
 export const beginsPicture = (unit: Uint8Array): boolean => isSlice(unit) && ((unit[1] ?? 0) & BEGINS) !== 0
+
+/** A slice says its kind in the second number of its head, and the same five kinds count twice. */
+const [KINDS, BOTH_WAYS] = [5, 1]
+/** More than both numbers take. */
+const HEAD_BYTES = 16
+
+/** Whether a slice may be made from pictures that are shown after it. Those are then decoded before it. */
+export function looksAhead(slice: Uint8Array): boolean {
+  const reader = new BitReader(unguarded(slice.subarray(1, HEAD_BYTES)))
+  reader.number()
+  return reader.number() % KINDS === BOTH_WAYS
+}
 
 /** Takes a stream of H.264 in pieces that end anywhere, and gives its units without the marks between them. */
 export class UnitReader {

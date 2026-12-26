@@ -23,6 +23,8 @@ interface CopiesDependencies {
   readonly tell: (event: Extract<LinkEvent, { kind: "copy" }>) => void
   /** True while words are written down. They go first. */
   readonly isWriting: () => boolean
+  /** Something else may be copied now, or nothing is any more. */
+  readonly changed: () => void
   readonly failed: (error: unknown) => void
 }
 
@@ -78,6 +80,11 @@ export class Copies {
     this.#deps = deps
   }
 
+  /** Whether something that is watched is still to be copied. */
+  get isForWatching(): boolean {
+    return this.#wanted.some(({ kind }) => kind === "Play")
+  }
+
   /** Begins to make a copy, nearest a moment of the recording first. What is there already is told at once. */
   async prepare(recording: RecordingFile, kind: CopyKind, atMs: number): Promise<void> {
     const copy = await this.#open(recording, kind)
@@ -113,6 +120,7 @@ export class Copies {
     if (this.#working || !this.#next()) return
     this.#working = this.#work().finally(() => {
       this.#working = undefined
+      this.#deps.changed()
       // Something may have been asked for while it ended.
       this.goOn()
     })
@@ -149,6 +157,7 @@ export class Copies {
     this.#wanted = [copy, ...this.#wanted.filter(other => other !== copy)]
     const run = this.#run
     if (run && !(run.copy === copy && next >= run.at && next <= run.at + NEAR_PARTS && !(run.givesWay && copy.isAwaited))) run.stop.abort()
+    this.#deps.changed()
     this.goOn()
   }
 

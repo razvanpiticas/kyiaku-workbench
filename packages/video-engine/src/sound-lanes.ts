@@ -1,4 +1,4 @@
-import { opened } from "./open-recording.ts"
+import { opened, seekTo } from "./open-recording.ts"
 import { RunningProgram } from "./running-program.ts"
 import { addSound, neededOf, type FileValues, type Sides } from "./sound-mix.ts"
 import { fileEndMs, soundPasses, type FilmSound, type SoundPass } from "./sound-passes.ts"
@@ -90,7 +90,7 @@ class PassReader {
     this.#program = new RunningProgram({
       file: tools.ffmpeg, folder: tools.folder,
       args: [
-        "-v", "error", ...reading.times, ...fromS === 0 ? [] : ["-seek_timestamp", "1", "-ss", String(fromS)], "-t", String(untilS - fromS + MARGIN_S), ...opened(path, kind),
+        "-v", "error", ...reading.times, ...fromS === 0 ? [] : seekTo(fromS), "-t", String(untilS - fromS + MARGIN_S), ...opened(path, kind),
         "-map", `0:a:${track}`, "-af", `${reading.stereo},aresample=${RATE},aresample=${RATE}:${atItsTime(kind, this.#at)}`, "-f", "f32le", "pipe:1",
       ],
     }, signal)

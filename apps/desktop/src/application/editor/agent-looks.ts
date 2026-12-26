@@ -21,6 +21,8 @@ interface Look {
 
 interface AgentLooksDependencies {
   readonly tell: (event: AgentLook) => void
+  /** An agent waits for pictures now, or none does any more. */
+  readonly changed: () => void
   /** Names a request. A page can send pictures only for one that it was asked for. */
   readonly newId: () => string
 }
@@ -37,11 +39,17 @@ export class AgentLooks {
     this.#deps = deps
   }
 
+  /** Whether an agent waits for pictures. */
+  get isLooking(): boolean {
+    return this.#asked.size > 0
+  }
+
   async look(projectId: string, momentsMs: readonly number[], signal: AbortSignal): Promise<Result<readonly SeenMoment[]>> {
     const { promise: finished, resolve } = Promise.withResolvers<Outcome>()
     const event: AgentLook = { kind: "agentLook", projectId, momentsMs: [...momentsMs], request: this.#deps.newId() }
     const pictures = new Map<number, Uint8Array>()
     this.#asked.set(event.request, { event, pictures, ended: resolve })
+    this.#deps.changed()
     const late = setTimeout(() => resolve(undefined), DRAWN_WITHIN_MS)
     const gaveUp = () => resolve(undefined)
     signal.addEventListener("abort", gaveUp, { once: true })
@@ -59,6 +67,7 @@ export class AgentLooks {
       clearTimeout(late)
       signal.removeEventListener("abort", gaveUp)
       this.#asked.delete(event.request)
+      this.#deps.changed()
     }
   }
 

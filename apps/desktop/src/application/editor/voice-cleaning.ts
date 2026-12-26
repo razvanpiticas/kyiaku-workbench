@@ -15,6 +15,8 @@ export interface CleanedVoices {
 interface VoiceCleaningDependencies {
   readonly voices: CleanedVoices
   readonly tell: (event: Extract<LinkEvent, { kind: "voice" }>) => void
+  /** Something is cleaned now, or nothing is any more. */
+  readonly changed: () => void
   readonly failed: (error: unknown) => void
 }
 
@@ -50,6 +52,11 @@ export class VoiceCleaning {
 
   constructor(deps: VoiceCleaningDependencies) {
     this.#deps = deps
+  }
+
+  /** Whether a voice is cleaned, or waits for its turn. */
+  get isCleaning(): boolean {
+    return this.#cleaning.size > 0
   }
 
   /** Begins or goes on. One that is done stays as it is. */
@@ -195,6 +202,7 @@ export class VoiceCleaning {
 
   #tell(state: VoiceState): void {
     this.#deps.tell({ kind: "voice", state })
+    this.#deps.changed()
   }
 }
 

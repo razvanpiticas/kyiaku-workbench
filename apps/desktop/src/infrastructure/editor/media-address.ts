@@ -9,6 +9,7 @@ import { MEDIA_SCHEME, cleaningStrengthSchema } from "@workbench/contracts"
 import type { Session } from "electron"
 
 import type { AgentLooks } from "../../application/editor/agent-looks.ts"
+import type { CopiedRecordings } from "../../application/editor/copied-recordings.ts"
 import type { Copies, CopyKind } from "../../application/editor/copies.ts"
 import type { Exports } from "../../application/editor/exports.ts"
 import type { FileEnding, HeardFile, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
@@ -60,6 +61,7 @@ interface MediaAddressDependencies {
   readonly files: Pick<LocalFiles, "open" | "openRecording" | "find" | "paste">
   readonly cache: RecordingCache
   readonly copies: Pick<Copies, "part">
+  readonly copied: Pick<CopiedRecordings, "picturesOf">
   readonly voices: Pick<VoiceCleaning, "read">
   readonly exports: Pick<Exports, "take">
   readonly looks: Pick<AgentLooks, "take">
@@ -144,6 +146,13 @@ export class MediaAddress {
     still: async ([id = "", atMs = "", ...rest], request) => {
       const file = rest.length === 0 && request.method === "GET" && NUMBER.test(atMs) ? await this.#openRecording(id) : undefined
       return file ? stream(await this.#deps.cache.still(file, Number(atMs)), JPEG, request) : nothing()
+    },
+    /** Which pictures a recording has, and where a film can take a run of them as they are. Without any it answers that there is nothing. */
+    pictures: async ([id = "", ...rest], request) => {
+      const file = rest.length === 0 && request.method === "GET" ? await this.#openRecording(id) : undefined
+      if (!file) return nothing()
+      const pictures = await this.#deps.copied.picturesOf(file)
+      return pictures ? stream(pictures.index, BYTES, request) : new Response(null, { status: 204 })
     },
     copy: async ([id = "", kind = "", part = "", ...rest], request) => {
       const file = rest.length === 0 && request.method === "GET" && isCopyKind(kind) && NUMBER.test(part) ? await this.#openRecording(id) : undefined

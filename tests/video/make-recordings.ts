@@ -13,6 +13,8 @@ export const RECORDINGS_FOLDER = join(import.meta.dirname, "..", "..", "artifact
 
 interface Recording {
   readonly args: readonly string[]
+  /** What the program wrote before it began anew with other settings, into the same file. */
+  readonly before?: readonly string[]
   /** Set for a file whose program crashed while it was writing. */
   readonly isCutOff?: boolean
   /** How far a player has to turn the picture, in degrees against the clock. */
@@ -21,7 +23,8 @@ interface Recording {
   readonly isMarkedTurned?: boolean
 }
 
-const NORMAL_COLOUR = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+const colourIn = (range: "tv" | "pc") => `scale=out_color_matrix=bt709:out_range=${range},format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=${range}`
+const NORMAL_COLOUR = colourIn("tv")
 
 /**
  * A moving picture with a running clock and the picture's number. The square in its lower right corner is black, and white
@@ -42,6 +45,8 @@ function beeps(seconds = LENGTH_S): string[] {
 const MUSIC = ["-f", "lavfi", "-i", `aevalsrc='0.1*sin(2*PI*220*t)+0.1*sin(2*PI*277*t)+0.1*sin(2*PI*330*t)':sample_rate=48000:duration=${LENGTH_S}`]
 const H264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18"]
 const AAC = ["-c:a", "aac", "-b:a", "160k"]
+/** The same with a whole picture so often and nowhere else, and with settings of x264's own. */
+const h264Every = (pictures: number, ...settings: readonly string[]) => [...H264, "-g", String(pictures), "-x264-params", ["scenecut=0", ...settings].join(":")]
 
 const HDR_COLOUR = "format=gbrp,zscale=tin=bt709:pin=bt709:rin=pc:t=smpte2084:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le"
 const HDR10 = "colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:hdr10=1:repeat-headers=1:"
@@ -72,6 +77,20 @@ const RECORDINGS = {
   "sound-only.mp4": { args: [...beeps(), ...AAC] },
   /** An MP4 keeps its list of pictures at its end, so a cut one can't be read at all. */
   "damaged.mp4": { args: [...picture("1920x1080", "30"), ...beeps(), ...H264, ...AAC], isCutOff: true },
+  // The rest can be copied into a film only in part, or not at all.
+  "whole-every-10-s.mkv": { args: [...picture("1280x720", "30", 2 * LENGTH_S), ...beeps(2 * LENGTH_S), ...h264Every(300), ...AAC] },
+  /** Only its first whole picture can be begun with: before each of the others stand pictures that are decoded after it. */
+  "open-groups.mp4": { args: [...picture("1280x720", "30"), ...beeps(), ...h264Every(60, "open-gop=1"), ...AAC] },
+  /** A simple profile, and every picture in four slices. */
+  "phone.mp4": { args: [...picture("1280x720", "30"), ...beeps(), ...h264Every(30, "slices=4"), "-profile:v", "baseline", ...AAC] },
+  "looks-far-ahead.mp4": { args: [...picture("1280x720", "30"), ...beeps(), ...h264Every(60, "bframes=8", "b-adapt=0", "b-pyramid=normal", "ref=16"), ...AAC] },
+  "full-range.mp4": { args: [...picture("1280x720", "30", LENGTH_S, [colourIn("pc")]), ...beeps(), ...h264Every(60), ...AAC] },
+  /** Its first picture stands at one second, as in a recording that was cut out of a longer one. */
+  "begins-late.mkv": { args: [...picture("1280x720", "30"), ...beeps(), ...h264Every(60), ...AAC, "-output_ts_offset", "1"] },
+  "changed-midway.mkv": {
+    before: [...picture("1280x720", "30"), ...beeps(), ...h264Every(60, "cabac=0"), ...AAC],
+    args: [...picture("1280x720", "30"), ...beeps(), ...h264Every(60, "ref=4"), ...AAC],
+  },
 } satisfies Record<string, Recording>
 
 export type RecordingName = keyof typeof RECORDINGS
@@ -168,13 +187,24 @@ async function makeAll<Name extends string>(recordings: Readonly<Record<Name, Re
     made[name] = join(folder, name)
     if (await exists(made[name])) continue
     const unfinished = join(folder, `unfinished-${name}`)
-    await run(ffmpeg, [...recording.args, unfinished])
+    if (recording.before) await makeInTwo(ffmpeg, recording.before, recording.args, unfinished)
+    else await run(ffmpeg, [...recording.args, unfinished])
     if (recording.isCutOff) await truncate(unfinished, Math.round((await stat(unfinished)).size * KEPT_SHARE))
     if (recording.isMarkedTurned) await markTurned(unfinished)
     if (recording.turn === undefined) await rename(unfinished, made[name])
     else await turn(ffmpeg, unfinished, made[name], recording.turn)
   }
   return made
+}
+
+/** Two files behind each other, with nothing encoded again. */
+async function makeInTwo(ffmpeg: string, first: readonly string[], second: readonly string[], file: string): Promise<void> {
+  const parts = [first, second].map((args, part) => ({ args, name: `${file}.${part}.ts` }))
+  const list = `${file}.txt`
+  await Promise.all(parts.map(({ args, name }) => run(ffmpeg, [...args, name])))
+  await writeFile(list, parts.map(({ name }) => `file '${name.replaceAll("\\", "/")}'\n`).join(""))
+  await run(ffmpeg, ["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", file])
+  await Promise.all([list, ...parts.map(({ name }) => name)].map(name => rm(name)))
 }
 
 /** ffmpeg writes the turn into a file only when it copies the pictures. */

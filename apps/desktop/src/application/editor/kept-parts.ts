@@ -1,4 +1,4 @@
-import type { Result } from "@workbench/contracts"
+import type { Failure, Result } from "@workbench/contracts"
 
 import type { WrittenPart } from "./video-engine.ts"
 import { NEEDED } from "./video-tools.ts"
@@ -24,6 +24,9 @@ interface NewPart extends WrittenPart, Pick<KeptPart, "key" | "about"> {
   readonly project: string
 }
 
+/** How the first file came out that has pictures of a recording as they are. */
+export type Copying = "Right" | "Wrong"
+
 /** The kept parts on the disk, and the list of them. */
 export interface PartStore {
   /** Makes it ready. Everything goes that another maker made, that a damaged list named, or that no list names. */
@@ -33,6 +36,8 @@ export interface PartStore {
   find(key: string): KeptPart | undefined
   /** Where a part is written until it is whole. */
   unfinished(key: string, ending: PartEnding): Promise<string>
+  /** Removes what was written there. */
+  discard(key: string, ending: PartEnding): Promise<void>
   /** Gives a whole part its name, and remembers it. */
   add(part: Omit<NewPart, "project">, usedAtMs: number): Promise<KeptPart>
   /** A project uses these parts now. Those that aren't here are left out. */
@@ -50,7 +55,12 @@ export interface PartStore {
   isWhole(exportId: string): boolean
   /** Forgets what every other export was made of. */
   keepExports(exportIds: readonly string[]): void
-  clear(): Promise<void>
+  /** By a recording's fingerprint. Nothing before the first file. */
+  copying(fingerprint: string): Copying | undefined
+  /** One that was wrong stays that, and nothing but another maker takes it away. */
+  rememberCopying(fingerprints: readonly string[], copying: Copying): void
+  /** Answers whether all of them went. One whose file is in use stays. */
+  clear(): Promise<boolean>
   close(): void
 }
 
@@ -61,10 +71,18 @@ interface KeptPartsDependencies {
   /** An export runs or waits, and may need them. */
   readonly isNeeded: () => boolean
   readonly now: () => number
+  /** Somebody wants the room, so nobody makes them anew by himself. */
+  readonly cleared: () => void
+  /** They take more or less than before. */
+  readonly changed: () => void
   readonly limitBytes?: number
 }
 
 const LIMIT_BYTES = 20_000_000_000
+/** The most often that somebody hears how much they take. */
+export const TELL_INTERVAL_MS = 1000
+
+const IN_USE: Failure = { code: "denied", reason: "Some of them are in use. Try again in a moment.", recovery: "retry" }
 
 /**
  * The parts that finished videos were made of. The next export of the same project, or of a copy, makes only what isn't here.
@@ -72,16 +90,21 @@ const LIMIT_BYTES = 20_000_000_000
  */
 export class KeptParts {
   readonly #deps: KeptPartsDependencies
-  readonly #limitBytes: number
+  /** How many bytes they take at most. */
+  readonly limitBytes: number
   /** How many need a part until they let go of it. */
   readonly #held = new Map<string, number>()
   #maker: string | undefined
   /** Changes of the store come one after the other. */
   #turn: Promise<unknown> = Promise.resolve()
+  /** The size that was told last. */
+  #told: number | undefined
+  /** Runs for as long as the next size waits. */
+  #telling: NodeJS.Timeout | undefined
 
   constructor(deps: KeptPartsDependencies) {
     this.#deps = deps
-    this.#limitBytes = deps.limitBytes ?? LIMIT_BYTES
+    this.limitBytes = deps.limitBytes ?? LIMIT_BYTES
   }
 
   /** Comes before everything else, and before every export: other video tools make other parts. While one runs or waits, all stays as that found it. */
@@ -89,30 +112,34 @@ export class KeptParts {
     return this.#inTurn(() => this.#open())
   }
 
-  /** How many bytes they take. */
-  get size(): number {
-    return this.#maker === undefined ? 0 : this.#deps.store.bytes
+  /** How many bytes they take. Nobody knows before they were opened. */
+  get size(): number | undefined {
+    return this.#maker === undefined ? undefined : this.#deps.store.bytes
   }
 
   find(key: string): KeptPart | undefined {
     return this.#deps.store.find(key)
   }
 
-  /** Those that aren't here. */
-  missing(keys: readonly string[]): string[] {
-    return keys.filter(key => !this.find(key))
-  }
-
   unfinished(key: string, ending: PartEnding): Promise<string> {
     return this.#deps.store.unfinished(key, ending)
   }
 
-  /** Nothing when there is no room for it: then its file still lies where `unfinished` said. */
-  keep({ project, ...part }: NewPart): Promise<KeptPart | undefined> {
+  /** For one that isn't kept. */
+  discard(key: string, ending: PartEnding): Promise<void> {
+    return this.#deps.store.discard(key, ending)
+  }
+
+  /**
+   * Nothing when there is no room for it: then its file still lies where `unfinished` said.
+   *
+   * @param except These don't go for it, although nobody holds them.
+   */
+  keep({ project, ...part }: NewPart, except: readonly string[] = []): Promise<KeptPart | undefined> {
     const { store, now } = this.#deps
     return this.#inTurn(async () => {
-      const missing = store.bytes + part.bytes - (store.find(part.key)?.bytes ?? 0) - this.#limitBytes
-      const { keys, bytes } = this.#longestUnused(missing, [])
+      const missing = store.bytes + part.bytes - (store.find(part.key)?.bytes ?? 0) - this.limitBytes
+      const { keys, bytes } = this.#longestUnused(missing, except)
       if (bytes < missing) return undefined
       await store.remove(keys)
       const kept = await store.add(part, now())
@@ -155,6 +182,15 @@ export class KeptParts {
     return this.#deps.store.isWhole(exportId)
   }
 
+  copying(fingerprint: string): Copying | undefined {
+    return this.#deps.store.copying(fingerprint)
+  }
+
+  /** How a file came out that has pictures of these recordings as they are. */
+  rememberCopying(fingerprints: readonly string[], copying: Copying): void {
+    this.#deps.store.rememberCopying(fingerprints, copying)
+  }
+
   copied(project: string, copy: string): Promise<void> {
     return this.#inTurn(async () => {
       await this.#open()
@@ -185,17 +221,22 @@ export class KeptParts {
     })
   }
 
-  async clear(): Promise<Result<undefined>> {
-    if (this.#deps.isNeeded()) return { ok: false, error: NEEDED }
-    await this.#inTurn(async () => {
+  /** All of them go, whoever uses them. */
+  clear(): Promise<Result<undefined>> {
+    return this.#inTurn(async () => {
+      if (this.#deps.isNeeded()) return { ok: false, error: NEEDED }
+      this.#deps.cleared()
       await this.#open()
-      await this.#deps.store.clear()
+      const areGone = await this.#deps.store.clear()
+      // Whoever pressed for it sees it at once.
+      this.#endWait()
+      return areGone ? { ok: true, value: undefined } : { ok: false, error: IN_USE }
     })
-    return { ok: true, value: undefined }
   }
 
   async dispose(): Promise<void> {
     await this.#turn
+    this.#endWait()
     if (this.#maker !== undefined) this.#deps.store.close()
     this.#maker = undefined
   }
@@ -225,9 +266,25 @@ export class KeptParts {
   }
 
   #inTurn<Value>(work: () => Promise<Value>): Promise<Value> {
-    const done = this.#turn.then(work)
+    const done = this.#turn.then(work).finally(() => this.#tellSize())
     this.#turn = done.catch(() => undefined)
     return done
+  }
+
+  /** At once, and again after a while when it is another one by then. */
+  #tellSize(): void {
+    if (this.#telling || this.size === this.#told) return
+    this.#told = this.size
+    this.#telling = setTimeout(() => {
+      this.#telling = undefined
+      this.#tellSize()
+    }, TELL_INTERVAL_MS)
+    this.#deps.changed()
+  }
+
+  #endWait(): void {
+    clearTimeout(this.#telling)
+    this.#telling = undefined
   }
 }
 

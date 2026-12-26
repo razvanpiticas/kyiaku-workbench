@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { expect, test } from "vitest"
 
 import { BitReader, guarded, numberInBits, unguarded } from "./h264-bits.ts"
-import { FilmSets, StretchSets } from "./h264-sets.ts"
+import { COPIED_ENCODERS, FilmSets, StretchSets } from "./h264-sets.ts"
 import { saysFullRange } from "./h264-sps.ts"
 import { isSlice, kindOf, UNIT, UnitReader, unitsOf } from "./h264-units.ts"
 
@@ -66,6 +66,18 @@ test("the sets of every encoder get numbers of their own, and each picture goes 
       expect(set.length - own.picture.length, `the picture set of stretch ${place}`).toBeLessThanOrEqual(2)
     }
   }
+})
+
+test("one film takes the sets of 18 encoders that call theirs number 0, so of the recordings that it copies from too", () => {
+  const { sequence, picture } = setsIn(unitsOf(chip))
+  const film = new FilmSets()
+  // Another level makes another encoder.
+  const added = (level: number) => film.numberOf(Buffer.concat([sequence.subarray(0, 3), Buffer.from([level]), sequence.subarray(4)]), picture)
+  const numbers = Array.from({ length: 18 }, (_, encoder) => added(encoder + 10))
+  expect(numbers).toEqual([0, ...Array.from({ length: 16 }, (_, place) => place + 15), 255])
+  expect(added(10)).toBe(0)
+  expect(() => added(28)).toThrow("more encoders")
+  expect(COPIED_ENCODERS).toBeLessThan(18)
 })
 
 test("no slice looks like a start code after it got another number, whatever its first bytes are", () => {

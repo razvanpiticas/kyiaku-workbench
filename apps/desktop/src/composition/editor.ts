@@ -5,18 +5,21 @@ import { join } from "node:path"
 import { EDITOR_ORIGIN_SWITCH, type FileUse, type HostEvent, type LinkEvent } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
-import { SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
+import { COPIED_ENCODERS, SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
 import { app, powerMonitor, shell, type BrowserWindow } from "electron"
 
 import { AgentLooks } from "../application/editor/agent-looks.ts"
 import { VideoAgentTools } from "../application/editor/agent-tools.ts"
+import { CopiedRecordings } from "../application/editor/copied-recordings.ts"
 import { Copies } from "../application/editor/copies.ts"
+import { ExportFault } from "../application/editor/export-fault.ts"
 import { ExportFolders } from "../application/editor/export-folders.ts"
 import { ExportPace } from "../application/editor/export-pace.ts"
 import { Exports } from "../application/editor/exports.ts"
 import { KeptParts } from "../application/editor/kept-parts.ts"
 import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
+import { MakingAhead } from "../application/editor/making-ahead.ts"
 import { Sample } from "../application/editor/sample.ts"
 import { Transcriptions } from "../application/editor/transcriptions.ts"
 import { VideoTools } from "../application/editor/video-tools.ts"
@@ -49,7 +52,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -111,21 +114,25 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   })
   const cache = new RecordingCache(folder, engine)
   void cache.trim().catch((error: unknown) => console.error(`making room in the video editor's cache failed: ${safeCause(error)}`))
-  const copies = new Copies({ engine, folders: new CachedCopies(cache), tell, isWriting: () => transcriptions.isWriting, failed: error => console.error(`copying a recording failed: ${safeCause(error)}`) })
+  const copies = new Copies({ engine, folders: new CachedCopies(cache), tell, isWriting: () => transcriptions.isWriting, changed: () => ahead.look(), failed: error => console.error(`copying a recording failed: ${safeCause(error)}`) })
   const words = new HeardWordsStore(fingerprint => cache.folderOf(fingerprint))
   const transcriptions: Transcriptions = new Transcriptions({
     engine, tell, words,
     sounds: cache,
-    rested: () => copies.goOn(),
+    began: () => ahead.look(),
+    rested: () => {
+      copies.goOn()
+      ahead.look()
+    },
     failed: error => console.error(`writing words down failed: ${safeCause(error)}`),
   })
-  const voices = new VoiceCleaning({ voices: cache, tell, failed: error => console.error(`cleaning a voice failed: ${safeCause(error)}`) })
+  const voices = new VoiceCleaning({ voices: cache, tell, changed: () => ahead.look(), failed: error => console.error(`cleaning a voice failed: ${safeCause(error)}`) })
   const release = async () => {
-    await Promise.all([copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll()])
+    await Promise.all([ahead.stopAll(), copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll()])
     await engine.stop()
   }
   const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
-  const lineUps = new LineUps({ files, engine })
+  const lineUps = new LineUps({ files, engine, changed: () => ahead.look() })
   const sample = new Sample({
     files, words,
     bring: async () => {
@@ -147,21 +154,37 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     maker: async () => partsMaker(await engine.toolsFolder()),
     isNeeded: () => exports.isRunning,
     now: () => Date.now(),
+    cleared: () => ahead.stop(),
+    changed: () => row?.changed(),
+  })
+  const copied = new CopiedRecordings({ recordings: files, indexes: cache, kept, encodersAtMost: COPIED_ENCODERS })
+  const store = new ExportFiles(folder)
+  // Whatever somebody waits for goes first.
+  const ahead = new MakingAhead({
+    engine, kept, copied,
+    isBusy: () => exports.isRunning || transcriptions.isWriting || voices.isCleaning || lineUps.isListening || looks.isLooking || copies.isForWatching,
+    freeBytes: () => store.freeBytes(),
+    tell: (page, event) => desk.tell(event, page),
+    // The copy in full size was made for its pictures alone, unless an export or an agent needs it now.
+    rested: () => { if (!exports.isRunning && !looks.isLooking) copies.leave("Full") },
+    failed: error => console.error(`making parts of a video ahead failed: ${safeCause(error)}`),
   })
   const exports: Exports = await Exports.open({
-    engine, tell, voices, kept,
+    engine, tell, voices, kept, copied,
     pace: new ExportPace({ habits, soundPartsAtOnce: SOUND_PARTS_AT_ONCE }),
-    store: new ExportFiles(folder),
+    store,
     files: computer,
     recordings: files,
     folderAt: id => folders.at(id),
     changed: isRunning => {
       pages.draw(isRunning)
       if (!isRunning) copies.leave("Full")
+      ahead.look()
     },
-    failed: error => console.error(`an export failed: ${safeCause(error)}`),
+    makeWay: () => ahead.makeWay(),
+    failed: error => console.error(`an export had a fault: ${error instanceof ExportFault ? error.message : safeCause(error)}`),
   })
-  const looks = new AgentLooks({ tell, newId: randomUUID })
+  const looks = new AgentLooks({ tell, newId: randomUUID, changed: () => ahead.look() })
   const agentTools = new VideoAgentTools({
     files, transcriptions, exports, looks, tell,
     projects: new ProductProjects(site),
@@ -169,8 +192,9 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     newId: randomUUID,
     failed: error => console.error(`an agent's work on a video failed: ${safeCause(error)}`),
   })
-  const { tools, row, toolsFolder } = await openTools({ folder, habits, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
-  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, voices, exports, looks, pictures: new ProjectPictures(folder) })
+  const { tools, row, toolsFolder } = await openTools({ folder, habits, kept, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
+  const stretches = askedStretches(exports, ahead)
+  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, exports: stretches, looks, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
@@ -190,6 +214,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       },
       close: view => {
         media.close(view)
+        ahead.left(view)
         // The project that was watched is gone with its page.
         copies.leave("Play")
         lineUps.stop()
@@ -202,14 +227,14 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         tools: answerTools(tools, row),
         recordings: answerRecordings(files, copies, sample, choose),
         words: answerWords(files, transcriptions),
-        exports: answerExports(exports, folders, agentTools, (...handed) => desk.hand(...handed)),
+        exports: answerExports(exports, stretches, folders, agentTools, (...handed) => desk.hand(...handed)),
         files: answerFiles(files, choose),
         camera: answerCamera(lineUps),
         voice: answerVoice(files, voices),
         moments: answerMoments(looks),
         // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
         mix: {},
-        parts: answerParts(kept, exports),
+        parts: answerParts(kept, exports, ahead),
       },
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
@@ -219,7 +244,11 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   // Meanwhile a file may have been moved, or a picture changed in another program.
   const cameBack = () => tell({ kind: "files" })
   window.on("focus", cameBack)
-  const [sleeps, wakes] = [() => exports.sleeps(), () => exports.wakes()]
+  const sleeps = () => exports.sleeps()
+  const wakes = () => {
+    exports.wakes()
+    ahead.askAgain()
+  }
   powerMonitor.on("suspend", sleeps).on("resume", wakes)
   const link: SiteLink = {
     preload: join(import.meta.dirname, "..", "editor-preload", "editor.cjs"),
@@ -265,6 +294,7 @@ function videosFolder(): string {
 interface ToolsParts {
   readonly folder: string
   readonly habits: HabitsFile
+  readonly kept: KeptParts
   readonly isMember: () => boolean
   readonly isNeeded: () => boolean
   readonly publish: (event: HostEvent) => void
@@ -273,7 +303,7 @@ interface ToolsParts {
   readonly release: () => Promise<void>
 }
 
-async function openTools({ folder, habits, isMember, isNeeded, publish, tell, release }: ToolsParts): Promise<{ readonly tools?: VideoTools, readonly row?: VideoToolsRow, readonly toolsFolder?: SignedVideoToolsFolder }> {
+async function openTools({ folder, habits, kept, isMember, isNeeded, publish, tell, release }: ToolsParts): Promise<{ readonly tools?: VideoTools, readonly row?: VideoToolsRow, readonly toolsFolder?: SignedVideoToolsFolder }> {
   // Packaging puts the list into the program, where its integrity check covers it.
   const offered = await readOffered(import.meta.dirname)
   if (!offered) return {}
@@ -293,10 +323,10 @@ async function openTools({ folder, habits, isMember, isNeeded, publish, tell, re
     failed: (step, error) => console.error(`video tools ${step} failed: ${safeCause(error)}`),
   })
   const row = await VideoToolsRow.open({
-    tools, publish,
+    tools, kept, publish,
     asked: habits,
     admits: isMember,
-    failed: error => console.error(`the habits of the video editor failed: ${safeCause(error)}`),
+    failed: error => console.error(`the video editor's rows in Settings failed: ${safeCause(error)}`),
   })
   return { tools, row, toolsFolder }
 }

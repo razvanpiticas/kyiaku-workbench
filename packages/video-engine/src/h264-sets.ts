@@ -6,6 +6,16 @@ const SEQUENCE_NUMBER_AT = 24
 /** The head of an MP4 counts the sequence sets in five bits. */
 const MOST_SEQUENCE_SETS = 31
 const MOST_PICTURE_SET = 255
+/**
+ * So many encoders fit into one film when all of them call their picture set number 0, as nearly every one does. The data of a
+ * slice begins at a whole byte, so another number in its head has to be as long as the old one, or whole bytes longer: beside 0
+ * itself those are the 16 from 15 on, and 255. Encoders with the same sets, such as one recording program, count once.
+ */
+const MOST_ENCODERS = 18
+/** What draws a film needs some of them itself: the video chip, a second one, x264, and one of them once more with other settings. */
+const DRAWING_ENCODERS = 4
+/** From so many recordings with different sets a film may copy. The others are drawn. */
+export const COPIED_ENCODERS = MOST_ENCODERS - DRAWING_ENCODERS
 /** More than the head of a slice takes up to the number of its set, and the first byte behind it that isn't 0. */
 const HEAD_BYTES = 64
 const BITS = 8
@@ -65,7 +75,7 @@ export class FilmSets {
     return numbered
   }
 
-  /** The data of a slice begins at a whole byte, so the new number has to be as long as the old one, or whole bytes longer. Of the encoders that say 0, a film takes 18. */
+  /** One that is as long as the old one, or whole bytes longer. */
   #freeLike(old: number): number {
     const taken = new Set([...this.#picture.values()].map(({ number }) => number))
     for (let number = 0; number <= MOST_PICTURE_SET; number += 1) {

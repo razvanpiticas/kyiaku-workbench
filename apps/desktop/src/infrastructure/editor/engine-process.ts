@@ -2,7 +2,7 @@ import type { HeardPart, LineUp } from "@workbench/contracts"
 import { ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobHears, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron"
 
-import { FullDisk, UnusableRecording, type CleanJob, type FilmJob, type FilmNews, type FilmWriting, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type SoundPartFacts, type SoundPartJob, type SoundPlace, type StretchJob, type StretchTaker, type VideoEngine, type WrittenPart } from "../../application/editor/video-engine.ts"
+import { FullDisk, UnusableRecording, type CheckJob, type CleanJob, type FilmCheck, type FilmJob, type FilmNews, type FilmWriting, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type SoundPartFacts, type SoundPartJob, type SoundPlace, type StretchJob, type StretchTaker, type VideoEngine, type WrittenPart } from "../../application/editor/video-engine.ts"
 import { PlainError } from "../safe-cause.ts"
 import { PieceSender, wayForPieces } from "./stretch-ports.ts"
 
@@ -113,6 +113,10 @@ export class EngineProcess implements VideoEngine {
     await this.#ask("still", job)
   }
 
+  writePictures(job: JobInput<"pictures">): Promise<boolean> {
+    return this.#ask("pictures", job)
+  }
+
   takeEncoded(job: StretchJob, signal: AbortSignal): StretchTaker {
     const { engine, giver } = wayForPieces()
     const written = this.#writeStretch({ ...job, comesAs: { kind: "Encoded" } }, engine, signal)
@@ -120,9 +124,9 @@ export class EngineProcess implements VideoEngine {
     return { give: async piece => { await Promise.race([sender.give(piece), written]) }, end: () => sender.close(), written }
   }
 
-  takePictures({ bitsPerSecond, ...job }: StretchJob & { readonly bitsPerSecond: number }, signal: AbortSignal): PictureTaker {
+  takePictures({ bitsPerSecond, givesWay, ...job }: StretchJob & { readonly bitsPerSecond: number, readonly givesWay: boolean }, signal: AbortSignal): PictureTaker {
     const { engine, giver } = wayForPieces()
-    return { port: giver, written: this.#writeStretch({ ...job, comesAs: { kind: "Pictures", bitsPerSecond } }, engine, signal) }
+    return { port: giver, written: this.#writeStretch({ ...job, comesAs: { kind: "Pictures", bitsPerSecond, givesWay } }, engine, signal) }
   }
 
   soundPart(job: SoundPartJob, signal: AbortSignal): Promise<SoundPartFacts> {
@@ -134,7 +138,12 @@ export class EngineProcess implements VideoEngine {
     const written = this.#ask("film", job, { signal, onNews, onLine: resolve }).then(() => undefined)
     // Whoever waits for the file hears of a fault, also when that comes before.
     written.catch(() => undefined)
-    return { there: part => void line.then(tell => tell({ kind: "There", ...part })), written }
+    const say = (told: JobHears<"film">) => void line.then(tell => tell(told))
+    return { there: part => say({ kind: "There", ...part }), soundAnew: () => say({ kind: "SoundAnew" }), written }
+  }
+
+  check(job: CheckJob, signal: AbortSignal): Promise<FilmCheck> {
+    return this.#ask("check", job, { signal })
   }
 
   /** Ends the engine with every program it started, so the folder of the video tools is free. The next job starts it again. */
@@ -196,6 +205,14 @@ export class EngineProcess implements VideoEngine {
   }
 }
 
+/** What the engine says of a fault may name a file, so the log gets only the name: which job it was. */
+class JobFailed extends Error {
+  constructor(job: JobName, reason: string) {
+    super(`The video engine couldn't do "${job}": ${reason}`)
+    this.name = `JobFailed ${job}`
+  }
+}
+
 function send({ process: engine }: Running, order: EngineOrder, port?: MessagePortMain): void {
   engine.postMessage(order, port && [port])
 }
@@ -212,5 +229,5 @@ function hear({ waiting }: Running, message: unknown): void {
   if (answer.kind === "done") job.done.resolve(answer.value)
   else if (answer.kind === "refused") job.done.reject(new UnusableRecording(answer.problem))
   else if (answer.kind === "full") job.done.reject(new FullDisk(`The video engine found no room for "${job.name}"`))
-  else job.done.reject(new Error(`The video engine couldn't do "${job.name}": ${answer.reason}`))
+  else job.done.reject(new JobFailed(job.name, answer.reason))
 }

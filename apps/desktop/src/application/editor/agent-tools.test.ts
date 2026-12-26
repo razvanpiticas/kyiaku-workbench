@@ -41,7 +41,7 @@ beforeEach(() => {
   here = { [FINGERPRINT]: { id: "file-1", isMissing: false } }
   opened = { ok: true, value: {} }
   exports = []
-  looks = new AgentLooks({ tell, newId: () => EXPORT })
+  looks = new AgentLooks({ tell, newId: () => EXPORT, changed: () => undefined })
   tools = new VideoAgentTools({
     projects: { mayWrite: () => Promise.resolve(hasPlan), read },
     looks, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
@@ -105,12 +105,12 @@ test("the open page orders the agent's export once, and a page that came meanwhi
   expect(tools.whoAsked(EXPORT)).toBe("Agent")
   exports = [video()]
   tools.ordered(EXPORT, { ok: true, value: video() })
-  expect(await asked).toMatchObject({ ok: true, value: { exportId: EXPORT, status: "Running", folder: "Videos" } })
+  expect(await asked).toMatchObject({ ok: true, value: { exportId: EXPORT, status: "Running", folder: "Videos", tookSeconds: null, secondsMadeAgain: null } })
   expect(tools.whoAsked(EXPORT)).toBe("Person")
 
   const followed = tools.follow(EXPORT, signal)
-  await vi.waitFor(() => { exports = [video({ status: "Completed", percentDone: 100 })]; tools.exportsChanged() })
-  expect(await followed).toMatchObject({ ok: true, value: { status: "Completed", percentDone: 100 } })
+  await vi.waitFor(() => { exports = [video({ status: "Completed", percentDone: 100, tookSeconds: 9, madeSeconds: 172 / 30 })]; tools.exportsChanged() })
+  expect(await followed).toMatchObject({ ok: true, value: { status: "Completed", percentDone: 100, tookSeconds: 9, secondsMadeAgain: 5.7 } })
 })
 
 test("the open page draws what an agent looks at, up to 10 moments, and says which file is missing", async () => {

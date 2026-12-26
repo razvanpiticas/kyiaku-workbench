@@ -3,6 +3,7 @@ import type { Worker } from "node:worker_threads"
 
 import { cleanVoice } from "./clean-voice.ts"
 import { writeCopy } from "./copies.ts"
+import { checkFilm } from "./film-check.ts"
 import { writeFilm } from "./film-writer.ts"
 import { isFullDisk } from "./full-disk.ts"
 import { hearRecording } from "./hear-recording.ts"
@@ -10,6 +11,7 @@ import { ENGINE_JOBS, readTold, type EngineAnswer, type EngineOrder, type JobHea
 import { lineUpFiles } from "./line-up-files.ts"
 import { lufsOf } from "./loudness-check.ts"
 import { writeLoudness } from "./loudness-file.ts"
+import { writePictureIndex } from "./picture-index.ts"
 import { readPicture } from "./read-picture.ts"
 import { readRecording } from "./read-recording.ts"
 import { readSound } from "./read-sound.ts"
@@ -89,6 +91,7 @@ export async function serveEngine({ hear, say, startSoundThread }: EngineLine, t
       await writeCopy(job, programs, signal, tell)
       return null
     },
+    pictures: (job, programs, signal) => writePictureIndex(job, programs, signal),
     stretch: async (job, programs, signal, { port }) => {
       if (!port) throw new Error("A stretch came without a port for its pieces")
       return writeStretch(job, port, programs, signal)
@@ -98,6 +101,7 @@ export async function serveEngine({ hear, say, startSoundThread }: EngineLine, t
       await writeFilm(job, hear, programs, signal, tell)
       return null
     },
+    check: (job, programs, signal) => checkFilm(job, programs, signal),
   }
   const leaving = new AbortController()
   const running = new Map<number, { readonly job: Promise<void>, readonly stop: AbortController, readonly told: Told }>()

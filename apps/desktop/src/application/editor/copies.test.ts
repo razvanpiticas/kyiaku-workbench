@@ -38,7 +38,7 @@ beforeEach(() => {
       } })
     }) },
     folders: { folder: ({ id }, kind) => Promise.resolve(`${id}-${kind}`), made: () => Promise.resolve([]), fileOf: (folder, part) => `${folder}/${part}`, trim: () => Promise.resolve() },
-    tell, isWriting: () => isWriting, failed: () => undefined,
+    tell, isWriting: () => isWriting, changed: () => undefined, failed: () => undefined,
   })
 })
 

@@ -3,7 +3,7 @@ import { rename, rm, stat } from "node:fs/promises"
 import { run } from "@workbench/programs"
 
 import { HDR_TO_NORMAL } from "./normal-colour.ts"
-import { opened } from "./open-recording.ts"
+import { opened, seekTo } from "./open-recording.ts"
 import type { Tools } from "./tools.ts"
 
 /** As high as a row of the timeline, on a screen with two pixels for each. */
@@ -34,7 +34,7 @@ async function draw({ path, atMs, isHdr }: Still, part: string, how: readonly st
   const filters = [...isHdr ? [HDR_TO_NORMAL] : [], `scale=-2:${HEIGHT}:out_range=pc`]
   // The time is the recording's own, as every other part of the editor counts it. To its beginning nothing is sought: a file
   // that was cut off gives no picture after that.
-  const from = atMs === 0 ? [] : ["-seek_timestamp", "1", "-ss", String(atMs / 1000), ...how]
+  const from = atMs === 0 ? [] : [...seekTo(atMs / 1000), ...how]
   const args = ["-v", "error", "-y", ...from, ...opened(path), "-map", "0:V:0", "-frames:v", "1", "-vf", filters.join(","), "-q:v", "4", "-f", "mjpeg", part]
   const { code, stderr } = await run({ file: tools.ffmpeg, args, env: process.env, cwd: tools.folder, endsWithUs: true }, signal)
   const isDrawn = code === 0 && await stat(part).then(({ size }) => size > 0, () => false)

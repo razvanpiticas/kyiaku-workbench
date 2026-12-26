@@ -46,7 +46,7 @@ function open(): VoiceCleaning {
         } })
       }),
     },
-    tell, failed,
+    tell, failed, changed: () => undefined,
   })
 }
 

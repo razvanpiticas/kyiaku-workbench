@@ -6,6 +6,8 @@ import type { VideoEngine } from "./video-engine.ts"
 interface LineUpsDependencies {
   readonly files: Pick<LocalFiles, "openRecording">
   readonly engine: Pick<VideoEngine, "lineUp">
+  /** Something is listened to now, or nothing is any more. */
+  readonly changed: () => void
 }
 
 const CLOSED = { ok: false, problem: { code: "Closed" } } as const satisfies Answer<never>
@@ -19,11 +21,17 @@ export class LineUps {
     this.#deps = deps
   }
 
+  /** Whether a camera's file is lined up now. */
+  get isListening(): boolean {
+    return this.#running.size > 0
+  }
+
   /** One that is stopped before the place is found answers that it was closed, also while its files are still looked up. */
   async lineUp(asked: LinkInput<"camera.lineUp">): Promise<Answer<LineUp>> {
     const stop = new AbortController()
     const found = this.#find(asked, stop.signal)
     this.#running.set(stop, { camera: asked.camera, done: found.catch(() => undefined) })
+    this.#deps.changed()
     try {
       return await found
     } catch (error) {
@@ -31,6 +39,7 @@ export class LineUps {
       throw error
     } finally {
       this.#running.delete(stop)
+      this.#deps.changed()
     }
   }
 

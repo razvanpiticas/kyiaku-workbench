@@ -4,7 +4,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite"
 
 import { renameWhenFree } from "@workbench/helper/whole-file"
 
-import type { KeptPart, PartEnding, PartStore } from "../../application/editor/kept-parts.ts"
+import type { Copying, KeptPart, PartEnding, PartStore } from "../../application/editor/kept-parts.ts"
 import { removeFolder } from "../folders.ts"
 
 /** Its name in the folder of the video editor. */
@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS made_of (export TEXT NOT NULL REFERENCES exports ON D
   PRIMARY KEY (export, key)) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS made_of_by_key ON made_of (key);
 CREATE TABLE IF NOT EXISTS not_copied (fingerprint TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS copied_right (fingerprint TEXT PRIMARY KEY) STRICT, WITHOUT ROWID;
 `
 
 interface PartRow {
@@ -39,6 +40,7 @@ interface PartRow {
   readonly bytes: number
   readonly sha256: string
   readonly about: string
+  readonly used_at: number
 }
 
 /** The kept parts as files, and their list in SQLite: there can be thousands, and a change of one costs next to nothing. */
@@ -68,6 +70,7 @@ export class SqlitePartStore implements PartStore {
     if (this.#maker !== maker) this.#together(() => {
       this.#forgetAll()
       this.#run("DELETE FROM not_copied")
+      this.#run("DELETE FROM copied_right")
       this.#run("INSERT OR REPLACE INTO kept (name, value) VALUES ('maker', ?)", maker)
     })
     await this.#removeUnnamed()
@@ -84,12 +87,14 @@ export class SqlitePartStore implements PartStore {
     return `${this.#place(key, ending)}${UNFINISHED}`
   }
 
+  async discard(key: string, ending: PartEnding): Promise<void> {
+    await rm(await this.unfinished(key, ending), { force: true })
+  }
+
   async add({ key, ending, bytes, sha256, about }: Parameters<PartStore["add"]>[0], usedAtMs: number): Promise<KeptPart> {
     const file = this.#place(key, ending)
     await renameWhenFree(`${file}${UNFINISHED}`, file, SCAN_WAIT_MS)
-    this.#run(`INSERT INTO parts (key, ending, bytes, sha256, about, used_at) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (key) DO UPDATE SET ending = excluded.ending, bytes = excluded.bytes, sha256 = excluded.sha256, about = excluded.about,
-        used_at = excluded.used_at`, key, ending, bytes, sha256, about, usedAtMs)
+    this.#name({ key, ending, bytes, sha256, about, used_at: usedAtMs })
     this.#count()
     return { key, bytes, sha256, about, file }
   }
@@ -144,16 +149,37 @@ export class SqlitePartStore implements PartStore {
     this.#run("DELETE FROM exports WHERE id NOT IN (SELECT value FROM json_each(?))", JSON.stringify(exportIds))
   }
 
-  async clear(): Promise<void> {
+  copying(fingerprint: string): Copying | undefined {
+    if (this.#prepared("SELECT 1 FROM not_copied WHERE fingerprint = ?").get(fingerprint)) return "Wrong"
+    return this.#prepared("SELECT 1 FROM copied_right WHERE fingerprint = ?").get(fingerprint) && "Right"
+  }
+
+  rememberCopying(fingerprints: readonly string[], copying: Copying): void {
+    const table = copying === "Wrong" ? "not_copied" : "copied_right"
+    this.#together(() => { for (const fingerprint of fingerprints) this.#run(`INSERT OR IGNORE INTO ${table} (fingerprint) VALUES (?)`, fingerprint) })
+  }
+
+  async clear(): Promise<boolean> {
+    const parts = this.#prepared("SELECT key, ending, bytes, sha256, about, used_at FROM parts").all() as unknown as PartRow[]
     this.#together(() => this.#forgetAll())
+    const left = new Set(await this.#removeUnnamed())
+    // What still takes room is still named, or nobody could clear it again.
+    const inUse = parts.filter(({ key, ending }) => left.has(this.#place(key, ending)))
+    this.#together(() => { for (const part of inUse) this.#name(part) })
     this.#count()
-    await this.#removeUnnamed()
+    return inUse.length === 0
   }
 
   close(): void {
     this.#statements.clear()
     this.#index?.close()
     this.#index = undefined
+  }
+
+  #name({ key, ending, bytes, sha256, about, used_at: usedAtMs }: PartRow): void {
+    this.#run(`INSERT INTO parts (key, ending, bytes, sha256, about, used_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (key) DO UPDATE SET ending = excluded.ending, bytes = excluded.bytes, sha256 = excluded.sha256, about = excluded.about,
+        used_at = excluded.used_at`, key, ending, bytes, sha256, about, usedAtMs)
   }
 
   #forgetAll(): void {
@@ -180,16 +206,19 @@ export class SqlitePartStore implements PartStore {
     return true
   }
 
-  /** Files that no row names: what a power cut or a file in use left. One that is in use now goes with the next start. */
-  async #removeUnnamed(): Promise<void> {
+  /** Files that no row names: what a power cut or a file in use left. Answers those that are in use now, which go with the next start. */
+  async #removeUnnamed(): Promise<string[]> {
+    const inUse: string[] = []
     const entries = await readdir(this.#folder, { withFileTypes: true })
     for (const entry of entries.filter(one => one.isDirectory())) {
       const folder = join(this.#folder, entry.name)
       for (const name of await readdir(folder)) {
         const [key = ""] = name.split(".")
-        if (this.find(key)?.file !== join(folder, name)) await rm(join(folder, name), { force: true, recursive: true }).catch(() => undefined)
+        const file = join(folder, name)
+        if (this.find(key)?.file !== file) await rm(file, { force: true, recursive: true }).catch(() => inUse.push(file))
       }
     }
+    return inUse
   }
 
   #count(): void {

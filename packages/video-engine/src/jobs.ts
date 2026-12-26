@@ -27,6 +27,9 @@ export type PictureFacts = z.infer<typeof pictureFactsSchema>
 export const soundFactsSchema = localSoundSchema.omit({ kind: true, id: true, fileName: true })
 export type SoundFacts = z.infer<typeof soundFactsSchema>
 
+/** Pictures of a recording as they lie in it, and what "pictures" wrote of that. */
+const copiedSchema = z.object({ path, index: path, sets: path, fromPicture: z.int().nonnegative() })
+
 /** One sound as the page orders it. */
 const { shape: orderedSound } = exportOrderSchema.shape.sound.element
 
@@ -71,14 +74,20 @@ export const ENGINE_JOBS = {
     value: written, news: part,
   },
   /**
+   * Looks through all pictures of a recording: when each is shown, how large it is, and where a film can take a run of them as
+   * they are. `file` gets that: all times in ms as `float64`, then all sizes as `uint32`, then a byte of marks for each, in the
+   * order they are shown. `sets` gets what describes them. False when no film can take any, and then nothing is written.
+   */
+  pictures: { with: z.object({ path, file: path, sets: path }), value: z.boolean() },
+  /**
    * Writes one stretch of an export into `file` as H.264, from the pieces that come through the port beside the order until that
    * closes. One with another number of pictures than `frames`, or that a film can't take beside others, is refused.
    */
   stretch: {
     with: z.object({
       file: path, pictures: exportOrderSchema.pick({ width: true, height: true, frameRate: true }), frames: z.int().positive(),
-      /** H.264 with its marks between the pictures, or whole pictures in NV12, one for each piece. */
-      comesAs: z.discriminatedUnion("kind", [z.object({ kind: z.literal("Encoded") }), z.object({ kind: z.literal("Pictures"), bitsPerSecond: z.int().positive() })]),
+      /** H.264 with its marks between the pictures, or whole pictures in NV12, one for each piece. Whoever encodes those can let the other programs go first. */
+      comesAs: z.discriminatedUnion("kind", [z.object({ kind: z.literal("Encoded") }), z.object({ kind: z.literal("Pictures"), bitsPerSecond: z.int().positive(), givesWay: z.boolean().optional() })]),
     }),
     value: writtenPartSchema,
   },
@@ -106,8 +115,11 @@ export const ENGINE_JOBS = {
    */
   film: {
     with: z.object({
-      /** How many pictures each stretch holds, and how many of them the film shows. */
-      pictures: z.array(z.object({ frames: z.int().positive(), uses: z.int().positive() })).min(1),
+      /**
+       * How many pictures each stretch holds once it is drawn, and how many of them the film shows. Those of a copied one lie in a
+       * recording, from one of its pictures on: it is drawn only when that doesn't give them, and then told as damaged.
+       */
+      pictures: z.array(z.object({ frames: z.int().positive(), uses: z.int().positive(), copied: copiedSchema.optional() })).min(1),
       /** How many parts its sound has. */
       sounds: z.int().positive(),
       video: path,
@@ -121,9 +133,34 @@ export const ENGINE_JOBS = {
     news: z.discriminatedUnion("kind", [
       /** So many bytes of its parts are in the file. */
       z.object({ kind: z.literal("Wrote"), bytes: z.int().nonnegative() }),
-      z.object({ kind: z.literal("Damaged"), ...filmPart }),
+      /** In words that name no file, so that a log may repeat them. */
+      z.object({ kind: z.literal("Damaged"), ...filmPart, why: z.string() }),
     ]),
-    hears: z.object({ kind: z.literal("There"), ...filmPart, file: path, sha256: writtenPartSchema.shape.sha256 }),
+    hears: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("There"), ...filmPart, file: path, sha256: writtenPartSchema.shape.sha256 }),
+      /** All parts of the sound come anew, also those that were there. Said only while one of them is still missing. */
+      z.object({ kind: z.literal("SoundAnew") }),
+    ]),
+  },
+  /**
+   * Looks at a file that "film" made: whether it has all of its pictures, each at its time, and as much sound, and whether it
+   * holds at some places what lies there in what it was made of. When it doesn't, it names the places. None is named when that
+   * is wrong which holds for all of it.
+   */
+  check: {
+    with: z.object({
+      video: path, frames: z.int().positive(), frameRate: exportOrderSchema.shape.frameRate,
+      places: z.array(z.object({
+        /** The number of a picture of the film, and how many follow it from the same place, with it. */
+        picture: z.int().nonnegative(),
+        count: z.int().positive(),
+        /** A stretch that begins with it, or a recording. */
+        from: z.discriminatedUnion("kind", [z.object({ kind: z.literal("Stretch"), file: path }), z.object({ kind: z.literal("Recording"), ...copiedSchema.omit({ sets: true }).shape })]),
+        /** The part of the sound that is heard with it, and when that begins in the film. */
+        sound: z.object({ file: path, startsMs: z.number().nonnegative() }),
+      })),
+    }),
+    value: z.discriminatedUnion("isRight", [z.object({ isRight: z.literal(true) }), z.object({ isRight: z.literal(false), places: z.array(z.int().nonnegative()) })]),
   },
 } as const satisfies Readonly<Record<string, JobShape>>
 

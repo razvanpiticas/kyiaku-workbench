@@ -3,9 +3,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { ExportOrder, LinkEvent, VideoExport } from "@workbench/contracts"
-import { afterEach, beforeEach, expect, test, vi } from "vitest"
+import { afterEach, beforeEach, expect, test } from "vitest"
 
-import { StandInEngine } from "../../../../../tests/fixtures/stand-in-engine.ts"
+import { seen, StandInEngine } from "../../../../../tests/fixtures/stand-in-engine.ts"
 import { ExportFolders, type ChosenFolder } from "../../application/editor/export-folders.ts"
 import { ExportPace, type Paces } from "../../application/editor/export-pace.ts"
 import { FileInUse } from "../../application/editor/export-ports.ts"
@@ -73,11 +73,11 @@ const voices: Pick<VoiceCleaning, "hold" | "isDone" | "nameOf" | "whenDone"> = {
 async function start(): Promise<void> {
   computer = new FoundersFolders({ videos, choose: () => Promise.resolve(next), reveal: () => undefined, open: () => Promise.resolve("") })
   folders = new ExportFolders({ computer, habits, newId: () => `chosen ${next}`, promised: path => exports.underWay(path) })
-  kept = new KeptParts({ store: new SqlitePartStore(own), maker: () => Promise.resolve("this computer"), isNeeded: () => exports.isRunning, now: () => Date.now(), ...limitBytes !== undefined && { limitBytes } })
+  kept = new KeptParts({ store: new SqlitePartStore(own), maker: () => Promise.resolve("this computer"), isNeeded: () => exports.isRunning, now: () => Date.now(), cleared: () => undefined, changed: () => undefined, ...limitBytes !== undefined && { limitBytes } })
   exports = await Exports.open({
-    engine, voices, kept, pace: new ExportPace({ habits, soundPartsAtOnce: 6 }), store: new ExportFiles(own), files: computer, folderAt: id => folders.at(id),
+    engine, voices, kept, copied: { of: () => Promise.resolve(new Map()) }, pace: new ExportPace({ habits, soundPartsAtOnce: 6 }), store: new ExportFiles(own), files: computer, folderAt: id => folders.at(id),
     recordings: { open: id => Promise.resolve(here.get(id)), find: id => Promise.resolve(here.get(id) ?? (id === MOVED ? { name: "logo.png" } as LocalFile : undefined)) },
-    tell: event => events.push(event), changed: isRunning => isBusy.push(isRunning), failed: error => faults.push(error),
+    tell: event => events.push(event), changed: isRunning => isBusy.push(isRunning), makeWay: () => Promise.resolve(), failed: error => faults.push(error),
   })
   await folders.usual()
 }
@@ -108,11 +108,11 @@ const target = (...name: string[]) => join(videos, "Benevox", ...name)
 const wanted = () => events.filter(event => event.kind === "stretch").map(({ exportId, index, needsPictures }) => [exportId, index, needsPictures])
 /** Every list of stretches that the page was asked for. */
 const lists = () => events.filter(event => event.kind === "stretches").map(({ indexes, needsPictures }) => [indexes, needsPictures])
-const asked = (count: number) => vi.waitFor(() => expect(wanted()).toHaveLength(count))
+const asked = (count: number) => seen(() => expect(wanted()).toHaveLength(count))
 async function* pieces(...texts: string[]): AsyncGenerator<Uint8Array> { for (const text of texts) yield Buffer.from(text) }
 /** The page draws a stretch. */
 async function draw(number: number, index: number, text = `${index}`): Promise<void> {
-  await vi.waitFor(() => expect(events).toContainEqual({ kind: "stretch", exportId: idOf(number), index, needsPictures: false }))
+  await seen(() => expect(events).toContainEqual({ kind: "stretch", exportId: idOf(number), index, needsPictures: false }))
   expect(await exports.take(idOf(number), index, pieces(text))).toBe(true)
   expect(await exports.drawn(idOf(number), index, true)).toBe(true)
 }
@@ -122,7 +122,7 @@ const showing = (...letters: string[]): Pick<ExportOrder, "stretches" | "frames"
 })
 /** The page draws some stretches of the last list it was asked for, each in two pieces. */
 async function drawAll(number: number, ...indexes: number[]): Promise<void> {
-  await vi.waitFor(() => expect(lists().at(-1)).toEqual([indexes, false]))
+  await seen(() => expect(lists().at(-1)).toEqual([indexes, false]))
   for (const index of indexes) {
     const text = `drawn ${number}.${index}`
     expect(await exports.take(idOf(number), index, pieces(text.slice(0, 3)), 0)).toBe(true)
@@ -130,15 +130,16 @@ async function drawAll(number: number, ...indexes: number[]): Promise<void> {
     expect(await exports.drawn(idOf(number), index, true)).toBe(true)
   }
 }
-const ended = (number: number, status: VideoExport["status"]) => vi.waitFor(() => expect(video(number)?.status).toBe(status))
+const ended = (number: number, status: VideoExport["status"]) => seen(() => expect(video(number)?.status).toBe(status))
 
 test("a file is seen in its folder only when all of it is whole, with its subtitles beside it", async () => {
   engine.finishes = Promise.withResolvers()
   expect(await exports.start(orderOf(1), "Person")).toMatchObject({ ok: true, value: { status: "Running", folder: "Videos\u00A0›\u00A0Benevox", fileName: "My video", sizeBytes: 13_000_000 } })
   await draw(1, 0)
-  await vi.waitFor(() => expect(video(1)?.percentDone).toBe(50))
+  // It is a little more than half of the drawing: its first picture had to be found in the recording.
+  await seen(() => expect(video(1)?.percentDone).toBe(51))
   await draw(1, 1)
-  await vi.waitFor(() => expect(video(1)?.percentDone).toBeGreaterThanOrEqual(95))
+  await seen(() => expect(video(1)?.percentDone).toBeGreaterThanOrEqual(95))
   expect((await readdir(target())).filter(name => !name.startsWith("."))).toEqual([])
   engine.finishes.resolve(undefined)
   await ended(1, "Completed")
@@ -173,7 +174,7 @@ test("an export waits for a clean voice, sets right how loud it was expected, an
   expect(held).toEqual(["0/Medium", "1/Light"])
   await draw(1, 0)
   await draw(1, 1)
-  await vi.waitFor(() => expect(video(1)).toMatchObject({ status: "Running", percentDone: 90, secondsLeft: null }), 3_000)
+  await seen(() => expect(video(1)).toMatchObject({ status: "Running", percentDone: 90, secondsLeft: null }))
   expect(await exports.cancel(idOf(1))).toMatchObject({ status: "Cancelled", failure: null })
   expect(engine.sounds).toEqual([])
   expect(held).toEqual([])
@@ -181,7 +182,7 @@ test("an export waits for a clean voice, sets right how loud it was expected, an
   await exports.start(orderOf(2, changes), "Person")
   await draw(2, 0)
   await draw(2, 1)
-  await vi.waitFor(() => expect(video(2)).toMatchObject({ percentDone: 90, secondsLeft: null, waitsFor: "Voice" }), 3_000)
+  await seen(() => expect(video(2)).toMatchObject({ percentDone: 90, secondsLeft: null, waitsFor: "Voice" }))
   isClean = true
   cleaned.resolve(undefined)
   await ended(2, "Completed")
@@ -226,7 +227,7 @@ test("one that is cancelled leaves nothing, whether it waited, was drawn or was 
   expect(await exports.drawn(idOf(1), 1, true)).toBe(false)
   await draw(2, 0)
   await draw(2, 1)
-  await vi.waitFor(() => expect(video(2)?.percentDone).toBeGreaterThanOrEqual(95))
+  await seen(() => expect(video(2)?.percentDone).toBeGreaterThanOrEqual(95))
   expect(await exports.cancel(idOf(2))).toMatchObject({ status: "Cancelled" })
   expect(await readdir(target())).toEqual([])
   expect(await readdir(join(own, "exports"))).toEqual([])
@@ -239,7 +240,7 @@ test("closing Workbench cancels every export, and so does the next start after a
   await exports.start(orderOf(2), "Person")
   await draw(1, 0)
   // What a crash leaves: the list and the files as they were in the middle.
-  const list = await vi.waitFor(async () => {
+  const list = await seen(async () => {
     const text = await readFile(join(own, "exports.json"), "utf8")
     expect(text).toMatch(/"Running"[^]*"Waiting"/)
     return text
@@ -315,12 +316,12 @@ test("from a stretch on that the page can't encode, the rest comes as whole pict
 
   // A film can't take what the chip made. So it is no fault of the page's, which goes on with the next one meanwhile.
   await exports.start(orderOf(2, showing("a", "b", "c")), "Person")
-  await vi.waitFor(() => expect(lists()).toEqual([[[0, 1, 2], false]]))
+  await seen(() => expect(lists()).toEqual([[[0, 1, 2], false]]))
   await exports.take(idOf(2), 0, pieces("a"), 0)
   expect(await exports.drawn(idOf(2), 0, true)).toBe(true)
   engine.fault = new Error("The pictures of a stretch go from 0 to 255 in their brightness")
   await expect(exports.take(idOf(2), 1, pieces("b"), 0)).rejects.toThrow()
-  await vi.waitFor(() => expect(lists().at(-1)).toEqual([[1, 2], true]))
+  await seen(() => expect(lists().at(-1)).toEqual([[1, 2], true]))
   expect(await exports.port(idOf(2), 1)).toBeDefined()
   expect(await exports.drawn(idOf(2), 1, true)).toBe(true)
   expect(await exports.drawn(idOf(2), 2, false)).toBe(true)
@@ -350,13 +351,13 @@ test("only what isn't here from before is asked for, wherever it stands now, and
   for (const name of (await readdir(join(own, "parts"), { recursive: true })).filter(one => one.endsWith(".aac"))) await writeFile(join(own, "parts", name), "noise")
   await rm(gone ?? "")
   await exports.start(orderOf(3, showing("b", "a", "b")), "Person")
-  await vi.waitFor(() => expect(lists().at(-1)).toEqual([[0], false]))
+  await seen(() => expect(lists().at(-1)).toEqual([[0], false]))
   await exports.take(idOf(3), 0, pieces("again"), 0)
   expect(await exports.drawn(idOf(3), 0, true)).toBe(true)
   await ended(3, "Completed")
   expect(await readFile(target("My video 3.mp4"), "utf8")).toBe("again|drawn 1.0|again")
   expect(engine.sounds.map(({ lengthMs }) => lengthMs)).toEqual([8_000, 6_000, 6_000])
-  expect(faults).toEqual([])
+  expect(faults.map(String)).toEqual([`Error: Picture 0 of the export ${idOf(2)} is made anew: Its bytes are others`, `Error: Picture 0 of the export ${idOf(3)} is made anew: Its bytes are others`])
 })
 
 test("what was whole of a cancelled export is here for the next one, and a stretch that is sent anew begins anew", async () => {
@@ -364,7 +365,7 @@ test("what was whole of a cancelled export is here for the next one, and a stret
   await drawAll(1, 0, 1).catch(() => undefined)
   await ended(1, "Completed")
   await exports.start(orderOf(2, showing("a", "c", "d")), "Person")
-  await vi.waitFor(() => expect(lists().at(-1)).toEqual([[1, 2], false]))
+  await seen(() => expect(lists().at(-1)).toEqual([[1, 2], false]))
   await exports.take(idOf(2), 1, pieces("c"), 0)
   expect(await exports.drawn(idOf(2), 1, true)).toBe(true)
   await exports.take(idOf(2), 2, pieces("half"), 0)
@@ -373,7 +374,7 @@ test("what was whole of a cancelled export is here for the next one, and a stret
   expect(await readdir(target())).not.toContain(".My video 2.part.mp4")
 
   await exports.start(orderOf(3, showing("a", "c", "d")), "Person")
-  await vi.waitFor(() => expect(lists().at(-1)).toEqual([[2], false]))
+  await seen(() => expect(lists().at(-1)).toEqual([[2], false]))
   await exports.take(idOf(3), 2, pieces("the first try, "), 0)
   // Its worker broke off, and another one begins with the first picture. What the first one still had under way fits nowhere.
   await exports.take(idOf(3), 2, pieces("d"), 0)
@@ -449,7 +450,7 @@ test("an older file of the name stays, or gives way only once the new one is who
   expect(await exports.start(orderOf(2, { fileName: "My video 2", whenTaken: "Replace", lines: [] }), "Person")).toMatchObject({ value: { fileName: "My video 2" } })
   await draw(2, 0, "new 0")
   await draw(2, 1, "new 1")
-  await vi.waitFor(() => expect(video(2)?.percentDone).toBeGreaterThanOrEqual(95))
+  await seen(() => expect(video(2)?.percentDone).toBeGreaterThanOrEqual(95))
   expect(await readFile(target("My video 2.mp4"), "utf8")).toBe("0|1")
   engine.finishes.resolve(undefined)
   await ended(2, "Completed")

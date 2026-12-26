@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto"
 import { readFile, writeFile } from "node:fs/promises"
 
-import type { FilmJob, FilmNews, FilmPart, FilmWriting, SoundPartFacts, SoundPartJob, StretchJob, VideoEngine, WrittenPart } from "../../apps/desktop/src/application/editor/video-engine.ts"
+import { vi } from "vitest"
+
+import type { CheckJob, FilmCheck, FilmJob, FilmNews, FilmPart, FilmWriting, SoundPartFacts, SoundPartJob, StretchJob, VideoEngine, WrittenPart } from "../../apps/desktop/src/application/editor/video-engine.ts"
 
 const digestOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const partOf = (bytes: Uint8Array): WrittenPart => ({ bytes: bytes.length, sha256: digestOf(bytes) })
@@ -10,8 +12,12 @@ async function write(file: string, bytes: Uint8Array): Promise<WrittenPart> {
   return partOf(bytes)
 }
 
+/** A busy computer takes its time. This only says when a test gives up on a state. */
+const GIVES_UP_MS = 30_000
+export const seen = <Found>(look: () => Found | Promise<Found>): Promise<Found> => vi.waitFor(look, GIVES_UP_MS)
+
 /** For the tests of the exports: an engine that writes what it is given, and stops where the test says. */
-export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "lufs"> {
+export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "check" | "lufs"> {
   /** Every stretch that was begun: whether as whole pictures, and its file. */
   readonly begun: { readonly isWhole: boolean, readonly file: string }[] = []
   /** What the next stretch fails with. */
@@ -21,6 +27,11 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
   /** Until this resolves a stopped program holds its file. */
   leaves: PromiseWithResolvers<undefined> | undefined
   films: FilmJob[] = []
+  /** The pictures of recordings that no film gets, by the number of the first one. */
+  readonly unreadable = new Set<number>()
+  /** Which places are wrong in the next films. Every later one is right. */
+  readonly wrong: (readonly number[])[] = []
+  checks: CheckJob[] = []
   sounds: SoundPartJob[] = []
 
   /** How loud every cleaned voice turns out. */
@@ -52,7 +63,15 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
     return { ...await write(job.file, Buffer.from("sound")), energy: [], peakDb: null }
   }
 
-  /** Puts the texts of the stretches one behind the other, as soon as each is there. */
+  async check(job: CheckJob): Promise<FilmCheck> {
+    this.checks.push(job)
+    // As the real one, it needs all that it compares.
+    for (const { from, sound } of job.places) await Promise.all([from.kind === "Stretch" ? readFile(from.file) : undefined, readFile(sound.file)])
+    const places = this.wrong.shift()
+    return places ? { isRight: false, places } : { isRight: true }
+  }
+
+  /** Puts the texts of the stretches one behind the other, as soon as each is there. Of a copied one it names the pictures. */
   film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting {
     this.films.push(job)
     const there = new Map<string, PromiseWithResolvers<{ readonly file: string, readonly sha256: string }>>()
@@ -69,14 +88,19 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
       const bytes = await readFile(file).catch(() => undefined)
       if (bytes && digestOf(bytes) === sha256) return bytes
       there.delete(`${part.what} ${part.index}`)
-      onNews({ kind: "Damaged", ...part })
+      onNews({ kind: "Damaged", ...part, why: "Its bytes are others" })
       return read(part)
     }
     const write = async () => {
       await writeFile(job.video, "half")
       const texts: string[] = []
       let bytes = 0
-      for (const index of job.pictures.keys()) {
+      for (const [index, { copied, uses }] of job.pictures.entries()) {
+        if (copied && !this.unreadable.has(copied.fromPicture)) {
+          texts.push(`${copied.path} ${copied.fromPicture}+${uses}`)
+          continue
+        }
+        if (copied) onNews({ kind: "Damaged", what: "Picture", index, why: "Its recording does not give it" })
         const stretch = await read({ what: "Picture", index })
         texts.push(stretch.toString("utf8"))
         onNews({ kind: "Wrote", bytes: bytes += stretch.length })
@@ -90,6 +114,7 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
     }
     const written = write()
     written.catch(() => undefined)
-    return { there: part => placeOf(part).resolve(part), written }
+    const soundAnew = () => { for (const name of [...there.keys()].filter(name => name.startsWith("Sound"))) there.delete(name) }
+    return { there: part => placeOf(part).resolve(part), soundAnew, written }
   }
 }

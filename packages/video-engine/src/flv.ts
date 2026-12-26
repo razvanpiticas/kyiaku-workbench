@@ -6,21 +6,24 @@ import type { ExactRate } from "./frame-rate.ts"
  * time. A film goes to ffmpeg in it, and no file of the founder is ever one.
  */
 
-const [SOUND, VIDEO] = [8, 9]
-const TAG_HEAD = 11
-const NUMBER_BYTES = 4
+const SOUND = 8
+export const VIDEO = 9
+/** What stands before the bytes of a tag, and behind them. */
+export const TAG_HEAD = 11
+export const NUMBER_BYTES = 4
 /** The kind of encoding, and what a tag holds of it: a head, or a picture or a piece of sound. */
 const AVC = 7
 const [WHOLE_PICTURE, OTHER_PICTURE] = [0x10 | AVC, 0x20 | AVC]
 const AAC_IN_STEREO = 0xaf
-const [HEAD, DATA] = [0, 1]
+export const HEAD = 0
+const DATA = 1
 /** AAC with its usual tools, 48,000 values a second, two channels. */
 const SOUND_HEAD = Buffer.from([0x11, 0x90])
 /** From this profile on, a head also says how the colours are kept: 4:2:0 in 8 bits, and no further sets. */
 const HIGH_PROFILE = 100
 const HIGH_TAIL = [0xfd, 0xf8, 0xf8, 0]
-/** An FLV has no times below 0, and the sound of a film begins a little before its first picture. */
-export const FLV_STARTS_AT_MS = 1000
+/** An FLV has no times below 0, and a film begins before its first picture is shown: with a little sound, and with up to 16 pictures that are decoded ahead. */
+export const FLV_STARTS_AT_MS = 20_000
 const MS_PER_SECOND = 1000
 
 /** The beginning of a film with pictures and sound. */
@@ -29,34 +32,35 @@ export const FLV_BEGIN = Buffer.from([0x46, 0x4c, 0x56, 1, 5, 0, 0, 0, 9, 0, 0, 
 /** When a picture stands in it. It counts in whole milliseconds, which no frame rate fits, so ffmpeg is told to put each on its exact place again. */
 export const flvTimeOf = (picture: number, { pictures, seconds }: ExactRate): number => FLV_STARTS_AT_MS + Math.round(picture * MS_PER_SECOND * seconds / pictures)
 
-/** What stands before the first picture: the sets of every encoder. */
-export function videoHead(sets: NumberedSets): Buffer {
-  return tag(VIDEO, FLV_STARTS_AT_MS, [Buffer.from([WHOLE_PICTURE, HEAD, 0, 0, 0]), describedIn(sets)])
+/** What stands before the first picture. @param described What `describedIn` says of the sets of every encoder. */
+export function videoHead(described: Buffer): Buffer[] {
+  return tag(VIDEO, FLV_STARTS_AT_MS, [Buffer.from([WHOLE_PICTURE, HEAD, 0, 0, 0]), described])
 }
 
 /** What stands before the first piece of sound. */
-export function soundHead(): Buffer {
+export function soundHead(): Buffer[] {
   return tag(SOUND, FLV_STARTS_AT_MS, [Buffer.from([AAC_IN_STEREO, HEAD]), SOUND_HEAD])
 }
 
-/** @param isWhole Whether it needs no other picture. */
-export function pictureTag(units: readonly Buffer[], atMs: number, isWhole: boolean): Buffer {
-  return tag(VIDEO, atMs, [Buffer.from([isWhole ? WHOLE_PICTURE : OTHER_PICTURE, DATA, 0, 0, 0]), ...units.flatMap(unit => [inBytes(unit.length, NUMBER_BYTES), unit])])
+/** @param atMs When it is decoded. @param laterMs How much later it is shown. @param isWhole Whether it needs no other picture. */
+export function pictureTag(units: readonly Buffer[], atMs: number, laterMs: number, isWhole: boolean): Buffer[] {
+  return tag(VIDEO, atMs, [Buffer.from([isWhole ? WHOLE_PICTURE : OTHER_PICTURE, DATA]), inBytes(laterMs, 3), ...units.flatMap(unit => [inBytes(unit.length, NUMBER_BYTES), unit])])
 }
 
-export function soundTag(frame: Buffer, atMs: number): Buffer {
+export function soundTag(frame: Buffer, atMs: number): Buffer[] {
   return tag(SOUND, atMs, [Buffer.from([AAC_IN_STEREO, DATA]), frame])
 }
 
-function tag(kind: number, atMs: number, parts: readonly Buffer[]): Buffer {
+/** In pieces: a film is so large that each copy of its bytes takes its time. */
+function tag(kind: number, atMs: number, parts: readonly Buffer[]): Buffer[] {
   const size = parts.reduce((sum, { length }) => sum + length, 0)
   // The highest byte of a time stands behind the other three.
   const head = Buffer.concat([Buffer.from([kind]), inBytes(size, 3), inBytes(atMs % 2 ** 24, 3), inBytes(Math.floor(atMs / 2 ** 24), 1), Buffer.alloc(3)])
-  return Buffer.concat([head, ...parts, inBytes(TAG_HEAD + size, NUMBER_BYTES)])
+  return [head, ...parts, inBytes(TAG_HEAD + size, NUMBER_BYTES)]
 }
 
 /** What an MP4 says of its H.264 before the first picture (ISO/IEC 14496-15, 5.3.3.1). Its profile and level hold for all sets, so they are those of the most demanding one. */
-function describedIn({ sequence, picture }: NumberedSets): Buffer {
+export function describedIn({ sequence, picture }: NumberedSets): Buffer {
   const highest = (at: number) => Math.max(...sequence.map(set => set[at] ?? 0))
   const listed = (sets: readonly Buffer[]) => sets.flatMap(set => [inBytes(set.length, 2), set])
   const profile = highest(1)

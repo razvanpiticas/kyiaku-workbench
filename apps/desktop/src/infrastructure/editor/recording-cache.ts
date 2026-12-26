@@ -1,9 +1,11 @@
-import { access, copyFile, mkdir, readdir, rm, stat, utimes } from "node:fs/promises"
+import { access, copyFile, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { CleaningStrength } from "@workbench/contracts"
 import { folderSize } from "@workbench/packaging/folder-size"
+import { pictureIndexIn } from "@workbench/video-engine"
 
+import type { RecordingIndexes, RecordingPictures } from "../../application/editor/copied-recordings.ts"
 import type { SoundPlace, VideoEngine } from "../../application/editor/video-engine.ts"
 import type { HeardFile, RecordingFile, SoundFile } from "../../application/editor/file-kinds.ts"
 import type { Sounds } from "../../application/editor/transcriptions.ts"
@@ -19,6 +21,9 @@ const LIMIT_BYTES = 20_000_000_000
 const CLEANING_SHARE = 0.85
 /** Stands in the names of a cleaned voice, of what is measured of it and of the parts of a video in which it is heard. It goes up when the engine cleans in another way, so that whatever was kept from before is made again. */
 const CLEANING_RULE = 3
+
+/** Stands in the name of what is written down of a recording's pictures. It goes up when the engine writes down something else, or finds that others can be copied. */
+const PICTURES_RULE = 1
 
 /** What is measured of a sound: its loudest point every 10 ms, for its wave, or how loud an ear hears it every 100 ms. */
 const MEASURES = {
@@ -37,7 +42,7 @@ interface Known {
  * What was worked out from the founder's files, in a folder for each fingerprint. All of it can be made again, so the longest
  * unused goes first when it takes more than 20 GB.
  */
-export class RecordingCache implements Sounds, CleanedVoices {
+export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
   readonly #folder: string
   readonly #engine: VideoEngine
   /** What is being made, so that asking twice makes it once. */
@@ -126,6 +131,17 @@ export class RecordingCache implements Sounds, CleanedVoices {
   /** Lets go of the sound itself, once all of it is written down. */
   async dropSound(recording: RecordingFile, track: number): Promise<void> {
     await rm(this.#place(recording, `sound-${track}`), { force: true })
+  }
+
+  async pictures(recording: RecordingFile): Promise<RecordingPictures | undefined> {
+    const name = `pictures-${PICTURES_RULE}`
+    const sets = this.#place(recording, `${name}-sets`)
+    // An empty one says that nothing of the recording can be copied, so that nobody looks through it again.
+    const index = await this.#file(recording, [name], async file => {
+      if (!await this.#engine.writePictures({ path: recording.path, file, sets })) await writeFile(file, "")
+    })
+    const written = await readFile(index)
+    return written.length === 0 ? undefined : { index, sets, encoder: await readFile(sets, "latin1"), bytes: pictureIndexIn(written).bytes }
   }
 
   /** The file with a small picture of one moment. */

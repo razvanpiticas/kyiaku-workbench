@@ -56,6 +56,8 @@ test("a part gets each sound by its own time, cut off beside it, and as loud as 
 test("a film that is too quiet or has too high a peak is made again, twice at most, and every try is kept", async () => {
   const here = new Map<string, KeptPart>()
   let made: SoundPartJob[] = []
+  /** What whoever writes the file hears: the number of each part that is here, and "anew". */
+  let told: (number | "anew")[] = []
   /** How much quieter a film gets than it was made louder, for each time, and how high its peak is. */
   const film = (...results: readonly { readonly quieterDb: number, readonly peakDb: number }[]) => {
     const tries: number[] = []
@@ -81,8 +83,9 @@ test("a film that is too quiet or has too high a peak is made again, twice at mo
   }
   const makes = async (film: FilmSoundParts, sounds: readonly ExportSound[], loudness: ExportOrder["loudness"]) => {
     made = []
+    told = []
     let [toMake, done] = [0, 0]
-    await film.make({ sounds, lengthMs: LENGTH_MS, loudness }, new AbortController().signal, { more: parts => { toMake += parts }, did: () => { done += 1 } })
+    await film.make({ sounds, lengthMs: LENGTH_MS, loudness }, new AbortController().signal, { more: parts => { toMake += parts }, did: () => { done += 1 }, there: index => told.push(index), anew: () => told.push("anew") })
     expect([toMake, done]).toEqual([made.length, made.length])
     return made.map(job => [job.loudness?.liftDb, job.loudness?.turnedDownDb].join("/"))
   }
@@ -90,12 +93,15 @@ test("a film that is too quiet or has too high a peak is made again, twice at mo
   const voice = [heard("voice", 0, LENGTH_MS, 0)]
   const right = film({ quieterDb: 0.4, peakDb: -1.2 })
   expect(await makes(right, voice, wanted)).toEqual(["6/0", "6/0", "6/0"])
+  expect(told).toEqual([0, 1, 2])
   expect(right.keys).toEqual(await keysOf(voice, { liftDb: 6, turnedDownDb: 0 }))
 
   // 1.3 dB are missing. The peak is 0.35 dB too high, which turns it down by a whole step, and that is made up for.
   here.clear()
   const results = [{ quieterDb: 1.3, peakDb: -0.65 }, { quieterDb: 1.3, peakDb: -1.2 }]
   expect(await makes(film(...results), voice, wanted)).toEqual([...Array<string>(3).fill("6/0"), ...Array<string>(3).fill("8/0.5")])
+  // The last part of a try is told only once that try is the right one, so nobody finishes a file with a wrong one.
+  expect(told).toEqual([0, 1, "anew", 0, 1, 2])
   // The same film again makes nothing, and one with another word in its last part makes that one alone in each try. So much is known beforehand, up to the first try that isn't here.
   const otherWord = [heard("voice", 0, 130_000, 0), heard("voice", 130_400, 150_400, 130_000)]
   const toMake = async (sounds: readonly ExportSound[]) => (await soundPartsToMake({ sounds, lengthMs: LENGTH_MS, loudness: wanted }, key => here.get(key))).count

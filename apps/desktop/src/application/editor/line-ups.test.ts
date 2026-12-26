@@ -11,7 +11,7 @@ const file = (id: string): RecordingFile => ({
 test("a run that is stopped while its files are still looked up is over, and nothing listens for it", async () => {
   const opened = Promise.withResolvers<true>()
   const lineUp = vi.fn(() => Promise.resolve({ isLinedUp: false } as const))
-  const lineUps = new LineUps({ files: { openRecording: async id => { await opened.promise; return file(id) } }, engine: { lineUp } })
+  const lineUps = new LineUps({ files: { openRecording: async id => { await opened.promise; return file(id) } }, engine: { lineUp }, changed: () => undefined })
   const run = lineUps.lineUp({ recording: "week", track: 0, camera: "phone" })
   const allStopped = lineUps.stopAll()
   opened.resolve(true)

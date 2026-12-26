@@ -9,7 +9,7 @@ import { z } from "zod"
 import { requireRoom } from "./full-disk.ts"
 import type { JobInput } from "./jobs.ts"
 import { HDR_TO_NORMAL } from "./normal-colour.ts"
-import { opened } from "./open-recording.ts"
+import { opened, seekTo } from "./open-recording.ts"
 import { RunningProgram } from "./running-program.ts"
 import type { Tools } from "./tools.ts"
 
@@ -115,7 +115,7 @@ async function argumentsFor({ path, kind, isHdr, fromPart, untilPart }: CopyJob,
   // Whole pictures are counted from the first one that is copied, everything else in the recording's own time.
   // Matroska keeps times that begin in the middle of a recording. Without pictures that look ahead none is moved.
   return [
-    "-v", "error", "-y", "-copyts", "-seek_timestamp", "1", "-ss", String(fromS), "-t", String((untilPart - fromPart) * PART_S), ...opened(path),
+    "-v", "error", "-y", "-copyts", ...seekTo(fromS), "-t", String((untilPart - fromPart) * PART_S), ...opened(path),
     "-map", "0:V:0", "-fps_mode", "passthrough", "-vf", filters.join(","),
     "-c:v", "libx264", ...encoder, "-bf", "0", "-force_key_frames", `expr:gte(t,n_forced*${WHOLE_PICTURE_S})`, ...NORMAL,
     ...kind === "Play" ? await soundsOf(path, tools, signal) : [],

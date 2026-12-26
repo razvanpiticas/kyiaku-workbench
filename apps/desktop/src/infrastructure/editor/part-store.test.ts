@@ -1,10 +1,11 @@
 import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 
-import { afterEach, beforeEach, expect, test } from "vitest"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { KeptParts } from "../../application/editor/kept-parts.ts"
+import { KeptParts, TELL_INTERVAL_MS } from "../../application/editor/kept-parts.ts"
 import { SqlitePartStore } from "./part-store.ts"
 
 const [PROJECT, COPY, OTHER] = ["project", "copy", "other"]
@@ -16,11 +17,13 @@ let folder: string
 let maker: string
 let now: number
 let isNeeded: boolean
+/** Every size that was told. */
+let told: (number | undefined)[]
 let kept: KeptParts
 
 /** Workbench as it starts, on the same folder as before. */
 async function start(): Promise<void> {
-  kept = new KeptParts({ store: new SqlitePartStore(folder), maker: () => Promise.resolve(maker), isNeeded: () => isNeeded, now: () => now += 1, limitBytes: LIMIT_BYTES })
+  kept = new KeptParts({ store: new SqlitePartStore(folder), maker: () => Promise.resolve(maker), isNeeded: () => isNeeded, now: () => now += 1, cleared: () => undefined, changed: () => told.push(kept.size), limitBytes: LIMIT_BYTES })
   await kept.open()
 }
 
@@ -29,9 +32,11 @@ beforeEach(async () => {
   maker = "Chromium 1"
   now = 0
   isNeeded = false
+  told = []
   await start()
 })
 afterEach(async () => {
+  vi.useRealTimers()
   await kept.dispose()
   await rm(folder, { recursive: true, force: true })
 })
@@ -126,4 +131,39 @@ test("clearing takes everything, unless an export runs or waits", async () => {
   isNeeded = false
   expect(await kept.clear()).toEqual({ ok: true, value: undefined })
   expect([here(...all), kept.size, await filesOf()]).toEqual(["", 0, []])
+})
+
+test.runIf(process.platform === "win32")("a part whose file another program holds stays when the others are cleared, and goes the next time", async () => {
+  const file = await make("a")
+  await make("b")
+  // SQLite holds a file so that Windows lets nobody remove it.
+  const holder = new DatabaseSync(file ?? "")
+  expect(await kept.clear()).toEqual({ ok: false, error: { code: "denied", reason: "Some of them are in use. Try again in a moment.", recovery: "retry" } })
+  expect([here(...all), kept.size, await filesOf()]).toEqual(["a", BYTES, [`${keyOf("a")}.h264`]])
+  holder.close()
+  expect(await kept.clear()).toEqual({ ok: true, value: undefined })
+  expect([kept.size, await filesOf()]).toEqual([0, []])
+})
+
+test("how much they take is told once they are open, and then once a second at most", async () => {
+  await kept.dispose()
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  told = []
+  const opening = start()
+  expect(kept.size).toBeUndefined()
+  await opening
+  expect(told).toEqual([0])
+  for (const letter of ["a", "b"]) await make(letter)
+  await kept.giveWay(1, [])
+  // Nothing is told of what neither comes nor goes.
+  kept.use(OTHER, [keyOf("b")])
+  expect(told).toEqual([0])
+  await vi.advanceTimersByTimeAsync(TELL_INTERVAL_MS)
+  expect(told).toEqual([0, BYTES])
+  await vi.advanceTimersByTimeAsync(TELL_INTERVAL_MS)
+  await make("c")
+  expect(told).toEqual([0, BYTES, 2 * BYTES])
+  // Whoever clears them sees it at once.
+  await kept.clear()
+  expect(told).toEqual([0, BYTES, 2 * BYTES, 0])
 })

@@ -93,15 +93,29 @@ Of 22 to 25 December 2026. A change that makes one of these clearly slower is fi
 
 From the press on **Export the video** to the file in its folder, by `pnpm measure:exports`. Each film is 20 minutes long, in 1080p at 30 pictures a second, with 120 cuts, one every 10 seconds. Its recording is made: 21 minutes at 8 Mbit/s, with a whole picture every 2 seconds and the voice of the recorded sample.
 
-| Film | Before BEN-22, 25 December 2026 | On the reference computer |
-| --- | --- | --- |
-| Cuts only | 5 min 56 s | to be measured again |
-| The same with 30 titles of 4 s and 30 zooms of 5 s | 6 min 15 s | to be measured again |
-| That one again, after one word of a title was changed | 6 min 27 s | to be measured again |
-| That one again, after one spoken word was cut in its first minute | 5 min 53 s | to be measured again |
+| Film | Before BEN-22, 25 December 2026 | After it, 26 December 2026 | After it, on six cores and the built-in chip | On the reference computer |
+| --- | --- | --- | --- | --- |
+| Cuts only | 5 min 56 s | 42 s | 39 s | to be measured again |
+| The same with 30 titles of 4 s and 30 zooms of 5 s | 6 min 15 s | 1 min 45 s | 2 min | to be measured again |
+| That one again, after one word of a title was changed | 6 min 27 s | 8 s | 8 s | to be measured again |
+| That one again, after one spoken word was cut in its first minute | 5 min 53 s | 15 s | 14 s | to be measured again |
 
-- **Computer** — Processor Core i9-11900H with 16 threads, video chip NVIDIA GeForce RTX 3080 Laptop, Windows 11. Other programs kept a third of the processor busy. The reference computer is a laptop from 2021 or later with a 6-core processor and its built-in Intel or AMD video chip.
-- **Before BEN-22** every export drew all pictures and made all of the sound anew. The time left that Workbench said after the first 10 seconds was wrong by 33 to 83 seconds at most.
+The same films made otherwise, after BEN-22, on the same computer with all its cores. No time from before exists for them:
+
+| Film | Whole picture every 250 | 163 cuts | No video chip for encoding |
+| --- | --- | --- | --- |
+| Cuts only | 2 min 20 s | 57 s | 1 min 4 s |
+| Titles and zooms | 2 min 39 s | 1 min 45 s | 3 min 12 s |
+| One word of a title | 9 s | 7 s | 8 s |
+| One spoken word | 19 s | 14 s | 13 s |
+
+- **Computer** — Processor Core i9-11900H with 16 threads, video chip NVIDIA GeForce RTX 3080 Laptop, Windows 11. The reference computer is a laptop from 2021 or later with a 6-core processor and its built-in Intel or AMD video chip.
+- **Other programs** — Before BEN-22 they kept a third of the processor busy, afterwards 5 to 10 of 100. So the two columns differ a little more than BEN-22 alone explains. While another program made a video beside it, on the processor and on the NVIDIA chip, the film with cuts only took about a minute in place of 42 s.
+- **Six cores and the built-in chip** — The same computer again, held to six of its eight cores (12 threads) and to its Intel UHD Graphics. It comes nearest to the reference computer here, but isn't it: such a laptop's cores may be slower. The two runs before, with nearly the same code, took 45, 121 and 147, 8 and 10, and 14 and 17 s. With cuts only the NVIDIA chip is no quicker, because its encoder takes most of the time.
+- **Made again** — Of the picture, in the order of the first table: 132, 492, 4 and 1.6 seconds of 1,200. With a whole picture every 250: 509, 790, 4 and 6.8. With 163 cuts: 174, 517, 4 and 0.7. The sound is made anew in the first two and in the last one.
+- **Times vary** — Four runs on all cores that day, with nearly the same code, gave 42 to 46, 93 to 105, 7 to 8 and 14 to 15 s.
+- **Before BEN-22** every export drew all pictures and made all of the sound anew. The time left that Workbench said after the first 10 seconds was wrong by 33 to 83 seconds at most. Now it was within a fifth or 5 seconds nearly always: 100 of 100 times for the first table and without a video chip, 95 for the film with titles and a whole picture every 250, and 93 for that with 163 cuts. It is least sure until the sound is made, in the first 15 to 25 seconds, and when the export before was another kind of film.
+- **Without a video chip for encoding** — Workbench was started with `--disable-accelerated-video-encode`. The graphics chip still drew.
 - **To run it** — `pnpm dev` shows a local Benevox that is served as it is published (`next build`, `next start`), signed in, with the video tools installed. The window is in front, no other program works, and no other debugger is attached: one that listens to the page's requests copies every encoded piece, and an export took 9 min 40 s beside one. The first run takes about ten minutes longer: it makes the recording and has its words written down.
 - The command has what lies on the films, and the steps in the editor come from a checkout of Benevox beside this one, or where `MEASURE_BENEVOX` says. It also says how much of the picture was made again, once Workbench tells that. Each project is deleted before the next one is made. `--keep` leaves the finished files in their folder.
 

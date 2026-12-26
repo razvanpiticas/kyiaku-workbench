@@ -1,7 +1,8 @@
 import type { ExportOrder } from "@workbench/contracts"
 
+import { NOTHING_COPIED, type CopiedRecordings, type CopySources } from "./copied-recordings.ts"
 import type { Work } from "./export-pace.ts"
-import { planOf } from "./export-plan.ts"
+import { copiedBytesOf, drawingOf, drawnOnce, planOf } from "./export-plan.ts"
 import type { ExportStore, FinishedFiles } from "./export-ports.ts"
 import { expectedSizes, largestSizes, roomFor, type ExportSizes, type Making, type Room } from "./export-size.ts"
 import { cleanedVoicesOf, soundOf, type ExportSoundParts } from "./export-sound.ts"
@@ -16,6 +17,7 @@ interface ExportNeedsParts extends ExportSoundParts {
   readonly files: Pick<FinishedFiles, "freeBytes">
   readonly kept: Pick<KeptParts, "open" | "find" | "canGiveWay">
   readonly voices: Pick<VoiceCleaning, "isDone" | "nameOf" | "whenDone">
+  readonly copied: Pick<CopiedRecordings, "of">
 }
 
 /** What of an order says how much there is to make. */
@@ -28,6 +30,8 @@ export interface ExportNeed {
   readonly sizes: ExportSizes
   /** Of all of its parts that are known: they don't give way. */
   readonly keys: readonly string[]
+  /** The recordings that it takes pictures from as they are. */
+  readonly sources: CopySources
 }
 
 /** Reckons what an export would take, or takes: what of it still has to be made, how large that gets, and what room there is. */
@@ -38,12 +42,16 @@ export class ExportNeeds {
     this.#parts = parts
   }
 
-  async of(film: OrderedFilm): Promise<ExportNeed> {
+  /** @param canCopy False when nothing may come out of a recording as it is. */
+  async of(film: OrderedFilm, canCopy = true): Promise<ExportNeed> {
     await this.#parts.kept.open()
-    const sound = await this.#soundPartsToMake(film)
-    const making = this.#making(film, sound.count / soundPartCount(lengthMsOf(film)))
+    const [sound, sources] = await Promise.all([this.#soundPartsToMake(film), canCopy ? this.#parts.copied.of(film.stretches) : NOTHING_COPIED])
+    const { drawing, ...making } = this.#making(film, sources, sound.count / soundPartCount(lengthMsOf(film)))
     const sizes = expectedSizes(film, making)
-    return { work: { Pictures: making.framesToDraw * film.width * film.height, Sound: sound.count, Writing: sizes.fileBytes }, framesToDraw: making.framesToDraw, sizes, keys: [...film.stretches.flatMap(({ key }) => key ?? []), ...sound.keys] }
+    return {
+      work: { Pictures: drawing * film.width * film.height, Sound: sound.count, Writing: sizes.fileBytes }, framesToDraw: making.framesToDraw, sizes, sources,
+      keys: [...film.stretches.flatMap(({ key }) => key ?? []), ...sound.keys],
+    }
   }
 
   async roomFor({ sizes, keys }: Pick<ExportNeed, "sizes" | "keys">, path: string): Promise<Room> {
@@ -55,18 +63,19 @@ export class ExportNeeds {
   /** What is missing for a film that turns out as large as it can get, whatever is here of its sound. */
   async mostMissing(film: OrderedFilm, path: string): Promise<number> {
     // All of its sound counts as new, so what is here of it counts as room. Asking which that is would need the files that are heard.
-    return (await this.roomFor({ sizes: largestSizes(film, this.#making(film, 1)), keys: film.stretches.flatMap(({ key }) => key ?? []) }, path)).missingBytes
+    return (await this.roomFor({ sizes: largestSizes(film, this.#making(film, await this.#parts.copied.of(film.stretches), 1)), keys: film.stretches.flatMap(({ key }) => key ?? []) }, path)).missingBytes
   }
 
-  #making(film: OrderedFilm, soundShare: number): Making {
+  /** With how much drawing it takes, in pictures. */
+  #making(film: OrderedFilm, sources: CopySources, soundShare: number): Making & { readonly drawing: number } {
     const { kept } = this.#parts
-    const plan = planOf(film, key => kept.find(key) !== undefined)
+    const plan = planOf(film, key => kept.find(key) !== undefined, sources)
     const missing = plan.filter(({ from }) => from === "Drawn")
-    // The same pictures twice in one film are drawn once.
-    const drawn = [...new Map(missing.map(stretch => [stretch.key ?? stretch.index, stretch])).values()]
+    const drawn = drawnOnce(plan)
     return {
-      keptBytes: plan.reduce((sum, { key, from }) => sum + (from === "Kept" && key !== undefined ? kept.find(key)?.bytes ?? 0 : 0), 0),
+      keptBytes: plan.reduce((sum, stretch) => sum + copiedBytesOf(stretch) + (stretch.from === "Kept" && stretch.key !== undefined ? kept.find(stretch.key)?.bytes ?? 0 : 0), 0),
       missingFrames: missing.reduce((sum, { uses }) => sum + uses, 0), framesToDraw: drawn.reduce((sum, { frames }) => sum + frames, 0), soundShare,
+      drawing: drawn.reduce((sum, stretch) => sum + drawingOf(stretch), 0),
     }
   }
 

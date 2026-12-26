@@ -1,13 +1,16 @@
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { access, copyFile, readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import { run } from "@workbench/programs"
+import type { JobInput } from "@workbench/video-engine"
 
+import { CAN_BEGIN, CAN_END, readPictureIndex } from "../../packages/video-engine/src/picture-index.ts"
 import { writeSoundPart } from "../../packages/video-engine/src/sound-part.ts"
 import type { Tools } from "../../packages/video-engine/src/tools.ts"
-import { expect, test, type DrawnStretch, type Engine } from "./engine.ts"
+import { expect, test, type CopiedStretch, type DrawnStretch, type Engine } from "./engine.ts"
 import { marksOf } from "./flash-and-beep.ts"
+import type { RecordingName } from "./make-recordings.ts"
 
 /** Two seconds of a clock, from its third on, as Workbench's page drew and encoded them on a video chip. */
 const CHIP = join(import.meta.dirname, "..", "fixtures", "chip-stretch.h264")
@@ -91,7 +94,8 @@ test("the sound of a longer film is made in parts that nobody hears, stays besid
   // What the page reckoned is far off, on purpose.
   const film = { loudness: { liftDb: -6, lufs: -14, peakDb: -1 }, video: join(folder, "film.mp4") }
   const pictures = { width: 160, height: 90, frameRate: 10 }
-  const stretch = await engine.stretch({ file: join(folder, "0.h264"), pictures, frames: 1_300, comesAs: { kind: "Pictures", bitsPerSecond: 100_000 } }, Array.from({ length: 1_300 }, () => new Uint8Array(160 * 90 * 1.5).fill(128)))
+  // Noise, so that the file is written in several goes.
+  const stretch = await engine.stretch({ file: join(folder, "0.h264"), pictures, frames: 1_300, comesAs: { kind: "Pictures", bitsPerSecond: 1_000_000 } }, Array.from({ length: 1_300 }, () => randomBytes(160 * 90 * 1.5)))
   const whole = { ...film, sound: [heard(0, 130_000, 0)], lengthMs: 130_000 }
   await engine.film({ ...whole, stretches: [stretch], subtitles: null, frames: 1_300, frameRate: 10, lines: [] })
 
@@ -112,9 +116,24 @@ test("the sound of a longer film is made in parts that nobody hears, stays besid
   const before = await engine.sound(`${film.video}.sound`, whole)
   const after = await engine.sound(join(folder, "cut"), { ...whole, sound: [heard(0, 70_000, 0), heard(70_400, 130_000, 70_000)], lengthMs: 129_600 })
   expect(after.map(({ sha256 }, index) => sha256 === before[index]?.sha256)).toEqual([true, false, false])
+
+  // The file is begun with a part of another sound, before anybody knows that all of it has to be made anew.
+  const [anew, wrong] = [join(folder, "anew.mp4"), after[1]]
+  if (!wrong) throw new Error("The other sound has no second part")
+  const there = (part: typeof wrong, index: number) => ({ kind: "There" as const, what: "Sound" as const, index, file: part.file, sha256: part.sha256 })
+  let isTold = false
+  await engine.do("film", { pictures: [{ frames: 1_300, uses: 1_300 }], sounds: before.length, video: anew, subtitles: null, frames: 1_300, frameRate: 10, lines: [] }, (news, say) => {
+    if (news.kind !== "Wrote" || isTold) return
+    isTold = true
+    say({ kind: "SoundAnew" })
+    for (const [index, part] of before.entries()) say(there(part, index))
+  }, undefined, [{ kind: "There", what: "Picture", index: 0, file: stretch.file, sha256: stretch.sha256 }, there(wrong, 0)])
+  expect(isTold).toBe(true)
+  const digestOf = (file: string) => ffmpegDoes(tools, folder, "-i", file, "-map", "0:a:0", "-c", "copy", "-f", "md5", "-")
+  expect(await digestOf(anew)).toBe(await digestOf(film.video))
 })
 
-test("a part with one other byte, or none at all, is told before anything of it is in the file, and waited for anew", async ({ engine, tools, folder }) => {
+test("a part with one other byte, or none at all, is told before anything of it is in the file, and waited for anew, and so is a sound that comes late", async ({ engine, tools, folder }) => {
   const [chip, x264] = await threeKinds(engine, tools, folder)
   if (!chip || !x264) throw new Error("A stretch is missing")
   const damaged = join(folder, "damaged.h264")
@@ -133,6 +152,19 @@ test("a part with one other byte, or none at all, is told before anything of it 
   expect(damages).toEqual(["Picture 1", "Picture 2"])
   const [one, other] = await Promise.all([chip, x264].map(({ file }) => looksOf(tools, folder, file)))
   expect(await looksOf(tools, folder, video)).toEqual([...other ?? [], ...one ?? [], ...other ?? []])
+
+  // Its first pictures are read before any of the sound is there, and the file is the same.
+  const late = join(folder, "late.mp4")
+  const [silence] = await engine.sound(`${video}.sound`, film)
+  if (!silence) throw new Error("The film has no sound")
+  const there = (what: "Picture" | "Sound", index: number, { file, sha256 }: Pick<typeof silence, "file" | "sha256">) => ({ kind: "There" as const, what, index, file, sha256 })
+  const pictures = [x264, chip, x264].map(({ frames }) => ({ frames, uses: frames }))
+  await engine.do("film", { pictures, sounds: 1, video: late, subtitles: null, frames: 180, frameRate: 30, lines: [] }, (news, say) => {
+    if (news.kind !== "Damaged") return
+    say(there("Picture", 1, chip))
+    say(there("Sound", 0, silence))
+  }, undefined, [there("Picture", 0, x264), there("Picture", 1, { ...chip, file: damaged }), there("Picture", 2, x264)])
+  expect((await readFile(late)).equals(await readFile(video))).toBe(true)
 })
 
 test("a part of the sound that is stopped once it was written leaves no file", async ({ tools, folder }) => {
@@ -145,11 +177,122 @@ test("a part of the sound that is stopped once it was written leaves no file", a
   expect(await readdir(folder)).toEqual([])
 })
 
-test("a stretch whose brightness goes from 0 to 255, or that begins in the middle, is refused", async ({ engine, tools, folder }) => {
+test("a stretch whose brightness goes from 0 to 255, that begins in the middle, or whose pictures wait for later ones, is refused", async ({ engine, tools, folder }) => {
   const taken = async (name: string) => engine.stretch({ file: join(folder, "taken"), pictures: PICTURES, frames: 60, comesAs: { kind: "Encoded" } }, [await readFile(join(folder, name))])
   await copyFile(CHIP, join(folder, "chip.h264"))
   await ffmpegDoes(tools, folder, "-i", "chip.h264", "-c", "copy", "-bsf:v", "h264_metadata=video_full_range_flag=1", "full.h264")
   await expect(taken("full.h264")).rejects.toThrow("from 0 to 255")
   await ffmpegDoes(tools, folder, "-i", "chip.h264", "-c", "copy", "-bsf:v", "noise=drop='lt(n,1)'", "late.h264")
   await expect(taken("late.h264")).rejects.toThrow("begin with a whole picture")
+  await ffmpegDoes(tools, folder, ...clock(2), "-c:v", "libx264", "-bf", "2", "ahead.h264")
+  await expect(taken("ahead.h264")).rejects.toThrow("waits for a later one")
+})
+
+const HD = { width: 1280, height: 720, frameRate: 30 }
+
+/** Has the engine look through a recording. Nothing when no film can copy from it. */
+async function indexOf(engine: Engine, folder: string, path: string, name: string) {
+  const [index, sets] = [join(folder, `${name}.pictures`), join(folder, `${name}.sets`)]
+  if (!await engine.do("pictures", { path, file: index, sets })) return undefined
+  const { timesMs, marks } = await readPictureIndex(index)
+  const last = (from: number, until: number, bit: number) => marks.subarray(from, until).findLastIndex(mark => (mark & bit) !== 0) + from
+  return {
+    timesMs,
+    /** What can be copied of so many pictures: from the first one on that can begin it, up to the last one that can end it. */
+    run: (from: number, until: number): CopiedStretch => {
+      const first = marks.findIndex((mark, place) => place >= from && (mark & CAN_BEGIN) !== 0)
+      return { frames: last(first, until, CAN_END) + 1 - first, copied: { path, index, sets, fromPicture: first } }
+    },
+  }
+}
+
+test("a recording can be copied from exactly when its pictures fit beside those of other encoders", async ({ engine, folder, recordings }) => {
+  const canBe = async (...names: RecordingName[]) => Promise.all(names.map(async name => await indexOf(engine, folder, recordings[name], name) !== undefined))
+  expect(await canBe("two-sounds.mkv", "sixty-pictures.mp4", "changing-rate.mp4", "cut-off.mkv", "whole-every-10-s.mkv", "open-groups.mp4", "phone.mp4", "looks-far-ahead.mp4", "begins-late.mkv")).toEqual(Array.from({ length: 9 }, () => true))
+  expect(await canBe("hevc.mov", "vp9.webm", "av1.mp4", "hdr.mov", "turned.mov", "full-range.mp4", "changed-midway.mkv")).toEqual(Array.from({ length: 7 }, () => false))
+})
+
+test("copied pictures are the recordings' own, whatever stands beside them, and the check finds what is wrong in a file and nothing in a right one", async ({ engine, tools, folder, recordings }) => {
+  const names = ["whole-every-10-s.mkv", "open-groups.mp4", "phone.mp4", "looks-far-ahead.mp4", "begins-late.mkv"] as const
+  const [every10, open, phone, ahead, late] = await Promise.all(names.map(name => indexOf(engine, folder, recordings[name], name)))
+  if (!every10 || !open || !phone || !ahead || !late) throw new Error("A recording can't be copied from")
+  await ffmpegDoes(tools, folder, "-i", recordings["phone.mp4"], "-map", "0:v:0", "-frames:v", "40", "-pix_fmt", "nv12", "-f", "rawvideo", "whole")
+  const whole = await readFile(join(folder, "whole"))
+  const size = HD.width * HD.height * 1.5
+  const drawn = await engine.stretch({ file: join(folder, "drawn.h264"), pictures: HD, frames: 40, comesAs: { kind: "Pictures", bitsPerSecond: 8_000_000 } }, Array.from({ length: 40 }, (_, at) => whole.subarray(at * size, (at + 1) * size)))
+
+  const long = every10.run(290, 600)
+  const inTwo = [{ ...long, frames: 100 }, { frames: long.frames - 100, copied: { ...long.copied, fromPicture: long.copied.fromPicture + 100 } }]
+  // Two stretches of one run, which part in the middle of a group, a recording that is gone on with, one that is gone back in, and new pictures on both sides.
+  const stretches: (DrawnStretch | CopiedStretch)[] = [ahead.run(60, 130), { ...drawn, uses: 38 }, ...inTwo, phone.run(60, 90), phone.run(150, 200), open.run(0, 170), every10.run(0, 45), drawn, late.run(120, 200), ahead.run(240, 300)]
+  const usesOf = (stretch: DrawnStretch | CopiedStretch) => "copied" in stretch ? stretch.frames : stretch.uses ?? stretch.frames
+  const frames = stretches.reduce((sum, stretch) => sum + usesOf(stretch), 0)
+  const beeps = join(folder, "beeps.mkv")
+  await ffmpegDoes(tools, folder, ...BEEPS, "-c:a", "flac", beeps)
+  const [video, lengthMs] = [join(folder, "film.mp4"), frames / 30 * 1000]
+  const film = { sound: [{ path: beeps, kind: "Recording" as const, track: 0, startMs: 0, endMs: Math.round(lengthMs), atMs: 0 }], loudness: undefined, lengthMs, video, subtitles: null, frames, frameRate: 30, lines: [] }
+  await engine.film({ ...film, stretches })
+
+  const files = [...new Set(stretches.map(stretch => "copied" in stretch ? stretch.copied.path : stretch.file))]
+  const looks = new Map(await Promise.all(files.map(async file => [file, await looksOf(tools, folder, file)] as const)))
+  const meant = stretches.flatMap(stretch => {
+    const from = "copied" in stretch ? stretch.copied.fromPicture : 0
+    return looks.get("copied" in stretch ? stretch.copied.path : stretch.file)?.slice(from, from + usesOf(stretch)) ?? []
+  })
+  expect(meant).toHaveLength(frames)
+  expect(await looksOf(tools, folder, video)).toEqual(meant)
+  // Nothing before the first picture, though some are decoded two pictures ahead.
+  const { stdout } = await run({ file: tools.ffprobe, args: ["-v", "error", "-of", "csv=p=0", "-show_entries", "stream=start_time,nb_frames", "-select_streams", "v:0", video], env: process.env, cwd: folder }, new AbortController().signal)
+  expect(stdout.trim()).toBe(`0.000000,${frames}`)
+  const { beeps: heard } = await marksOf(tools.ffmpeg, video, 30)
+  for (const [second, at] of heard.entries()) expect(Math.abs(at - second), `the beep in second ${second}`).toBeLessThan(0.02)
+
+  const [soundPart] = await engine.sound(`${video}.sound`, film)
+  if (!soundPart) throw new Error("The film has no sound")
+  let picture = 0
+  const places = stretches.flatMap((stretch): JobInput<"check">["places"] => {
+    const place = { picture, count: usesOf(stretch), sound: { file: soundPart.file, startsMs: 0 } }
+    picture += place.count
+    return [{ ...place, from: "copied" in stretch ? { kind: "Recording", ...stretch.copied } : { kind: "Stretch", file: stretch.file } }]
+  })
+  const check = (changes: Partial<JobInput<"check">> = {}) => engine.do("check", { video, frames, frameRate: 30, places, ...changes })
+  expect(await check()).toEqual({ isRight: true })
+  expect(await check({ frames: frames - 1 })).toEqual({ isRight: false, places: [] })
+  const [first, second, ...others] = places
+  if (!first || !second) throw new Error("The film has no places")
+  // A picture that isn't the one that was meant, and sound that stands 40 ms too late.
+  expect(await check({ places: [first, { ...second, picture: second.picture + 1 }, { ...first, sound: { ...first.sound, startsMs: 40 } }, ...others] })).toEqual({ isRight: false, places: [1, 2] })
+  // Bytes in the middle of the first copied picture behind the drawn ones.
+  const { stdout: at } = await run({ file: tools.ffprobe, args: ["-v", "error", "-of", "csv=p=0", "-show_entries", "packet=pos,size,pts_time", "-select_streams", "v:0", video], env: process.env, cwd: folder }, new AbortController().signal)
+  const [, bytes, from] = (at.trim().split(/\r?\n/)[(places[2]?.picture ?? 0)] ?? "").split(",").map(Number)
+  const damaged = await readFile(video)
+  damaged.fill(0x55, (from ?? 0) + (bytes ?? 0) / 2, (from ?? 0) + (bytes ?? 0) / 2 + 200)
+  await writeFile(video, damaged)
+  expect(await check()).toMatchObject({ isRight: false, places: expect.arrayContaining([2]) as unknown })
+})
+
+test("a run that its recording doesn't give is told for each of its stretches, and drawn", async ({ engine, tools, folder, recordings }) => {
+  const [phone, other] = [await indexOf(engine, folder, recordings["phone.mp4"], "phone"), await indexOf(engine, folder, recordings["open-groups.mp4"], "open")]
+  if (!phone || !other) throw new Error("A recording can't be copied from")
+  await ffmpegDoes(tools, folder, "-i", recordings["phone.mp4"], "-map", "0:v:0", "-c", "copy", "-frames:v", "30", "-f", "h264", "drawn.h264")
+  const drawn = await readFile(join(folder, "drawn.h264"))
+  const stretch = await engine.stretch({ file: join(folder, "0.h264"), pictures: HD, frames: 30, comesAs: { kind: "Encoded" } }, [drawn])
+  // The file was cut off since it was looked through: its beginning is as it was.
+  const short = join(folder, "short.mp4")
+  await ffmpegDoes(tools, folder, "-i", recordings["phone.mp4"], "-c", "copy", "-t", "5", short)
+  const { copied } = phone.run(120, 180)
+  const gone = { frames: 30, copied: { ...copied, path: short } }
+  const damages: number[] = []
+  const reasons = new Set<string>()
+  const film = { sound: [], loudness: undefined, video: join(folder, "film.mp4"), subtitles: null, frameRate: 30, lines: [] }
+  await engine.film({ ...film, lengthMs: 4_000, frames: 120, stretches: [stretch, gone, { ...gone, copied: { ...gone.copied, fromPicture: copied.fromPicture + 30 } }, stretch] }, (news, say) => {
+    if (news.kind !== "Damaged") return
+    damages.push(news.index)
+    reasons.add(news.why)
+    say({ kind: "There", what: news.what, index: news.index, file: stretch.file, sha256: stretch.sha256 })
+  })
+  expect(damages).toEqual([1, 2])
+  expect([...reasons]).toEqual(["A recording ends before all of its pictures 120 to 179 came"])
+  const looks = await looksOf(tools, folder, stretch.file)
+  expect(await looksOf(tools, folder, film.video)).toEqual([...looks, ...looks, ...looks, ...looks])
 })

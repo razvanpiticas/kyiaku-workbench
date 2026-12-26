@@ -30,7 +30,8 @@ const partKey = z.string().regex(/^[0-9a-f]{64}$/)
 /** How many seconds of the video changed since the last export of its size, as the page found out: 0 when only the sound did, and null when that isn't said. */
 const changedSeconds = z.int().nonnegative().nullable().optional()
 
-export const toolsStateSchema = z.object({
+/** The video tools, as a page of the product hears of them. */
+export const pageToolsSchema = z.object({
   status: z.enum(["NotInstalled", "Downloading", "Checking", "Installed", "NoRoom", "Failed"]),
   /** The version on this computer. */
   installed: z.string().min(1).nullable(),
@@ -40,6 +41,13 @@ export const toolsStateSchema = z.object({
   installedBytes: bytes,
   downloadedBytes: bytes,
   missingBytes: bytes,
+})
+export type PageTools = z.infer<typeof pageToolsSchema>
+
+/** The same for Workbench's own Settings, which show the finished parts of videos too. No page hears of those. */
+export const toolsStateSchema = pageToolsSchema.extend({
+  /** What they take, and how much they may take at most. Missing while nobody knows, and while there are neither tools nor parts. */
+  finishedParts: z.object({ bytes, limitBytes: bytes }).optional(),
 })
 export type ToolsState = z.infer<typeof toolsStateSchema>
 
@@ -261,7 +269,7 @@ export const helloSchema = z.object({
   /** Where the page reads the files that the founder added. Another one for every page. */
   media: z.string().regex(new RegExp(`^${MEDIA_SCHEME}://[0-9a-f]{32}$`)),
   /** Null exactly when this Workbench offers no video tools, so the ability "tools" isn't named either. */
-  tools: toolsStateSchema.nullable(),
+  tools: pageToolsSchema.nullable(),
 }).refine(({ abilities, tools }) => abilities.includes("tools" satisfies Ability) === (tools !== null), "The state of the video tools and their ability come together")
 export type Hello = z.infer<typeof helloSchema>
 
@@ -287,8 +295,8 @@ const oneVoice = { ability: "voice", with: z.object({ id: z.uuid(), track: z.int
 /** Every question of version 1: the ability it belongs to, what comes with it, and what a good answer holds. */
 export const EDITOR_QUESTIONS = {
   "hello": { ability: undefined, with: nothing, value: helloSchema },
-  "tools.install": { ability: "tools", with: nothing, value: toolsStateSchema },
-  "tools.stop": { ability: "tools", with: nothing, value: toolsStateSchema },
+  "tools.install": { ability: "tools", with: nothing, value: pageToolsSchema },
+  "tools.stop": { ability: "tools", with: nothing, value: pageToolsSchema },
   "workbench.update": { ability: "update", with: nothing, value: z.object({ isUpdating: z.boolean() }) },
   "recordings.pick": { ability: "recordings", with: nothing, value: z.object({ files: z.array(localRecordingSchema) }) },
   /** What is said in the sample comes with it, so nobody waits for its words. */
@@ -382,7 +390,7 @@ export type Answer<Value> = { readonly ok: true, readonly value: Value } | { rea
 
 /** What Workbench tells the page without being asked. */
 export const linkEventSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("tools"), state: toolsStateSchema }),
+  z.object({ kind: z.literal("tools"), state: pageToolsSchema }),
   z.object({ kind: z.literal("words"), key: transcriptionKey, writtenMs: milliseconds, part: heardPartSchema.nullable() }),
   z.object({ kind: z.literal("voice"), state: voiceStateSchema }),
   z.object({ kind: z.literal("exports"), exports: z.array(videoExportSchema) }),

@@ -1,6 +1,6 @@
 import {
   EDITOR_CHANNEL, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, LINK_LIMIT, fileUseSchema, linkEventSchema, questionSchema,
-  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type ToolsState,
+  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type PageTools,
 } from "@workbench/contracts"
 import type { IpcMainInvokeEvent, MessagePortMain, WebContents } from "electron"
 import { z } from "zod"
@@ -38,12 +38,9 @@ interface EditorLinkDependencies {
   /** Gives the page that says hello a new address for the files, until its view leaves it. */
   readonly media: { open(view: object): string, close(view: object): void }
   /** Nothing when this Workbench offers no video tools. */
-  readonly tools: () => ToolsState | undefined
+  readonly tools: () => PageTools | undefined
   /** What this Workbench can do. The page hears of exactly these. */
-  readonly abilities: { readonly [Kind in Exclude<Ability, "parts">]?: AbilityAnswers<Kind> } & {
-    /** What is still missing here is answered as "Unsupported". */
-    readonly parts?: Partial<AbilityAnswers<"parts">>
-  }
+  readonly abilities: { readonly [Kind in Ability]?: AbilityAnswers<Kind> }
   /** Takes files that were dropped on the page. Comes with the ability "recordings". */
   readonly takeDropped?: TakeDropped
   /** The same for files of every kind. Comes with the ability "files". */
@@ -79,12 +76,13 @@ export class EditorLinkDesk {
     })
   }
 
-  /** Tells the product's own pages something that nobody asked for. */
-  tell(event: LinkEvent): void {
+  /** Tells the product's own pages something that nobody asked for. @param view The one that alone hears it. Missing when it is for all of them. */
+  tell(event: LinkEvent, view?: object): void {
     if (!this.#deps.admits()) return
     const message = JSON.stringify(linkEventSchema.parse(event))
     // The view also shows the product's sign-in, which hears nothing.
     for (const contents of this.#views) {
+      if (view !== undefined && contents !== view) continue
       // A page that crashed has no origin to ask for until it is loaded again.
       if (!contents.mainFrame.isDestroyed() && contents.mainFrame.origin === this.#deps.origin) contents.send(EDITOR_CHANNEL.event, message)
     }

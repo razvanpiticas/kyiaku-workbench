@@ -29,6 +29,8 @@ interface TranscriptionsDependencies {
   readonly words: HeardWords
   readonly tell: (event: Extract<LinkEvent, { kind: "words" }>) => void
   readonly failed: (error: unknown) => void
+  /** Something is to be written down, and nothing was before. */
+  readonly began: () => void
   /** Nothing more is to be written down for now. */
   readonly rested: () => void
 }
@@ -62,7 +64,9 @@ export class Transcriptions {
     // It may have been asked for a second time meanwhile.
     if (!this.#writing.has(key)) {
       const stop = new AbortController()
+      const isFirst = !this.isWriting
       this.#writing.set(key, stop)
+      if (isFirst) this.#deps.began()
       this.#turn = this.#turn.then(() => this.#write(recording, spoken, stop.signal)).finally(() => {
         if (this.#writing.get(key) === stop) this.#writing.delete(key)
         if (!this.isWriting) this.#deps.rested()

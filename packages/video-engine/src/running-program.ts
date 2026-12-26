@@ -3,6 +3,8 @@ import { PassThrough, type Readable } from "node:stream"
 
 import { start, stopTree } from "@workbench/programs"
 
+import { ProgramFailed } from "./run-program.ts"
+
 const MAX_REASON = 2000
 
 interface ProgramCommand {
@@ -34,14 +36,19 @@ export class RunningProgram {
       child.once("error", reject)
       child.once("close", code => {
         if (code === 0 && !signal.aborted) resolve()
-        else reject(signal.aborted ? asError(signal.reason) : new Error(`${file} ended with ${code}: ${this.#log}`))
+        else reject(signal.aborted ? asError(signal.reason) : new ProgramFailed(`${file} ended with ${code}: ${this.#log}`))
       })
     }).finally(() => signal.removeEventListener("abort", stop))
     // Whoever waits for it hears of a fault. Until then it is nobody's.
     this.ended.catch(() => undefined)
   }
 
-  get output(): Readable {
+  /** For whoever takes every piece at once. Whoever is slower loses the end of it, and takes `outputInPieces`. */
+  get output(): Pick<Readable, "on"> {
+    return this.#output
+  }
+
+  get #output(): Readable {
     if (!this.#child.stdout) throw new Error("This program has no output")
     return this.#child.stdout
   }
@@ -50,13 +57,13 @@ export class RunningProgram {
    * The same for whoever takes it piece by piece, and is slower than the program. `start` lets go of an output that is still open a
    * second after its program ended, so whatever is left is taken in as soon as it ends.
    */
-  outputInPieces(): AsyncIterator<Buffer> {
-    const { output } = this
+  outputInPieces(): AsyncIterableIterator<Buffer> {
+    const output = this.#output
     const held = new PassThrough()
     output.pipe(held)
     this.#child.once("exit", () => output.unpipe(held).on("data", (piece: Buffer) => held.write(piece)).resume())
     void this.ended.catch(() => undefined).then(() => held.end())
-    return (held as AsyncIterable<Buffer>)[Symbol.asyncIterator]()
+    return held[Symbol.asyncIterator]() as AsyncIterableIterator<Buffer>
   }
 
   /** Resolves when it may be given more. */

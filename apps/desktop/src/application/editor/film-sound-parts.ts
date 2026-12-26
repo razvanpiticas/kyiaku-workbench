@@ -44,15 +44,26 @@ interface OrderedPart {
 type HeardPart = Pick<SoundPartFacts, "energy" | "peakDb">
 type MadePart = PlacedPart & HeardPart
 
-/** Hears how many parts have to be made, with every try anew, and of each that is made. */
 export interface SoundWork {
+  /** So many parts have to be made, and with every try so many more. */
   more(parts: number): void
+  /** One of them was made. */
   did(): void
+  /** A part of the film is here. The last one waits until all of them are as loud together as they should be. */
+  there(index: number, part: PlacedPart): void
+  /** They aren't, so all of them come anew. */
+  anew(): void
 }
 
 /** How many parts a film's sound has. */
 export function soundPartCount(lengthMs: number): number {
   return Math.ceil(lengthMs / PART_MS)
+}
+
+/** Which part is heard at a moment of the film, and when it begins. */
+export function soundPartAt(atMs: number): { readonly index: number, readonly startsMs: number } {
+  const index = Math.floor(atMs / PART_MS)
+  return { index, startsMs: index * PART_MS }
 }
 
 /**
@@ -74,12 +85,16 @@ export class FilmSoundParts {
     return this.#ordered.map(({ key }) => key)
   }
 
-  /** Makes what isn't kept, and answers the parts in the film's order once all of them are as loud together as they should be. */
-  async make(film: FilmSound, signal: AbortSignal, work: SoundWork): Promise<readonly PlacedPart[]> {
+  /** Makes what isn't kept, and tells every part as soon as it is here. Mostly the first try is right, and the file is written meanwhile. */
+  async make(film: FilmSound, signal: AbortSignal, work: SoundWork): Promise<void> {
     for (let now = firstTry(film); ;) {
-      const made = await this.#makeAll(await orderedParts(film.sounds, film.lengthMs, now.loudness), signal, work)
+      const { made, last } = await this.#makeAll(await orderedParts(film.sounds, film.lengthMs, now.loudness), signal, work)
       const next = nextTry(film, now, made)
-      if (!next) return made
+      if (!next) {
+        last()
+        return
+      }
+      work.anew()
       now = next
     }
   }
@@ -97,7 +112,8 @@ export class FilmSoundParts {
     for (const letGo of this.#letGo.splice(0)) letGo()
   }
 
-  async #makeAll(ordered: readonly OrderedPart[], signal: AbortSignal, work: SoundWork): Promise<MadePart[]> {
+  /** @returns All parts in the film's order, and what tells the last one that came. */
+  async #makeAll(ordered: readonly OrderedPart[], signal: AbortSignal, work: SoundWork): Promise<{ readonly made: readonly MadePart[], readonly last: () => void }> {
     const { kept, project } = this.#deps
     this.#ordered = ordered
     this.#letGo.push(kept.hold(this.keys))
@@ -105,13 +121,20 @@ export class FilmSoundParts {
     // Two parts in which the same is heard, such as nothing at all, are one file.
     const making = new Map<string, Promise<MadePart>>()
     work.more(missingOf(ordered, key => kept.find(key)).size)
-    const all = ordered.map((part, index) => {
-      const made = making.get(part.key) ?? this.#partOf(part, index, signal, work)
-      making.set(part.key, made)
+    let missing = ordered.length
+    let last = (): void => undefined
+    const all = ordered.map(async (part, index) => {
+      const being = making.get(part.key) ?? this.#partOf(part, index, signal, work)
+      making.set(part.key, being)
+      const made = await being
+      const tell = () => work.there(index, made)
+      missing -= 1
+      if (missing === 0) last = tell
+      else tell()
       return made
     })
     try {
-      return await Promise.all(all)
+      return { made: await Promise.all(all), last }
     } finally {
       // Whoever makes the same parts next would write into the same files.
       await Promise.allSettled(all)
