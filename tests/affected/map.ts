@@ -176,8 +176,8 @@ export const MAP: readonly Entry[] = [
   {
     why: "The finished videos: the line of exports, their folders, and the pages that draw them",
     sources: [
-      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-ports,export-progress,export-run,export-size,export-sound}.ts",
-      "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages}.ts",
+      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts}.ts",
+      "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages,part-store,parts-maker}.ts",
     ],
     e2e: ["editor"],
   },
@@ -188,13 +188,18 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "How the video engine writes, and what it says when nothing more fits",
-    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,film-sound,loudness-check,join,serve-engine}.ts"],
+    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,sound-part,film-writer,serve-engine}.ts"],
     native: ["full-disk.linux"],
   },
   {
     why: "The video engine, a program of its own that works with the video tools",
     sources: ["packages/video-engine/**", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
     e2e: ["editor"], video: "all",
+  },
+  {
+    why: "A stretch of a video as the page encodes it on a video chip",
+    sources: ["tests/fixtures/chip-stretch.h264"],
+    video: ["exports"], unit: ["packages/video-engine/src/h264-sets.test.ts"],
   },
   {
     why: "What the mixer must give for each case, the same in Benevox",

@@ -40,7 +40,10 @@ interface EditorLinkDependencies {
   /** Nothing when this Workbench offers no video tools. */
   readonly tools: () => ToolsState | undefined
   /** What this Workbench can do. The page hears of exactly these. */
-  readonly abilities: { readonly [Kind in Ability]?: AbilityAnswers<Kind> }
+  readonly abilities: { readonly [Kind in Exclude<Ability, "parts">]?: AbilityAnswers<Kind> } & {
+    /** What is still missing here is answered as "Unsupported". */
+    readonly parts?: Partial<AbilityAnswers<"parts">>
+  }
   /** Takes files that were dropped on the page. Comes with the ability "recordings". */
   readonly takeDropped?: TakeDropped
   /** The same for files of every kind. Comes with the ability "files". */
@@ -157,7 +160,7 @@ export class EditorLinkDesk {
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
     const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments }
+    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts }
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {

@@ -5,7 +5,7 @@
 | Path | Holds |
 | --- | --- |
 | `apps/desktop/src/main.ts` | Entry of the packaged program. Passes the start on to an updated version if there is one. Otherwise starts the desktop, the helper when called with `--helper`, an agent's link to its session with `--session` on Linux and macOS, or the question of a typed agent with `--join` on Linux and macOS. The last two are never passed on |
-| `apps/desktop/src/engine.ts` | Entry of [the video engine](architecture.md#video-editing), a process of its own beside the window. It hands every job to `packages/video-engine` |
+| `apps/desktop/src/engine.ts` | Entry of [the video engine](architecture.md#video-editing), a process of its own beside the window. It hands every job to `packages/video-engine`, and starts itself again as a thread for each part of a sound |
 | `apps/desktop/src/bootstrap.ts` | Desktop composition root, and the only one |
 | `apps/desktop/src/composition/` | The parts of that root: what works without a window, the window, the sign-in and tool server of each product, the tools of one session, those of one routine's run and `editor.ts`, the video editor's part of this computer, with its answers to Benevox's page in `editor-answers.ts` |
 | `apps/desktop/src/launcher/` | Workbench's own `claude` and `codex` for the tabs of the console, in C# for Windows and as a shell script elsewhere, the scripts that each shell reads after the member's own, and `link.cs`, the link of an agent's tool servers on Windows. The build puts them into `dist/launcher/`, which a package keeps outside its archive |
@@ -15,7 +15,7 @@
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/programs/src/` | Starting and ending outside programs, downloads that are checked by digest, and the failures of both. The agents, the desktop, the engine and packaging use it |
 | `packages/video-engine/src/` | The jobs of the video engine: reading, measuring, copying and writing down recordings, lining up a camera, cleaning a voice, mixing sound and making the finished file, with ffmpeg and whisper-cli. It knows neither Electron nor the desktop |
-| `packages/video-engine/measure/` | Measures for a person to run: `pnpm measure:words`, `pnpm measure:edges` with `edge-speech.py`, which makes its sounds. They aren't part of the app |
+| `packages/video-engine/measure/` | Measures for a person to run: `pnpm measure:words`, `pnpm measure:edges` with `edge-speech.py`, which makes its sounds, and `pnpm measure:exports` with `test-projects.ts`, which says what lies on its films. They aren't part of the app |
 | `packages/agents/src/` | Detection, verified installation, sign-in, the connection of a session and the unattended work of a routine for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects that Workbench reads, the shapes of the `routine-runner` contract with its addresses, the names of the plugins' scheduler entries, the addresses that video editing needs, and how a record is addressed and found on a page |
 | `packaging/` | Build, package, signing, release manifest and removal hooks. `release-plan.ts` plans a release's version, tag and notes, `release-files.ts` names every file of a release, and `linux/sign.ts` signs the Linux files with GPG, see [Channels and releases](architecture.md#channels-and-releases) |
@@ -59,6 +59,8 @@ No subsystem has its own guide yet.
 
 - `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.
 - `tests/fixtures/routine-runner-v1.json` is the contract for routines, byte for byte the same in Mentat, Fuseki, Benevox and here. Git must not change its bytes, and a change is made in all four.
+- `tests/fixtures/chip-stretch.h264` is what the page of Benevox drew and encoded on a video chip in this Workbench: two seconds of a made clock.
+- `packages/video-engine/src/parts-version.ts` names the files that make the parts of a video that are kept. Its test says the new value after a change of one of them.
 - `tests/fixtures/editor-link-v1.json` is the contract of the video editor's link, byte for byte the same in Benevox and here. Git must not change its bytes, and a change is made in both, with its SHA-256 in both tests and the schemas on both sides.
 - `packages/video-engine/src/sound-mix.ts` mixes the sounds of a video, and `tests/fixtures/sound-mix-v1.json` holds its cases. Both are byte for byte the same in Benevox and here, so that a video sounds alike in its preview and in its file. Git must not change their bytes, the mixer imports nothing, and a change is made in both, with the SHA-256 in both tests.
 - Every new source file and spec needs its place in `tests/affected/map.ts`. `tests/affected/affected.test.ts` fails until it has one.

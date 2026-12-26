@@ -39,6 +39,7 @@ test.each([
   ["packages/agents/src/codex/x.ts", all("../process.ts")],
   ["packages/agents/src/x.ts", all("fs/promises")],
   ["packages/contracts/src/x.ts", all("zod")],
+  ["apps/desktop/src/infrastructure/editor/x.test.ts", all("../../../../../tests/fixtures/model.ts")],
 ])("%s may use %s", async (file, code) => {
   expect(await refused(file, code)).toBe(false)
 })
@@ -70,6 +71,7 @@ test.each([
   ["apps/desktop/src/bootstrap.ts", all("../../helper/src/bootstrap.ts")],
   ["apps/helper/src/x.ts", all("../../desktop/src/application/setup.ts")],
   ["apps/helper/src/x.ts", all("workbench-desktop")],
+  ["apps/helper/src/x.ts", all("../../../tests/fixtures/model.ts")],
   ["apps/helper/src/x.ts", all("@workbench/products")],
   ["packages/agents/src/x.ts", all("../../products/src/index.ts")],
   ["packages/agents/src/x.ts", all("@workbench/products")],

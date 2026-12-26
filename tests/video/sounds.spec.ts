@@ -2,11 +2,11 @@ import { copyFile, readdir, readFile, stat, truncate, writeFile } from "node:fs/
 import { join } from "node:path"
 
 import { run } from "@workbench/programs"
-import type { JobInput } from "@workbench/video-engine"
+import type { ExportOrder } from "@workbench/contracts"
 import { fingerprintOf } from "@workbench/video-engine/fingerprint"
 
 import type { Tools } from "../../packages/video-engine/src/tools.ts"
-import { expect, test, type Engine } from "./engine.ts"
+import { expect, test, type Engine, type HeardSound } from "./engine.ts"
 import { CAMERA } from "./make-recordings.ts"
 
 const SONGS = ["song.mp3", "song.wav", "song.m4a", "song-lossless.m4a", "song.ogg", "song.flac"] as const
@@ -39,12 +39,10 @@ async function ffmpegDoes({ ffmpeg }: Tools, folder: string, ...args: readonly s
 }
 
 /** Makes a film of ten seconds and one grey picture, and answers the place of its file. */
-async function film(engine: Engine, folder: string, name: string, heard: Pick<JobInput<"finish">, "sound" | "loudness">): Promise<string> {
-  const [stretch, video] = [join(folder, `${name}-0.mp4`), join(folder, `${name}.mp4`)]
-  await engine.stretch({ file: stretch, pictures: { width: 160, height: 90, frameRate: 10 }, comesAs: { kind: "Pictures", bitsPerSecond: 100_000 } }, Array.from({ length: 100 }, () => new Uint8Array(160 * 90 * 1.5).fill(128)))
-  const shares: number[] = []
-  await engine.do("finish", { stretches: [stretch], video, subtitles: null, lengthMs: 10_000, frames: 100, lines: [], ...heard }, share => shares.push(share))
-  expect(shares).toEqual(shares.toSorted((one, other) => one - other))
+async function film(engine: Engine, folder: string, name: string, heard: { readonly sound: readonly HeardSound[] } & Pick<ExportOrder, "loudness">): Promise<string> {
+  const [file, video, frames, frameRate] = [join(folder, `${name}-0.h264`), join(folder, `${name}.mp4`), 100, 10]
+  const stretch = await engine.stretch({ file, frames, pictures: { width: 160, height: 90, frameRate }, comesAs: { kind: "Pictures", bitsPerSecond: 100_000 } }, Array.from({ length: frames }, () => new Uint8Array(160 * 90 * 1.5).fill(128)))
+  await engine.film({ stretches: [stretch], video, subtitles: null, lengthMs: 10_000, frames, frameRate, lines: [], ...heard })
   return video
 }
 
@@ -181,7 +179,7 @@ test("a song is heard from the moment it is asked for, whatever its encoder put 
 test("a quiet film with music is as loud as it should be and has no peak over its limit, and one without sound is silent", async ({ filmFiles, tools, engine, folder }) => {
   const [voice, song] = [filmFiles["voice-with-fan.mp4"], filmFiles["song.mp3"]]
   // What the page reckoned is far off, on purpose: the engine measures the file itself.
-  const sound: JobInput<"finish">["sound"] = [
+  const sound: HeardSound[] = [
     { path: voice, kind: "Recording", track: 0, startMs: 0, endMs: 10_000, atMs: 0, lines: [[[0, 0.1]]] },
     { path: song, kind: "Sound", track: 0, startMs: 40_000, endMs: 50_000, atMs: 0, lines: [[[0, 0], [2_000, 0.02]], [[5_000, 1], [5_200, 0.126]]] },
   ]

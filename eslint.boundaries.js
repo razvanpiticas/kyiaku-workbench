@@ -64,6 +64,10 @@ const WORKSPACES = {
   },
 }
 
+/** What stands in for something real in tests. No program holds it, and every unit test may use it. */
+const TEST_DOUBLES = "tests/fixtures"
+const UNIT_TEST = /\.test\.tsx?$/
+
 const WORKSPACE_PACKAGE = /^(@workbench\/[^/]+|workbench-desktop)(\/|$)/
 
 /** Names the workspace of a file, such as apps/desktop, and the folder it has under src. */
@@ -75,13 +79,14 @@ function place(path) {
 function allows(limits, file, specifier) {
   if (/^\.{0,2}\//.test(specifier) || /^\.{1,2}$/.test(specifier)) {
     const target = place(resolve(dirname(file), specifier))
+    if (target.workspace === TEST_DOUBLES && UNIT_TEST.test(file)) return true
     return target.workspace === place(file).workspace && (!limits.layers || limits.layers.includes(target.layer))
   }
   const workspacePackage = WORKSPACE_PACKAGE.exec(specifier)?.[1]
   if (workspacePackage) return !limits.packages || limits.packages.includes(workspacePackage)
   if (isBuiltin(specifier)) return limits.node
   if (/^electron(\/|$)/.test(specifier)) return limits.electron
-  return limits.npm || (specifier === "vitest" && /\.test\.tsx?$/.test(file))
+  return limits.npm || (specifier === "vitest" && UNIT_TEST.test(file))
 }
 
 /** Reads a specifier that is written out. A computed one could name anything. */

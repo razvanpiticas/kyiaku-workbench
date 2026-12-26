@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process"
-import type { Readable } from "node:stream"
+import { PassThrough, type Readable } from "node:stream"
 
 import { start, stopTree } from "@workbench/programs"
 
@@ -28,7 +28,7 @@ export class RunningProgram {
     child.stderr?.on("data", (text: Buffer) => { this.#log = (this.#log + text.toString("utf8")).slice(-MAX_REASON) })
     // Its exit says what happened. A pipe that broke says only that it did.
     child.stdin?.on("error", () => undefined)
-    const stop = () => void stopTree(child)
+    const stop = () => void end(child)
     signal.addEventListener("abort", stop, { once: true })
     this.ended = new Promise<void>((resolve, reject) => {
       child.once("error", reject)
@@ -46,6 +46,19 @@ export class RunningProgram {
     return this.#child.stdout
   }
 
+  /**
+   * The same for whoever takes it piece by piece, and is slower than the program. `start` lets go of an output that is still open a
+   * second after its program ended, so whatever is left is taken in as soon as it ends.
+   */
+  outputInPieces(): AsyncIterator<Buffer> {
+    const { output } = this
+    const held = new PassThrough()
+    output.pipe(held)
+    this.#child.once("exit", () => output.unpipe(held).on("data", (piece: Buffer) => held.write(piece)).resume())
+    void this.ended.catch(() => undefined).then(() => held.end())
+    return (held as AsyncIterable<Buffer>)[Symbol.asyncIterator]()
+  }
+
   /** Resolves when it may be given more. */
   async give(bytes: Uint8Array): Promise<void> {
     const written = new Promise<void>(resolve => this.#child.stdin?.write(bytes, () => resolve()))
@@ -59,8 +72,20 @@ export class RunningProgram {
   }
 
   async stop(): Promise<void> {
-    await stopTree(this.#child)
+    await end(this.#child)
   }
+}
+
+/** Resolves once the program is gone. None of these starts one of its own, so on Windows it alone is ended: to end a tree, another program has to be started there, which takes 0.3 s. */
+async function end(child: ChildProcess): Promise<void> {
+  if (process.platform !== "win32") {
+    await stopTree(child)
+    return
+  }
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return
+  const gone = new Promise<void>(resolve => child.once("exit", () => resolve()))
+  child.kill()
+  await gone
 }
 
 function asError(reason: unknown): Error {

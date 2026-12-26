@@ -1,5 +1,7 @@
 import type { Answer, ExportFolder } from "@workbench/contracts"
 
+import { filmSpeedOf, type Paces } from "./export-pace.ts"
+
 /** The folders of this computer, as far as an export needs them. */
 export interface ComputerFolders {
   /** Where finished videos go until the founder chooses another folder. It is made with the first of them. */
@@ -20,9 +22,9 @@ export interface ComputerFolders {
 export interface ExportHabits {
   exportFolder(): Promise<ChosenFolder | undefined>
   rememberExportFolder(folder: ChosenFolder): Promise<void>
-  /** Seconds of film that one second of the last export made. */
-  exportSpeed(): Promise<number | undefined>
-  rememberExportSpeed(speed: number): Promise<void>
+  /** How fast this computer makes each part of an export, as far as one had enough of it. */
+  exportPaces(): Promise<Partial<Paces> | undefined>
+  rememberExportPaces(paces: Partial<Paces>): Promise<void>
 }
 
 export interface ChosenFolder {
@@ -76,7 +78,7 @@ export class ExportFolders {
   async #tell({ id, path }: ChosenFolder): Promise<ExportFolder> {
     const { computer, habits, promised } = this.#deps
     this.#told.set(id, path)
-    const [canSave, freeBytes, taken, speed] = await Promise.all([computer.canSave(path), computer.freeBytes(path), computer.takenNames(path), habits.exportSpeed()])
-    return { id, name: computer.nameOf(path), freeBytes: freeBytes ?? 0, canSave, takenNames: [...taken, ...promised(path)], speed: speed ?? null }
+    const [canSave, freeBytes, taken, paces] = await Promise.all([computer.canSave(path), computer.freeBytes(path), computer.takenNames(path), habits.exportPaces()])
+    return { id, name: computer.nameOf(path), freeBytes: freeBytes ?? 0, canSave, takenNames: [...taken, ...promised(path)], speed: filmSpeedOf(paces) }
   }
 }

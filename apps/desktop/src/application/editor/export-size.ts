@@ -1,37 +1,85 @@
 import type { ExportOrder } from "@workbench/contracts"
 
-/** What a second of 1080p at 30 pictures takes. Benevox's page names the size of a file by the same rule before it is made. */
+/** What a second of 1080p at 30 pictures takes, with its sound. Benevox's page names the sizes that aren't chosen by the same rule. */
 const BYTES_PER_SECOND_AT_1080 = 650_000
 const HEIGHT_OF_THAT = 1080
 const FRAME_RATE_OF_THAT = 30
-/** What the sound takes, at most. */
-const SOUND_BITS_PER_SECOND = 192_000
+const BITS_PER_BYTE = 8
+/** What a second of the sound takes, at most. */
+const SOUND_BYTES_PER_SECOND = 192_000 / BITS_PER_BYTE
 /** A video chip takes up to 8 of 100 more than it is told to. */
 const CHIPS_SHARE = 1.1
-const BITS_PER_BYTE = 8
-/** The size of a film is known only once it is made. */
+/** The size of what is still to be made is known only once it is made. */
 const SPARE_SHARE = 1.05
 
-/** About how large the finished file gets. A tall picture counts by its width. */
-export function expectedBytes({ width, height, frameRate, frames }: Pick<ExportOrder, "width" | "height" | "frameRate" | "frames">): number {
-  return Math.round(BYTES_PER_SECOND_AT_1080 * (Math.min(width, height) / HEIGHT_OF_THAT) ** 2 * (frameRate / FRAME_RATE_OF_THAT) * (frames / frameRate))
+type Format = Pick<ExportOrder, "width" | "height" | "frameRate" | "frames" | "bitsPerSecond">
+
+/** What of a film is here from before, and what isn't. */
+export interface Making {
+  /** How many bytes of the file are here. */
+  readonly keptBytes: number
+  /** How many of the film's pictures aren't. */
+  readonly missingFrames: number
+  /** How many are drawn for them: the same ones twice in a film are drawn once. */
+  readonly framesToDraw: number
+  /** Which share of its sound is made. */
+  readonly soundShare: number
 }
 
-/** How large a film can get in which every picture is full of movement: as much as the encoder gives it at most. */
-export function largestBytes(order: Pick<ExportOrder, "width" | "height" | "frameRate" | "frames" | "bitsPerSecond">): number {
-  return Math.max(expectedBytes(order), Math.round((order.bitsPerSecond * CHIPS_SHARE + SOUND_BITS_PER_SECOND) / BITS_PER_BYTE * (order.frames / order.frameRate)))
+export interface ExportSizes {
+  readonly fileBytes: number
+  /** What the parts take that aren't here yet. */
+  readonly partsBytes: number
 }
 
-interface Room {
-  /** Free where the stretches are kept until they are joined. */
+/** About how large everything gets that an export writes. */
+export function expectedSizes(format: Format, making: Making): ExportSizes {
+  return sizesOf(format, making, expectedBytesEach(format))
+}
+
+/** How large it can get when every new picture is full of movement: as much as the encoder gives it at most. */
+export function largestSizes(format: Format, making: Making): ExportSizes {
+  return sizesOf(format, making, Math.max(expectedBytesEach(format), format.bitsPerSecond * CHIPS_SHARE / BITS_PER_BYTE / format.frameRate))
+}
+
+/** What one picture takes. A tall one counts by its width. */
+function expectedBytesEach({ width, height, frameRate }: Format): number {
+  const bytesPerSecond = BYTES_PER_SECOND_AT_1080 * (Math.min(width, height) / HEIGHT_OF_THAT) ** 2 * (frameRate / FRAME_RATE_OF_THAT)
+  return Math.max(0, bytesPerSecond - SOUND_BYTES_PER_SECOND) / frameRate
+}
+
+function sizesOf({ frames, frameRate }: Format, { keptBytes, missingFrames, framesToDraw, soundShare }: Making, bytesEach: number): ExportSizes {
+  const soundBytes = SOUND_BYTES_PER_SECOND * frames / frameRate
+  return { fileBytes: Math.round(keptBytes + missingFrames * bytesEach + soundBytes), partsBytes: Math.round(framesToDraw * bytesEach + soundShare * soundBytes) }
+}
+
+interface Disks {
+  /** Free where the parts are kept. */
   readonly ownBytes: number
   /** Free where the finished file goes. */
   readonly targetBytes: number
   readonly isSameDisk: boolean
+  /** What the kept parts take that this film doesn't need. */
+  readonly givingWayBytes: number
 }
 
-/** How many bytes are missing for an export: it needs its size twice, once for its stretches and once for the file. */
-export function missingBytes(fileBytes: number, { ownBytes, targetBytes, isSameDisk }: Room): number {
-  const each = fileBytes * SPARE_SHARE
-  return Math.ceil(Math.max(0, isSameDisk ? 2 * each - targetBytes : Math.max(each - ownBytes, each - targetBytes)))
+export interface Room {
+  /** What the export needs in the folder of the file, and what is free there with what gives way. */
+  readonly neededBytes: number
+  readonly freeBytes: number
+  /** What is missing on either disk even then. */
+  readonly missingBytes: number
+  /** How much of the kept parts has to go. */
+  readonly bytesToFree: number
+}
+
+/** The room for an export: the file in the founder's folder, and its new parts beside the kept ones. On one disk that adds up. */
+export function roomFor({ fileBytes, partsBytes }: ExportSizes, { ownBytes, targetBytes, isSameDisk, givingWayBytes }: Disks): Room {
+  const [file, parts] = [Math.ceil(fileBytes * SPARE_SHARE), Math.ceil(partsBytes * SPARE_SHARE)]
+  const neededBytes = isSameDisk ? file + parts : file
+  const [toMakeHere, elsewhere] = isSameDisk ? [neededBytes - targetBytes, 0] : [parts - ownBytes, file - targetBytes]
+  return {
+    neededBytes, freeBytes: targetBytes + (isSameDisk ? givingWayBytes : 0),
+    missingBytes: Math.max(0, toMakeHere - givingWayBytes, elsewhere), bytesToFree: Math.max(0, toMakeHere),
+  }
 }

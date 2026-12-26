@@ -27,7 +27,7 @@ const soundsSchema = z.object({
 })
 
 /** How one sound of a file is read, so that all of it stands where the preview plays it. */
-interface SoundReading {
+export interface SoundReading {
   /** What stands before the file's name. */
   readonly times: readonly string[]
   /** The filter that makes two channels of it, as the preview does. */

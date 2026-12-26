@@ -133,7 +133,7 @@ test("a disk that fills up while a video is made is told as that, and with room 
   const engine = new Engine(await systemsTools(folder))
   const pictures = { width: 1280, height: 720, frameRate: 30 }
   const comesAs = { kind: "Pictures", bitsPerSecond: 60_000_000 } as const
-  const [file, video] = [join(folder, "0.mp4"), join(folder, "video.mp4")]
+  const [file, video] = [join(folder, "0.h264"), join(folder, "video.mp4")]
   // Noise, which no encoder makes small.
   async function* drawn(meanwhile: () => Promise<void>) {
     for (let picture = 0; picture < 90; picture += 1) {
@@ -141,15 +141,15 @@ test("a disk that fills up while a video is made is told as that, and with room 
       yield randomFillSync(new Uint8Array(1280 * 720 * 1.5))
     }
   }
-  const film = { stretches: [file], video, subtitles: { srt: join(folder, "video.srt"), vtt: join(folder, "video.vtt") }, lengthMs: 3_000, frames: 90, sound: [], lines: [{ startMs: 0, endMs: 900, text: "Hi." }] }
+  const film = { video, subtitles: { srt: join(folder, "video.srt"), vtt: join(folder, "video.vtt") }, lengthMs: 3_000, frames: 90, frameRate: 30, sound: [], lines: [{ startMs: 0, endMs: 900, text: "Hi." }] }
   try {
-    await expect(engine.stretch({ file, pictures, comesAs }, drawn(fill))).rejects.toThrow("FullDisk")
+    await expect(engine.stretch({ file, frames: 90, pictures, comesAs }, drawn(fill))).rejects.toThrow("FullDisk")
     await empty()
-    await engine.stretch({ file, pictures, comesAs }, drawn(() => Promise.resolve()))
+    const stretches = [await engine.stretch({ file, frames: 90, pictures, comesAs }, drawn(() => Promise.resolve()))]
     await fill()
-    await expect(engine.do("finish", film)).rejects.toThrow("FullDisk")
+    await expect(engine.film({ ...film, stretches })).rejects.toThrow("FullDisk")
     await empty()
-    await engine.do("finish", film)
+    await engine.film({ ...film, stretches })
     expect((await stat(video)).size).toBeGreaterThan((await stat(file)).size)
   } finally {
     await engine.leave()

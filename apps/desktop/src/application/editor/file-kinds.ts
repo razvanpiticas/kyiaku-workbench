@@ -50,13 +50,15 @@ interface FileKind<Kind extends LocalFileKind> {
   /** Without their dot. The founder's file is taken for this kind when its name ends in one. */
   readonly endings: readonly string[]
   readonly read: (engine: FileReader, path: string) => Promise<FactsOf[Kind]>
+  /** Whether a page hears what lies in its place once that is another one. Of a file with a length, the cuts might not fit any more. */
+  readonly followsItsPlace: boolean
 }
 
 /** A new kind of file is one row here. */
 export const FILE_KINDS = {
-  Recording: { endings: ["mp4", "mov", "mkv", "webm"], read: (engine, path) => engine.read(path) },
-  Picture: { endings: ["png", "jpg", "jpeg", "webp"], read: (engine, path) => engine.readPicture(path) },
-  Sound: { endings: ["mp3", "wav", "m4a", "ogg", "flac"], read: (engine, path) => engine.readSound(path) },
+  Recording: { endings: ["mp4", "mov", "mkv", "webm"], read: (engine, path) => engine.read(path), followsItsPlace: false },
+  Picture: { endings: ["png", "jpg", "jpeg", "webp"], read: (engine, path) => engine.readPicture(path), followsItsPlace: true },
+  Sound: { endings: ["mp3", "wav", "m4a", "ogg", "flac"], read: (engine, path) => engine.readSound(path), followsItsPlace: false },
 } as const satisfies { readonly [Kind in LocalFileKind]: FileKind<Kind> }
 
 export type FileEnding = (typeof FILE_KINDS)[LocalFileKind]["endings"][number]

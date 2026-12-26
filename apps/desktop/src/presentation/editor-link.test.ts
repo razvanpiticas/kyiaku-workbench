@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "06660cb9da970e6340c3a6dac3e55cf58678679e5a93891511d877d23c77efd0"
+const SHA_256 = "7d2cee32e6df13a24fe4ba50a6aa37aafac7a621e5a5e101e4b49cb1ec66c5bc"
 
 interface Exchange {
   readonly name: string

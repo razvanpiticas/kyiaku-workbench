@@ -5,13 +5,16 @@ import { join } from "node:path"
 import { EDITOR_ORIGIN_SWITCH, type FileUse, type HostEvent, type LinkEvent } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
-import { app, shell, type BrowserWindow } from "electron"
+import { SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
+import { app, powerMonitor, shell, type BrowserWindow } from "electron"
 
 import { AgentLooks } from "../application/editor/agent-looks.ts"
 import { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { Copies } from "../application/editor/copies.ts"
 import { ExportFolders } from "../application/editor/export-folders.ts"
+import { ExportPace } from "../application/editor/export-pace.ts"
 import { Exports } from "../application/editor/exports.ts"
+import { KeptParts } from "../application/editor/kept-parts.ts"
 import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
 import { Sample } from "../application/editor/sample.ts"
@@ -34,6 +37,8 @@ import { bringSample } from "../infrastructure/editor/kept-sample.ts"
 import { localDisk } from "../infrastructure/editor/local-disk.ts"
 import { MediaAddress } from "../infrastructure/editor/media-address.ts"
 import { ProductProjects } from "../infrastructure/editor/member-projects.ts"
+import { SqlitePartStore } from "../infrastructure/editor/part-store.ts"
+import { partsMaker } from "../infrastructure/editor/parts-maker.ts"
 import { PastedPictures } from "../infrastructure/editor/pasted-files.ts"
 import { ProjectPictures } from "../infrastructure/editor/project-pictures.ts"
 import { RecordingCache } from "../infrastructure/editor/recording-cache.ts"
@@ -44,7 +49,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords } from "./editor-answers.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -137,8 +142,15 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   })
   const pages = new DrawingPages()
   const folders: ExportFolders = new ExportFolders({ computer, habits, newId: randomUUID, promised: path => exports.underWay(path) })
+  const kept = new KeptParts({
+    store: new SqlitePartStore(folder),
+    maker: async () => partsMaker(await engine.toolsFolder()),
+    isNeeded: () => exports.isRunning,
+    now: () => Date.now(),
+  })
   const exports: Exports = await Exports.open({
-    engine, habits, tell, voices,
+    engine, tell, voices, kept,
+    pace: new ExportPace({ habits, soundPartsAtOnce: SOUND_PARTS_AT_ONCE }),
     store: new ExportFiles(folder),
     files: computer,
     recordings: files,
@@ -197,12 +209,18 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         moments: answerMoments(looks),
         // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
         mix: {},
+        parts: answerParts(kept, exports),
       },
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },
     failed: error => console.error(`answering a page of the video editor failed: ${safeCause(error)}`),
   })
+  // Meanwhile a file may have been moved, or a picture changed in another program.
+  const cameBack = () => tell({ kind: "files" })
+  window.on("focus", cameBack)
+  const [sleeps, wakes] = [() => exports.sleeps(), () => exports.wakes()]
+  powerMonitor.on("suspend", sleeps).on("resume", wakes)
   const link: SiteLink = {
     preload: join(import.meta.dirname, "..", "editor-preload", "editor.cjs"),
     switches: [`${EDITOR_ORIGIN_SWITCH}=${product.origin}`],
@@ -225,9 +243,12 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     },
     updateChanged: () => update?.changed(),
     dispose: async () => {
+      window.off("focus", cameBack)
+      powerMonitor.off("suspend", sleeps).off("resume", wakes)
       media.stop()
       await Promise.all([tools?.dispose(), exports.dispose()])
       await release()
+      await kept.dispose()
     },
   }
 }

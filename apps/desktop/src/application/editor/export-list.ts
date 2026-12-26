@@ -72,9 +72,16 @@ export class ExportList {
   /** Puts a new one at the end. Those of the same project that say nothing any more leave the list. */
   add(added: KeptExport): void {
     const { projectId } = added.video
-    const last = this.#all.findLast(({ video }) => video.projectId === projectId && video.status === "Completed")
-    const isWorthKeeping = (kept: KeptExport) => kept === last || isActive(kept.video) || kept.video.status === "Completed" && !kept.video.isReported
+    // By the last one of each size the page finds out what changed since.
+    const last = new Map(this.#all.filter(({ video }) => video.projectId === projectId && video.status === "Completed").map(kept => [kept.video.size, kept]))
+    const isWorthKeeping = (kept: KeptExport) => last.get(kept.video.size) === kept || isActive(kept.video) || kept.video.status === "Completed" && !kept.video.isReported
     this.#all = [...this.#all.filter(kept => kept.video.projectId !== projectId || isWorthKeeping(kept)), added]
+    this.#keep()
+  }
+
+  /** Lets go of what became of a project that was deleted. What is still made goes on. */
+  leave(projectId: string): void {
+    this.#all = this.#all.filter(({ video }) => video.projectId !== projectId || isActive(video))
     this.#keep()
   }
 

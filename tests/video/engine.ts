@@ -1,37 +1,62 @@
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rename, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Worker } from "node:worker_threads"
 
 import { test as base } from "@playwright/test"
-import { ENGINE_JOBS, readNews, type EngineAnswer, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
+import { ENGINE_JOBS, readNews, type EngineAnswer, type EngineOrder, type JobHears, type JobInput, type JobName, type JobNews, type JobValue, type WrittenPart } from "@workbench/video-engine"
 import { serveEngine, type PiecePort } from "@workbench/video-engine/serve"
 
+import type { ExportOrder } from "@workbench/contracts"
+import type { ExportSound } from "../../apps/desktop/src/application/editor/export-sound.ts"
+import { FilmSoundParts, soundPartCount } from "../../apps/desktop/src/application/editor/film-sound-parts.ts"
+import type { KeptPart } from "../../apps/desktop/src/application/editor/kept-parts.ts"
 import { VIDEO_TOOLS_OUTPUT } from "../../packaging/video-tools/built.ts"
 import { makeCameraPair, makeFilmFiles, makeRecordings, type FilmFileName, type RecordingName } from "./make-recordings.ts"
 import { readTools, type Tools } from "../../packages/video-engine/src/tools.ts"
+
+/** A stretch of a film where it was written, and how many of its pictures the film shows: all of them, unless it says so. */
+export interface DrawnStretch extends WrittenPart {
+  readonly file: string
+  readonly frames: number
+  readonly uses?: number
+}
+
+/** What is heard in a film, by its files. */
+export type HeardSound = Omit<ExportSound, "name">
+
+/** A film whose stretches are all there. */
+interface DrawnFilm extends Omit<JobInput<"film">, "pictures" | "sounds">, Pick<ExportOrder, "loudness"> {
+  readonly stretches: readonly DrawnStretch[]
+  readonly sound: readonly HeardSound[]
+  readonly lengthMs: number
+}
 
 /** The video engine at work in this process, asked the way Workbench asks it. */
 export class Engine {
   readonly #jobs = new Map<number, { readonly hear: (news: unknown) => void, readonly done: PromiseWithResolvers<unknown> }>()
   readonly #left: Promise<void>
+  readonly #sounds = new Map<string, Map<string, KeptPart>>()
   #send: (order: EngineOrder, port?: PiecePort) => void = () => undefined
   #lastId = 0
 
   constructor(folder: string) {
-    this.#left = serveEngine({ hear: listener => { this.#send = listener }, say: answer => this.#hear(answer) }, folder)
+    this.#left = serveEngine({ hear: listener => { this.#send = listener }, say: answer => this.#hear(answer), startSoundThread: () => new Worker(new URL("./sound-thread.ts", import.meta.url)) }, folder)
   }
 
   /** Rejects with the problem of a file that can't be used. */
-  async do<Name extends JobName>(name: Name, input: JobInput<Name>, onNews?: (news: JobNews<Name>) => void, port?: PiecePort): Promise<JobValue<Name>> {
+  async do<Name extends JobName>(name: Name, input: JobInput<Name>, onNews?: (news: JobNews<Name>, say: (told: JobHears<Name>) => void) => void, port?: PiecePort, told: readonly JobHears<Name>[] = []): Promise<JobValue<Name>> {
     const id = ++this.#lastId
     const done = Promise.withResolvers<unknown>()
-    this.#jobs.set(id, { hear: news => onNews?.(readNews(name, news)), done })
+    const say = (one: JobHears<Name>) => this.#send({ id, do: "tell", with: one })
+    this.#jobs.set(id, { hear: news => onNews?.(readNews(name, news), say), done })
     this.#send({ id, do: name, with: input }, port)
+    for (const one of told) say(one)
     return ENGINE_JOBS[name].value.parse(await done.promise) as JobValue<Name>
   }
 
   /** Gives the engine a stretch as the page does: the next piece only once the one before was taken. */
-  async stretch(input: JobInput<"stretch">, pieces: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<void> {
+  async stretch(input: JobInput<"stretch">, pieces: Iterable<Uint8Array> | AsyncIterable<Uint8Array>): Promise<DrawnStretch> {
     let taken: () => void = () => undefined
     const port: PiecePort = {
       hear: (take, ended) => void (async () => {
@@ -45,7 +70,36 @@ export class Engine {
       taken: () => taken(),
       close: () => undefined,
     }
-    await this.do("stretch", input, undefined, port)
+    return { file: input.file, frames: input.frames, ...await this.do("stretch", input, undefined, port) }
+  }
+
+  /** Makes the finished file as Workbench does once every stretch is there. The parts of the sound lie beside the video. */
+  async film({ stretches, sound, loudness, lengthMs, ...film }: DrawnFilm, onNews?: (news: JobNews<"film">, say: (told: JobHears<"film">) => void) => void): Promise<void> {
+    const heard = await this.sound(`${film.video}.sound`, { sound, loudness, lengthMs })
+    const parts = [...stretches.map((stretch, index) => ({ what: "Picture" as const, index, ...stretch })), ...heard.map((part, index) => ({ what: "Sound" as const, index, ...part }))]
+    await this.do("film", { ...film, pictures: stretches.map(({ frames, uses = frames }) => ({ frames, uses })), sounds: soundPartCount(lengthMs) }, onNews, undefined, parts.map(part => ({ kind: "There", what: part.what, index: part.index, file: part.file, sha256: part.sha256 })))
+  }
+
+  /** Makes the parts of a film's sound as Workbench does, and keeps them for the next call with the same beginning of their names. */
+  async sound(name: string, { sound, loudness, lengthMs }: Pick<DrawnFilm, "sound" | "loudness" | "lengthMs">): Promise<readonly (WrittenPart & { readonly file: string })[]> {
+    const here = this.#sounds.get(name) ?? new Map<string, KeptPart>()
+    this.#sounds.set(name, here)
+    const parts = new FilmSoundParts({
+      engine: { soundPart: job => this.do("soundPart", job) },
+      kept: {
+        find: key => here.get(key), unfinished: key => Promise.resolve(`${name}-${key}.part`), hold: () => () => undefined, use: () => undefined,
+        forget: keys => Promise.resolve(keys.forEach(key => here.delete(key))),
+        keep: async ({ key, bytes, sha256, about }) => {
+          const part = { key, bytes, sha256, about, file: `${name}-${key}` }
+          await rename(`${part.file}.part`, part.file)
+          here.set(key, part)
+          return part
+        },
+      },
+      project: "project",
+      files: { sound: index => `${name}-${index}`, move: rename },
+    })
+    return parts.make({ sounds: sound.map(one => ({ ...one, name: `${one.path} ${one.track}` })), lengthMs, loudness }, new AbortController().signal, { more: () => undefined, did: () => undefined })
   }
 
   async leave(): Promise<void> {

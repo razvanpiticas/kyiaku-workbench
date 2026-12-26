@@ -1,5 +1,10 @@
-import { exactRate, type ExactRate } from "./frame-rate.ts"
-import type { JobInput } from "./jobs.ts"
+import { createHash } from "node:crypto"
+import { open, rm, type FileHandle } from "node:fs/promises"
+
+import { exactRate } from "./frame-rate.ts"
+import { saysFullRange } from "./h264-sps.ts"
+import { beginsPicture, kindOf, UNIT, UnitReader } from "./h264-units.ts"
+import type { JobInput, WrittenPart } from "./jobs.ts"
 import { RunningProgram } from "./running-program.ts"
 import type { Tools } from "./tools.ts"
 
@@ -7,8 +12,6 @@ export type StretchJob = JobInput<"stretch">
 
 /** Colours as every player expects them: BT.709, brightness from 16 to 235. */
 const COLOUR = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
-/** The same, written into H.264 that is already encoded, with the level it really has: a chip may name a higher one, which small players refuse. */
-const COLOUR_IN_H264 = "video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:level=auto"
 /** What x264 may need for a hard moment, as a share of what it is given on average, and how far it may look for it. */
 const PEAK_SHARE = 1.5
 const BUFFER_SECONDS = 2
@@ -28,25 +31,103 @@ export interface PiecePort {
   close(): void
 }
 
-/** Writes one stretch of an export, without sound, from the pieces that come through its port, until that is closed. */
-export async function writeStretch(job: StretchJob, port: PiecePort, tools: Tools, signal: AbortSignal): Promise<void> {
+/** Writes one stretch of an export as H.264, from the pieces that come through its port, until that is closed. One that breaks off leaves no file. */
+export async function writeStretch(job: StretchJob, port: PiecePort, tools: Tools, signal: AbortSignal): Promise<WrittenPart> {
+  const file = await StretchFile.open(job)
+  try {
+    if (job.comesAs.kind === "Encoded") await hearAll(port, job, piece => file.take(piece), signal)
+    else await encode(job, port, file, tools, signal)
+    const written = await file.finish()
+    await file.close()
+    return written
+  } catch (error) {
+    await file.close()
+    await rm(job.file, { force: true })
+    throw error
+  } finally {
+    port.close()
+  }
+}
+
+/** A stretch as it lies on the disk: the H.264 as it came, looked through while it is written. */
+class StretchFile {
+  readonly #file: FileHandle
+  readonly #expected: number
+  readonly #units = new UnitReader()
+  readonly #hash = createHash("sha256")
+  #bytes = 0
+  #pictures = 0
+
+  private constructor(file: FileHandle, expected: number) {
+    this.#file = file
+    this.#expected = expected
+  }
+
+  static async open({ file, frames }: StretchJob): Promise<StretchFile> {
+    return new StretchFile(await open(file, "w"), frames)
+  }
+
+  async take(piece: Uint8Array): Promise<void> {
+    for (const unit of this.#units.take(piece)) this.#look(unit)
+    this.#hash.update(piece)
+    this.#bytes += piece.length
+    await this.#file.writeFile(piece)
+  }
+
+  /** Rejects when it isn't what a film can take. */
+  async finish(): Promise<WrittenPart> {
+    for (const unit of this.#units.end()) this.#look(unit)
+    if (this.#pictures !== this.#expected) throw new Error(`A stretch has ${this.#pictures} pictures in place of ${this.#expected}`)
+    return { bytes: this.#bytes, sha256: this.#hash.digest("hex") }
+  }
+
+  async close(): Promise<void> {
+    await this.#file.close()
+  }
+
+  #look(unit: Buffer): void {
+    // Beside pictures from 16 to 235 it would jump in Windows and in VLC, whatever is written over it.
+    if (kindOf(unit) === UNIT.sequenceSet && saysFullRange(unit)) throw new Error("The pictures of a stretch go from 0 to 255 in their brightness")
+    if (!beginsPicture(unit)) return
+    if (this.#pictures === 0 && kindOf(unit) !== UNIT.wholeSlice) throw new Error("A stretch doesn't begin with a whole picture")
+    this.#pictures += 1
+  }
+}
+
+/** Has x264 make the stretch out of whole pictures. */
+async function encode(job: StretchJob, port: PiecePort, file: StretchFile, tools: Tools, signal: AbortSignal): Promise<void> {
   const program = new RunningProgram({ file: tools.ffmpeg, args: argumentsOf(job), folder: tools.folder }, signal)
+  try {
+    const written = (async () => { for await (const piece of program.output as AsyncIterable<Buffer>) await file.take(piece) })()
+    // Whoever waits for the program hears of a fault first.
+    written.catch(() => undefined)
+    await Promise.race([hearAll(port, job, piece => program.give(piece), signal), written.then(() => program.ended).then(() => { throw new Error("ffmpeg ended before the stretch did") })])
+    await program.finish()
+    await written
+  } finally {
+    await program.stop()
+  }
+}
+
+/** Resolves once every piece was taken and the page closed its end. */
+async function hearAll(port: PiecePort, job: StretchJob, take: (piece: Uint8Array) => Promise<void>, signal: AbortSignal): Promise<void> {
   const ended = Promise.withResolvers<undefined>()
+  const abort = () => ended.reject(signal.reason)
+  signal.throwIfAborted()
+  signal.addEventListener("abort", abort, { once: true })
   let turn = Promise.resolve()
   port.hear(piece => {
     turn = turn.then(async () => {
-      await program.give(checked(piece, job))
+      await take(checked(piece, job))
       port.taken()
     })
     turn.catch(ended.reject)
   }, () => ended.resolve(undefined))
   try {
-    await Promise.race([ended.promise, program.ended.then(() => { throw new Error("ffmpeg ended before the stretch did") })])
+    await ended.promise
     await turn
-    await program.finish()
   } finally {
-    port.close()
-    await program.stop()
+    signal.removeEventListener("abort", abort)
   }
 }
 
@@ -57,28 +138,14 @@ function checked(piece: unknown, { pictures: { width, height }, comesAs }: Stret
   return piece
 }
 
-function argumentsOf({ file, pictures, comesAs }: StretchJob): string[] {
-  const rate = exactRate(pictures.frameRate)
-  const every = `${rate.pictures}/${rate.seconds}`
-  const quiet = ["-hide_banner", "-loglevel", "error", "-y"]
-  if (comesAs.kind === "Encoded") return [...quiet, "-f", "h264", "-r", every, "-i", "pipe:0", "-c", "copy", "-bsf:v", timedAt(rate), file]
-  const size = `${pictures.width}x${pictures.height}`
-  return [...quiet, "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", size, "-framerate", every, ...COLOUR, "-i", "pipe:0", ...x264(comesAs.bitsPerSecond, pictures.frameRate), file]
-}
-
-/** The encoder for every computer: it needs no video chip. */
-function x264(bitsPerSecond: number, frameRate: number): string[] {
+/** The encoder for every computer: it needs no video chip. No picture waits for a later one (`-bf 0`), so a film can leave out the last ones. */
+function argumentsOf({ pictures: { width, height, frameRate }, comesAs }: StretchJob): string[] {
+  if (comesAs.kind !== "Pictures") throw new Error("Only whole pictures have to be encoded")
+  const { bitsPerSecond } = comesAs
+  const rate = exactRate(frameRate)
   return [
-    "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-g", String(Math.round(WHOLE_PICTURE_SECONDS * frameRate)),
-    "-b:v", String(bitsPerSecond), "-maxrate", String(bitsPerSecond * PEAK_SHARE), "-bufsize", String(bitsPerSecond * BUFFER_SECONDS),
+    "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", `${width}x${height}`, "-framerate", `${rate.pictures}/${rate.seconds}`, ...COLOUR, "-i", "pipe:0",
+    "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-bf", "0", "-g", String(Math.round(WHOLE_PICTURE_SECONDS * frameRate)),
+    "-b:v", String(bitsPerSecond), "-maxrate", String(bitsPerSecond * PEAK_SHARE), "-bufsize", String(bitsPerSecond * BUFFER_SECONDS), "-f", "h264", "pipe:1",
   ]
-}
-
-/**
- * A chip may write another frame rate into its H.264 than the film has. `-r` keeps ffmpeg from believing it for the times.
- * This puts the right one into the stream, and gives the last picture its length, or the next stretch would come too late.
- * That every picture lasts as long isn't written: ffmpeg refuses to add it to a stream that said otherwise.
- */
-function timedAt({ pictures, seconds }: ExactRate): string {
-  return `h264_metadata=${COLOUR_IN_H264}:tick_rate=${pictures * 2}/${seconds},setts=duration=${seconds}/(${pictures}*TB)`
 }

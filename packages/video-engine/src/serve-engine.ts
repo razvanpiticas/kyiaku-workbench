@@ -1,11 +1,12 @@
 import { availableParallelism } from "node:os"
+import type { Worker } from "node:worker_threads"
 
 import { cleanVoice } from "./clean-voice.ts"
 import { writeCopy } from "./copies.ts"
+import { writeFilm } from "./film-writer.ts"
 import { isFullDisk } from "./full-disk.ts"
 import { hearRecording } from "./hear-recording.ts"
-import { ENGINE_JOBS, type EngineAnswer, type EngineOrder, type JobInput, type JobName, type JobNews, type JobValue } from "./jobs.ts"
-import { finishFilm } from "./join.ts"
+import { ENGINE_JOBS, readTold, type EngineAnswer, type EngineOrder, type JobHears, type JobInput, type JobName, type JobNews, type JobValue } from "./jobs.ts"
 import { lineUpFiles } from "./line-up-files.ts"
 import { lufsOf } from "./loudness-check.ts"
 import { writeLoudness } from "./loudness-file.ts"
@@ -14,6 +15,7 @@ import { readRecording } from "./read-recording.ts"
 import { readSound } from "./read-sound.ts"
 import { writeReadable } from "./readable-sound.ts"
 import { writeLevels, writeSound } from "./sound-levels.ts"
+import { serveSoundParts, SoundWorkers } from "./sound-workers.ts"
 import { writeStill } from "./stills.ts"
 import { writeStretch, type PiecePort } from "./stretch-intake.ts"
 import { readTools, type Tools } from "./tools.ts"
@@ -26,21 +28,32 @@ const STILLS_AT_ONCE = 2
 /** More are no faster: two threads share one core. The founder plays and cuts meanwhile. */
 const LISTENING_THREADS = Math.max(1, Math.floor(availableParallelism() / 2))
 
-export type { PiecePort }
+export { serveSoundParts, type PiecePort }
 
 /** The line to the main process. */
 export interface EngineLine {
   /** A stretch comes with the port for its pieces. */
   hear(listener: (order: EngineOrder, port?: PiecePort) => void): void
   say(answer: EngineAnswer): void
+  /** Starts a thread that calls `serveSoundParts`. Only the program itself knows where its own code lies. */
+  startSoundThread(): Worker
 }
 
-type Work = { readonly [Name in JobName]: (input: JobInput<Name>, tools: Tools, signal: AbortSignal, tell: (news: JobNews<Name>) => void, port: PiecePort | undefined) => Promise<JobValue<Name>> }
+/** What a job has beside its order while it runs. */
+interface Line<News, Told> {
+  readonly tell: (news: News) => void
+  /** Calls the listener with everything the job is told, from its beginning on. */
+  readonly hear: (listener: (told: Told) => void) => void
+  readonly port: PiecePort | undefined
+}
+
+type Work = { readonly [Name in JobName]: (input: JobInput<Name>, tools: Tools, signal: AbortSignal, line: Line<JobNews<Name>, JobHears<Name>>) => Promise<JobValue<Name>> }
 
 /** Works on the orders of the main process until it says to leave. Resolves once every program it started is gone. */
-export async function serveEngine(line: EngineLine, toolsFolder: string): Promise<void> {
+export async function serveEngine({ hear, say, startSoundThread }: EngineLine, toolsFolder: string): Promise<void> {
   const tools = readTools(toolsFolder)
   const stills = new Turns(STILLS_AT_ONCE)
+  const sounds = new SoundWorkers(startSoundThread)
   const work: Work = {
     read: ({ path }, programs, signal) => readRecording(path, programs, signal),
     readPicture: ({ path }, programs, signal) => readPicture(path, programs, signal),
@@ -54,7 +67,7 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       return null
     },
     lufs: (sound, programs, signal) => lufsOf(sound, programs, signal),
-    clean: async (job, programs, signal, tell) => {
+    clean: async (job, programs, signal, { tell }) => {
       await cleanVoice(job, programs, signal, tell)
       return null
     },
@@ -63,7 +76,7 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       await writeSound(job, programs, signal)
       return null
     },
-    listen: async (job, programs, signal, tell) => {
+    listen: async (job, programs, signal, { tell }) => {
       await hearRecording(job, new WhisperListener({ ...programs.speech, folder: programs.folder, threads: LISTENING_THREADS }), signal, tell)
       return null
     },
@@ -72,28 +85,28 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       await stills.take(() => writeStill(job, programs, signal))
       return null
     },
-    copy: async (job, programs, signal, tell) => {
+    copy: async (job, programs, signal, { tell }) => {
       await writeCopy(job, programs, signal, tell)
       return null
     },
-    stretch: async (job, programs, signal, _tell, port) => {
+    stretch: async (job, programs, signal, { port }) => {
       if (!port) throw new Error("A stretch came without a port for its pieces")
-      await writeStretch(job, port, programs, signal)
-      return null
+      return writeStretch(job, port, programs, signal)
     },
-    finish: async (job, programs, signal, tell) => {
-      await finishFilm(job, programs, signal, tell)
+    soundPart: (job, programs, signal) => sounds.make(job, programs, signal),
+    film: async (job, programs, signal, { tell, hear }) => {
+      await writeFilm(job, hear, programs, signal, tell)
       return null
     },
   }
   const leaving = new AbortController()
-  const running = new Map<number, { readonly job: Promise<void>, readonly stop: AbortController }>()
+  const running = new Map<number, { readonly job: Promise<void>, readonly stop: AbortController, readonly told: Told }>()
 
-  const answerTo = async (id: number, name: JobName, input: unknown, signal: AbortSignal, port: PiecePort | undefined): Promise<EngineAnswer> => {
+  const answerTo = async (id: number, name: JobName, input: unknown, signal: AbortSignal, line: Pick<Line<unknown, unknown>, "hear" | "port">): Promise<EngineAnswer> => {
     try {
       // The table pairs each name with its own schemas, which TypeScript can't follow through a variable name.
-      const run = work[name] as (input: unknown, tools: Tools, signal: AbortSignal, tell: (news: unknown) => void, port: PiecePort | undefined) => Promise<unknown>
-      return { kind: "done", id, value: await run(ENGINE_JOBS[name].with.parse(input), await tools, signal, news => line.say({ kind: "news", id, news }), port) }
+      const run = work[name] as (input: unknown, tools: Tools, signal: AbortSignal, line: Line<unknown, unknown>) => Promise<unknown>
+      return { kind: "done", id, value: await run(ENGINE_JOBS[name].with.parse(input), await tools, signal, { ...line, tell: news => say({ kind: "news", id, news }) }) }
     } catch (error) {
       if (error instanceof UnusableFile) return { kind: "refused", id, problem: error.problem }
       if (isFullDisk(error)) return { kind: "full", id }
@@ -101,7 +114,7 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
     }
   }
 
-  await new Promise<void>(resolve => line.hear((order, port) => {
+  await new Promise<void>(resolve => hear((order, port) => {
     if (order.do === "leave") {
       resolve()
       return
@@ -110,13 +123,41 @@ export async function serveEngine(line: EngineLine, toolsFolder: string): Promis
       running.get(order.id)?.stop.abort()
       return
     }
+    if (order.do === "tell") {
+      running.get(order.id)?.told.add(order.with)
+      return
+    }
     const stop = new AbortController()
-    const job = answerTo(order.id, order.do, order.with, AbortSignal.any([leaving.signal, stop.signal]), port).then(answer => {
+    const told = new Told(order.do)
+    const job = answerTo(order.id, order.do, order.with, AbortSignal.any([leaving.signal, stop.signal]), { hear: listener => told.hear(listener), port }).then(answer => {
       running.delete(order.id)
-      line.say(answer)
+      say(answer)
     })
-    running.set(order.id, { job, stop })
+    running.set(order.id, { job, stop, told })
   }))
   leaving.abort()
   await Promise.all([...running.values()].map(({ job }) => job))
+}
+
+/** What one job is told. It may come before the job listens. */
+class Told {
+  readonly #name: JobName
+  #early: unknown[] = []
+  #listener: ((told: unknown) => void) | undefined
+
+  constructor(name: JobName) {
+    this.#name = name
+  }
+
+  add(told: unknown): void {
+    const read = readTold(this.#name, told)
+    if (this.#listener) this.#listener(read)
+    else this.#early.push(read)
+  }
+
+  hear(listener: (told: unknown) => void): void {
+    this.#listener = listener
+    for (const told of this.#early) listener(told)
+    this.#early = []
+  }
 }

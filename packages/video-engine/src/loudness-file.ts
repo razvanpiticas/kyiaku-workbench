@@ -10,7 +10,7 @@ const RATE = 48_000
 const CHANNELS = 2
 const PAIR_BYTES = CHANNELS * Float32Array.BYTES_PER_ELEMENT
 /** One value stands for this much of a sound. */
-const ENERGY_MS = 100
+export const ENERGY_MS = 100
 const FRAMES_FOR_A_VALUE = RATE * ENERGY_MS / 1000
 /**
  * Writes how loud one sound of a file is, as BS.1770 weighs it (https://www.itu.int/rec/R-REC-BS.1770), one value for each 100 ms
@@ -71,7 +71,7 @@ class Ear {
 }
 
 /** Hears a sound of two channels piece by piece and keeps its energy, one value for each 100 ms, both sides added. */
-class SoundEnergy {
+export class SoundEnergy {
   readonly #left = new Ear()
   readonly #right = new Ear()
   readonly #values: number[] = []

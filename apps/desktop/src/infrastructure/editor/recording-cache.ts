@@ -17,7 +17,7 @@ const READABLE_FILE = "readable.mkv"
 const LIMIT_BYTES = 20_000_000_000
 /** Of the time that a clean voice takes, the cleaning itself. The rest is measuring what came out. */
 const CLEANING_SHARE = 0.85
-/** Stands in the names of a cleaned voice and of what is measured of it. It goes up when the engine cleans in another way, so that a voice kept from before is made again. */
+/** Stands in the names of a cleaned voice, of what is measured of it and of the parts of a video in which it is heard. It goes up when the engine cleans in another way, so that whatever was kept from before is made again. */
 const CLEANING_RULE = 3
 
 /** What is measured of a sound: its loudest point every 10 ms, for its wave, or how loud an ear hears it every 100 ms. */
@@ -69,6 +69,10 @@ export class RecordingCache implements Sounds, CleanedVoices {
   async keptMeasure(what: Measure, sound: HeardFile, track: number): Promise<string | undefined> {
     const file = this.#place(sound, `${what}-${track}`)
     return await isThere(file) ? file : undefined
+  }
+
+  voiceName(track: number, strength: CleaningStrength): string {
+    return cleanedName(track, strength)
   }
 
   /** The file with a cleaned voice, or nothing when it isn't there. */

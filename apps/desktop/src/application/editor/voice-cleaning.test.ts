@@ -33,6 +33,7 @@ const told = () => tell.mock.calls.map(([{ state }]) => state)
 function open(): VoiceCleaning {
   return new VoiceCleaning({
     voices: {
+      voiceName: (track, strength) => `${track}-${strength}`,
       voice: (_recording, _track, strength) => Promise.resolve(kept.has(strength) ? `voice-${strength}` : undefined),
       makeVoice: (_recording, _track, strength, reach, signal) => new Promise((resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason as Error))

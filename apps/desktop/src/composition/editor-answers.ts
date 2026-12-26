@@ -7,6 +7,7 @@ import type { Copies } from "../application/editor/copies.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
 import type { Exports } from "../application/editor/exports.ts"
 import { KINDS_FOR, type RecordingFile } from "../application/editor/file-kinds.ts"
+import type { KeptParts } from "../application/editor/kept-parts.ts"
 import type { LineUps } from "../application/editor/line-ups.ts"
 import type { LocalFiles } from "../application/editor/local-files.ts"
 import type { Sample } from "../application/editor/sample.ts"
@@ -142,6 +143,22 @@ export function answerExports(exports: Exports, folders: ExportFolders, agents: 
     },
     "stretches.done": async ({ exportId, index }) => wanted(await exports.drawn(exportId, index, true)),
     "stretches.failed": async ({ exportId, index }) => wanted(await exports.drawn(exportId, index, false)),
+  }
+}
+
+/** What this Workbench keeps by keys. What is made ahead isn't answered yet. */
+export function answerParts(kept: KeptParts, exports: Exports): Partial<AbilityAnswers<"parts">> {
+  return {
+    "exports.estimate": asked => exports.estimate(asked),
+    "projects.copied": async ({ projectId, copyId }) => {
+      await kept.copied(projectId, copyId)
+      return { ok: true, value: null }
+    },
+    "projects.deleted": async ({ projectId }) => {
+      exports.leave(projectId)
+      await kept.deleted(projectId)
+      return { ok: true, value: null }
+    },
   }
 }
 

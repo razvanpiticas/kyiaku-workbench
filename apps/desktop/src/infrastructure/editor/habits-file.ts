@@ -6,19 +6,21 @@ import { writeWhole } from "@workbench/helper/whole-file"
 import { z } from "zod"
 
 import type { ChosenFolder, ExportHabits } from "../../application/editor/export-folders.ts"
+import type { Paces } from "../../application/editor/export-pace.ts"
 import type { AskedForTools } from "../../application/editor/video-tools-row.ts"
 
 /** Its name in the folder of the video editor. */
 const HABITS_FILE = "habits.json"
 
+const pace = z.number().positive().exactOptional()
 const habitsSchema = z.object({
   place: z.uuid(),
   /** A page once asked for the video tools, so Workbench's own Settings name them. */
   askedForTools: z.boolean().default(false),
   /** Where the last video went that the founder chose a folder for. */
   exportFolder: z.object({ id: z.uuid(), path: z.string().min(1) }).optional(),
-  /** Seconds of film that one second of the last export made. */
-  exportSpeed: z.number().positive().optional(),
+  /** How much of each kind of work a second of the last export made that had enough of it. */
+  exportPace: z.object({ Pictures: pace, Sound: pace, Writing: pace }).optional(),
 })
 type Habits = z.infer<typeof habitsSchema>
 
@@ -55,12 +57,12 @@ export class HabitsFile implements AskedForTools, ExportHabits {
     await this.#remember({ exportFolder })
   }
 
-  async exportSpeed(): Promise<number | undefined> {
-    return (await this.#kept()).exportSpeed
+  async exportPaces(): Promise<Partial<Paces> | undefined> {
+    return (await this.#kept()).exportPace
   }
 
-  async rememberExportSpeed(exportSpeed: number): Promise<void> {
-    await this.#remember({ exportSpeed })
+  async rememberExportPaces(exportPace: Partial<Paces>): Promise<void> {
+    await this.#remember({ exportPace })
   }
 
   /** One after the other: two at once would each write what they know, and the first one's habit would be lost. */

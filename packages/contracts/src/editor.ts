@@ -9,7 +9,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const milliseconds = z.int().nonnegative()
@@ -25,6 +25,10 @@ export const cleaningStrengthSchema = z.enum(["Light", "Medium", "Strong"])
 export type CleaningStrength = z.infer<typeof cleaningStrengthSchema>
 const nothing = z.object({})
 const done = z.null()
+/** What a part of a finished video shows or plays, as SHA-256. */
+const partKey = z.string().regex(/^[0-9a-f]{64}$/)
+/** How many seconds of the video changed since the last export of its size, as the page found out: 0 when only the sound did, and null when that isn't said. */
+const changedSeconds = z.int().nonnegative().nullable().optional()
 
 export const toolsStateSchema = z.object({
   status: z.enum(["NotInstalled", "Downloading", "Checking", "Installed", "NoRoom", "Failed"]),
@@ -171,6 +175,19 @@ const orderedSoundSchema = z.object({
   lines: z.array(loudnessLineSchema).optional(),
 })
 
+/** One stretch of the film that is drawn and encoded in one go, always from a whole picture on. */
+const orderedStretchSchema = z.object({
+  /** The film's pictures that it gives. */
+  fromFrame: frame,
+  toFrame: frame,
+  /** What it shows: SHA-256 of everything that decides its picture. Workbench keeps it by that. Without it it is drawn, kept nowhere and asked for by the event `stretch`, as an older page expects. */
+  key: partKey.optional(),
+  /** How many pictures are drawn for it, with those that may be left out where a run of the recording ends. */
+  frames: z.int().positive().optional(),
+  /** The same pictures as they lie in this file. Workbench may take them from there. */
+  copied: z.object({ recording: z.uuid(), fromPicture: frame }).optional(),
+})
+
 export const exportOrderSchema = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
@@ -186,17 +203,18 @@ export const exportOrderSchema = z.object({
   bitsPerSecond: z.int().positive().max(MOST_BITS_PER_SECOND),
   filmVersion: z.int().nonnegative(),
   frames: z.int().positive(),
-  stretches: z.array(z.object({ fromFrame: frame, toFrame: frame })).min(1),
+  stretches: z.array(orderedStretchSchema).min(1),
   sound: z.array(orderedSoundSchema),
   /** How much louder the whole film gets, and what the finished file has to measure. Without it the sounds are only put together. */
   loudness: z.object({ liftDb: z.number(), lufs: z.number(), peakDb: z.number() }).optional(),
   /** Everything that the film shows or plays, by the files' ids. */
   files: z.array(z.uuid()).optional(),
   lines: z.array(z.object({ startMs: milliseconds, endMs: milliseconds, text: z.string().min(1) })),
+  changedSeconds,
 })
 export type ExportOrder = z.infer<typeof exportOrderSchema>
 
-/** An export stands here once all its pictures are made. The page tells by it that only the sound is missing, and says when that waits for a clean voice. */
+/** An export whose stretches have no keys stands here once all its pictures are made. The page tells by it that only the sound is missing, and says when that waits for a clean voice. Of the others `waitsFor` says it. */
 export const PICTURES_DONE_PERCENT = 90
 
 export const videoExportSchema = z.object({
@@ -219,6 +237,16 @@ export const videoExportSchema = z.object({
   isReported: z.boolean(),
   /** The founder looked at how it ended. */
   isSeen: z.boolean(),
+  /** As ordered. */
+  changedSeconds,
+  /** How many seconds of its picture were drawn for it, once it is done. */
+  madeSeconds: z.number().nonnegative().optional(),
+  /** All its pictures are done, and a voice is still being cleaned. */
+  waitsFor: z.literal("Voice").nullable().optional(),
+  /** The file came out wrong, so it is made once more. */
+  isMadeAgain: z.boolean().optional(),
+  /** It came out wrong twice. Comes with the status Failed and no failure, because an older page knows no other. */
+  cameOutWrong: z.boolean().optional(),
 })
 export type VideoExport = z.infer<typeof videoExportSchema>
 
@@ -267,7 +295,12 @@ export const EDITOR_QUESTIONS = {
   "recordings.sample": { ability: "recordings", with: nothing, value: z.object({ file: localRecordingSchema, heard: z.array(heardPartSchema).min(1) }) },
   "recordings.here": {
     ability: "recordings", with: z.object({ fingerprints: z.array(fingerprint) }),
-    value: z.record(fingerprint, z.object({ id: z.uuid(), isMissing: z.boolean() })),
+    value: z.record(fingerprint, z.object({
+      id: z.uuid(),
+      isMissing: z.boolean(),
+      /** Comes with a picture that is missing because another one lies in its place now. A page from before takes the picture as missing. */
+      became: localPictureSchema.optional(),
+    })),
   },
   "recordings.find": { ability: "recordings", with: z.object({ fingerprint, lengthMs: milliseconds }), value: localRecordingSchema },
   "copies.prepare": { ability: "recordings", with: z.object({ id: z.uuid(), kind: z.enum(["Play", "Full"]), atMs: milliseconds }), value: z.object({ partMs: z.int().positive() }) },
@@ -309,6 +342,26 @@ export const EDITOR_QUESTIONS = {
   "stretches.done": oneStretch,
   /** The page can't draw or encode it. Workbench asks once more, for whole pictures, and then gives up. */
   "stretches.failed": oneStretch,
+  /** How long an export would take, how large its file gets, and what room it needs in the folder. What of kept parts can give way there counts as free. */
+  "exports.estimate": {
+    ability: "parts", with: exportOrderSchema.omit({ id: true, fileName: true, whenTaken: true, filmVersion: true, lines: true }).extend({ lastExport: z.uuid().nullable() }),
+    value: z.object({
+      seconds: z.number().nonnegative(), sizeBytes: bytes, neededBytes: bytes, freeBytes: bytes, framesToDraw: frame,
+      /** Whether every part that the last export was made of is still here. */
+      isLastKept: z.boolean(),
+    }),
+  },
+  /** Offers the film of the open project, so that its stretches can be drawn before anybody orders an export. Takes the place of an earlier offer. */
+  "ahead.begin": {
+    ability: "parts",
+    with: exportOrderSchema.pick({ projectId: true, width: true, height: true, frameRate: true, bitsPerSecond: true }).extend({ id: z.uuid(), stretches: z.array(orderedStretchSchema.required({ key: true })).min(1) }),
+    value: done,
+  },
+  "ahead.stop": { ability: "parts", with: z.object({ id: z.uuid() }), value: done },
+  /** What the one project uses of the kept parts, the other uses too. */
+  "projects.copied": { ability: "parts", with: z.object({ projectId: z.uuid(), copyId: z.uuid() }), value: done },
+  /** The parts that nothing else uses go, and its finished exports leave the list. */
+  "projects.deleted": { ability: "parts", with: z.object({ projectId: z.uuid() }), value: done },
 } as const satisfies Readonly<Record<string, QuestionShape>>
 
 export type QuestionName = keyof typeof EDITOR_QUESTIONS
@@ -336,6 +389,12 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("copy"), id: z.uuid(), copy: z.enum(["Play", "Full"]), part: z.int().nonnegative() }),
   /** A stretch of an export that the page draws now. With `needsPictures` it hands over whole pictures, and Workbench encodes them. */
   z.object({ kind: z.literal("stretch"), exportId: z.uuid(), index: z.int().nonnegative(), needsPictures: z.boolean() }),
+  /**
+   * Stretches of an export whose stretches have keys, or of an offer, for the page to draw one after the other. It takes the place
+   * of every earlier one, and an empty list says to stop. Pieces of H.264 go to the address `stretch/<exportId>/<index>?at=<byte>`,
+   * each with where it begins in its stretch: one that begins at 0 begins the stretch anew.
+   */
+  z.object({ kind: z.literal("stretches"), exportId: z.uuid(), indexes: z.array(z.int().nonnegative()), needsPictures: z.boolean() }),
   /** A file was added, moved or found again. */
   z.object({ kind: z.literal("files") }),
   z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),

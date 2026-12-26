@@ -1,86 +1,219 @@
+import { BEGIN_SECONDS, type ExportPace, type Paces, type Work, type WorkKind } from "./export-pace.ts"
+
 const WHOLE = 100
+/** Said until the file has its name. */
+const NEARLY = 99
 const MS_PER_SECOND = 1000
-/** An export stands still when its next share takes this many times as long as the ones before it, and at least so long. */
-const STILL_SHARES = 3
+/** Pictures stand still when the next ones take this many times as long as those before, and at least so long: the page that draws may be gone for a while. */
+const STILL_TIMES = 3
 const STILL_MS = 10_000
+/** What was measured over so long counts more than what is remembered. */
+const MEASURED_MS: Work = { Pictures: 3_000, Sound: 3_000, Writing: 3_000 }
+/** And it is remembered itself after this much. A changed title is drawn at a third of the pace of a whole film, because the beginning takes its time, so it says nothing about the next film. */
+const LEARNT_MS: Work = { Pictures: 10_000, Sound: 2_000, Writing: 2_000 }
+/** What comes next is reckoned with what was measured last: the computer may have become busier meanwhile, or the film fuller. */
+const RECENT_MS = 30_000
 
-/** Says how far an export is, and how long it still takes. Nothing is promised before the first share is done, and while it stands still. */
+interface ExportProgressParts {
+  readonly pace: Pick<ExportPace, "secondsOf" | "paceOf">
+  /** How much is to be made, until the export says it. */
+  readonly expected: Work
+  /** How much of 100 each kind is. Without it they count by how long they take. */
+  readonly shares?: Work
+  readonly tell: (percentDone: number, secondsLeft: number | null) => void
+}
+
+/** One kind of work. Its times are those of the export's own clock. */
+interface Lane {
+  readonly kind: WorkKind
+  total: number
+  /** Whether the total is only what was expected. */
+  isExpected: boolean
+  done: number
+  /** When something of it was done last, or could begin. */
+  lastAtMs: number
+  /** What is measured of it, once that says something about the rest. */
+  measured: Measured | undefined
+}
+
+interface Measured extends Mark {
+  times: number
+  /** Where the recent part of it begins, and all that was done since. */
+  readonly recent: Mark[]
+}
+
+/** How much was done at a moment. */
+interface Mark {
+  readonly atMs: number
+  readonly done: number
+}
+
+/**
+ * Says how far an export is, and how long it still takes. Each kind of work goes on at its own pace: first at the one that is
+ * remembered, and soon at the one that is seen. Its clock stands while the computer sleeps, and while nobody can go on.
+ */
 export class ExportProgress {
-  readonly #tell: (percentDone: number, secondsLeft: number | null) => void
+  readonly #parts: ExportProgressParts
+  readonly #lanes: Readonly<Record<WorkKind, Lane>>
   readonly #startedAt = Date.now()
-  readonly #clock: ReturnType<typeof setInterval>
+  readonly #ticks: ReturnType<typeof setInterval>
+  /** Why the clock stands. */
+  readonly #stops = new Set<"Sleeps" | "Waits">()
+  #stoppedAt = 0
+  #stoodMs = 0
+  #fellAsleepAt = 0
+  #sleptMs = 0
   #share = 0
-  #shareCount = 0
-  /** When the last share was done. */
-  #lastAt = this.#startedAt
-  /** How long it stood still, which says nothing about the shares to come. */
-  #stillMs = 0
-  /** How much of that it waited for something else. */
-  #waitedMs = 0
-  #isWaiting = false
-  /** When it will be done, by what the share took so far. */
-  #readyAt: number | undefined
 
-  constructor(tell: (percentDone: number, secondsLeft: number | null) => void) {
-    this.#tell = tell
-    // The time left goes down between two shares too.
-    this.#clock = setInterval(() => { if (this.#isWaiting || this.#readyAt !== undefined) this.#say() }, MS_PER_SECOND)
+  constructor(parts: ExportProgressParts) {
+    this.#parts = parts
+    const lane = (kind: WorkKind): Lane => ({ kind, total: parts.expected[kind], isExpected: true, done: 0, lastAtMs: BEGIN_SECONDS * MS_PER_SECOND, measured: undefined })
+    this.#lanes = { Pictures: lane("Pictures"), Sound: lane("Sound"), Writing: lane("Writing") }
+    // The time left goes down between two pieces of work too.
+    this.#ticks = setInterval(() => this.#say(), MS_PER_SECOND)
   }
 
-  /** How long it has taken. */
+  /** How long it has taken, without the computer's sleep. */
   get seconds(): number {
-    return Math.max(1, (Date.now() - this.#startedAt) / MS_PER_SECOND)
+    return Math.max(1, (Date.now() - this.#startedAt - this.#sleptMs) / MS_PER_SECOND)
   }
 
-  /** How long of that it worked. */
-  get workSeconds(): number {
-    return Math.max(1, (Date.now() - this.#startedAt - this.#waitedMs) / MS_PER_SECOND)
+  /** The paces of this export, of all that there was enough of. */
+  get paces(): Partial<Paces> {
+    return this.#pacesOver(LEARNT_MS, measured => measured)
+  }
+
+  /** There is so much to do, and every time after the first so much more. */
+  more(kind: WorkKind, amount: number): void {
+    const lane = this.#lanes[kind]
+    lane.total = lane.isExpected ? amount : lane.total + amount
+    lane.isExpected = false
+    // All of the sound's first parts begin now, and none of them is there soon.
+    if (kind === "Sound") {
+      lane.measured ??= { atMs: this.#clockMs, done: 0, times: 0, recent: [] }
+      lane.lastAtMs = Math.max(lane.lastAtMs, this.#clockMs)
+    }
+    this.#reckon()
+  }
+
+  /** So much was done. */
+  did(kind: WorkKind, amount: number): void {
+    const lane = this.#lanes[kind]
+    if (this.#standsStill) this.#stoodMs += this.#clockMs - this.#lanes.Pictures.lastAtMs - this.#usualMs
+    lane.done += amount
+    lane.lastAtMs = this.#clockMs
+    if (lane.measured) markOf(lane, lane.measured)
+    // The first pictures wait for whatever begins. And the file is written at its own pace only once nothing else is missing.
+    else if (kind !== "Writing" || leftOf(this.#lanes.Pictures) + leftOf(this.#lanes.Sound) === 0) lane.measured = { atMs: lane.lastAtMs, done: lane.done, times: 0, recent: [] }
+    this.#reckon()
   }
 
   /** Waits for something that others do. Meanwhile nobody knows how long it still takes, and that time counts for nothing. */
   async waitFor<T>(work: Promise<T>): Promise<T> {
-    const from = Date.now()
-    this.#isWaiting = true
+    this.#stop("Waits")
     try {
       return await work
     } finally {
-      const waited = Date.now() - from
-      this.#isWaiting = false
-      this.#waitedMs += waited
-      this.#stillMs += waited
-      this.#lastAt += waited
-      if (this.#readyAt !== undefined) this.#readyAt += waited
+      this.#goOn("Waits")
     }
   }
 
-  /** So much of 100 is done. An export that begins anew is at 0 again. */
-  reached(share: number): void {
-    const before = Math.round(this.#share)
-    if (this.#standsStill) this.#stillMs += Date.now() - this.#lastAt - this.#usualMs
-    this.#share = share
-    this.#shareCount += 1
-    this.#lastAt = Date.now()
-    const gone = this.#lastAt - this.#startedAt - this.#stillMs
-    this.#readyAt = share === 0 ? undefined : this.#lastAt + gone / share * (WHOLE - share)
-    if (Math.round(share) !== before) this.#say()
+  sleeps(): void {
+    if (this.#stops.has("Sleeps")) return
+    this.#fellAsleepAt = Date.now()
+    this.#stop("Sleeps")
+  }
+
+  wakes(): void {
+    if (!this.#stops.has("Sleeps")) return
+    this.#sleptMs += Date.now() - this.#fellAsleepAt
+    this.#goOn("Sleeps")
   }
 
   end(): void {
-    clearInterval(this.#clock)
+    clearInterval(this.#ticks)
   }
 
-  /** What a share took until now. */
+  /** For how long somebody worked on it. */
+  get #clockMs(): number {
+    return (this.#stops.size > 0 ? this.#stoppedAt : Date.now()) - this.#startedAt - this.#stoodMs
+  }
+
+  #stop(why: "Sleeps" | "Waits"): void {
+    if (this.#stops.size === 0) this.#stoppedAt = Date.now()
+    this.#stops.add(why)
+  }
+
+  #goOn(why: "Sleeps" | "Waits"): void {
+    this.#stops.delete(why)
+    if (this.#stops.size === 0) this.#stoodMs += Date.now() - this.#stoppedAt
+  }
+
+  /** How long the next pictures usually take. */
   get #usualMs(): number {
-    return this.#shareCount === 0 ? 0 : (this.#lastAt - this.#startedAt - this.#stillMs) / this.#shareCount
+    const { measured, lastAtMs } = this.#lanes.Pictures
+    return !measured || measured.times === 0 ? 0 : (lastAtMs - measured.atMs) / measured.times
   }
 
-  /** The page that draws may be gone for a while: the site shows a page that has no videos, or the sign-in. */
   get #standsStill(): boolean {
-    return this.#shareCount > 0 && Date.now() - this.#lastAt > Math.max(STILL_MS, this.#usualMs * STILL_SHARES)
+    const pictures = this.#lanes.Pictures
+    return leftOf(pictures) > 0 && this.#clockMs - pictures.lastAtMs > Math.max(STILL_MS, this.#usualMs * STILL_TIMES)
+  }
+
+  /** The paces that say something about what is still to come. */
+  get #pacesNow(): Partial<Paces> {
+    return this.#pacesOver(MEASURED_MS, measured => measured.recent.at(0) ?? measured)
+  }
+
+  /** @param from From when on it counts. */
+  #pacesOver(leastMs: Work, from: (measured: Measured) => Mark): Partial<Paces> {
+    return Object.fromEntries(Object.values(this.#lanes).flatMap(({ kind, done, lastAtMs, measured }) => {
+      const mark = measured && from(measured)
+      const [amount, ms] = mark ? [done - mark.done, lastAtMs - mark.atMs] : [0, 0]
+      return amount > 0 && ms >= leastMs[kind] ? [[kind, this.#parts.pace.paceOf(kind, amount, ms / MS_PER_SECOND)] as const] : []
+    }))
+  }
+
+  /** How long one kind still takes. What is under way of it was begun with the last piece that was done, or with what it waited for. */
+  #secondsLeftOf(lane: Lane, paces: Partial<Paces>, sinceMs = lane.lastAtMs): number {
+    return Math.max(0, this.#parts.pace.secondsOf(lane.kind, leftOf(lane), paces) - Math.max(0, this.#clockMs - Math.max(sinceMs, lane.lastAtMs)) / MS_PER_SECOND)
+  }
+
+  get #secondsLeft(): number {
+    const { Pictures, Sound, Writing } = this.#lanes
+    const paces = this.#pacesNow
+    // The file waits for all of the sound.
+    const writing = leftOf(Sound) > 0 ? this.#parts.pace.secondsOf("Writing", leftOf(Writing), paces) : this.#secondsLeftOf(Writing, paces, Sound.lastAtMs)
+    return Math.max(this.#secondsLeftOf(Pictures, paces), this.#secondsLeftOf(Sound, paces) + writing)
+  }
+
+  /** What has to be made again was counted before, so the share waits until it is reached again. */
+  #reckon(): void {
+    const before = Math.round(this.#share)
+    const paces = this.#pacesNow
+    const [sum, all] = Object.values(this.#lanes).reduce(([done, whole], { kind, total, done: made }) => {
+      const weight = this.#parts.shares?.[kind] ?? this.#parts.pace.secondsOf(kind, total, paces)
+      return [done + weight * (total === 0 ? 1 : Math.min(1, made / total)), whole + weight]
+    }, [0, 0])
+    this.#share = Math.max(this.#share, all === 0 ? 0 : Math.min(NEARLY, sum / all * WHOLE))
+    if (Math.round(this.#share) !== before) this.#say()
   }
 
   #say(): void {
-    const readyAt = this.#isWaiting || this.#standsStill ? undefined : this.#readyAt
-    this.#tell(Math.round(this.#share), readyAt === undefined ? null : Math.max(0, Math.round((readyAt - Date.now()) / MS_PER_SECOND)))
+    const isKnown = this.#stops.size === 0 && !this.#standsStill
+    this.#parts.tell(Math.round(this.#share), isKnown ? Math.round(this.#secondsLeft) : null)
   }
+}
+
+/** Something was done. The parts of a sound come in whole rounds, so all of them count. */
+function markOf({ kind, done, lastAtMs }: Lane, measured: Measured): void {
+  measured.times += 1
+  if (kind === "Sound") return
+  const { recent } = measured
+  recent.push({ atMs: lastAtMs, done })
+  while ((recent[1]?.atMs ?? Infinity) <= lastAtMs - RECENT_MS) recent.shift()
+}
+
+function leftOf({ total, done }: Lane): number {
+  return Math.max(0, total - done)
 }

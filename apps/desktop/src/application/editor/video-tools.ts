@@ -40,7 +40,8 @@ export const PROGRESS_INTERVAL_MS = 250
 
 const IN_USE: Failure = { code: "denied", reason: "Some files of video editing are in use. Try again in a moment.", recovery: "retry" }
 
-const NEEDED: Failure = { code: "denied", reason: "A video is being made. Wait until it is ready, or cancel it in Benevox.", recovery: "retry" }
+/** Said of the tools, and of the finished parts that lie beside them. */
+export const NEEDED: Failure = { code: "denied", reason: "A video is being made. Wait until it is ready, or cancel it in Benevox.", recovery: "retry" }
 
 /**
  * The programs, the speech model and the sample that edit videos on this computer. They come and go only when the

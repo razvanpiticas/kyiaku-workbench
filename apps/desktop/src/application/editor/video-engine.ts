@@ -50,9 +50,17 @@ export interface CopyJob {
   readonly givesWay: boolean
 }
 
+/** A part of a video that was written: how large it is, and SHA-256 of its bytes. */
+export interface WrittenPart {
+  readonly bytes: number
+  readonly sha256: string
+}
+
 /** One stretch of an export, as its pictures come from the page. */
 export interface StretchJob {
   readonly file: string
+  /** How many pictures it has. One with more or fewer is refused. */
+  readonly frames: number
   readonly pictures: Pick<ExportOrder, "width" | "height" | "frameRate">
 }
 
@@ -68,27 +76,64 @@ export interface StretchTaker {
   /** Says that this was all of it. */
   end(): void
   /** Resolves when the file is whole. */
-  readonly written: Promise<void>
+  readonly written: Promise<WrittenPart>
 }
 
 /** Takes a stretch as whole pictures, which come straight from the page. */
 export interface PictureTaker {
   readonly port: PagePort
-  readonly written: Promise<void>
+  readonly written: Promise<WrittenPart>
 }
 
-/** What makes the finished file out of the stretches. */
-export interface FinishJob {
-  readonly stretches: string[]
+/** What is heard in one part of a film, by the part's own time: what comes before it has times below 0. */
+export interface SoundPartJob {
+  readonly sounds: (SoundPlace & {
+    readonly fromMs: number
+    readonly toMs: number
+    /** What the file plays at `fromMs`, and how many parts in a million its clock runs faster than the film's. */
+    readonly fileFromMs: number
+    readonly clockPpm: number
+    /** How loud it is over the time. Every line counts, all multiplied. */
+    readonly lines: NonNullable<ExportOrder["sound"][number]["lines"]>
+  })[]
+  readonly lengthMs: number
+  /** First all of it is made louder, then its peaks are held, and at last it is turned down. Null for a page from before, whose sounds are only put together. */
+  readonly loudness: { readonly liftDb: number, readonly turnedDownDb: number } | null
+  readonly file: string
+}
+
+/** How loud a part of a sound is, beside the file: its energy for each 100 ms, as an ear weighs it, and its highest point in dB. That is null when nothing is heard, and when the sounds are only put together. */
+export interface SoundPartFacts extends WrittenPart {
+  readonly energy: readonly number[]
+  readonly peakDb: number | null
+}
+
+/** What makes the finished file out of its parts. */
+export interface FilmJob extends Pick<ExportOrder, "frames" | "frameRate" | "lines"> {
+  /** How many pictures each stretch holds, and how many of them the film shows. */
+  readonly pictures: { readonly frames: number, readonly uses: number }[]
+  /** How many parts the sound has. */
+  readonly sounds: number
   readonly video: string
   /** Null when nobody speaks. */
   readonly subtitles: { readonly srt: string, readonly vtt: string } | null
-  readonly lengthMs: number
-  readonly frames: number
-  readonly sound: (Omit<ExportOrder["sound"][number], "recording" | "cleaned" | "recordedLufs"> & SoundPlace)[]
-  /** Missing when a page from before orders its film. */
-  readonly loudness: ExportOrder["loudness"]
-  readonly lines: ExportOrder["lines"]
+}
+
+/** A stretch of a film's pictures or a part of its sound, by its place in the order. */
+export interface FilmPart {
+  readonly what: "Picture" | "Sound"
+  readonly index: number
+}
+
+/** What is told while a film is written: how many bytes of its parts are in it, or that a part has other bytes than it had, or is gone. */
+export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | FilmPart & { readonly kind: "Damaged" }
+
+/** A film that is being written. */
+export interface FilmWriting {
+  /** Says where a part lies, as soon as it is there. A damaged one is waited for anew. */
+  there(part: FilmPart & Pick<WrittenPart, "sha256"> & { readonly file: string }): void
+  /** Resolves when the file is whole. Rejects with `FullDisk` as every other way of writing. */
+  readonly written: Promise<void>
 }
 
 /** Reads and makes video files, apart from everything else that Workbench does. It opens a file of the founder for reading only. */
@@ -123,8 +168,10 @@ export interface VideoEngine {
   takeEncoded(job: StretchJob, signal: AbortSignal): StretchTaker
   /** Writes a stretch from whole pictures, which come straight from the page through the port. */
   takePictures(job: StretchJob & Pick<ExportOrder, "bitsPerSecond">, signal: AbortSignal): PictureTaker
-  /** Makes the finished file with its sound and its subtitles. Tells which share of that is done. Rejects with `FullDisk` as every other way of writing. */
-  finish(job: FinishJob, onShare: (share: number) => void, signal: AbortSignal): Promise<void>
+  /** Writes what is heard in one part of a film. Several can be asked for at once. */
+  soundPart(job: SoundPartJob, signal: AbortSignal): Promise<SoundPartFacts>
+  /** Makes the finished file with its subtitles, in the order of its parts, while the last ones are still made. */
+  film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting
 }
 
 /** Nothing more fits on the disk that was written to. */

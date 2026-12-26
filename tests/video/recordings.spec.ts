@@ -5,7 +5,7 @@ import type { HeardPart } from "@workbench/contracts"
 import { fileDigest, run } from "@workbench/programs"
 import type { RecordingFacts } from "@workbench/video-engine"
 
-import { expect, test } from "./engine.ts"
+import { expect, test, type DrawnStretch } from "./engine.ts"
 import { marksOf } from "./flash-and-beep.ts"
 import type { RecordingName } from "./make-recordings.ts"
 
@@ -160,26 +160,26 @@ test("stretches are joined to one film whose sound stays with its picture to the
   // The film goes back in its recording: 11 seconds from 0:30.3, then 14 from 0:02.8. Every cut stands beside a flash.
   const sound = filmOf({ path, tracks: [0], startMs: 30_300, endMs: 41_300 }, { path, tracks: [0], startMs: 2_800, endMs: 16_800 })
   const drawn = [[30.3, 600], [40.3, 60], [2.8, 540], [11.8, 300]] as const
-  const encoded = await Promise.all(drawn.map(async ([fromS, count], at) => {
+  const [first, second, third, fourth] = await Promise.all(drawn.map(async ([fromS, count], at) => {
     const file = join(folder, `${at}.h264`)
     const args = ["-v", "error", "-ss", String(fromS), "-i", path, "-an", "-frames:v", String(count), "-c:v", "libx264", "-preset", "superfast", "-bf", "0", "-g", "120", file]
     expect((await run({ file: tools.ffmpeg, args, env: process.env, cwd: folder }, new AbortController().signal)).code).toBe(0)
     return readFile(file)
   }))
-  const pieces = [[encoded[0]], [encoded[1], encoded[2]], [encoded[3]]].map(together => Buffer.concat(together.filter(piece => piece !== undefined)))
-  const stretches = pieces.map((_, index) => join(folder, `${index}.mp4`))
-  for (const [index, piece] of pieces.entries()) {
+  if (!first || !second || !third || !fourth) throw new Error("A stretch is missing")
+  const stretches: DrawnStretch[] = []
+  for (const [piece, frames] of [[first, 600], [Buffer.concat([second, third]), 600], [fourth, 300]] as const) {
     // Pieces end anywhere, as the page sends them.
-    await engine.stretch({ file: stretches[index] ?? "", pictures, comesAs: { kind: "Encoded" } }, [piece.subarray(0, 100_001), piece.subarray(100_001)])
+    stretches.push(await engine.stretch({ file: join(folder, `${stretches.length}.h264`), pictures, frames, comesAs: { kind: "Encoded" } }, [piece.subarray(0, 100_001), piece.subarray(100_001)]))
   }
+  await expect(engine.stretch({ file: join(folder, "short"), pictures, frames: 301, comesAs: { kind: "Encoded" } }, [fourth])).rejects.toThrow("300 pictures in place of 301")
 
   const [video, srt, vtt] = [join(folder, "My video, 50% & more.mp4"), join(folder, "My video.srt"), join(folder, "My video.vtt")]
   const lines = [{ startMs: 700, endMs: 2_050, text: "Hi. <b>One & two</b>" }, { startMs: 3_661_001, endMs: 3_662_000, text: "The second\n\nline" }]
-  const shares: number[] = []
-  const film = { stretches, video, subtitles: { srt, vtt }, lengthMs: 25_000, frames: 1_500, sound, lines }
-  await engine.do("finish", film, share => shares.push(share))
-  expect(shares).toEqual(shares.toSorted((one, other) => one - other))
-  expect(shares.at(-1)).toBeGreaterThan(0.9)
+  const written: number[] = []
+  await engine.film({ stretches, video, subtitles: { srt, vtt }, lengthMs: 25_000, frames: 1_500, frameRate: 60, sound, lines }, news => { if (news.kind === "Wrote") written.push(news.bytes) })
+  expect(written).toEqual(written.toSorted((one, other) => one - other))
+  expect(written.at(-1)).toBeGreaterThan(stretches.reduce((sum, { bytes }) => sum + bytes, 0))
 
   const { stdout } = await run({ file: tools.ffprobe, args: ["-v", "error", "-of", "csv=p=0", "-show_entries", "stream=codec_name,width,height,r_frame_rate,color_space,sample_rate,channels", video], env: process.env, cwd: folder }, new AbortController().signal)
   expect(stdout.trim().split(/\r?\n/)).toEqual(["h264,1920,1080,bt709,60/1", "aac,48000,2,0/0"])
@@ -193,23 +193,21 @@ test("stretches are joined to one film whose sound stays with its picture to the
 
   expect(await readFile(srt, "utf8")).toBe("1\n00:00:00,700 --> 00:00:02,050\nHi. <b>One & two</b>\n\n2\n01:01:01,001 --> 01:01:02,000\nThe second line\n")
   expect(await readFile(vtt, "utf8")).toBe("WEBVTT\n\n00:00:00.700 --> 00:00:02.050\nHi. &lt;b&gt;One &amp; two&lt;/b&gt;\n\n01:01:01.001 --> 01:01:02.000\nThe second line\n")
-  // A stretch that broke off is no film.
-  await expect(engine.do("finish", { ...film, frames: 1_501 })).rejects.toThrow("1500 pictures in place of 1501")
 })
 
 test("whole pictures are encoded without a video chip, and a sound that was left out or is missing leaves silence", async ({ recordings, tools, engine, folder }) => {
   const pictures = { width: 640, height: 360, frameRate: 29.97 }
   const grey = (count: number) => Array.from({ length: count }, (_, picture) => new Uint8Array(640 * 360 * 1.5).fill(100 + picture))
   const comesAs = { kind: "Pictures", bitsPerSecond: 4_000_000 } as const
-  const file = join(folder, "0.mp4")
-  await expect(engine.stretch({ file, pictures, comesAs }, [new Uint8Array(10)])).rejects.toThrow("A piece of a stretch has 10 bytes")
-  await engine.stretch({ file, pictures, comesAs }, grey(90))
+  const [file, frames] = [join(folder, "0.h264"), 90]
+  await expect(engine.stretch({ file, pictures, frames, comesAs }, [new Uint8Array(10)])).rejects.toThrow("A piece of a stretch has 10 bytes")
+  const stretch = await engine.stretch({ file, pictures, frames, comesAs }, grey(frames))
 
   const video = join(folder, "film.mp4")
   // The music alone, then a recording without any sound, then the microphone's beeps with the music.
   const [two, silent] = [recordings["two-sounds.mkv"], recordings["without-sound.mp4"]]
   const sound = filmOf({ path: two, tracks: [1], startMs: 0, endMs: 1_000 }, { path: silent, tracks: [], startMs: 0, endMs: 1_000 }, { path: two, tracks: [0, 1], startMs: 4_000, endMs: 5_003 })
-  await engine.do("finish", { stretches: [file], video, subtitles: null, lengthMs: 3_003, frames: 90, sound, lines: [] })
+  await engine.film({ stretches: [stretch], video, subtitles: null, lengthMs: 3_003, frames, frameRate: pictures.frameRate, sound, lines: [] })
   const levels = join(folder, "levels")
   await engine.do("levels", { path: video, kind: "Recording", track: 0, file: levels })
   const heard = await readFile(levels)

@@ -12,11 +12,13 @@ export interface KeptExport {
 export interface ExportStore {
   read(): Promise<readonly KeptExport[]>
   write(exports: readonly KeptExport[]): Promise<void>
-  /** The folder for the stretches of one export, which is there from now on. */
+  /** The folder for what isn't kept of one export: the parts that have no place among the kept ones. It is there from now on. */
   folder(id: string): Promise<string>
   removeFolder(id: string): Promise<void>
-  /** Where a stretch is written. */
+  /** Where a stretch and a part of the sound lie in it. */
   stretchFile(folder: string, index: number): string
+  soundFile(folder: string, index: number): string
+  move(from: string, to: string): Promise<void>
   freeBytes(): Promise<number>
   isOnDiskOf(path: string): Promise<boolean>
 }

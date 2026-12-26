@@ -4,6 +4,8 @@ import type { RecordingFile } from "./file-kinds.ts"
 
 /** The cleaned voices on this computer, by the recording, its sound and the strength. */
 export interface CleanedVoices {
+  /** Names how a voice sounds: which one of its recording it is, and how it was cleaned. Known before it is there. */
+  voiceName(track: number, strength: CleaningStrength): string
   /** The file of one, or nothing when it isn't there. */
   voice(recording: RecordingFile, track: number, strength: CleaningStrength): Promise<string | undefined>
   /** Makes one, with everything that is measured of it, and tells which share is done. */
@@ -70,6 +72,16 @@ export class VoiceCleaning {
     const letGo = this.#hold(asked)
     void this.#stateOf(asked).then(({ key, isDone }) => { if (!isDone && this.#held.has(key)) this.#begin(asked) }).catch(this.#deps.failed)
     return letGo
+  }
+
+  /** What a voice is known by among those of its recording, whether it is clean yet or not. */
+  nameOf(track: number, strength: CleaningStrength): string {
+    return this.#deps.voices.voiceName(track, strength)
+  }
+
+  /** Whether a voice is clean, so that nobody has to wait for it. */
+  async isDone(...asked: Asked): Promise<boolean> {
+    return (await this.#stateOf(asked)).isDone
   }
 
   /** The file of a voice, once it is clean. Begins when nobody else did, or when it failed before. Rejects when it can't be done. */
@@ -193,6 +205,7 @@ function keyOf([{ facts: { fingerprint, soundTracks } }, track, strength]: Asked
 
 /** What is waited for goes on when only the waiting ends. */
 async function orAborted(made: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
   const { promise, reject } = Promise.withResolvers<never>()
   const abort = () => reject(signal.reason as Error)
   signal.addEventListener("abort", abort, { once: true })

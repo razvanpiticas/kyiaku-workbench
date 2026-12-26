@@ -46,7 +46,8 @@ interface LocalFilesDependencies {
 
 /**
  * The files that the founder gave to the video editor. A file is known by its fingerprint, so one that was moved or renamed
- * is found again, and another one under the same name isn't taken for it. Nothing outside learns more than a file's id.
+ * is found again, and another one under the same name isn't taken for it. Of a picture that was changed in another program,
+ * a page hears what lies in its place now. Nothing outside learns more than a file's id.
  */
 export class LocalFiles {
   readonly #deps: LocalFilesDependencies
@@ -59,7 +60,7 @@ export class LocalFiles {
   /** @param kinds What it may be. Its name says which of them it is. */
   async add<Kind extends LocalFileKind>(path: string, kinds: readonly Kind[]): Promise<Answer<Answered<Kind>>> {
     const read = await this.#read(path, kinds)
-    return read.ok ? { ok: true, value: await this.#keep(read.value) } : read
+    return read.ok ? { ok: true, value: await this.#take(read.value) } : read
   }
 
   /** Learns where a file is now. Only the same one is taken. */
@@ -68,7 +69,7 @@ export class LocalFiles {
     if (!read.ok) return read
     const { name, facts } = read.value
     if (facts.fingerprint !== fingerprint) return refuse({ code: "AnotherRecording", fileName: name, ..."lengthMs" in facts && { lengthMs: facts.lengthMs } })
-    return { ok: true, value: await this.#keep(read.value) }
+    return { ok: true, value: await this.#take(read.value) }
   }
 
   /** Adds a picture that is nowhere on the disk yet: one that was copied out of another program. From then on it is a file like the others. */
@@ -111,11 +112,11 @@ export class LocalFiles {
     return there
   }
 
-  /** The files with these fingerprints that were ever added on this computer. */
+  /** The files with these fingerprints that were ever added on this computer, and what became of a picture that was changed in its place. */
   async here(fingerprints: readonly string[]): Promise<LinkValue<"recordings.here">> {
     const files = await this.#deps.list.read()
     const asked = files.filter(({ facts }) => fingerprints.includes(facts.fingerprint))
-    return Object.fromEntries(await Promise.all(asked.map(async file => [file.facts.fingerprint, { id: file.id, isMissing: !await this.#isThere(file) }] as const)))
+    return Object.fromEntries(await Promise.all(asked.map(async file => [file.facts.fingerprint, await this.#standingOf(file)] as const)))
   }
 
   /** The file behind an id as it was last seen. It may be gone from there. */
@@ -152,14 +153,44 @@ export class LocalFiles {
     }
   }
 
-  /** The same file keeps its id and what it was used for, wherever it was added from this time. */
-  async #keep<Kind extends LocalFileKind>(added: ReadFile<Kind>): Promise<Answered<Kind>> {
+  async #standingOf(file: LocalFile): Promise<LinkValue<"recordings.here">[string]> {
+    if (await this.#isThere(file)) return { id: file.id, isMissing: false }
+    const became = await this.#becameOf(file)
+    return { id: file.id, isMissing: true, ...became && { became } }
+  }
+
+  /**
+   * The picture that lies now where this one lay, as a file of its own, so nobody is shown the old one from memory. Nothing
+   * when no picture lies there. No page is told that a file was added: the one that asked hears it.
+   */
+  async #becameOf({ kind, path, usedAtMs }: LocalFile): Promise<Answered<"Picture"> | undefined> {
+    if (!FILE_KINDS[kind].followsItsPlace) return undefined
+    // It is asked for again and again for as long as a project has the old one.
+    const [found, files] = await Promise.all([this.#deps.disk.look(path), this.#deps.list.read()])
+    const known = files.find(other => other.path === path && other.facts.sizeBytes === found?.sizeBytes && other.changedAtMs === found.changedAtMs)
+    if (known?.kind === "Picture") return answered(known) as Answered<"Picture">
+    const read = await this.#read(path, ["Picture"])
+    return read.ok ? this.#keep(read.value, usedAtMs) : undefined
+  }
+
+  async #take<Kind extends LocalFileKind>(added: ReadFile<Kind>): Promise<Answered<Kind>> {
+    const file = await this.#keep(added)
+    this.#deps.changed()
+    return file
+  }
+
+  /**
+   * The same file keeps its id and what it was used for, wherever it was added from this time.
+   *
+   * @param usedAtMs When the file was used that a new one takes the place of.
+   */
+  async #keep<Kind extends LocalFileKind>(added: ReadFile<Kind>, usedAtMs?: LocalFile["usedAtMs"]): Promise<Answered<Kind>> {
     const file = await this.#change(files => {
       const known = files.find(({ kind, facts }) => kind === added.kind && facts.fingerprint === added.facts.fingerprint)
-      const kept = { ...added, id: known?.id ?? this.#deps.newId(), ...known?.usedAtMs && { usedAtMs: known.usedAtMs } } as LocalFile
+      const used = known?.usedAtMs ?? usedAtMs
+      const kept = { ...added, id: known?.id ?? this.#deps.newId(), ...used && { usedAtMs: used } } as LocalFile
       return [[...files.filter(other => other !== known), kept], kept]
     })
-    this.#deps.changed()
     return answered(file) as Answered<Kind>
   }
 

@@ -2,15 +2,14 @@ import { opened } from "./open-recording.ts"
 import { RunningProgram } from "./running-program.ts"
 import { addSound, neededOf, type FileValues, type Sides } from "./sound-mix.ts"
 import { fileEndMs, soundPasses, type FilmSound, type SoundPass } from "./sound-passes.ts"
-import { atItsTime, readingOf } from "./sound-reading.ts"
+import { atItsTime } from "./sound-reading.ts"
 import type { Tools } from "./tools.ts"
 
 /** Every file is read at the rate that the film is written in. */
 export const RATE = 48_000
-const VALUES_PER_MS = RATE / 1000
-const CHANNELS = 2
-const VALUE_BYTES = 4
-const PAIR_BYTES = CHANNELS * VALUE_BYTES
+export const VALUES_PER_MS = RATE / 1000
+export const CHANNELS = 2
+const PAIR_BYTES = CHANNELS * Float32Array.BYTES_PER_ELEMENT
 /** A pass begins this much earlier, because the first piece of a compressed sound is whole only with the ones before it. */
 const BEFORE_MS = 500
 /** A pass reads this much more than it needs, because sound comes in pieces. */
@@ -20,14 +19,22 @@ const MARGIN_S = 1
 export class SoundLane {
   readonly #tools: Tools
   readonly #signal: AbortSignal
-  readonly #left: { readonly pass: SoundPass, readonly sound: FilmSound }[]
-  /** The reader is missing for a sound that can't be read. It is silent, as it is in the preview. */
-  #reading: { readonly pass: SoundPass, readonly reader: PassReader | undefined } | undefined
+  readonly #passes: readonly SoundPass[]
+  readonly #left: { readonly pass: number, readonly sound: FilmSound }[]
+  /** The passes that are read now, by their numbers. */
+  readonly #readers = new Map<number, PassReader>()
+  readonly #closed: Promise<void>[] = []
 
   constructor(sounds: readonly FilmSound[], tools: Tools, signal: AbortSignal) {
     this.#tools = tools
     this.#signal = signal
-    this.#left = soundPasses(sounds).flatMap(pass => pass.sounds.map(sound => ({ pass, sound })))
+    this.#passes = soundPasses(sounds)
+    this.#left = this.#passes.flatMap((pass, number) => pass.sounds.map(sound => ({ pass: number, sound })))
+  }
+
+  /** Begins to read, before anybody asks. */
+  begin(): void {
+    if (this.#passes.length > 0) this.#reader(0)
   }
 
   /** Adds what is heard of it to the piece that begins at the film's value `at`. */
@@ -35,24 +42,34 @@ export class SoundLane {
     const end = at + mix.left.length
     for (let next = this.#left[0]; next && next.sound.fromMs * VALUES_PER_MS < end; next = this.#left[0]) {
       const { pass, sound } = next
-      const heard = await (await this.#open(pass))?.read(...neededOf(sound, at, mix.left.length, RATE))
-      if (heard) addSound(mix, at, sound, heard)
+      addSound(mix, at, sound, await this.#reader(pass).read(...neededOf(sound, at, mix.left.length, RATE)))
       if (sound.toMs * VALUES_PER_MS > end) break
       this.#left.shift()
     }
   }
 
   async close(): Promise<void> {
-    await this.#reading?.reader?.close()
-    this.#reading = undefined
+    for (const number of this.#readers.keys()) this.#close(number)
+    await Promise.all(this.#closed)
   }
 
-  async #open(pass: SoundPass): Promise<PassReader | undefined> {
-    if (this.#reading?.pass !== pass) {
-      await this.close()
-      this.#reading = { pass, reader: await PassReader.open(pass, this.#tools, this.#signal) }
-    }
-    return this.#reading.reader
+  /** The next pass begins to read meanwhile, so nobody waits for it either. */
+  #reader(number: number): PassReader {
+    for (const before of this.#readers.keys()) if (before < number) this.#close(before)
+    const [reader] = [number, number + 1].map(one => {
+      const pass = this.#passes[one]
+      const known = this.#readers.get(one) ?? (pass && new PassReader(pass, this.#tools, this.#signal))
+      if (known) this.#readers.set(one, known)
+      return known
+    })
+    if (!reader) throw new Error(`A sound has no pass ${number}`)
+    return reader
+  }
+
+  #close(number: number): void {
+    const reader = this.#readers.get(number)
+    this.#readers.delete(number)
+    if (reader) this.#closed.push(reader.close())
   }
 }
 
@@ -65,27 +82,19 @@ class PassReader {
   #at: number
   #hasEnded = false
 
-  private constructor(program: RunningProgram, from: number) {
-    this.#program = program
-    this.#pieces = (program.output as AsyncIterable<Buffer>)[Symbol.asyncIterator]()
-    this.#at = from
-  }
-
-  static async open(pass: SoundPass, tools: Tools, signal: AbortSignal): Promise<PassReader | undefined> {
-    const reading = await readingOf(pass, tools, signal)
-    if (!reading) return undefined
-    const fromS = Math.max(0, Math.min(...pass.sounds.map(({ fileFromMs }) => fileFromMs)) - BEFORE_MS) / 1000
-    const untilS = Math.max(...pass.sounds.map(fileEndMs)) / 1000
+  constructor({ path, kind, track, reading, sounds }: SoundPass, tools: Tools, signal: AbortSignal) {
+    const fromS = Math.max(0, Math.min(...sounds.map(({ fileFromMs }) => fileFromMs)) - BEFORE_MS) / 1000
+    const untilS = Math.max(...sounds.map(fileEndMs)) / 1000
     // ffmpeg counts this in the values that come in, so the rate has to be the right one before.
-    const first = Math.round(fromS * RATE)
-    const program = new RunningProgram({
+    this.#at = Math.round(fromS * RATE)
+    this.#program = new RunningProgram({
       file: tools.ffmpeg, folder: tools.folder,
       args: [
-        "-v", "error", ...reading.times, ...fromS === 0 ? [] : ["-seek_timestamp", "1", "-ss", String(fromS)], "-t", String(untilS - fromS + MARGIN_S), ...opened(pass.path, pass.kind),
-        "-map", `0:a:${pass.track}`, "-af", `${reading.stereo},aresample=${RATE},aresample=${RATE}:${atItsTime(pass.kind, first)}`, "-f", "f32le", "pipe:1",
+        "-v", "error", ...reading.times, ...fromS === 0 ? [] : ["-seek_timestamp", "1", "-ss", String(fromS)], "-t", String(untilS - fromS + MARGIN_S), ...opened(path, kind),
+        "-map", `0:a:${track}`, "-af", `${reading.stereo},aresample=${RATE},aresample=${RATE}:${atItsTime(kind, this.#at)}`, "-f", "f32le", "pipe:1",
       ],
     }, signal)
-    return new PassReader(program, first)
+    this.#pieces = this.#program.outputInPieces()
   }
 
   /** The values from one of the file up to another. Those that the file doesn't have are missing. */
@@ -95,9 +104,11 @@ class PassReader {
     while (this.#at + this.#rest.length / PAIR_BYTES < until && await this.#more())
     const pairs = Math.floor(Math.min(this.#rest.length / PAIR_BYTES, Math.max(0, until - this.#at)))
     const [left, right] = [new Float32Array(pairs), new Float32Array(pairs)]
+    // Copied, because a value has to stand at a multiple of its own length in memory.
+    const values = new Float32Array(Uint8Array.from(this.#rest.subarray(0, pairs * PAIR_BYTES)).buffer)
     for (let pair = 0; pair < pairs; pair += 1) {
-      left[pair] = this.#rest.readFloatLE(pair * PAIR_BYTES)
-      right[pair] = this.#rest.readFloatLE(pair * PAIR_BYTES + VALUE_BYTES)
+      left[pair] = values[pair * CHANNELS] ?? 0
+      right[pair] = values[pair * CHANNELS + 1] ?? 0
     }
     return { first: this.#at, rate: RATE, left, right }
   }

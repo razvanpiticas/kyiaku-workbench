@@ -153,6 +153,42 @@ describe("the other files of a video", () => {
   })
 })
 
+describe("a picture that was changed in another program and saved in its place", () => {
+  const [first, second, third] = ["1".repeat(64), "2".repeat(64), "3".repeat(64)] as const
+  const LOGO = "/art/logo.png"
+
+  test("is told with an id of its own and its last use, twice after two changes, and no page is told that a file was added", async () => {
+    disk.set(LOGO, { changedAtMs: 1, holds: picture(first) })
+    const files = open()
+    await files.add(LOGO, KINDS_FOR.PictureOrClip)
+    await files.used("id-1", "PictureOrClip")
+    changed.mockClear()
+
+    disk.set(LOGO, { changedAtMs: 2, holds: picture(second) })
+    const became = { kind: "Picture", id: "id-2", fileName: "logo.png", ...picture(second) }
+    expect(await files.here([first])).toEqual({ [first]: { id: "id-1", isMissing: true, became } })
+    expect(await files.here([first, second])).toEqual({ [first]: { id: "id-1", isMissing: true, became }, [second]: { id: "id-2", isMissing: false } })
+    expect(await files.usedBefore(["PictureOrClip"], 4)).toEqual([became])
+
+    disk.set(LOGO, { changedAtMs: 3, holds: picture(third) })
+    const again = { ...became, id: "id-3", ...picture(third) }
+    expect(await files.here([first, second])).toEqual({ [first]: { id: "id-1", isMissing: true, became: again }, [second]: { id: "id-2", isMissing: true, became: again } })
+    expect(await files.usedBefore(["PictureOrClip"], 4)).toEqual([again])
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  test("is only missing when no picture lies there, as a clip and a song are whatever lies there", async () => {
+    disk = new Map([[LOGO, { changedAtMs: 1, holds: picture(first) }], ["/art/tour.mp4", { changedAtMs: 1, holds: facts() }], ["/art/song.mp3", { changedAtMs: 1, holds: song(second) }]])
+    const files = open()
+    for (const path of [...disk.keys()]) await files.add(path, KINDS_FOR.Anything)
+    disk = new Map([[LOGO, { changedAtMs: 2, holds: "CantBeRead" }], ["/art/tour.mp4", { changedAtMs: 2, holds: facts(OTHER) }], ["/art/song.mp3", { changedAtMs: 2, holds: song(third) }]])
+    expect(await files.here([first, FINGERPRINT, second])).toEqual({ [first]: { id: "id-1", isMissing: true }, [FINGERPRINT]: { id: "id-2", isMissing: true }, [second]: { id: "id-3", isMissing: true } })
+    disk = new Map()
+    expect(await files.here([first])).toEqual({ [first]: { id: "id-1", isMissing: true } })
+    expect(kept).toHaveLength(3)
+  })
+})
+
 describe("a recording that isn't where it was", () => {
   test("is missing until the same one is shown again, whatever it is called now", async () => {
     const files = open()

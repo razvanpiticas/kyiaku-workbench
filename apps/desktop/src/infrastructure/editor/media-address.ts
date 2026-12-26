@@ -162,9 +162,11 @@ export class MediaAddress {
     },
     levels: (parts, request) => this.#measured("levels", parts, request),
     loudness: (parts, request) => this.#measured("loudness", parts, request),
-    stretch: async ([id = "", index = "", ...rest], { method, body }) => {
-      if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index)) return nothing()
-      return await this.#deps.exports.take(id, Number(index), body) ? new Response(null, { status: 204 }) : nothing()
+    stretch: async ([id = "", index = "", ...rest], { method, url, body }) => {
+      // An older page doesn't say where a piece begins in its stretch.
+      const at = new URL(url).searchParams.get("at") ?? undefined
+      if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index) || at !== undefined && !NUMBER.test(at)) return nothing()
+      return await this.#deps.exports.take(id, Number(index), body, at === undefined ? undefined : Number(at)) ? new Response(null, { status: 204 }) : nothing()
     },
     look: async ([request = "", place = "", ...rest], { method, body }) => {
       if (rest.length > 0 || method !== "POST" || !body || !ID.test(request) || !NUMBER.test(place)) return nothing()

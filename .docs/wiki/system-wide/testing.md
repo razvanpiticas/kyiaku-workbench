@@ -15,6 +15,7 @@
 | `pnpm video-tools` | Not a test: puts together the video tools of this computer in `artifacts/video-tools`, from pinned files, and has them write down the sample. `pnpm video-tools source-code` collects the source code that is published beside them: ffmpeg, its build scripts, and every library inside, fetched by those scripts' own steps. It runs on Linux only, with git, Subversion, Meson, Cargo and Python. The tools need Visual Studio's C++ files on Windows |
 | `pnpm test:video [spec]` | Runs the video engine with those tools on made recordings, without a Workbench, see [Test Structure](#test-structure) |
 | `pnpm measure:edges <folder> [name ...]` | Not a test: cuts every word, sentence and "um" by itself and says how much of the neighbours is lost, how much of the cut words stays and how loud the join is, see [Coverage](#coverage) |
+| `pnpm measure:exports [--cuts 120] [--whole-picture-every 60] [--keep]` | Not a test: has the real page make three projects of 20 minutes, exports them and says how long each finished file takes, see [How Long a Finished Video Takes](#how-long-a-finished-video-takes) |
 | `pnpm measure:words [settings.json] [name ...]` | Not a test: compares the words, pauses and "um"s that the engine hears with a larger model, with ffmpeg and with marks of a person, and says how long an hour takes, see [Coverage](#coverage) |
 | Playwright project `live` | Drives the app on the live product sites with their test logins, see [Test Structure](#test-structure) |
 | `pnpm package`, `pnpm package:updates`, then `pnpm test:native` | Installs, updates and removes the signed Windows test package, runs its helper, and runs routines while the window is closed |
@@ -87,6 +88,22 @@ Of 22 to 25 December 2026. A change that makes one of these clearly slower is fi
 | `native`, Windows | 50 | 4 to 8 min for each of the eight lanes | 31.7 min with both real agents, after 15 min for the packages |
 | Linux container | | 33 min, 6 of them for the image | 18 min native and 20 min end-to-end |
 | `live` | | 28 min | not measured whole; `routines.spec.ts` 28 s for two products |
+
+### How Long a Finished Video Takes
+
+From the press on **Export the video** to the file in its folder, by `pnpm measure:exports`. Each film is 20 minutes long, in 1080p at 30 pictures a second, with 120 cuts, one every 10 seconds. Its recording is made: 21 minutes at 8 Mbit/s, with a whole picture every 2 seconds and the voice of the recorded sample.
+
+| Film | Before BEN-22, 25 December 2026 | On the reference computer |
+| --- | --- | --- |
+| Cuts only | 5 min 56 s | to be measured again |
+| The same with 30 titles of 4 s and 30 zooms of 5 s | 6 min 15 s | to be measured again |
+| That one again, after one word of a title was changed | 6 min 27 s | to be measured again |
+| That one again, after one spoken word was cut in its first minute | 5 min 53 s | to be measured again |
+
+- **Computer** — Processor Core i9-11900H with 16 threads, video chip NVIDIA GeForce RTX 3080 Laptop, Windows 11. Other programs kept a third of the processor busy. The reference computer is a laptop from 2021 or later with a 6-core processor and its built-in Intel or AMD video chip.
+- **Before BEN-22** every export drew all pictures and made all of the sound anew. The time left that Workbench said after the first 10 seconds was wrong by 33 to 83 seconds at most.
+- **To run it** — `pnpm dev` shows a local Benevox that is served as it is published (`next build`, `next start`), signed in, with the video tools installed. The window is in front, no other program works, and no other debugger is attached: one that listens to the page's requests copies every encoded piece, and an export took 9 min 40 s beside one. The first run takes about ten minutes longer: it makes the recording and has its words written down.
+- The command has what lies on the films, and the steps in the editor come from a checkout of Benevox beside this one, or where `MEASURE_BENEVOX` says. It also says how much of the picture was made again, once Workbench tells that. Each project is deleted before the next one is made. `--keep` leaves the finished files in their folder.
 
 ## Test File Organization
 

@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises"
+import { mkdir, readFile, rename } from "node:fs/promises"
 import { join } from "node:path"
 
 import { videoExportSchema } from "@workbench/contracts"
@@ -10,11 +10,11 @@ import { freeBytes, isSameDisk, removeFolder } from "../folders.ts"
 
 /** Their names in the folder of the video editor. */
 const EXPORTS_FILE = "exports.json"
-const STRETCHES_FOLDER = "exports"
+const UNFINISHED_FOLDER = "exports"
 
 const exportsSchema = z.array(z.object({ video: videoExportSchema, path: z.string().min(1) }))
 
-/** The exports of this computer, and the stretches of the one that is made, in the folder of the video editor. */
+/** The exports of this computer, and what isn't kept of the one that is made, in the folder of the video editor. */
 export class ExportFiles implements ExportStore {
   readonly #folder: string
 
@@ -41,17 +41,25 @@ export class ExportFiles implements ExportStore {
   }
 
   async folder(id: string): Promise<string> {
-    const folder = this.#stretches(id)
+    const folder = this.#unfinished(id)
     await mkdir(folder, { recursive: true })
     return folder
   }
 
   async removeFolder(id: string): Promise<void> {
-    await removeFolder(this.#stretches(id))
+    await removeFolder(this.#unfinished(id))
   }
 
   stretchFile(folder: string, index: number): string {
-    return join(folder, `${index}.mp4`)
+    return join(folder, `${index}.h264`)
+  }
+
+  soundFile(folder: string, index: number): string {
+    return join(folder, `${index}.aac`)
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    await rename(from, to)
   }
 
   freeBytes(): Promise<number> {
@@ -62,7 +70,7 @@ export class ExportFiles implements ExportStore {
     return isSameDisk(this.#folder, path)
   }
 
-  #stretches(id: string): string {
-    return join(this.#folder, STRETCHES_FOLDER, id)
+  #unfinished(id: string): string {
+    return join(this.#folder, UNFINISHED_FOLDER, id)
   }
 }
