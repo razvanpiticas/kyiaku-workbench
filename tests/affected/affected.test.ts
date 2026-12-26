@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 
 import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
-import { changedFields, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
+import { addedLines, changedFields, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
 
 const files = repositoryFiles()
 const graph = TestGraph.load(ROOT, files)
@@ -195,6 +195,47 @@ describe("a change selects", () => {
     expect(selection.specs.native).toContain("tests/native/tabs.spec.ts")
     expect(selection.specs.native).not.toContain("tests/native/window.spec.ts")
     expect(selection.specs.native).not.toContain("tests/native/login-task.spec.ts")
+  })
+
+  describe("a row that is added to a list of the bridge", () => {
+    const lists = MAP.flatMap(entry => Object.entries(entry.rows?.of ?? {}))
+    /** What the button "Clear" of the finished parts added. */
+    const added: Readonly<Record<string, readonly string[]>> = {
+      "packages/contracts/src/workspace.ts": ['  clearFinishedParts: "workbench:clear-finished-parts",', "  /** Removes the finished parts of the member's videos. */", "  clearFinishedParts(): Promise<Result<ToolsState>>"],
+      "apps/desktop/src/presentation/ipc.ts": ["  handle(CHANNEL.clearFinishedParts, nothing, () => offered(videoTools).clearFinishedParts())"],
+      "apps/desktop/src/preload/index.ts": ["  clearFinishedParts: () => ipcRenderer.invoke(CHANNEL.clearFinishedParts),"],
+    }
+    const paths = lists.map(([path]) => path)
+    const behind = ["apps/desktop/src/application/editor/video-tools-row.ts", "apps/desktop/src/renderer/video-editing-row.tsx", "apps/desktop/src/composition/editor.ts"]
+    const selected = (changed: readonly string[], lines: typeof added = added) => select(changed, graph, "win32", undefined, path => lines[path])
+
+    test("selects the start alone, and with the files behind the row their own spec", () => {
+      expect(paths.toSorted()).toEqual(Object.keys(added).toSorted())
+      const { everything, specs: own, elsewhere } = selected(paths)
+      expect({ everything, own, linux: elsewhere.linux }).toEqual({ everything: [], own: { e2e: ["tests/e2e/start.spec.ts"], native: [], live: [], video: [] }, linux: ["tests/e2e/start.spec.ts"] })
+      expect(selected([...paths, ...behind]).specs).toMatchObject({ e2e: ["tests/e2e/editor.spec.ts", "tests/e2e/start.spec.ts"], native: [], live: [] })
+    })
+
+    test.each(paths)("with any other change of %s selects all of its entry", path => {
+      const whole = select([path], graph, "win32").specs
+      expect(whole.native.length).toBeGreaterThan(5)
+      expect(whole.live).toEqual(["tests/live/sites.spec.ts"])
+      // A statement inside a function, and a diff that adds nothing or that nobody could read.
+      for (const lines of [{ [path]: [...added[path] ?? [], "    return undefined"] }, {}]) expect(selected([path], lines).specs).toEqual(whole)
+      expect(selected([path, "apps/desktop/src/infrastructure/main-window.ts"]).specs).toEqual(whole)
+    })
+
+    test("is known by a diff that takes no line away", () => {
+      const head = "diff --git a/list.ts b/list.ts\nindex 1..2 100644\n--- a/list.ts\n+++ b/list.ts\n"
+      expect(addedLines(`${head}@@ -4,0 +5,2 @@ export const LIST = {\n+  one: 1,\n+  two: 2,\n@@ -9,0 +12 @@\n+++ three\n`)).toEqual(["  one: 1,", "  two: 2,", "++ three"])
+      expect(addedLines(`${head}@@ -4 +4 @@\n-  one: 1,\n+  one: 2,\n`)).toBeUndefined()
+      expect(addedLines(`${head}@@ -4,0 +5 @@\n+  one: 1,\n@@ -9 +9,0 @@\n-  two: 2,\n`)).toBeUndefined()
+      expect(addedLines("")).toBeUndefined()
+    })
+
+    test.each(lists)("%s still has rows of the form that the map names", (path, row) => {
+      expect(readFileSync(join(ROOT, path), "utf8").split(/\r?\n/).filter(line => row.test(line)).length).toBeGreaterThan(20)
+    })
   })
 
   test("nothing for a document", () => {

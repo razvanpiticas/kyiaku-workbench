@@ -24,6 +24,16 @@ export interface Entry {
   readonly usedLike?: string
   /** Checks of the whole checkout that a change here needs: ESLint on every file, every unit test, or Playwright listing every spec of every project. */
   readonly whole?: readonly Whole[]
+  /** Sources that are lists whose rows don't know each other. */
+  readonly rows?: Rows
+}
+
+/** A change that only adds rows to these lists leaves all others as they were, so it selects other specs than its entry. */
+export interface Rows {
+  /** The form of a row in each list. */
+  readonly of: Readonly<Record<string, RegExp>>
+  /** What a new row can break, besides what its feature's own files select: Workbench doesn't start with it. */
+  readonly e2e: readonly string[]
 }
 
 export type Whole = "lint" | "units" | "list"
@@ -151,6 +161,15 @@ export const MAP: readonly Entry[] = [
       "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
     ],
     e2e: "all", native: STARTS_WORKBENCH, live: LIVE_SITES,
+    // A name that is missing or stands twice fails the type check. What a row does belongs to the files behind it, which have entries of their own.
+    rows: {
+      of: {
+        "packages/contracts/src/workspace.ts": /^ {2}(?:\w+: "workbench:[\w-]+",|\w+\(.*\): Promise<.+>|\/\*\* .* \*\/)$/,
+        "apps/desktop/src/presentation/ipc.ts": /^ {2}handle\(CHANNEL\.\w+, .+\)$/,
+        "apps/desktop/src/preload/index.ts": /^ {2}\w+: .* => ipcRenderer\.invoke\(CHANNEL\.\w+.*\),$/,
+      },
+      e2e: ["start"],
+    },
   },
   {
     why: "The video editor's wiring, which every start with a window goes through, and its answers to Benevox's page",
@@ -176,7 +195,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The finished videos: the line of exports, their folders, and the pages that draw them",
     sources: [
-      "apps/desktop/src/application/editor/{exports,export-folders,export-list,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts}.ts",
+      "apps/desktop/src/application/editor/{copied-recordings,exports,export-check,export-fault,export-folders,export-list,export-making,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts,making-ahead}.ts",
       "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages,part-store,parts-maker}.ts",
     ],
     e2e: ["editor"],
@@ -210,7 +229,7 @@ export const MAP: readonly Entry[] = [
     why: "The video tools: their download, their row in Settings, and what puts them together and signs their list",
     sources: [
       "packages/contracts/src/video-tools.ts", "apps/desktop/src/application/editor/{video-tools,video-tools-row,workbench-update}.ts",
-      "apps/desktop/src/infrastructure/editor/signed-video-tools.ts", "apps/desktop/src/renderer/{video-editing-row.tsx,file-size.ts}",
+      "apps/desktop/src/infrastructure/editor/signed-video-tools.ts", "apps/desktop/src/renderer/{video-editing-row.tsx,finished-parts-row.tsx,file-size.ts}",
       "packaging/video-tools/**", "tests/fixtures/video-tools.mjs",
     ],
     e2e: ["editor"], video: "all",

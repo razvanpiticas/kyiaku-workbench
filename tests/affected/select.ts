@@ -42,6 +42,13 @@ export function changedFields(before: string | undefined, after: string | undefi
   return [...keys].filter(key => JSON.stringify(old[key]) !== JSON.stringify(now[key])).sort()
 }
 
+/** The lines that a diff of one file without context adds, or undefined when it takes one away or changes none. */
+export function addedLines(diff: string): string[] | undefined {
+  const [, ...hunks] = diff.split(/^@@ .*$/m)
+  const changes = hunks.join("").split("\n").filter(line => /^[+-]/.test(line))
+  return changes.length === 0 || changes.some(line => line.startsWith("-")) ? undefined : changes.map(line => line.slice(1))
+}
+
 /** Matches a path with `*`, `**`, `?` and `{a,b}`. Paths and patterns use forward slashes. */
 export function matches(pattern: string, path: string): boolean {
   return globExpression(pattern).test(path)
@@ -139,11 +146,13 @@ export class TestGraph {
 
 /**
  * Selects the tests that a change of these paths can affect, for this platform. `fields` answers which top-level fields
- * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything.
+ * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything. `added` answers the
+ * lines that a changed file has more, or undefined when nobody knows or something else of it changed too.
  */
 export function select(
   changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform,
   fields: (manifest: string) => readonly string[] | undefined = () => undefined,
+  added: (path: string) => readonly string[] | undefined = () => undefined,
 ): Selection {
   const all = graph.files
   const everything: string[] = []
@@ -189,7 +198,9 @@ export function select(
       if (!anyOf(entry.sources, path)) continue
       selected = true
       const reason = `${path}: ${entry.why}`
-      for (const project of PROJECTS) addSpecs(project, entry[project], reason)
+      const row = entry.rows?.of[path]
+      if (entry.rows && row && added(path)?.every(line => row.test(line))) addSpecs("e2e", entry.rows.e2e, `${path}: only rows were added to its list`)
+      else for (const project of PROJECTS) addSpecs(project, entry[project], reason)
       for (const unit of entry.unit ?? []) add(unit, reason)
       for (const check of entry.whole ?? []) whole.add(check)
       for (const user of entry.usedLike === undefined ? [] : graph.usersOf(entry.usedLike)) add(user, reason)

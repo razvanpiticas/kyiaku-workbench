@@ -13,7 +13,7 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-import { aloneSpecs, changedFields, git, lines, PROJECTS, repositoryFiles, ROOT, select, TestGraph, untracked } from "./select.ts"
+import { addedLines, aloneSpecs, changedFields, git, lines, PROJECTS, repositoryFiles, ROOT, select, TestGraph, untracked } from "./select.ts"
 
 const args = process.argv.slice(2)
 const listOnly = args.includes("--list")
@@ -51,7 +51,10 @@ function atBase(path: string): string | undefined {
 }
 const now = (path: string) => existsSync(join(ROOT, path)) ? readFileSync(join(ROOT, path), "utf8") : undefined
 // The container's part is what the selection on Windows leaves to it, wherever this runs.
-const selection = select(changed, TestGraph.load(ROOT, repositoryFiles()), linuxOnly ? "win32" : process.platform, path => changedFields(atBase(path), now(path)))
+const selection = select(
+  changed, TestGraph.load(ROOT, repositoryFiles()), linuxOnly ? "win32" : process.platform,
+  path => changedFields(atBase(path), now(path)), path => addedLines(git("diff", "-U0", base, "--", path)),
+)
 
 if (linuxOnly) {
   const { everything, elsewhere: { linux } } = selection
