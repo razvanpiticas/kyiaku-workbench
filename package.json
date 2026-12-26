@@ -23,6 +23,7 @@
     "video-tools": "node packaging/video-tools/build.ts",
     "measure:words": "node packages/video-engine/measure/words.ts",
     "measure:edges": "node packages/video-engine/measure/edges.ts",
+    "measure:exports": "node packages/video-engine/measure/exports.ts",
     "package:updates": "node tests/fixtures/package-updates.ts"
   },
   "devDependencies": {
