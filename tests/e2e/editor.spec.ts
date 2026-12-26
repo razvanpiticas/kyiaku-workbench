@@ -1,5 +1,6 @@
 import { mkdir, readdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 
 import type { ElectronApplication, Frame, Page } from "@playwright/test"
 import { run } from "@workbench/programs"
@@ -96,13 +97,29 @@ test("a page of Benevox fills the whole screen for a video and gives it back, an
   expect(await site.mainFrame().childFrames()[0]?.evaluate(() => document.fullscreenElement)).toBeNull()
 })
 
+/** What a stretch of a video shows, as the page names it. */
+const SHOWN = "ab".repeat(32)
+/** Where the finished parts of videos lie. */
+const partsOf = (data: string) => join(data, "video", "parts")
+const partFiles = async (data: string) => (await readdir(partsOf(data), { recursive: true })).filter(name => /\.(?:h264|aac)$/.test(name))
+
+/** Adds a finished part to those of a running Workbench. Its list says how large it is: the file itself is nearly empty. */
+async function addPart(data: string, bytes: number): Promise<void> {
+  const folder = join(partsOf(data), SHOWN.slice(0, 2))
+  await mkdir(folder, { recursive: true })
+  await writeFile(join(folder, `${SHOWN}.h264`), "part")
+  const list = new DatabaseSync(join(partsOf(data), "parts.db"))
+  list.prepare("INSERT INTO parts (key, ending, bytes, sha256, about, used_at) VALUES (?, 'h264', ?, '', '', 1)").run(SHOWN, bytes)
+  list.close()
+}
+
 test.describe("with video tools to download", () => {
   test.use({ before: VIDEO_TOOLS_HOOK })
   let host: VideoToolsHost
   test.beforeEach(async () => { host = await VideoToolsHost.small() })
   test.afterEach(() => host.stop())
 
-  test("Settings names video editing only to a member of Benevox whose page asked for it, and there it stops, comes and goes", async ({ computer, products, start }) => {
+  test("Settings names video editing and the finished parts only to a member of Benevox whose page asked for it, and there both come and go", async ({ computer, products, start }) => {
     products.mentat.member = "member"
     products.benevox.member = "member"
     const { app, window } = await start(host.env)
@@ -139,12 +156,36 @@ test.describe("with video tools to download", () => {
     await expect(editing.locator(".state")).toHaveText("Installed")
     await expect(editing.locator(".detail")).toHaveText(/^1\.0\.0 · \d+ MB$/)
 
+    const [parts, size] = [row(window, "finished-parts"), row(window, "finished-parts").locator(".detail")]
+    await expect(size).toHaveText("0 GB of at most 20 GB")
+    await expect(parts).toContainText("Finished parts of your videos")
+    await expect(parts).toContainText("They make your next export quick. Your projects and videos don't need them.")
+    await expect(parts.getByRole("button")).toHaveCount(0)
+    /** Workbench counts them whenever one comes or goes, here with a project that has none. */
+    const count = () => site.evaluate(() => (window as unknown as { kyiakuEditor: { ask(question: string): Promise<string> } }).kyiakuEditor.ask(JSON.stringify({ v: 1, do: "projects.deleted", with: { projectId: "0199f0d0-0000-7000-8000-0000000000a1" } })))
+    // Other tools make other parts, so those that came with the download begin with none.
+    await count()
+    // 3.2 GB, and 3.3 GB with the tools.
+    const bytes = 3_249_000_000
+    await addPart(computer.data, bytes)
+    await count()
+    await expect(size).toHaveText("3.2 GB of at most 20 GB")
+    await parts.getByRole("button", { name: "Clear" }).click()
+    await expect(size).toHaveText("0 GB of at most 20 GB")
+    await expect(parts.getByRole("button")).toHaveCount(0)
+    expect(await partFiles(computer.data)).toEqual([])
+
     await editing.getByRole("button", { name: "Remove" }).click()
     const question = editing.getByRole("region", { name: "Remove video editing?" })
-    await expect(question).toContainText("Your projects and your recordings stay. To edit again, you download it again.")
+    await expect(question).toContainText(/It frees \d+ MB\. Your projects and your recordings stay\. To edit again, you download it again\./)
+    await addPart(computer.data, bytes)
+    await count()
+    await expect(question).toContainText("It frees 3.3 GB. The finished parts of your videos go too. Your projects and your recordings stay. To edit again, you download it again.")
     await question.getByRole("button", { name: "Remove" }).click()
     await expect(editing.locator(".state")).toHaveText("Not installed")
     await expect(editing.getByRole("button", { name: "Install" })).toBeVisible()
+    await expect(parts).toHaveCount(0)
+    expect(await partFiles(computer.data)).toEqual([])
   })
 })
 
@@ -213,8 +254,25 @@ class EditorPage {
     return this.#site.evaluate(async from => (await (await fetch(from)).arrayBuffer()).byteLength, `${media}/${address}`)
   }
 
+  /** What a frame of another origin in the page gets of these addresses, which the page itself may ask for. */
+  async readElsewhere(...addresses: readonly string[]): Promise<unknown[]> {
+    const { media } = await this.ask<{ media: string }>("hello")
+    await this.#site.evaluate(() => new Promise(resolve => {
+      const frame = document.createElement("iframe")
+      frame.setAttribute("sandbox", "allow-scripts")
+      frame.srcdoc = "<h1>Another website</h1>"
+      frame.addEventListener("load", resolve)
+      document.body.append(frame)
+    }))
+    const other = this.#site.mainFrame().childFrames().at(-1)
+    return Promise.all(addresses.map(address => other?.evaluate(async ([url, method]) => {
+      const answer = await fetch(url, { method, ...method === "POST" && { body: "picture" } })
+      return { status: answer.status, bytes: (await answer.arrayBuffer()).byteLength }
+    }, [`${media}/${address}`, address.startsWith("stretch/") ? "POST" : "GET"] as const)))
+  }
+
   /** Orders an export of 60 pictures of 320 by 180, and draws it for Workbench to encode. */
-  async exportDrawn(order: { readonly id: string, readonly folder: string, readonly sound: readonly object[], readonly files?: readonly string[], readonly loudness?: object }): Promise<void> {
+  async exportDrawn(order: { readonly id: string, readonly folder: string, readonly sound: readonly object[], readonly files?: readonly string[], readonly loudness?: object, readonly stretches?: readonly object[] }): Promise<void> {
     await this.ask("exports.start", {
       projectId: "0199f0d0-0000-7000-8000-0000000000a1", fileName: "My video", whenTaken: "KeepBoth", size: "AsRecorded", width: 320, height: 180, frameRate: 30, bitsPerSecond: 1_000_000,
       filmVersion: 1, frames: 60, stretches: [{ fromFrame: 0, toFrame: 60 }], lines: [{ startMs: 0, endMs: 900, text: "Hi." }], ...order,
@@ -268,7 +326,7 @@ test.describe("with the video tools installed", () => {
     return { app, page: await EditorPage.of(site, chosen) }
   }
 
-  test("a recording that is added, cut and exported sends no picture and no sound anywhere, and its pictures reach the engine through a port", async ({ computer, products, start }) => {
+  test("a recording that is added, cut and exported sends no picture and no sound anywhere, nor do the parts that are kept of it, and its pictures reach the engine through a port", async ({ computer, products, start }) => {
     const host = await VideoToolsHost.installed(computer.data)
     test.skip(host === undefined, "Needs the video tools of this computer: pnpm video-tools")
     if (!host) return
@@ -279,12 +337,17 @@ test.describe("with the video tools installed", () => {
 
     const file = await page.pick(recording)
     expect(await page.read(`recording/${file}`)).toBeGreaterThan(10_000)
+    const id = "0199f0d0-0000-7000-8000-0000000000e1"
     // The first second and the last one.
     await page.exportDrawn({
-      id: "0199f0d0-0000-7000-8000-0000000000e1", folder: await page.folder(folder),
+      id, folder: await page.folder(folder), stretches: [{ fromFrame: 0, toFrame: 60, key: SHOWN, frames: 60 }],
       sound: [{ recording: file, track: 0, startMs: 0, endMs: 1000, atMs: 0 }, { recording: file, track: 0, startMs: 2000, endMs: 3000, atMs: 1000 }],
     })
     expect((await readdir(folder)).toSorted()).toEqual(["My video.mp4", "My video.srt", "My video.vtt"])
+    // Its pictures and its sound are kept for the next export, and no website gets at them.
+    expect(await partFiles(computer.data)).toEqual(expect.arrayContaining([join(SHOWN.slice(0, 2), `${SHOWN}.h264`), expect.stringMatching(/\.aac$/)]))
+    const nothing = { status: 404, bytes: 0 }
+    expect(await page.readElsewhere(`recording/${file}`, `stretch/${id}/0?at=0`, `parts/${SHOWN}`, `parts/${SHOWN.slice(0, 2)}/${SHOWN}.h264`)).toEqual([nothing, nothing, nothing, nothing])
     expect(await sentAway(app)).toEqual([])
     await host.stop()
   })

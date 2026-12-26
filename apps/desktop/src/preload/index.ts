@@ -35,6 +35,7 @@ const bridge: WorkbenchBridge = {
   installVideoTools: () => ipcRenderer.invoke(CHANNEL.installVideoTools),
   stopVideoTools: () => ipcRenderer.invoke(CHANNEL.stopVideoTools),
   removeVideoTools: () => ipcRenderer.invoke(CHANNEL.removeVideoTools),
+  clearFinishedParts: () => ipcRenderer.invoke(CHANNEL.clearFinishedParts),
   subscribe: listener => {
     const receive = (_event: IpcRendererEvent, message: unknown) => listener(hostEventSchema.parse(message))
     ipcRenderer.on(CHANNEL.event, receive)

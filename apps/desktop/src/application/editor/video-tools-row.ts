@@ -1,6 +1,7 @@
 import type { Result, ToolsState, VideoToolsEvent } from "@workbench/contracts"
 
-import type { VideoTools } from "./video-tools.ts"
+import type { KeptParts } from "./kept-parts.ts"
+import { IN_USE, type VideoTools } from "./video-tools.ts"
 
 /** Remembers on this computer that a page of the product once asked for the video tools. */
 export interface AskedForTools {
@@ -10,6 +11,7 @@ export interface AskedForTools {
 
 interface VideoToolsRowDependencies {
   readonly tools: VideoTools
+  readonly kept: Pick<KeptParts, "open" | "size" | "limitBytes" | "clear">
   readonly asked: AskedForTools
   /** True while the product that edits videos confirms the member. */
   readonly admits: () => boolean
@@ -18,12 +20,15 @@ interface VideoToolsRowDependencies {
 }
 
 /**
- * The video tools in Workbench's own Settings. They are named there only to a confirmed member of the product that edits
- * videos, and only once they are on this computer or a page of the product asked for them. Nobody else reads of them.
+ * The video tools in Workbench's own Settings, and what is kept of finished videos. They are named there only to a confirmed
+ * member of the product that edits videos, and only once the tools are on this computer or a page of the product asked for
+ * them. Nobody else reads of them.
  */
 export class VideoToolsRow {
   readonly #deps: VideoToolsRowDependencies
   #wasAsked: boolean
+  /** The finished parts were opened, because nobody knows before how much they take. */
+  #wereOpened = false
 
   private constructor(deps: VideoToolsRowDependencies, wasAsked: boolean) {
     this.#deps = deps
@@ -39,14 +44,14 @@ export class VideoToolsRow {
   }
 
   get state(): VideoToolsEvent {
-    const { tools, admits } = this.#deps
-    const isThere = admits() && (this.#wasAsked || tools.state.installed !== null)
-    return { type: "videoTools", ...isThere && { tools: tools.state } }
+    const isThere = this.#deps.admits() && (this.#wasAsked || this.#deps.tools.state.installed !== null)
+    return { type: "videoTools", ...isThere && { tools: this.#tools } }
   }
 
-  /** The tools changed, or who is signed in. */
+  /** The tools changed, or how much the finished parts take, or who is signed in. */
   changed(): void {
     this.#deps.publish(this.state)
+    this.#openParts()
   }
 
   /** A page of the product wants the tools. */
@@ -66,12 +71,36 @@ export class VideoToolsRow {
     await this.#shown().stop()
   }
 
-  remove(): Promise<Result<ToolsState>> {
-    return this.#shown().remove()
+  /** The finished parts go too: without the tools nobody makes a video of them. */
+  async remove(): Promise<Result<ToolsState>> {
+    const removed = await this.#shown().remove()
+    if (!removed.ok) return removed
+    const cleared = await this.#deps.kept.clear()
+    return cleared.ok ? { ok: true, value: this.#tools } : { ok: false, error: IN_USE }
+  }
+
+  /** Projects, recordings and finished videos stay. */
+  async clearFinishedParts(): Promise<Result<ToolsState>> {
+    this.#shown()
+    const cleared = await this.#deps.kept.clear()
+    return cleared.ok ? { ok: true, value: this.#tools } : cleared
+  }
+
+  get #tools(): ToolsState {
+    const { tools: { state }, kept: { size, limitBytes } } = this.#deps
+    const hasParts = size !== undefined && (size > 0 || state.installed !== null)
+    return { ...state, ...hasParts && { finishedParts: { bytes: size, limitBytes } } }
   }
 
   #shown(): VideoTools {
     if (this.state.tools === undefined) throw new Error("The video tools aren't offered to this member")
     return this.#deps.tools
+  }
+
+  /** Not for anybody else: nothing of the product that edits videos is on the disk of a member who never used it. */
+  #openParts(): void {
+    if (this.#wereOpened || this.state.tools === undefined) return
+    this.#wereOpened = true
+    void this.#deps.kept.open().catch(this.#deps.failed)
   }
 }
