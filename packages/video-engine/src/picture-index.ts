@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises"
 
 import { z } from "zod"
 
+import { setsDescribedIn } from "./flv.ts"
 import { lengthBytesIn, RecordingReader, unitsBehindLengths } from "./flv-reader.ts"
 import { saysFullRange } from "./h264-sps.ts"
 import { beginsPicture, isSlice, kindOf, UNIT } from "./h264-units.ts"
@@ -101,14 +102,11 @@ export async function readPictureIndex(file: string): Promise<PictureIndex> {
 export const heldBackIn = (marks: number): number => marks >> HELD_BACK_FROM_BIT
 
 /**
- * The sets out of what describes the pictures of a file (ISO/IEC 14496-15, 5.3.3.1). Nothing unless there is one of each: a
+ * The sets out of what describes the pictures of a file. Nothing unless there is one of each: a
  * recording with more changed its encoder, or may do so.
  */
 export function setsIn(described: Buffer): RecordingSets | undefined {
-  const sequence = listAt(described, 5, 0x1f)
-  const picture = listAt(described, sequence.end, 0xff)
-  const [oneSequence, ...otherSequences] = sequence.sets
-  const [onePicture, ...otherPictures] = picture.sets
+  const { sequence: [oneSequence, ...otherSequences], picture: [onePicture, ...otherPictures] } = setsDescribedIn(described)
   if (!oneSequence || !onePicture || otherSequences.length + otherPictures.length > 0) return undefined
   return { sequence: oneSequence, picture: onePicture, lengthBytes: lengthBytesIn(described) }
 }
@@ -169,16 +167,4 @@ function indexOf(pictures: readonly Decoded[]): PictureIndex {
     if (isClosed) marks[highest] = (marks[highest] ?? 0) | CAN_END
   }
   return { timesMs: Float64Array.from(shown, ({ atMs }) => atMs), bytes: Uint32Array.from(shown, ({ bytes }) => bytes), marks }
-}
-
-/** Sets behind their count, each behind its length. */
-function listAt(described: Buffer, at: number, countBits: number): { readonly sets: readonly Buffer[], readonly end: number } {
-  const sets: Buffer[] = []
-  let end = at + 1
-  for (let left = (described[at] ?? 0) & countBits; left > 0; left -= 1) {
-    const from = end + 2
-    end = from + described.readUInt16BE(end)
-    sets.push(described.subarray(from, end))
-  }
-  return { sets, end }
 }

@@ -33,6 +33,10 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
   readonly wrong: (readonly number[])[] = []
   checks: CheckJob[] = []
   sounds: SoundPartJob[] = []
+  /** What each part of the last film's sound held. */
+  heard: string[] = []
+  /** Tells the last film's export something, as its writing would. */
+  tell: (news: FilmNews) => void = () => undefined
 
   /** How loud every cleaned voice turns out. */
   lufs() {
@@ -58,7 +62,8 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
   }
 
   /** Nothing is heard in any of them. */
-  async soundPart(job: SoundPartJob): Promise<SoundPartFacts> {
+  async soundPart(job: SoundPartJob, signal: AbortSignal): Promise<SoundPartFacts> {
+    signal.throwIfAborted()
     this.sounds.push(job)
     return { ...await write(job.file, Buffer.from("sound")), energy: [], peakDb: null }
   }
@@ -74,6 +79,9 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
   /** Puts the texts of the stretches one behind the other, as soon as each is there. Of a copied one it names the pictures. */
   film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting {
     this.films.push(job)
+    this.tell = onNews
+    let soundTry = 0
+    const told = new Set<string>()
     const there = new Map<string, PromiseWithResolvers<{ readonly file: string, readonly sha256: string }>>()
     const placeOf = ({ what, index }: FilmPart) => {
       const place = there.get(`${what} ${index}`) ?? Promise.withResolvers<{ readonly file: string, readonly sha256: string }>()
@@ -88,7 +96,8 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
       const bytes = await readFile(file).catch(() => undefined)
       if (bytes && digestOf(bytes) === sha256) return bytes
       there.delete(`${part.what} ${part.index}`)
-      onNews({ kind: "Damaged", ...part, why: "Its bytes are others" })
+      told.delete(`${part.what} ${part.index}`)
+      onNews({ kind: "Damaged", ...part, why: "Its bytes are others", soundTry })
       return read(part)
     }
     const write = async () => {
@@ -100,12 +109,13 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
           texts.push(`${copied.path} ${copied.fromPicture}+${uses}`)
           continue
         }
-        if (copied) onNews({ kind: "Damaged", what: "Picture", index, why: "Its recording does not give it" })
+        if (copied) onNews({ kind: "Damaged", what: "Picture", index, why: "Its recording does not give it", soundTry })
         const stretch = await read({ what: "Picture", index })
         texts.push(stretch.toString("utf8"))
         onNews({ kind: "Wrote", bytes: bytes += stretch.length })
       }
-      for (let index = 0; index < job.sounds; index += 1) await read({ what: "Sound", index })
+      this.heard = []
+      for (let index = 0; index < job.sounds; index += 1) this.heard.push((await read({ what: "Sound", index })).toString("utf8"))
       await Promise.race([this.finishes?.promise, stopped.promise])
       await writeFile(job.video, texts.join("|"))
       if (!job.subtitles) return
@@ -114,7 +124,18 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
     }
     const written = write()
     written.catch(() => undefined)
-    const soundAnew = () => { for (const name of [...there.keys()].filter(name => name.startsWith("Sound"))) there.delete(name) }
-    return { there: part => placeOf(part).resolve(part), soundAnew, written }
+    const isThere = (part: Parameters<FilmWriting["there"]>[0]) => {
+      told.add(`${part.what} ${part.index}`)
+      placeOf(part).resolve(part)
+    }
+    // One that is waited for stays so.
+    const soundAnew = () => {
+      soundTry += 1
+      for (const name of [...told].filter(name => name.startsWith("Sound"))) {
+        told.delete(name)
+        there.delete(name)
+      }
+    }
+    return { there: isThere, soundAnew, written }
   }
 }

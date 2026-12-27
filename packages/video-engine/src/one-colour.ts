@@ -1,6 +1,6 @@
 import { Readable } from "node:stream"
 
-import { FLV_BEGIN, videoHead } from "./flv.ts"
+import { describedIn, FLV_BEGIN, setsDescribedIn, videoHead } from "./flv.ts"
 import { tagsIn } from "./flv-reader.ts"
 import type { ExactRate } from "./frame-rate.ts"
 import { runProgram } from "./run-program.ts"
@@ -21,6 +21,7 @@ export async function inOneColour(described: Buffer, picture: readonly Buffer[],
     file: tools.ffmpeg, folder: tools.folder, input: [Buffer.concat([FLV_BEGIN, ...videoHead(described), ...picture])],
     args: ["-hide_banner", "-loglevel", "error", "-copyts", "-f", "flv", "-i", "pipe:0", "-map", "0:v:0", "-c", "copy", "-bsf:v", `h264_metadata=${ONE_COLOUR}:tick_rate=${pictures * 2}/${seconds}`, "-f", "flv", "pipe:1"],
   }, signal)
-  for await (const tag of tagsIn(Readable.from([output]).iterator())) if (tag.kind === "Head") return tag.described
+  // Of the profile and the level of all sets ffmpeg says only the first one's.
+  for await (const tag of tagsIn(Readable.from([output]).iterator())) if (tag.kind === "Head") return describedIn(setsDescribedIn(tag.described))
   throw new Error("ffmpeg didn't say what describes the pictures of a film")
 }

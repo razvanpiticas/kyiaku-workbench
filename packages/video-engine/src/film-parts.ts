@@ -15,8 +15,10 @@ export class FilmParts {
   /** Rejects when nothing takes in the file any more. */
   #broken: Promise<never> | undefined
   readonly #there = new Map<string, PromiseWithResolvers<There>>()
-  /** Which of the sound's are there. */
+  /** Which of the sound's are there. A damaged one isn't, and whoever waits for it gets the one that comes, also when all come anew. */
   readonly #sounds = new Set<string>()
+  /** How often all of the sound came anew. */
+  #soundTry = 0
   #isSoundRead = false
   #isOutdated = false
 
@@ -34,6 +36,7 @@ export class FilmParts {
     }
     for (const name of this.#sounds) this.#there.delete(name)
     this.#sounds.clear()
+    this.#soundTry += 1
     this.#isOutdated = this.#isSoundRead
   }
 
@@ -71,9 +74,16 @@ export class FilmParts {
         if (place.what === "Sound") this.#isSoundRead = true
         return bytes
       }
-      this.#there.delete(nameOf(place))
-      this.#tell({ kind: "Damaged", ...place, why: bytes ? "Its bytes are others than were written" : "Its file can't be read" })
+      this.damaged(place, bytes ? "Its bytes are others than were written" : "Its file can't be read")
     }
+  }
+
+  /** Asks for a part anew. @param why In words that name no file. */
+  damaged(place: Place, why: string): void {
+    const name = nameOf(place)
+    this.#there.delete(name)
+    this.#sounds.delete(name)
+    this.#tell({ kind: "Damaged", ...place, why, soundTry: this.#soundTry })
   }
 
   #place(place: Place): PromiseWithResolvers<There> {

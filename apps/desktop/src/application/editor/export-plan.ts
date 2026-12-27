@@ -1,7 +1,7 @@
 import type { ExportOrder } from "@workbench/contracts"
 
 import type { CopySource, CopySources } from "./copied-recordings.ts"
-import { LOOKED_UP_PICTURES } from "./export-pace.ts"
+import { BEGUN_PICTURES } from "./export-pace.ts"
 
 /** What becomes of one stretch of a film: its pictures are taken out of a recording as they are, they are here from before, or the page draws them. */
 export interface PlannedStretch {
@@ -15,8 +15,6 @@ export interface PlannedStretch {
   readonly uses: number
   /** Where a copied one lies: from this picture of the recording on. */
   readonly copied?: { readonly source: CopySource, readonly fromPicture: number }
-  /** Whether whoever draws it has to find its first picture in a file. */
-  readonly isLookedUp: boolean
 }
 
 /**
@@ -27,24 +25,20 @@ export interface PlannedStretch {
  */
 export function planOf({ stretches }: Pick<ExportOrder, "stretches">, isKept: (key: string) => boolean, sources: CopySources): PlannedStretch[] {
   const planned: PlannedStretch[] = []
-  const longest = stretches.reduce((most, { fromFrame, toFrame, frames = toFrame - fromFrame }) => Math.max(most, frames), 0)
   for (const [index, { fromFrame, toFrame, key, frames = toFrame - fromFrame, copied }] of stretches.entries()) {
     const uses = toFrame - fromFrame
     if (uses < 1 || frames < uses) throw new Error(`Stretch ${index} of a film gives ${uses} of its ${frames} pictures`)
-    const before = planned.at(-1)
-    // Whoever has just drawn a whole stretch goes on where it ended. A shorter one mostly ends at a cut.
-    const isLookedUp = before?.from !== "Drawn" || before.frames < longest
     const source = copied && sources.get(copied.recording)
     planned.push(copied && source
-      ? { from: "Copied", index, key, frames, uses, copied: { source, fromPicture: copied.fromPicture }, isLookedUp }
-      : { from: key !== undefined && isKept(key) ? "Kept" : "Drawn", index, key, frames, uses, isLookedUp })
+      ? { from: "Copied", index, key, frames, uses, copied: { source, fromPicture: copied.fromPicture } }
+      : { from: key !== undefined && isKept(key) ? "Kept" : "Drawn", index, key, frames, uses })
   }
   return planned
 }
 
 /** How much drawing it takes, in pictures. */
-export function drawingOf({ frames, isLookedUp }: PlannedStretch): number {
-  return frames + (isLookedUp ? LOOKED_UP_PICTURES : 0)
+export function drawingOf({ frames }: PlannedStretch): number {
+  return frames + BEGUN_PICTURES
 }
 
 /** How large the pictures of a copied one are, as the recording has them. */

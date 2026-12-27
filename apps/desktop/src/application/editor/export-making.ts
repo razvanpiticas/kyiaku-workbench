@@ -22,7 +22,7 @@ export interface ExportMakingDependencies {
   readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "check" | "lufs">
   readonly kept: Pick<KeptParts, "find" | "unfinished" | "keep" | "forget" | "hold" | "use" | "madeOf" | "giveWay" | "copying" | "rememberCopying">
   readonly voices: Pick<VoiceCleaning, "isDone" | "nameOf" | "whenDone">
-  readonly pace: Pick<ExportPace, "secondsFor" | "secondsOf" | "secondsToDraw" | "besideSound" | "drawnBefore" | "paceOf" | "learn">
+  readonly pace: Pick<ExportPace, "secondsFor" | "secondsOf" | "secondsToDraw" | "paceOf" | "learn">
   readonly tell: (event: Extract<LinkEvent, { kind: "stretch" | "stretches" }>) => void
   readonly failed: (error: unknown) => void
 }
@@ -150,6 +150,7 @@ export class ExportMaking {
       target: { video, subtitles: order.lines.length === 0 ? null : subtitles },
       sound: stopped => soundOf(order.sound, this.#deps, stopped),
       ask: (indexes, needsPictures) => {
+        if (needsPictures) this.#progress.drawsWithoutChip()
         if (keysOf(order)) tell({ kind: "stretches", exportId: id, indexes: [...indexes], needsPictures })
         else if (indexes[0] !== undefined) tell({ kind: "stretch", exportId: id, index: indexes[0], needsPictures })
       },

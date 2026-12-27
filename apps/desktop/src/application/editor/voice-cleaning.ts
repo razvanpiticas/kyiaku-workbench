@@ -1,6 +1,7 @@
 import type { CleaningStrength, LinkEvent, VoiceState } from "@workbench/contracts"
 
 import type { RecordingFile } from "./file-kinds.ts"
+import { orAborted } from "./or-aborted.ts"
 
 /** The cleaned voices on this computer, by the recording, its sound and the strength. */
 export interface CleanedVoices {
@@ -209,17 +210,4 @@ export class VoiceCleaning {
 function keyOf([{ facts: { fingerprint, soundTracks } }, track, strength]: Asked): string {
   if (!soundTracks.some(({ index }) => index === track)) throw new Error("This recording has no such sound")
   return `${fingerprint}:${track}:${strength}`
-}
-
-/** What is waited for goes on when only the waiting ends. */
-async function orAborted(made: Promise<void>, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted()
-  const { promise, reject } = Promise.withResolvers<never>()
-  const abort = () => reject(signal.reason as Error)
-  signal.addEventListener("abort", abort, { once: true })
-  try {
-    await Promise.race([made, promise])
-  } finally {
-    signal.removeEventListener("abort", abort)
-  }
 }

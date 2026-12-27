@@ -1,4 +1,5 @@
-import { BEGIN_SECONDS, CHECK_SECONDS, type ExportPace, type Paces, type Work, type WorkKind } from "./export-pace.ts"
+import { BEGIN_SECONDS, BESIDE_SOUND, BESIDE_SOUND_WITHOUT_CHIP, CHECK_SECONDS, type ExportPace, type Paces, type Work, type WorkKind } from "./export-pace.ts"
+import { MeasuredWork, type Measured } from "./measured-work.ts"
 
 const WHOLE = 100
 /** Said until the file has its name. */
@@ -7,17 +8,23 @@ const MS_PER_SECOND = 1000
 /** Pictures stand still when the next ones take this many times as long as those before, and at least so long: the page that draws may be gone for a while. */
 const STILL_TIMES = 3
 const STILL_MS = 10_000
-/** What was measured over so long counts more than what is remembered. */
+/** So long after the first pictures came nobody knows their pace: nothing was looked up before they were wanted, and a video chip only wakes. */
+const BEGINS_MS = 3_000
+/** Where the pictures take at least so long, and so many times as long as the sound, that waits until then. Some films begin far more slowly beside it. */
+const [LONG_DRAWING_S, FAR_LONGER] = [30, 2]
+/** And never longer than this: the page that draws may be gone. */
+const SOUND_BEGINS_MS = 10_000
+/** What comes next is reckoned with what was measured last: the computer may have become busier meanwhile, or the film fuller. */
+const RECENT_MS = 30_000
+/** Beside the sound less of it counts, because some films still come slowly when that begins. */
+const RECENT_BESIDE_MS = 6_000
+/** What was measured over so long counts in place of what is remembered. */
 const MEASURED_MS: Work = { Pictures: 3_000, Sound: 3_000, Writing: 3_000 }
 /** And it is remembered itself after this much. A changed title is drawn at a third of the pace of a whole film, because the beginning takes its time, so it says nothing about the next film. */
 const LEARNT_MS: Work = { Pictures: 10_000, Sound: 2_000, Writing: 2_000 }
-/** How much slower a film is drawn beside its sound depends on the film too. So as long as what is measured was drawn beside it, what the exports before did counts as much as so long of measuring. */
-const REMEMBERED_MS = 5_000
-/** What comes next is reckoned with what was measured last: the computer may have become busier meanwhile, or the film fuller. */
-const RECENT_MS = 30_000
 
 interface ExportProgressParts {
-  readonly pace: Pick<ExportPace, "secondsOf" | "secondsToDraw" | "paceOf" | "besideSound" | "drawnBefore">
+  readonly pace: Pick<ExportPace, "secondsOf" | "secondsToDraw" | "paceOf">
   /** How much is to be made, until the export says it. */
   readonly expected: Work
   /** How much of 100 each kind is. Without it they count by how long they take. */
@@ -25,29 +32,15 @@ interface ExportProgressParts {
   readonly tell: (percentDone: number, secondsLeft: number | null) => void
 }
 
-/** One kind of work. Its times are those of the export's own clock. */
+/** One kind of work. */
 interface Lane {
   readonly kind: WorkKind
   total: number
   /** Whether the total is only what was expected. */
   isExpected: boolean
   done: number
-  /** When something of it was done last, or could begin. */
+  /** When something of it was done last, or could begin, by the export's own clock. */
   lastAtMs: number
-  /** What is measured of it, once that says something about the rest. */
-  measured: Measured | undefined
-}
-
-interface Measured extends Mark {
-  times: number
-  /** Where the recent part of it begins, and all that was done since. */
-  readonly recent: Mark[]
-}
-
-/** How much was done at a moment. */
-interface Mark {
-  readonly atMs: number
-  readonly done: number
 }
 
 /**
@@ -66,15 +59,27 @@ export class ExportProgress {
   #fellAsleepAt = 0
   #sleptMs = 0
   #share = 0
-  /** When the last pictures came before all of the sound was made, and how much was drawn by then. */
-  #soundMade: Mark | undefined
+  /** What is measured of the pictures, those beside the sound apart: they take longer. */
+  readonly #beside = new MeasuredWork(RECENT_BESIDE_MS)
+  #alone = new MeasuredWork(RECENT_MS)
+  /** From when on they say something. */
+  #measuredFromMs: number | undefined
+  /** The share of their pace that pictures keep beside the sound, until this film says its own. */
+  #usuallyBesideSound = BESIDE_SOUND
+  readonly #soundMayBegin = Promise.withResolvers<undefined>()
+  readonly #sound = new MeasuredWork(RECENT_MS)
+  /** Nothing as long as the file may wait for its pictures or its sound. */
+  #writing: MeasuredWork | undefined
 
   constructor(parts: ExportProgressParts) {
     this.#parts = parts
-    const lane = (kind: WorkKind): Lane => ({ kind, total: parts.expected[kind], isExpected: true, done: 0, lastAtMs: BEGIN_SECONDS * MS_PER_SECOND, measured: undefined })
+    const lane = (kind: WorkKind): Lane => ({ kind, total: parts.expected[kind], isExpected: true, done: 0, lastAtMs: BEGIN_SECONDS * MS_PER_SECOND })
     this.#lanes = { Pictures: lane("Pictures"), Sound: lane("Sound"), Writing: lane("Writing") }
     // The time left goes down between two pieces of work too.
-    this.#ticks = setInterval(() => this.#say(), MS_PER_SECOND)
+    this.#ticks = setInterval(() => {
+      this.#letSoundBegin()
+      this.#say()
+    }, MS_PER_SECOND)
   }
 
   /** How long it has taken, without the computer's sleep. */
@@ -84,36 +89,50 @@ export class ExportProgress {
 
   /** The paces of this export, of all that there was enough of. */
   get paces(): Partial<Paces> {
-    return { ...this.#pacesOver(LEARNT_MS, measured => measured), ...this.#drawingPaces(LEARNT_MS.Pictures, measured => measured, (_, made) => made) }
+    return this.#pacesOf(LEARNT_MS, work => work.all)
   }
 
   /** There is so much to do, and every time after the first so much more. */
   more(kind: WorkKind, amount: number): void {
     const lane = this.#lanes[kind]
+    // Nothing of it was under way until now. Of the sound all first parts begin now, and none of them is there soon.
+    if (leftOf(lane) === 0 || kind === "Sound") lane.lastAtMs = Math.max(lane.lastAtMs, this.#clockMs)
+    if (kind === "Pictures" && leftOf(lane) === 0) this.#measuredFromMs = undefined
+    // How fast they came before it says little: some video chips go on at two thirds of what they begin with.
+    if (kind === "Sound" && lane.isExpected) this.#alone = new MeasuredWork(RECENT_MS)
     lane.total = lane.isExpected ? amount : lane.total + amount
     lane.isExpected = false
     // Something is missing again, as in a second making, so the file waits for that. The next export is not reckoned by such a wait.
-    if (kind !== "Writing" && amount > 0) this.#lanes.Writing.measured = undefined
-    // All of the sound's first parts begin now, and none of them is there soon.
-    if (kind === "Sound") {
-      this.#soundMade = undefined
-      lane.measured ??= { atMs: this.#clockMs, done: 0, times: 0, recent: [] }
-      lane.lastAtMs = Math.max(lane.lastAtMs, this.#clockMs)
-    }
+    if (kind !== "Writing" && amount > 0) this.#writing = undefined
     this.#reckon()
+  }
+
+  /** From now on the engine encodes the pictures, because no video chip does. */
+  drawsWithoutChip(): void {
+    this.#usuallyBesideSound = BESIDE_SOUND_WITHOUT_CHIP
+  }
+
+  /** Resolves when the sound may begin. The file is there no later for the wait. */
+  async soundMayBegin(): Promise<void> {
+    this.#letSoundBegin()
+    await this.#soundMayBegin.promise
   }
 
   /** So much was done. */
   did(kind: WorkKind, amount: number): void {
     const lane = this.#lanes[kind]
     if (this.#standsStill) this.#stoodMs += this.#clockMs - this.#lanes.Pictures.lastAtMs - this.#usualMs
+    const fromMs = lane.lastAtMs
     lane.done += amount
     lane.lastAtMs = this.#clockMs
-    // By their own time: a few of them may be there long before the sound is, and nothing was drawn since.
-    if (kind === "Sound" && leftOf(lane) === 0) this.#soundMade = { atMs: this.#lanes.Pictures.lastAtMs, done: this.#lanes.Pictures.done }
-    if (lane.measured) markOf(lane, lane.measured)
-    // The first pictures wait for whatever begins. And the file is written at its own pace only once nothing else is missing.
-    else if (kind !== "Writing" || leftOf(this.#lanes.Pictures) + leftOf(this.#lanes.Sound) === 0) lane.measured = { atMs: lane.lastAtMs, done: lane.done, times: 0, recent: [] }
+    if (kind === "Pictures") {
+      this.#measuredFromMs ??= lane.lastAtMs + BEGINS_MS
+      if (lane.lastAtMs >= this.#measuredFromMs) this.#measurePictures(fromMs, amount)
+    } else if (kind === "Sound") this.#sound.add(this.#clockMs - fromMs, amount)
+    else if (this.#writing) this.#writing.add(this.#clockMs - fromMs, amount)
+    // The file is written at its own pace only once nothing else is missing.
+    else if (leftOf(this.#lanes.Pictures) + leftOf(this.#lanes.Sound) === 0) this.#writing = new MeasuredWork(RECENT_MS)
+    this.#letSoundBegin()
     this.#reckon()
   }
 
@@ -143,6 +162,21 @@ export class ExportProgress {
     clearInterval(this.#ticks)
   }
 
+  /** Pictures that were begun at that moment are there. Those during which the sound ended count for both, by how long each was. */
+  #measurePictures(fromMs: number, amount: number): void {
+    const { Sound } = this.#lanes
+    const tookMs = this.#clockMs - fromMs
+    if (!Sound.isExpected && leftOf(Sound) > 0) {
+      this.#beside.add(tookMs, amount)
+      return
+    }
+    const besideMs = Math.min(tookMs, Math.max(0, Sound.isExpected ? 0 : Sound.lastAtMs - fromMs))
+    const besideWork = besideMs * this.#usuallyBesideSound
+    const beside = besideMs === 0 ? 0 : amount * besideWork / (besideWork + tookMs - besideMs)
+    if (besideMs > 0) this.#beside.add(besideMs, beside)
+    this.#alone.add(tookMs - besideMs, amount - beside)
+  }
+
   /** For how long somebody worked on it. */
   get #clockMs(): number {
     return (this.#stops.size > 0 ? this.#stoppedAt : Date.now()) - this.#startedAt - this.#stoodMs
@@ -160,8 +194,7 @@ export class ExportProgress {
 
   /** How long the next pictures usually take. */
   get #usualMs(): number {
-    const { measured, lastAtMs } = this.#lanes.Pictures
-    return !measured || measured.times === 0 ? 0 : (lastAtMs - measured.atMs) / measured.times
+    return Math.max(this.#beside.usualMs, this.#alone.usualMs)
   }
 
   get #standsStill(): boolean {
@@ -169,54 +202,39 @@ export class ExportProgress {
     return leftOf(pictures) > 0 && this.#clockMs - pictures.lastAtMs > Math.max(STILL_MS, this.#usualMs * STILL_TIMES)
   }
 
+  #letSoundBegin(): void {
+    const { Pictures, Sound } = this.#lanes
+    const { pace } = this.#parts
+    const isLong = pace.secondsOf("Pictures", leftOf(Pictures)) >= Math.max(LONG_DRAWING_S, pace.secondsOf("Sound", leftOf(Sound)) * FAR_LONGER)
+    if (!isLong || this.#clockMs >= Math.min(SOUND_BEGINS_MS, this.#measuredFromMs ?? Infinity)) this.#soundMayBegin.resolve(undefined)
+  }
+
   /** The paces that say something about what is still to come. */
   get #pacesNow(): Partial<Paces> {
-    const recent = (measured: Measured) => measured.recent.at(0) ?? measured
-    const { measured } = this.#lanes.Pictures
-    // Some pictures take far longer than others, so the last ones beside the sound count too, by what they would have been without it.
-    const asAlone = (since: Mark, made: Mark) => ({ atMs: since.atMs, done: made.done - (made.done - since.done) / this.#parts.pace.besideSound })
-    const drawing = this.#drawingPaces(MEASURED_MS.Pictures, recent, asAlone)
-    return { ...this.#pacesOver(MEASURED_MS, recent), ...drawing, ...drawing.Pictures !== undefined && { Pictures: this.#withWhatWasBefore(drawing.Pictures, measured && recent(measured)) } }
+    return this.#pacesOf(MEASURED_MS, work => work.recent)
   }
 
-  /** The pace of drawing as this export shows it, and what it was before too while that comes from beside the sound. */
-  #withWhatWasBefore(shown: number, since: Mark | undefined): number {
-    const { Pictures: { lastAtMs }, Sound } = this.#lanes
-    const before = this.#parts.pace.drawnBefore
-    if (before === undefined || !since || leftOf(Sound) === 0 && since.atMs >= (this.#soundMade?.atMs ?? 0)) return shown
-    const measuredMs = lastAtMs - since.atMs
-    return (shown * measuredMs + before * REMEMBERED_MS) / (measuredMs + REMEMBERED_MS)
+  /** @param leastMs What was measured over a shorter time says nothing. @param of Which part of what was measured counts. */
+  #pacesOf(leastMs: Work, of: (work: MeasuredWork) => Measured): Partial<Paces> {
+    const seen = (kind: WorkKind, work: MeasuredWork | undefined) => work && this.#paceOf(kind, of(work), leastMs[kind])
+    const beside = seen("Pictures", this.#beside)
+    const paces: Readonly<Record<WorkKind, number | undefined>> = {
+      Pictures: seen("Pictures", this.#alone) ?? (beside && beside / this.#usuallyBesideSound),
+      // Its parts come in whole rounds, so all of them count.
+      Sound: this.#paceOf("Sound", this.#sound.all, leastMs.Sound),
+      Writing: seen("Writing", this.#writing),
+    }
+    return Object.fromEntries(Object.entries(paces).filter(([, pace]) => pace !== undefined))
   }
 
-  /** @param from From when on it counts. */
-  #pacesOver(leastMs: Work, from: (measured: Measured) => Mark): Partial<Paces> {
-    const { Sound, Writing } = this.#lanes
-    return Object.fromEntries([Sound, Writing].flatMap(({ kind, done, lastAtMs, measured }) => {
-      const pace = measured && this.#paceBetween(kind, from(measured), { atMs: lastAtMs, done }, leastMs[kind])
-      return pace === undefined ? [] : [[kind, pace] as const]
-    }))
+  /** The share of their pace that pictures keep beside the sound of this film. */
+  #besideSound({ Pictures: alone }: Partial<Paces>): number {
+    const beside = this.#paceOf("Pictures", this.#beside.recent, MEASURED_MS.Pictures)
+    return alone === undefined || beside === undefined ? this.#usuallyBesideSound : Math.min(1, beside / alone)
   }
 
-  /**
-   * The same for pictures. As long as the sound is made they are drawn at a share of their pace, so what they do then says only with that share what they will do.
-   *
-   * @param aloneFrom From when on their pace alone counts, when the sound was done after `from`.
-   */
-  #drawingPaces(leastMs: number, from: (measured: Measured) => Mark, aloneFrom: (since: Mark, made: Mark) => Mark): Partial<Paces> {
-    const { Pictures: { measured, done, lastAtMs }, Sound } = this.#lanes
-    if (!measured) return {}
-    const [since, now, made] = [from(measured), { atMs: lastAtMs, done }, this.#soundMade]
-    const isBeside = leftOf(Sound) > 0
-    const beside = made ? this.#paceBetween("Pictures", measured, made, leastMs) : isBeside ? this.#paceBetween("Pictures", since, now, leastMs) : undefined
-    const alone = isBeside ? undefined : this.#paceBetween("Pictures", made && made.atMs > since.atMs ? aloneFrom(since, made) : since, now, leastMs)
-    if (alone !== undefined) return { Pictures: alone, ...beside !== undefined && { BesideSound: Math.min(1, beside / alone) } }
-    return beside === undefined ? {} : { Pictures: beside / this.#parts.pace.besideSound }
-  }
-
-  /** Nothing when too little was done, or over too short a time. */
-  #paceBetween(kind: WorkKind, from: Mark, to: Mark, leastMs: number): number | undefined {
-    const [amount, ms] = [to.done - from.done, to.atMs - from.atMs]
-    return amount > 0 && ms >= leastMs ? this.#parts.pace.paceOf(kind, amount, ms / MS_PER_SECOND) : undefined
+  #paceOf(kind: WorkKind, { ms, done }: Measured, leastMs: number): number | undefined {
+    return done > 0 && ms >= leastMs ? this.#parts.pace.paceOf(kind, done, ms / MS_PER_SECOND) : undefined
   }
 
   /** How long one kind still takes. What is under way of it was begun with the last piece that was done, or with what it waited for. */
@@ -233,7 +251,7 @@ export class ExportProgress {
     const toWrite = pace.secondsOf("Writing", leftOf(Writing), paces)
     const writing = isHeldUp ? toWrite : this.#secondsLeftOf(Writing, toWrite, Math.max(Pictures.lastAtMs, Sound.lastAtMs))
     const sound = this.#secondsLeftOf(Sound, pace.secondsOf("Sound", leftOf(Sound), paces))
-    const making = Math.max(this.#secondsLeftOf(Pictures, pace.secondsToDraw(leftOf(Pictures), sound, paces)), sound, writing)
+    const making = Math.max(this.#secondsLeftOf(Pictures, pace.secondsToDraw(leftOf(Pictures), sound, paces, this.#besideSound(paces))), sound, writing)
     const isMade = leftOf(Pictures) + leftOf(Sound) + leftOf(Writing) === 0
     const checkedFor = isMade ? (this.#clockMs - Math.max(Pictures.lastAtMs, Sound.lastAtMs, Writing.lastAtMs)) / MS_PER_SECOND : 0
     return making + Math.max(0, CHECK_SECONDS - checkedFor)
@@ -255,15 +273,6 @@ export class ExportProgress {
     const isKnown = this.#stops.size === 0 && !this.#standsStill
     this.#parts.tell(Math.round(this.#share), isKnown ? Math.round(this.#secondsLeft) : null)
   }
-}
-
-/** Something was done. The parts of a sound come in whole rounds, so all of them count. */
-function markOf({ kind, done, lastAtMs }: Lane, measured: Measured): void {
-  measured.times += 1
-  if (kind === "Sound") return
-  const { recent } = measured
-  recent.push({ atMs: lastAtMs, done })
-  while ((recent[1]?.atMs ?? Infinity) <= lastAtMs - RECENT_MS) recent.shift()
 }
 
 function leftOf({ total, done }: Lane): number {

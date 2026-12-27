@@ -151,8 +151,8 @@ export interface FilmPart {
   readonly index: number
 }
 
-/** What is told while a film is written: how many bytes of its parts are in it, or that a part has other bytes than it had, or is gone. Why that is it says in words for the log, which name no file. */
-export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | FilmPart & { readonly kind: "Damaged", readonly why: string }
+/** What is told while a film is written: how many bytes of its parts are in it, or that a part has other bytes than it had, or is gone. Why that is it says in words for the log, which name no file, and how often it had heard by then that the sound comes anew. */
+export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | FilmPart & { readonly kind: "Damaged", readonly why: string, readonly soundTry: number }
 
 /** A film that is being written. */
 export interface FilmWriting {

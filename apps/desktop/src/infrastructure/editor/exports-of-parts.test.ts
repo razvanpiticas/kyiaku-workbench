@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -12,6 +13,7 @@ import type { ExportStore, FinishedFiles, KeptExport } from "../../application/e
 import { Exports } from "../../application/editor/exports.ts"
 import type { LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
 import { KeptParts } from "../../application/editor/kept-parts.ts"
+import type { SoundPartFacts } from "../../application/editor/video-engine.ts"
 import { SqlitePartStore } from "./part-store.ts"
 
 /** The second recording is of another program than the first. The third is HEVC. */
@@ -22,10 +24,10 @@ const keyOf = (letter: string) => letter.repeat(64)
 /** Of a second of 1080p: its pictures, and its sound. */
 const [PICTURE_BYTES, SOUND_BYTES] = [626_000, 24_000]
 const SPARE = 1.05
-/** Finding a stretch in a file takes as long as so many of its pictures, and the check of a file so many seconds. */
-const [LOOKED_UP, CHECK_S] = [9, 2]
-/** Making its sound takes so long, and slows the drawing down by a fifth meanwhile. */
-const [SOUND_S, SLOWER_S] = [3.7, 1.295]
+/** Every stretch takes as long as so many pictures more, and the check of a file so many seconds. */
+const [BEGUN, CHECK_S] = [3, 2]
+/** Making its sound, a single part, takes so long, and holds the drawing up by so much. */
+const [SOUND_S, SLOWER_S] = [3.7 / 2, 3.7 / 2 * 0.35]
 /** Every picture of a recording is so large. */
 const COPIED_BYTES = 10_000
 /** Every stretch is 2 s of pictures, a letter for what it shows. */
@@ -117,8 +119,7 @@ test("an estimate counts what isn't here: to draw, to mix, and to write, and nam
   const bytes = 40 * (PICTURE_BYTES + SOUND_BYTES)
   const once = 32 * PICTURE_BYTES + 40 * SOUND_BYTES
   expect(await estimate(filmOf(first))).toEqual({
-    // Its beginning is looked up. From there on the page goes on by itself, also over what it has drawn already.
-    seconds: expect.closeTo(1.5 + (32 * 30 + LOOKED_UP) / 90 + SLOWER_S + CHECK_S, 5) as number, sizeBytes: bytes, neededBytes: Math.ceil(bytes * SPARE) + Math.ceil(once * SPARE), freeBytes: 1_000_000_000, framesToDraw: 960, isLastKept: false,
+    seconds: expect.closeTo(1.5 + 16 * (60 + BEGUN) / 90 + SLOWER_S + CHECK_S, 5) as number, sizeBytes: bytes, neededBytes: Math.ceil(bytes * SPARE) + Math.ceil(once * SPARE), freeBytes: 1_000_000_000, framesToDraw: 960, isLastKept: false,
   })
   await make(orderOf(1, first), "abcdef0123456789", 1_000_000)
 
@@ -277,4 +278,50 @@ test("a sleep, and the end of Workbench in the middle of an export, cost no stre
   expect(await fileOf(2)).toBe("a|b|\u0002|\u0003")
   expect(video(2)).toMatchObject({ madeSeconds: 4 })
   expect(faults).toEqual([])
+})
+
+test("a damaged part of the sound and a loudness that has to be corrected go together: nothing of the old try is told or made any more", async () => {
+  const parts: { readonly name: string, readonly file: string, readonly finish: () => Promise<void> }[] = []
+  engine.soundPart = ({ lengthMs, loudness, file }, signal) => {
+    const made = Promise.withResolvers<SoundPartFacts>()
+    signal.addEventListener("abort", () => made.reject(signal.reason))
+    const liftDb = loudness?.liftDb ?? 0
+    const name = `part ${lengthMs === 60_800 ? 0 : 1}, ${liftDb} dB louder`
+    parts.push({ name, file, finish: async () => {
+      await writeFile(file, name)
+      // Everything is 6 dB too soft at first.
+      const energy = Array.from({ length: lengthMs / 100 }, () => 10 ** ((liftDb - 20 + 0.691) / 10))
+      made.resolve({ bytes: name.length, sha256: createHash("sha256").update(name).digest("hex"), energy, peakDb: -20 })
+    } })
+    return made.promise
+  }
+  const made = () => parts.map(({ name }) => name).toSorted()
+  const finish = async (name: string) => {
+    const part = parts.find(part => part.name === name)
+    if (!part) throw new Error(`Nobody makes ${name}`)
+    await part.finish()
+    return part
+  }
+  const film = { loudness: { liftDb: 0, lufs: -14, peakDb: -1 }, frameRate: 10, frames: 1_000, stretches: [{ fromFrame: 0, toFrame: 1_000, key: keyOf("a"), frames: 1_000 }], sound: [{ recording: RECORDING, track: 0, startMs: 0, endMs: 100_000, atMs: 0 }] }
+  await exports.start(orderOf(1, "a", film), "Person")
+  await seen(() => expect(made()).toEqual(["part 0, 0 dB louder", "part 1, 0 dB louder"]))
+  const { file } = await finish("part 0, 0 dB louder")
+  await seen(() => expect(kept.size).toBeGreaterThan(0))
+  await exports.cancel(idOf(1))
+  await writeFile(file.replace(/\.part$/, ""), "damaged")
+  parts.splice(0)
+
+  const second = make(orderOf(2, "a", film), "a", 1)
+  // The other part, and the damaged one again, which nobody needs any more once the other one shows that both are too soft.
+  await seen(() => expect(made()).toEqual(["part 0, 0 dB louder", "part 1, 0 dB louder"]))
+  await finish("part 1, 0 dB louder")
+  await seen(() => expect(made().filter(name => name.includes("6 dB"))).toEqual(["part 0, 6 dB louder", "part 1, 6 dB louder"]))
+  await finish("part 0, 0 dB louder")
+  // Told of a part that was read before.
+  engine.tell({ kind: "Damaged", what: "Sound", index: 0, why: "Its bytes are others", soundTry: 0 })
+  await finish("part 0, 6 dB louder")
+  await finish("part 1, 6 dB louder")
+  await second
+  expect(parts).toHaveLength(4)
+  expect(engine.heard).toEqual(["part 0, 6 dB louder", "part 1, 6 dB louder"])
 })

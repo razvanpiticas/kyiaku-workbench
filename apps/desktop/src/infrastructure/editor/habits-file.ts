@@ -20,7 +20,7 @@ const habitsSchema = z.object({
   /** Where the last video went that the founder chose a folder for. */
   exportFolder: z.object({ id: z.uuid(), path: z.string().min(1) }).optional(),
   /** How much of each kind of work a second of the last export made that had enough of it. An older Workbench doesn't say how much slower pictures are drawn beside the sound. */
-  exportPace: z.object({ Pictures: pace, BesideSound: pace, Sound: pace, Writing: pace }).optional(),
+  exportPace: z.object({ Pictures: pace, Sound: pace, Writing: pace }).optional(),
 })
 type Habits = z.infer<typeof habitsSchema>
 

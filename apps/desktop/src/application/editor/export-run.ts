@@ -9,6 +9,7 @@ import type { ExportProgress } from "./export-progress.ts"
 import type { ExportSound } from "./export-sound.ts"
 import { FilmSoundParts, soundPartAt, soundPartCount } from "./film-sound-parts.ts"
 import { placeOf, type KeptParts, type PlacedPart } from "./kept-parts.ts"
+import { orAborted } from "./or-aborted.ts"
 import type { FilmJob, FilmNews, FilmPart, FilmWriting, VideoEngine, WrittenPart } from "./video-engine.ts"
 
 const MS_PER_SECOND = 1000
@@ -28,7 +29,7 @@ interface ExportRunParts {
   /** Asks the page for stretches, in place of all that it was asked for before. */
   readonly ask: (indexes: readonly number[], needsPictures: boolean) => void
   /** Hears how much there is to make, and how much was made. */
-  readonly progress: Pick<ExportProgress, "more" | "did">
+  readonly progress: Pick<ExportProgress, "more" | "did" | "soundMayBegin">
   /** Hears that all pictures are made and nothing goes on until this resolves. */
   readonly waitFor: (sound: Promise<unknown>) => Promise<unknown>
   /** Hears of what is mended without a word to the founder. */
@@ -61,6 +62,8 @@ export class ExportRun {
   #toWrite = 0
   /** Why parts had to be made again. Each reason is told once: a run of a recording may be hundreds of stretches. */
   readonly #reasons = new Set<string>()
+  /** How often all of the sound was made anew. */
+  #soundTry = 0
 
   constructor(parts: ExportRunParts) {
     this.#parts = parts
@@ -159,12 +162,15 @@ export class ExportRun {
 
   async #makeSound(heard: Promise<readonly ExportSound[]>, signal: AbortSignal): Promise<void> {
     const { order: { loudness }, progress } = this.#parts
-    await this.#sound.make({ sounds: await heard, lengthMs: this.#lengthMs, loudness }, signal, {
+    const sounds = await heard
+    await orAborted(progress.soundMayBegin(), signal)
+    await this.#sound.make({ sounds, lengthMs: this.#lengthMs, loudness }, signal, {
       more: parts => progress.more("Sound", parts),
       did: () => progress.did("Sound", 1),
       there: (index, part) => this.#there({ what: "Sound", index }, part),
       anew: () => {
         for (let index = 0; index < soundPartCount(this.#lengthMs); index += 1) this.#told.delete(nameOf({ what: "Sound", index }))
+        this.#soundTry += 1
         this.#writing?.soundAnew()
       },
     })
@@ -196,15 +202,17 @@ export class ExportRun {
   }
 
   /** Makes a damaged part again. */
-  async #mend({ what, index, why }: Extract<FilmNews, { kind: "Damaged" }>, signal: AbortSignal): Promise<void> {
+  async #mend({ what, index, why, soundTry }: Extract<FilmNews, { kind: "Damaged" }>, signal: AbortSignal): Promise<void> {
     const { order: { id }, kept, progress, failed } = this.#parts
     if (!this.#reasons.has(why)) failed(new ExportFault(`${what} ${index} of the export ${id} is made anew: ${why}`))
     this.#reasons.add(why)
     if (what === "Sound") {
+      // It is of a try that was too loud or too soft, and all of its parts come anew by themselves.
+      if (soundTry !== this.#soundTry) return
       progress.more("Sound", 1)
       const part = await this.#sound.again(index, signal)
       progress.did("Sound", 1)
-      this.#there({ what, index }, part)
+      if (soundTry === this.#soundTry) this.#there({ what, index }, part)
       return
     }
     // Its recording didn't give it. From now on it is a stretch like every other.

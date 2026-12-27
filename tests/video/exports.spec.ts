@@ -56,8 +56,8 @@ test("one file holds the pictures of any encoders, each at its place and as it w
   expect(chip.sha256).toBe(createHash("sha256").update(await readFile(CHIP)).digest("hex"))
   const beeps = join(folder, "beeps.mkv")
   await ffmpegDoes(tools, folder, ...BEEPS, "-c:a", "flac", beeps)
-  // Two of the same chip after each other, the ends that a run of a recording leaves out, and a mix that no order of encoders repeats.
-  const stretches = [chip, x264, { ...chip, uses: 57 }, phone, x264, { ...phone, uses: 58 }, chip, { ...x264, uses: 59 }]
+  // The one with the lowest profile first. Two of the same chip after each other, the ends that a run of a recording leaves out, and a mix that no order of encoders repeats.
+  const stretches = [phone, chip, x264, { ...chip, uses: 57 }, phone, x264, { ...phone, uses: 58 }, chip, { ...x264, uses: 59 }]
   const frames = stretches.reduce((sum, { uses = 60 }) => sum + uses, 0)
   const video = join(folder, "film.mp4")
   const lengthMs = frames / 30 * 1000
@@ -85,6 +85,9 @@ test("one file holds the pictures of any encoders, each at its place and as it w
   const [pictures = "", heardToo = ""] = stdout.trim().split(/\r?\n/)
   expect(pictures).toBe(`video,0,tv,0.000000,${(frames / 30).toFixed(6)},${frames}`)
   expect(Math.abs(Number(heardToo.split(",")[2]) - frames / 30)).toBeLessThan(1024 / 48_000)
+  // The head says what a player must be able to do for all of it, which is the chip's High and not the phone's Baseline.
+  const head = await readFile(video)
+  expect(head[head.indexOf("avcC") + "avcC".length + 1]).toBe(100)
 })
 
 test("the sound of a longer film is made in parts that nobody hears, stays beside the picture, is as loud as it should be, and is the same before a cut", async ({ engine, tools, folder }) => {
@@ -165,6 +168,39 @@ test("a part with one other byte, or none at all, is told before anything of it 
     say(there("Sound", 0, silence))
   }, undefined, [there("Picture", 0, x264), there("Picture", 1, { ...chip, file: damaged }), there("Picture", 2, x264)])
   expect((await readFile(late)).equals(await readFile(video))).toBe(true)
+
+  // A sound that is damaged too, and made anew as a whole before the right one comes, is waited for all the same.
+  let isAnew = false
+  await engine.do("film", { pictures, sounds: 1, video: late, subtitles: null, frames: 180, frameRate: 30, lines: [] }, (news, say) => {
+    if (news.kind !== "Damaged") return
+    isAnew = true
+    // As from another process: by then the file waits for it.
+    setImmediate(() => {
+      say({ kind: "SoundAnew" })
+      say(there("Sound", 0, silence))
+    })
+  }, undefined, [there("Picture", 0, x264), there("Picture", 1, chip), there("Picture", 2, x264), there("Sound", 0, { ...silence, sha256: chip.sha256 })])
+  expect(isAnew).toBe(true)
+  expect((await readFile(late)).equals(await readFile(video))).toBe(true)
+})
+
+test("the whole sound of a long film may come once all of its pictures were read", async ({ engine, tools, folder }) => {
+  const pictures = { width: 160, height: 90, frameRate: 10 }
+  const stretch = await engine.stretch({ file: join(folder, "0.h264"), pictures, frames: 64, comesAs: { kind: "Pictures", bitsPerSecond: 100_000 } }, Array.from({ length: 64 }, () => new Uint8Array(160 * 90 * 1.5)))
+  // 12 minutes: 34,200 pieces of sound, and four times as many buffers.
+  const [parts, stretches] = [12, 114]
+  const [silence] = await engine.sound(join(folder, "silence"), { sound: [], loudness: undefined, lengthMs: 60_800 })
+  if (!silence) throw new Error("The film has no sound")
+  const picture = (index: number, sha256 = stretch.sha256) => ({ kind: "There" as const, what: "Picture" as const, index, file: stretch.file, sha256 })
+  const video = join(folder, "film.mp4")
+  await engine.do("film", { pictures: Array.from({ length: stretches }, () => ({ frames: 64, uses: 64 })), sounds: parts, video, subtitles: null, frames: stretches * 64, frameRate: 10, lines: [] }, (news, say) => {
+    // It has come to the last one.
+    if (news.kind !== "Damaged") return
+    for (let index = 0; index < parts; index += 1) say({ kind: "There", what: "Sound", index, file: silence.file, sha256: silence.sha256 })
+    say(picture(news.index))
+  }, undefined, Array.from({ length: stretches }, (_, index) => picture(index, index === stretches - 1 ? silence.sha256 : undefined)))
+  const { stdout } = await run({ file: tools.ffprobe, args: ["-v", "error", "-of", "csv=p=0", "-show_entries", "stream=nb_frames", video], env: process.env, cwd: folder }, new AbortController().signal)
+  expect(stdout.trim().split(/\r?\n/).map(Number)).toEqual([stretches * 64, parts * 2_850 + 1])
 })
 
 test("a part of the sound that is stopped once it was written leaves no file", async ({ tools, folder }) => {

@@ -2,7 +2,7 @@ import { BrokenRecording } from "./broken-recording.ts"
 import type { FilmParts } from "./film-parts.ts"
 import { FilmSets, StretchSets, type NumberedSets } from "./h264-sets.ts"
 import { beginsPicture, kindOf, UNIT, unitsOf } from "./h264-units.ts"
-import type { JobInput, JobNews } from "./jobs.ts"
+import type { JobInput } from "./jobs.ts"
 import { RecordingPass, type CopiedFile } from "./recording-pass.ts"
 import { ProgramFailed } from "./run-program.ts"
 import type { Tools } from "./tools.ts"
@@ -54,18 +54,16 @@ export class FilmPictures {
   readonly #parts: FilmParts
   readonly #tools: Tools
   readonly #signal: AbortSignal
-  readonly #tell: (news: JobNews<"film">) => void
   readonly #sets = new FilmSets()
   readonly #passes = new Map<string, RecordingPass>()
   /** The copied stretches that are drawn after all. */
   readonly #drawn = new Set<number>()
 
-  constructor(ordered: readonly Ordered[], parts: FilmParts, tools: Tools, signal: AbortSignal, tell: (news: JobNews<"film">) => void) {
+  constructor(ordered: readonly Ordered[], parts: FilmParts, tools: Tools, signal: AbortSignal) {
     this.#ordered = ordered
     this.#parts = parts
     this.#tools = tools
     this.#signal = signal
-    this.#tell = tell
   }
 
   /** What stands in the film's head, before its pictures: every set, as far as anybody knows them, and by how many pictures a picture is decoded before it is shown, at most. */
@@ -122,7 +120,7 @@ export class FilmPictures {
         this.#signal.throwIfAborted()
         for (const index of run.indexes) {
           this.#drawn.add(index)
-          this.#tell({ kind: "Damaged", what: "Picture", index, why: whyOf(error) })
+          this.#parts.damaged({ what: "Picture", index }, whyOf(error))
         }
         throw new BeginAnew()
       })

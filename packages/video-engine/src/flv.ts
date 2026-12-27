@@ -22,6 +22,8 @@ const SOUND_HEAD = Buffer.from([0x11, 0x90])
 /** From this profile on, a head also says how the colours are kept: 4:2:0 in 8 bits, and no further sets. */
 const HIGH_PROFILE = 100
 const HIGH_TAIL = [0xfd, 0xf8, 0xf8, 0]
+/** Where the sets begin in what describes the pictures, and which bits of the byte before each list say how many it has. */
+const [SETS_AT, MOST_SEQUENCE_SETS, MOST_PICTURE_SETS] = [5, 0x1f, 0xff]
 /** An FLV has no times below 0, and a film begins before its first picture is shown: with a little sound, and with up to 16 pictures that are decoded ahead. */
 export const FLV_STARTS_AT_MS = 20_000
 const MS_PER_SECOND = 1000
@@ -69,6 +71,24 @@ export function describedIn({ sequence, picture }: NumberedSets): Buffer {
     Buffer.from([1, profile, compatible, highest(3), 0xff, 0xe0 | sequence.length]), ...listed(sequence),
     Buffer.from([picture.length]), ...listed(picture), Buffer.from(profile >= HIGH_PROFILE ? HIGH_TAIL : []),
   ])
+}
+
+/** The sets out of what `describedIn`, an encoder or ffmpeg says. */
+export function setsDescribedIn(described: Buffer): NumberedSets {
+  const sequence = listAt(described, SETS_AT, MOST_SEQUENCE_SETS)
+  return { sequence: sequence.sets, picture: listAt(described, sequence.end, MOST_PICTURE_SETS).sets }
+}
+
+/** Sets behind their count, each behind its length. */
+function listAt(described: Buffer, at: number, countBits: number): { readonly sets: readonly Buffer[], readonly end: number } {
+  const sets: Buffer[] = []
+  let end = at + 1
+  for (let left = (described[at] ?? 0) & countBits; left > 0; left -= 1) {
+    const from = end + 2
+    end = from + described.readUInt16BE(end)
+    sets.push(described.subarray(from, end))
+  }
+  return { sets, end }
 }
 
 function inBytes(value: number, count: number): Buffer {

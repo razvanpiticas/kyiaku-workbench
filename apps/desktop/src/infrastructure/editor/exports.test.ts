@@ -136,8 +136,7 @@ test("a file is seen in its folder only when all of it is whole, with its subtit
   engine.finishes = Promise.withResolvers()
   expect(await exports.start(orderOf(1), "Person")).toMatchObject({ ok: true, value: { status: "Running", folder: "Videos\u00A0›\u00A0Benevox", fileName: "My video", sizeBytes: 13_000_000 } })
   await draw(1, 0)
-  // It is a little more than half of the drawing: its first picture had to be found in the recording.
-  await seen(() => expect(video(1)?.percentDone).toBe(51))
+  await seen(() => expect(video(1)?.percentDone).toBe(50))
   await draw(1, 1)
   await seen(() => expect(video(1)?.percentDone).toBeGreaterThanOrEqual(95))
   expect((await readdir(target())).filter(name => !name.startsWith("."))).toEqual([])

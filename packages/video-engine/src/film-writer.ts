@@ -62,7 +62,7 @@ class FilmWriter {
   constructor(job: FilmJob, parts: FilmParts, tools: Tools, signal: AbortSignal, tell: (news: JobNews<"film">) => void) {
     this.#job = job
     this.#parts = parts
-    this.#pictures = new FilmPictures(job.pictures, parts, tools, signal, tell)
+    this.#pictures = new FilmPictures(job.pictures, parts, tools, signal)
     this.#tools = tools
     this.#signal = signal
     this.#tell = tell
@@ -100,7 +100,8 @@ class FilmWriter {
     const hear = async (atMs: number) => {
       // From its first piece ffmpeg learns what kind the sound is, so that one stands before the pictures that went ahead.
       if (!sound.hasBegun) tags.unshift(...await heardUpTo(FLV_STARTS_AT_MS))
-      tags.push(...await heardUpTo(atMs))
+      // One by one: the sound of a long film may come at once, and no call takes so many arguments.
+      for (const tag of await heardUpTo(atMs)) tags.push(tag)
       ahead = 0
     }
     let given = Promise.resolve()

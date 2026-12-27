@@ -187,7 +187,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
     sources: [
-      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,sample,transcriptions,voice-cleaning}.ts",
+      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,or-aborted,sample,transcriptions,voice-cleaning}.ts",
       "apps/desktop/src/infrastructure/editor/{file-list-store,pasted-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
     ],
     e2e: ["editor"],
@@ -195,7 +195,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "The finished videos: the line of exports, their folders, and the pages that draw them",
     sources: [
-      "apps/desktop/src/application/editor/{copied-recordings,exports,export-check,export-fault,export-folders,export-list,export-making,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts,making-ahead}.ts",
+      "apps/desktop/src/application/editor/{copied-recordings,exports,export-check,export-fault,export-folders,export-list,export-making,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts,making-ahead,measured-work,or-aborted}.ts",
       "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages,part-store,parts-maker}.ts",
     ],
     e2e: ["editor"],

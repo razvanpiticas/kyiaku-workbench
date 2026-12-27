@@ -133,8 +133,8 @@ export const ENGINE_JOBS = {
     news: z.discriminatedUnion("kind", [
       /** So many bytes of its parts are in the file. */
       z.object({ kind: z.literal("Wrote"), bytes: z.int().nonnegative() }),
-      /** In words that name no file, so that a log may repeat them. */
-      z.object({ kind: z.literal("Damaged"), ...filmPart, why: z.string() }),
+      /** In words that name no file, so that a log may repeat them. With how often it had heard by then that the sound comes anew: a part from before is not wanted any more. */
+      z.object({ kind: z.literal("Damaged"), ...filmPart, why: z.string(), soundTry: z.int().nonnegative() }),
     ]),
     hears: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("There"), ...filmPart, file: path, sha256: writtenPartSchema.shape.sha256 }),

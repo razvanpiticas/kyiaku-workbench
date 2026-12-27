@@ -2,24 +2,30 @@ import type { ExportHabits } from "./export-folders.ts"
 
 /** What an export is made of, each kind with a pace of its own. */
 export type WorkKind = "Pictures" | "Sound" | "Writing"
-/** How much there is of each: pictures by the points that are drawn, with more for each place that is looked up in a file, sound by its parts, and the file by its bytes. */
+/** How much there is of each: pictures by the points that are drawn, with more for each stretch, sound by its parts, and the file by its bytes. */
 export type Work = Readonly<Record<WorkKind, number>>
-/**
- * How much of each a second makes. Several parts of a sound are made at once, so of them it is how many such rounds. Meanwhile
- * pictures are drawn at only a share of their pace, because both need the processor.
- */
-export type Paces = Readonly<Record<WorkKind | "BesideSound", number>>
+/** How much of each a second makes. Several parts of a sound are made at once, so of them it is how many such rounds. */
+export type Paces = Work
 
 const POINTS_AT_1080 = 1920 * 1080
 const FRAME_RATE = 30
-/** What a computer does that hasn't made an export yet: 90 pictures in 1080p, or 58 beside the sound, a round of that in 3.7 s, and 200 MB. */
-const FIRST_PACES: Paces = { Pictures: 90 * POINTS_AT_1080, BesideSound: 0.65, Sound: 1 / 3.7, Writing: 200_000_000 }
+/** What a computer does that hasn't made an export yet: 90 pictures in 1080p, a round of the sound in 3.7 s, and 200 MB. */
+const FIRST_PACES: Paces = { Pictures: 90 * POINTS_AT_1080, Sound: 1 / 3.7, Writing: 200_000_000 }
+/**
+ * This share of their pace pictures keep beside the sound, because both need the processor. 0.55 to 0.8 was measured. It goes by the
+ * film, so none says it of the next one, and the middle is never far off.
+ */
+export const BESIDE_SOUND = 0.65
+/** The same where no video chip encodes them. The processor does that too then, so the sound holds them up more: 0.43 was measured while all parts of it are made at once, and 0.6 over all of it. */
+export const BESIDE_SOUND_WITHOUT_CHIP = 0.5
 /** Until the page draws and the programs run. */
 export const BEGIN_SECONDS = 1.5
 /** Until the whole file is compared with what it was made of. */
 export const CHECK_SECONDS = 2
-/** Finding the first picture of a stretch in a file takes as long as drawing so many: 0.1 s at the pace above. */
-export const LOOKED_UP_PICTURES = 9
+/** Every stretch takes as long as so many pictures more, wherever it lies: it begins with a whole picture, and goes to Workbench by itself. 2 to 5 were measured. Its place in a file was looked up before. */
+export const BEGUN_PICTURES = 3
+/** The last parts of a sound are a round too, and they take this much of one, however few they are. */
+const LAST_ROUND = 0.5
 
 interface ExportPaceParts {
   readonly habits: Pick<ExportHabits, "exportPaces" | "rememberExportPaces">
@@ -31,7 +37,6 @@ interface ExportPaceParts {
 export class ExportPace {
   readonly #parts: ExportPaceParts
   #paces: Paces = FIRST_PACES
-  #remembered: Partial<Paces> = {}
 
   constructor(parts: ExportPaceParts) {
     this.#parts = parts
@@ -47,9 +52,9 @@ export class ExportPace {
     return this.#stepsOf(kind, amount) / (measured[kind] ?? this.#paces[kind])
   }
 
-  /** The same for pictures, while the sound is made for so many seconds more. */
-  secondsToDraw(points: number, soundSeconds: number, measured: Partial<Paces> = {}): number {
-    const { Pictures: pace, BesideSound: share } = { ...this.#paces, ...measured }
+  /** The same for pictures, while the sound is made for so many seconds more. @param share Of their pace, beside it. */
+  secondsToDraw(points: number, soundSeconds: number, measured: Partial<Paces> = {}, share = BESIDE_SOUND): number {
+    const { Pictures: pace } = { ...this.#paces, ...measured }
     const meanwhile = Math.min(points, soundSeconds * pace * share)
     return (meanwhile / share + points - meanwhile) / pace
   }
@@ -58,16 +63,6 @@ export class ExportPace {
   secondsFor({ Pictures, Sound, Writing }: Work): number {
     const sound = this.secondsOf("Sound", Sound)
     return BEGIN_SECONDS + Math.max(this.secondsToDraw(Pictures, sound), sound, this.secondsOf("Writing", Writing)) + CHECK_SECONDS
-  }
-
-  /** The share of its pace at which drawing goes on beside the sound, as far as that is remembered. */
-  get besideSound(): number {
-    return this.#paces.BesideSound
-  }
-
-  /** How fast exports drew before on this computer. Nothing before the first one. */
-  get drawnBefore(): number | undefined {
-    return this.#remembered.Pictures
   }
 
   /** The pace at which so much was done in so many seconds. */
@@ -79,21 +74,21 @@ export class ExportPace {
   async learn(measured: Partial<Paces>): Promise<void> {
     if (Object.keys(measured).length === 0) return
     const { habits } = this.#parts
-    const { BesideSound } = measured
-    // Every film is held up a little differently, so one alone doesn't decide what the next is reckoned with.
-    const paces = { ...await habits.exportPaces(), ...measured, ...BesideSound !== undefined && { BesideSound: (BesideSound + this.#paces.BesideSound) / 2 } }
+    const paces = { ...await habits.exportPaces(), ...measured }
     this.#remember(paces)
     await habits.rememberExportPaces(paces)
   }
 
   #remember(paces: Partial<Paces>): void {
-    this.#remembered = paces
     this.#paces = { ...FIRST_PACES, ...paces }
   }
 
-  /** The first part of a round is there when the whole round nearly is. */
+  /** Of a sound it is rounds. The first part of one is there when the whole round nearly is. */
   #stepsOf(kind: WorkKind, amount: number): number {
-    return kind === "Sound" ? Math.ceil(amount / this.#parts.soundPartsAtOnce) : amount
+    if (kind !== "Sound") return amount
+    const { soundPartsAtOnce } = this.#parts
+    const last = amount % soundPartsAtOnce
+    return (amount - last) / soundPartsAtOnce + (last === 0 ? 0 : Math.max(LAST_ROUND, last / soundPartsAtOnce))
   }
 }
 
