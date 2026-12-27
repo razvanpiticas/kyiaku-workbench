@@ -5,6 +5,7 @@ import { PRODUCTS, readToken, type ProductDescriptor, type RoutineRunnerAddress 
 
 import { ProductRecords } from "./product-records.ts"
 import { placeId, ProductRunner, type FakeRoutine } from "./product-runner.ts"
+import { ProductVideos } from "./product-videos.ts"
 
 /** Whose session the fake site holds, and what the product thinks of it. */
 type Member =
@@ -60,6 +61,7 @@ interface ToolRequest {
   readonly entryId?: string
   readonly bodyMarkdown?: string
   readonly pageNumber?: number
+  readonly editProjectId?: string
   readonly runId?: string
   readonly outcome?: string
   readonly summary?: string
@@ -128,6 +130,8 @@ export class ProductRealm {
   lost: string | undefined
   /** Every record of the product. An agent's change adds its own. */
   readonly records: ProductRecords
+  /** What agents do on projects of the video editor. */
+  readonly videos = new ProductVideos()
   /** False for an account that isn't allowed to delete. */
   mayDelete = true
   /** The account that the site works as. The site keeps several, and the member switches between them. */
@@ -217,6 +221,7 @@ export class ProductRealm {
     if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url)
     if (url.origin === origin) return this.#site(url)
+    if (this.videos.hear(url.pathname, body)) return { status: 204 }
     if (url.origin === new URL(membership).origin) return this.#record(decodeURIComponent(url.pathname.slice(url.pathname.lastIndexOf("/") + 1)), url)
     return { status: 404 }
   }
@@ -455,6 +460,8 @@ export class ProductRealm {
       return content({ name: "Product", endpoint: "/mcp", tools: this.agent === "noPermission" ? [] : ["server_info", "list_projects", "list_portfolios", "list_routines"] })
     }
     if (tool !== undefined && tool === this.brokenTool) return content({ code: "UPSTREAM_UNAVAILABLE" }, true)
+    const video = tool === undefined ? undefined : this.videos.use(tool, message.params?.arguments?.request ?? {})
+    if (video !== undefined) return content(video)
     const record = tool === undefined ? undefined : this.records.use(tool, message.params?.arguments?.request ?? {})
     if (record) return tool === this.lost ? { status: 502 } : content(record.value, record.isError)
     if (tool === "end_run" || tool === "raise_escalation" || tool === "list_work_items" || tool === "get_work_item" || (tool !== undefined && this.changes.includes(tool))) {

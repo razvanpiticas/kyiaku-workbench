@@ -9,7 +9,9 @@ import { COPIED_ENCODERS, SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
 import { app, powerMonitor, shell, type BrowserWindow } from "electron"
 
 import { AgentLooks } from "../application/editor/agent-looks.ts"
+import { AgentTabs } from "../application/editor/agent-tabs.ts"
 import { VideoAgentTools } from "../application/editor/agent-tools.ts"
+import { AgentWork } from "../application/editor/agent-work.ts"
 import { CopiedRecordings } from "../application/editor/copied-recordings.ts"
 import { Copies } from "../application/editor/copies.ts"
 import { ExportFault } from "../application/editor/export-fault.ts"
@@ -40,9 +42,11 @@ import { bringSample } from "../infrastructure/editor/kept-sample.ts"
 import { localDisk } from "../infrastructure/editor/local-disk.ts"
 import { MediaAddress } from "../infrastructure/editor/media-address.ts"
 import { ProductProjects } from "../infrastructure/editor/member-projects.ts"
+import { MemberWork } from "../infrastructure/editor/member-work.ts"
 import { SqlitePartStore } from "../infrastructure/editor/part-store.ts"
 import { partsMaker } from "../infrastructure/editor/parts-maker.ts"
 import { PastedPictures } from "../infrastructure/editor/pasted-files.ts"
+import { ProjectPages } from "../infrastructure/editor/project-pages.ts"
 import { ProjectPictures } from "../infrastructure/editor/project-pictures.ts"
 import { RecordingCache } from "../infrastructure/editor/recording-cache.ts"
 import { readOffered, SignedVideoToolsFolder } from "../infrastructure/editor/signed-video-tools.ts"
@@ -50,9 +54,10 @@ import { ownSession } from "../infrastructure/own-session.ts"
 import { safeCause } from "../infrastructure/safe-cause.ts"
 import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
-import type { SiteLink } from "../infrastructure/views/realm-view.ts"
+import type { RealmViews, SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerAgents, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
+import { EditorConsole, type ConsoleParts } from "./editor-console.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
 const VIDEO_FOLDER = "video"
@@ -76,8 +81,16 @@ interface EditorParts {
 
 /** What agents do with the videos of this computer. */
 export interface AgentVideos {
-  readonly tools: VideoAgentTools
+  /** Missing in a copy without the signed list of the video tools. */
+  readonly tools: VideoAgentTools | undefined
   readonly projectPage: (projectId: string) => string
+  /** Hears what each of them asked the product. */
+  readonly work: AgentWork
+}
+
+/** What the window makes after the video editor, which then follows it. */
+interface Surroundings extends ConsoleParts {
+  readonly views: Pick<RealmViews, "page">
 }
 
 export interface Editor {
@@ -87,8 +100,9 @@ export interface Editor {
   readonly tools: VideoTools | undefined
   readonly toolsRow: VideoToolsRow | undefined
   readonly exports: Exports
-  /** Missing in a copy without the signed list of the video tools. */
-  readonly agents: AgentVideos | undefined
+  readonly agents: AgentVideos
+  /** Knows the agents in the tabs of the console, and who used a page last, from now on. */
+  follow(parts: Surroundings): void
   /** Hears every change of who is signed in to a site. */
   memberChanged(): void
   /** Hears every change of Workbench's own updates. */
@@ -107,6 +121,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const tell = (event: LinkEvent) => {
     desk.tell(event)
     if (event.kind === "exports") agentTools.exportsChanged()
+    if (event.kind === "words") agentTools.wordsChanged()
   }
   const engine: EngineProcess = new EngineProcess({
     entry: join(import.meta.dirname, "..", "engine", "engine.js"),
@@ -123,6 +138,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     rested: () => {
       copies.goOn()
       ahead.look()
+      agentTools.wordsChanged()
     },
     failed: error => console.error(`writing words down failed: ${safeCause(error)}`),
   })
@@ -147,7 +163,10 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     reveal: file => shell.showItemInFolder(file),
     open: path => shell.openPath(path),
   })
-  const pages = new DrawingPages()
+  const drawing = new DrawingPages()
+  /** What keeps the pages awake while an export is made. */
+  let restAfterExports: (() => void) | undefined
+  const pages = new ProjectPages(videos.projectPage)
   const folders: ExportFolders = new ExportFolders({ computer, habits, newId: randomUUID, promised: path => exports.underWay(path) })
   const kept = new KeptParts({
     store: new SqlitePartStore(folder),
@@ -162,7 +181,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   // Whatever somebody waits for goes first.
   const ahead = new MakingAhead({
     engine, kept, copied,
-    isBusy: () => exports.isRunning || transcriptions.isWriting || voices.isCleaning || lineUps.isListening || looks.isLooking || copies.isForWatching,
+    isBusy: () => exports.isRunning || transcriptions.isWriting || voices.isCleaning || lineUps.isListening || looks.isLooking || work.isGoing || copies.isForWatching,
     freeBytes: () => store.freeBytes(),
     tell: (page, event) => desk.tell(event, page),
     // The copy in full size was made for its pictures alone, unless an export or an agent needs it now.
@@ -177,16 +196,32 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     recordings: files,
     folderAt: id => folders.at(id),
     changed: isRunning => {
-      pages.draw(isRunning)
-      if (!isRunning) copies.leave("Full")
+      if (isRunning) restAfterExports ??= drawing.need()
+      else {
+        restAfterExports?.()
+        restAfterExports = undefined
+        copies.leave("Full")
+      }
       ahead.look()
     },
     makeWay: () => ahead.makeWay(),
     failed: error => console.error(`an export had a fault: ${error instanceof ExportFault ? error.message : safeCause(error)}`),
   })
+  const consoleTabs = new EditorConsole()
+  const reports = new MemberWork({ site, over: runId => work.over(runId), failed: error => console.error(`telling Benevox of an agent's work failed: ${safeCause(error)}`) })
+  const work: AgentWork = new AgentWork({
+    reports, pages,
+    changed: () => {
+      agentTabs.workChanged()
+      ahead.look()
+    },
+  })
+  pages.watch(() => work.pagesMoved())
+  const agentTabs: AgentTabs = new AgentTabs({ console: consoleTabs, work, changed: () => tell({ kind: "agents" }) })
   const looks = new AgentLooks({ tell, newId: randomUUID, changed: () => ahead.look() })
   const agentTools = new VideoAgentTools({
-    files, transcriptions, exports, looks, tell,
+    files, transcriptions, exports, looks, pages, work, tell,
+    keepAwake: () => drawing.need(),
     projects: new ProductProjects(site),
     plans: videos.plans,
     newId: randomUUID,
@@ -197,11 +232,16 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, exports: stretches, looks, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
+  let views: Surroundings["views"] | undefined
   const desk = new EditorLinkDesk({
     origin: product.origin,
     admits: isMember,
     workbench: app.getVersion(),
     place: () => habits.place(),
+    isFoundersTurn: view => {
+      const page = views?.page(product.id)
+      return page?.contents === view && !page.guard.isUsedByAgent
+    },
     media: {
       open: view => {
         // A page that came anew draws what the one before it left. It hears of it after its answer.
@@ -236,6 +276,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         mix: {},
         parts: answerParts(kept, exports, ahead),
       },
+      agents: answerAgents(agentTabs),
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },
@@ -257,6 +298,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       // Not before: the browser storage of a product that this member never opens isn't even touched.
       media.serve(contents.session)
       pages.attach(contents)
+      drawing.attach(contents)
       desk.attach(contents)
     },
   }
@@ -265,7 +307,11 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     tools,
     toolsRow: row,
     exports,
-    agents: tools && { tools: agentTools, projectPage: videos.projectPage },
+    agents: { tools: tools && agentTools, projectPage: videos.projectPage, work },
+    follow: parts => {
+      views = parts.views
+      consoleTabs.follow(parts)
+    },
     memberChanged: () => {
       desk.memberChanged()
       row?.changed()
@@ -274,6 +320,10 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     dispose: async () => {
       window.off("focus", cameBack)
       powerMonitor.off("suspend", sleeps).off("resume", wakes)
+      agentTabs.dispose()
+      work.dispose()
+      reports.stop()
+      consoleTabs.dispose()
       media.stop()
       await Promise.all([tools?.dispose(), exports.dispose()])
       await release()

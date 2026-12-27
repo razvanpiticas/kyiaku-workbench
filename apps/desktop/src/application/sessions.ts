@@ -127,6 +127,7 @@ export class Sessions {
   #active: string | undefined
   readonly #starting = new Set<Starting>()
   readonly #updating = new Set<Agent>()
+  readonly #watchers = new Set<() => void>()
 
   constructor(deps: SessionsDependencies) {
     this.#deps = deps
@@ -144,6 +145,12 @@ export class Sessions {
   /** Agents that replace their own program at this moment. */
   get updating(): Agent[] {
     return [...this.#updating]
+  }
+
+  /** Hears of every tab that comes or goes, and of every agent that begins or ends in one, until the returned function runs. */
+  watch(watcher: () => void): () => void {
+    this.#watchers.add(watcher)
+    return () => { this.#watchers.delete(watcher) }
   }
 
   async open({ folder, shell, agent }: OpenTab): Promise<Result<Session>> {
@@ -249,7 +256,7 @@ export class Sessions {
         await door.close()
         // A shell that the member left takes its tab along, as in any terminal. Anything else stays readable.
         if (exitCode === 0) this.#remove(tab)
-        else this.#change(tab, { ...tab.session, exitCode })
+        else this.#change(tab, { ...withoutAgent(tab.session), exitCode })
       })
     this.#announce()
     return session
@@ -293,9 +300,9 @@ export class Sessions {
       if (!signal.aborted) tab.pid = undefined
       await tools.close()
       tab.taken = false
-      const { agent: _agent, ...shell } = tab.session
       listener.stopped(id)
-      this.#change(tab, shell)
+      // A tab that is being closed goes with its agent, so nobody takes it for one that ended by itself.
+      if (!signal.aborted) this.#change(tab, withoutAgent(tab.session))
     })
     listener.began(tab.session.id, id)
     this.#change(tab, { ...tab.session, folder, agent: { tool: agent, run: id } })
@@ -338,7 +345,12 @@ export class Sessions {
 
   #announce(): void {
     this.#deps.listener.publish(this.state)
+    for (const watcher of this.#watchers) watcher()
   }
+}
+
+function withoutAgent({ agent: _agent, ...shell }: Session): Session {
+  return shell
 }
 
 const CANCELLED = refusal("cancelled", "Cancelled", "retry")

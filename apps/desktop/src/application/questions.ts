@@ -28,6 +28,7 @@ const ENDED = "The question went away with the session."
 export class Questions {
   readonly #deps: QuestionsDependencies
   readonly #shelves = new Map<string, Shelf>()
+  readonly #watchers = new Set<() => void>()
 
   constructor(deps: QuestionsDependencies) {
     this.#deps = deps
@@ -35,6 +36,17 @@ export class Questions {
 
   get state(): Extract<HostEvent, { type: "questions" }>[] {
     return [...this.#shelves.values()].map(stateOf)
+  }
+
+  /** Whether a question waits for the member in this session. */
+  isOpen(session: string): boolean {
+    return this.#shelves.get(session)?.questions.some(({ state }) => state === QUESTION_STATE.open) ?? false
+  }
+
+  /** Hears of every question that is asked or answered, until the returned function runs. */
+  watch(watcher: () => void): () => void {
+    this.#watchers.add(watcher)
+    return () => { this.#watchers.delete(watcher) }
   }
 
   /** Another agent in the same tab starts without the questions of the last one. */
@@ -97,7 +109,9 @@ export class Questions {
 
   /** A tab that is gone has no questions any more. */
   #announce(shelf: Shelf): void {
-    if (this.#shelves.get(shelf.session) === shelf) this.#deps.publish(stateOf(shelf))
+    if (this.#shelves.get(shelf.session) !== shelf) return
+    this.#deps.publish(stateOf(shelf))
+    for (const watcher of this.#watchers) watcher()
   }
 }
 

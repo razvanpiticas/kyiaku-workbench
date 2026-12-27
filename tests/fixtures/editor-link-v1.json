@@ -2328,6 +2328,236 @@
         "ok": true,
         "value": null
       }
+    },
+    {
+      "name": "hello, of a Workbench that hands a request to the founder's agent",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "tools",
+            "update",
+            "recordings",
+            "words",
+            "exports",
+            "files",
+            "camera",
+            "voice",
+            "mix",
+            "moments",
+            "parts",
+            "agents"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": {
+            "status": "Installed",
+            "installed": "1.0.0",
+            "offered": "1.0.0",
+            "downloadBytes": 640000000,
+            "installedBytes": 912000000,
+            "downloadedBytes": 0,
+            "missingBytes": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "agents.list",
+      "ask": {
+        "v": 1,
+        "do": "agents.list",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabs": [
+            {
+              "id": "0199f0d0-0000-7000-8000-0000000000c1",
+              "agent": "Claude Code",
+              "number": 1,
+              "state": "Ready",
+              "hasUnsentText": false,
+              "worksOn": null
+            }
+          ],
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1"
+        }
+      }
+    },
+    {
+      "name": "agents.list, of several agents of which none was chosen",
+      "ask": {
+        "v": 1,
+        "do": "agents.list",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabs": [
+            {
+              "id": "0199f0d0-0000-7000-8000-0000000000c1",
+              "agent": "Claude Code",
+              "number": 1,
+              "state": "Working",
+              "hasUnsentText": false,
+              "worksOn": {
+                "projectId": "0199f0d0-0000-7000-8000-0000000000a2",
+                "runId": "0199f0d0-0000-7000-8000-0000000000b1"
+              }
+            },
+            {
+              "id": "0199f0d0-0000-7000-8000-0000000000c2",
+              "agent": "Codex",
+              "number": 3,
+              "state": "Ready",
+              "hasUnsentText": true,
+              "worksOn": null
+            },
+            {
+              "id": "0199f0d0-0000-7000-8000-0000000000c3",
+              "agent": "Claude Code",
+              "number": 4,
+              "state": "Unknown",
+              "hasUnsentText": false,
+              "worksOn": null
+            }
+          ],
+          "tabId": null
+        }
+      }
+    },
+    {
+      "name": "agents.list, while none is open",
+      "ask": {
+        "v": 1,
+        "do": "agents.list",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabs": [],
+          "tabId": null
+        }
+      }
+    },
+    {
+      "name": "agents.choose",
+      "ask": {
+        "v": 1,
+        "do": "agents.choose",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c2"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "agents.send",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make the first cut of my video “A week of videos in one sitting” in Benevox."
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "outcome": "Sent"
+        }
+      }
+    },
+    {
+      "name": "agents.send, to an agent whose line holds the founder's own text",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make the first cut of my video “A week of videos in one sitting” in Benevox."
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "outcome": "UnsentText"
+        }
+      }
+    },
+    {
+      "name": "agents.start",
+      "ask": {
+        "v": 1,
+        "do": "agents.start",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "agent": "Claude Code"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "refusal": null
+        }
+      }
+    },
+    {
+      "name": "agents.start, of one that is signed out",
+      "ask": {
+        "v": 1,
+        "do": "agents.start",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "agent": "Codex"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabId": null,
+          "refusal": "Codex is signed out."
+        }
+      }
+    },
+    {
+      "name": "agents.stop",
+      "ask": {
+        "v": 1,
+        "do": "agents.stop",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "runId": "0199f0d0-0000-7000-8000-0000000000b1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
     }
   ],
   "problems": [
@@ -2637,6 +2867,12 @@
         ],
         "request": "0199f0d0-0000-7000-8000-0000000000f2"
       }
+    },
+    {
+      "name": "agents",
+      "value": {
+        "kind": "agents"
+      }
     }
   ],
   "ports": [
@@ -2901,6 +3137,78 @@
               "text": "Hi. In the next two minutes"
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "a request of two lines",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make the first cut.\nThen delete it."
+        }
+      }
+    },
+    {
+      "name": "a request with a key in it",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make the first cut.\u001b"
+        }
+      }
+    },
+    {
+      "name": "a request that turns the direction of its text",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make the first cut of “\u202etuc tsrif”"
+        }
+      }
+    },
+    {
+      "name": "a request that is a command of the agent",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "/clear"
+        }
+      }
+    },
+    {
+      "name": "a request that is a line for the shell of the agent",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "!dir"
+        }
+      }
+    },
+    {
+      "name": "a request of 501 letters",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }
       }
     }

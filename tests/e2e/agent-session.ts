@@ -36,7 +36,7 @@ export async function connectAgent(
   await openSettings(window)
   await expect(window.getByRole("button", { name: "Continue" })).toBeEnabled()
   await window.getByRole("button", { name: "Continue" }).click()
-  await expect(screen(window, `${agent.name} terminal`)).toContainText(program.interactive ? "❯" : "> ")
+  await expect(screen(window, `${agent.name} terminal`)).toContainText(program.interactive || program.takesRequests ? "❯" : "> ")
   return workbench
 }
 
@@ -69,3 +69,12 @@ async function press(app: ElectronApplication, realm: ProductRealm, page: string
   await expect.poll(() => siteOf(app, realm)?.getByRole("heading").textContent()).toBe(page)
   await siteOf(app, realm)?.evaluate(id => document.getElementById(id)?.click(), control)
 }
+
+/** A click of the member, which doesn't come from Workbench. */
+export const memberClicks = (app: ElectronApplication, site: Page, id: string) => site.evaluate(name => {
+  const { x, y, width, height } = document.getElementById(name)?.getBoundingClientRect() ?? new DOMRect()
+  return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
+}, id).then(point => app.evaluate(({ webContents }, { origin, ...at }) => {
+  const contents = webContents.getAllWebContents().find(candidate => candidate.getURL().startsWith(origin))
+  for (const type of ["mouseDown", "mouseUp"] as const) contents?.sendInputEvent({ type, ...at, button: "left", clickCount: 1 })
+}, { ...point, origin: new URL(site.url()).origin }))

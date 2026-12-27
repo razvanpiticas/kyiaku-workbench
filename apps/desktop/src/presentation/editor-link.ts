@@ -16,6 +16,8 @@ const dropUseSchema = z.union([fileUseSchema, z.literal("Anything")]).optional()
 export interface Asker {
   readonly isMainFrame: boolean
   readonly origin: string
+  /** Something was just pressed on the page. */
+  readonly isPressed: boolean
   /** The view that shows the page. Nothing is read from it: it only tells one page from another. */
   readonly view: object
 }
@@ -35,6 +37,8 @@ interface EditorLinkDependencies {
   readonly admits: () => boolean
   readonly workbench: string
   readonly place: () => Promise<string>
+  /** Whether the founder used the page in a view last, and not an agent, whose clicks look the same to the page. */
+  readonly isFoundersTurn: (view: object) => boolean
   /** Gives the page that says hello a new address for the files, until its view leaves it. */
   readonly media: { open(view: object): string, close(view: object): void }
   /** Nothing when this Workbench offers no video tools. */
@@ -61,12 +65,12 @@ export class EditorLinkDesk {
 
   /** Listens to one view of the product for as long as it is open. */
   attach(contents: WebContents): void {
-    const asker = ({ senderFrame }: IpcMainInvokeEvent): Asker => {
+    const asker = ({ senderFrame }: IpcMainInvokeEvent, isPressed: boolean): Asker => {
       if (!senderFrame) throw new Error("The page that asked is gone")
-      return { isMainFrame: senderFrame === contents.mainFrame, origin: senderFrame.origin, view: contents }
+      return { isMainFrame: senderFrame === contents.mainFrame, origin: senderFrame.origin, isPressed, view: contents }
     }
-    contents.ipc.handle(EDITOR_CHANNEL.ask, (event, question: unknown) => this.#answered(async () => this.answer(question, asker(event))))
-    contents.ipc.handle(EDITOR_CHANNEL.drop, (event, files: unknown, use: unknown) => this.#answered(async () => this.drop(files, use, asker(event))))
+    contents.ipc.handle(EDITOR_CHANNEL.ask, (event, question: unknown, isPressed: unknown) => this.#answered(async () => this.answer(question, asker(event, isPressed === true))))
+    contents.ipc.handle(EDITOR_CHANNEL.drop, (event, files: unknown, use: unknown) => this.#answered(async () => this.drop(files, use, asker(event, true))))
     this.#views.add(contents)
     // Whatever page comes next has to say hello itself before it reads a file.
     contents.on("did-navigate", () => this.#deps.media.close(contents))
@@ -149,6 +153,8 @@ export class EditorLinkDesk {
     // A page that is newer than this Workbench may ask what it doesn't know.
     if (!isKnown(name)) return UNSUPPORTED
     const { with: expected, value } = EDITOR_QUESTIONS[name]
+    // Neither a page by itself, nor a script in it, nor an agent that clicks there may steer an agent of the founder.
+    if ("byPress" in EDITOR_QUESTIONS[name] && !(asker.isPressed && this.#deps.isFoundersTurn(asker.view))) throw new Error(`Refused ${name}, which the founder didn't press`)
     const run = name === "hello" ? () => this.#hello(asker) : this.#answers[name]
     if (!run) return UNSUPPORTED
     // The table pairs each name with its own schema, which TypeScript can't follow through a variable name.
@@ -158,7 +164,7 @@ export class EditorLinkDesk {
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
     const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts }
+    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts, ...abilities.agents }
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {

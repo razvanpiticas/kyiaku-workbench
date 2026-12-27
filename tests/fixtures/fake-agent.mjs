@@ -16,7 +16,7 @@ const taking = new Set()
 const state = () => JSON.parse(readFileSync(stateFile, "utf8"))
 appendFileSync(`${stateFile}.calls`, `${agent} ${args.join(" ")}\n`)
 const command = args.join(" ")
-const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real, interactive = false, work = "done" } = state()
+const { version, signedIn = false, email = "member@example.test", holds = false, background = false, updates = false, appServer: hasAppServer = true, ignores = [], real, interactive = false, takesRequests = false, work = "done" } = state()
 
 if (holds) {
   appendFileSync(`${stateFile}.held`, `${process.pid}\n`)
@@ -138,11 +138,15 @@ async function session(name, profile, servers) {
   appendFileSync(`${stateFile}.sessions`, `${JSON.stringify({ pid: process.pid, folder: process.cwd(), args })}\n`)
   say("idle")
   // Reads single keys like a real agent. Node notices a new window size on Windows only in this mode.
-  const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: true, prompt: "> " })
+  const lines = createInterface({ input: process.stdin, output: process.stdout, terminal: true, prompt: takesRequests ? "❯ " : "> " })
   process.stdin.on("keypress", (_text, { name: key }) => {
     if (key === "escape") process.stdout.write("\r\nyou pressed Escape\r\n> ")
+    if (takesRequests) setImmediate(closeLine)
   })
+  /** An empty line of Claude Code has a rule below it. The library here takes it away with whatever is typed. */
+  const closeLine = () => { if (lines.line === "") process.stdout.write(`\x1b7\r\n${"─".repeat(20)}\x1b8`) }
   lines.prompt()
+  if (takesRequests) closeLine()
   const asked = setInterval(() => void answerTest(tools), 50)
   for await (const line of lines) {
     const [word, argument] = line.trim().split(" ")
@@ -166,8 +170,12 @@ async function session(name, profile, servers) {
     else if (word === "columns") process.stdout.write(`columns ${argument} ${process.stdout.getWindowSize()[0]}\r\n`)
     else if (word === "env") process.stdout.write(`${argument}=${process.env[argument] ?? "unset"}\r\n`)
     else if (word === "flood") for (let index = 0; index < Number(argument); index += 1) process.stdout.write(`line ${index} ${"x".repeat(60)}\r\n`)
-    else process.stdout.write(`you said ${line}\r\n`)
+    else {
+      process.stdout.write(`you said ${line}\r\n`)
+      if (takesRequests) say("working")
+    }
     lines.prompt()
+    if (takesRequests) closeLine()
   }
   return {}
 }

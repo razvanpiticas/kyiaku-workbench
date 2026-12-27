@@ -2,6 +2,7 @@ import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFi
 import type { MessagePortMain } from "electron"
 
 import type { AgentLooks } from "../application/editor/agent-looks.ts"
+import type { AgentTabs } from "../application/editor/agent-tabs.ts"
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import type { Copies } from "../application/editor/copies.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
@@ -107,6 +108,23 @@ export function answerMoments(looks: AgentLooks): AbilityAnswers<"moments"> {
   return {
     "look.done": drawn => waited(looks.done(drawn)),
     "look.failed": failed => waited(looks.failed(failed)),
+  }
+}
+
+/** The founder's request to an agent in a tab of the console. */
+export function answerAgents(tabs: AgentTabs): AbilityAnswers<"agents"> {
+  return {
+    "agents.list": ({ projectId }) => Promise.resolve({ ok: true, value: tabs.list(projectId) }),
+    "agents.choose": ({ projectId, tabId }) => {
+      tabs.choose(projectId, tabId)
+      return Promise.resolve({ ok: true, value: null })
+    },
+    "agents.send": async ({ tabId, words }) => ({ ok: true, value: { outcome: await tabs.send(tabId, words) } }),
+    "agents.start": async ({ projectId, agent }) => ({ ok: true, value: await tabs.start(projectId, agent) }),
+    "agents.stop": ({ runId }) => {
+      tabs.stop(runId)
+      return Promise.resolve({ ok: true, value: null })
+    },
   }
 }
 

@@ -41,6 +41,8 @@ export interface FakeAgent {
   readonly real?: string
   /** The real program runs as the member sees it, so a test types into it. Only for Claude Code. */
   readonly interactive?: boolean
+  /** Draws its line as the real agents do, and works on whatever it is told until somebody types "rest". */
+  readonly takesRequests?: boolean
   /** Tool servers that the profile and its plugins already have, as the agent's own command lists them. `plugin` says that one isn't in Codex's own file. */
   readonly servers?: readonly { readonly name: string, readonly url?: string, readonly command?: string, readonly args?: readonly string[], readonly env?: Readonly<Record<string, string>>, readonly plugin?: boolean }[]
   /** A newer version is out, and the agent updates itself. Its command is gone for a moment while it does, or until `release`. */

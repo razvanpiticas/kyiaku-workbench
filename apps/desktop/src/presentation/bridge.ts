@@ -9,6 +9,7 @@ import { z } from "zod"
 
 import { MAX_PROJECTS, type Compare } from "../application/compare.ts"
 import type { SeenMoment } from "../application/editor/agent-looks.ts"
+import type { ProjectClosed } from "../application/editor/agent-tools.ts"
 import type { PagePicture, PageStep, PageTools } from "../application/page-tools.ts"
 import type { SessionQuestions } from "../application/questions.ts"
 import type { SessionLists } from "../application/reveal-change.ts"
@@ -23,7 +24,7 @@ export interface VideoActions {
   transcribe(input: TranscribeInput, signal: AbortSignal): Promise<Result<object>>
   export(input: ExportVideoInput, signal: AbortSignal): Promise<Result<object>>
   follow(exportId: string, signal: AbortSignal): Promise<Result<object>>
-  lookAt(input: LookInput, signal: AbortSignal): Promise<Result<readonly SeenMoment[]>>
+  lookAt(input: LookInput, signal: AbortSignal): Promise<Result<readonly SeenMoment[] | ProjectClosed>>
   listFiles(input: ListVideoFilesInput, signal: AbortSignal): Promise<Result<object>>
 }
 
@@ -46,6 +47,8 @@ interface LocalTool {
   readonly reads: boolean
   /** Set for a tool that may take something away, so the agent asks the member about it like about a delete. */
   readonly deletes?: true
+  /** Set for a tool that reaches nothing but this computer and the member's own projects. */
+  readonly isClosed?: true
   readonly run: (args: Arguments, signal: AbortSignal) => Promise<CallToolResult>
 }
 
@@ -107,8 +110,8 @@ export class Bridge {
       { capabilities: { tools: { listChanged: true } }, instructions: [...INSTRUCTIONS, ...await offersVideos() ? [VIDEO_INSTRUCTION] : []].join("\n") },
     )
     server.setRequestHandler("tools/list", async (_request, { mcpReq: { signal } }) => ({
-      tools: [...this.#tools, ...await offersVideos(signal) ? this.#videoTools : []].map(([name, { description, schema, reads, deletes = false }]): Tool => ({
-        name, description, inputSchema: inputSchemaOf(schema), annotations: { readOnlyHint: reads, destructiveHint: deletes },
+      tools: [...this.#tools, ...await offersVideos(signal) ? this.#videoTools : []].map(([name, { description, schema, reads, deletes = false, isClosed = false }]): Tool => ({
+        name, description, inputSchema: inputSchemaOf(schema), annotations: { readOnlyHint: reads, destructiveHint: deletes, ...isClosed && { openWorldHint: false } },
       })),
     }))
     server.setRequestHandler("tools/call", ({ params: { name, arguments: args = {} } }, { mcpReq: { signal } }) =>
@@ -172,22 +175,27 @@ function messageTools({ lists, questions }: Pick<BridgeDependencies, "lists" | "
 
 function videoTools(videos: VideoActions): [string, LocalTool][] {
   return [
-    [VIDEO_ACTION.transcribe, checked(videoInputSchema[VIDEO_ACTION.transcribe], false,
-      "Writes down what is said in a recording of a project of Benevox's video editor, on this computer, or goes on where it stopped. Opens the project when it isn't open. Answers how far it is, in milliseconds of the recording, and doesn't wait for the end: call it again to look. An hour of recording takes minutes.",
+    [VIDEO_ACTION.transcribe, onVideos(videoInputSchema[VIDEO_ACTION.transcribe], false,
+      "Writes down what is said in a recording of a project of Benevox's video editor, on this computer, or goes on where it stopped. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. Waits up to 90 seconds for the end, and answers how far it is, in milliseconds of the recording: call it again until writtenMs is lengthMs. An hour of recording takes minutes.",
       async (input, signal) => answered(await videos.transcribe(input, signal)), aboutFiles(VIDEO_ACTION.transcribe))],
-    [VIDEO_ACTION.export, checked(videoInputSchema[VIDEO_ACTION.export], false,
-      "Makes the finished video file of a project, with its subtitles beside it, in the folder that was used last. Opens the project when it isn't open. A name that is taken gets a number, so no file is replaced. Answers the export's id for follow_export. Only when the member asked for the file.",
+    [VIDEO_ACTION.export, onVideos(videoInputSchema[VIDEO_ACTION.export], false,
+      "Makes the finished video file of a project, with its subtitles beside it, in the folder that was used last. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. A name that is taken gets a number, so no file is replaced. Answers the export's id for follow_export. Only when the member asked for the file.",
       async (input, signal) => answered(await videos.export(input, signal)), aboutFiles(VIDEO_ACTION.export))],
-    [VIDEO_ACTION.follow, checked(videoInputSchema[VIDEO_ACTION.follow], true,
+    [VIDEO_ACTION.follow, onVideos(videoInputSchema[VIDEO_ACTION.follow], true,
       "Waits up to 25 seconds for the end of an export, and answers its share and the time left, or the finished file's name and folder. Call it again until status is Completed, Failed or Cancelled.",
       async ({ exportId }, signal) => answered(await videos.follow(exportId, signal)), aboutFiles(VIDEO_ACTION.follow))],
-    [VIDEO_ACTION.look, checked(videoInputSchema[VIDEO_ACTION.look], true,
-      "Shows the finished picture of a project at up to 10 moments of the video, as an export would show it, with titles, zooms, pictures and colours. Opens the project when it isn't open. Answers one picture for each moment, in the order asked, with its time; a moment after the end gets the last picture. Look before a zoom, to see where a detail is, and after a title or a picture, to see what it covers.",
+    [VIDEO_ACTION.look, onVideos(videoInputSchema[VIDEO_ACTION.look], true,
+      "Shows the finished picture of a project at up to 10 moments of the video, as an export would show it, with titles, zooms, pictures and colours. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. Answers one picture for each moment, in the order asked, with its time; a moment after the end gets the last picture. Look before a zoom, to see where a detail is, and after a title or a picture, to see what it covers.",
       async (input, signal) => seen(await videos.lookAt(input, signal)), aboutFiles(VIDEO_ACTION.look))],
-    [VIDEO_ACTION.files, checked(videoInputSchema[VIDEO_ACTION.files], true,
+    [VIDEO_ACTION.files, onVideos(videoInputSchema[VIDEO_ACTION.files], true,
       "Lists the pictures, clips, music and short sounds that the member used in Benevox's video editor on this computer and that are still there, the last used first, by name. Send file to Benevox's set_picture, set_music or set_short_sound. A file that isn't in the list has to be added by the member first.",
       async (input, signal) => answered(await videos.listFiles(input, signal)), aboutFiles(VIDEO_ACTION.files))],
   ]
+}
+
+/** Every tool for videos works on this computer and in the member's own projects alone. */
+function onVideos<Input>(...given: Parameters<typeof checked<Input>>): LocalTool {
+  return { ...checked(...given), isClosed: true }
 }
 
 /** An agent that names a file, a folder or a path hears who adds them, and not which key was wrong. */
@@ -254,8 +262,9 @@ function pictured(result: Result<PagePicture>): CallToolResult {
 }
 
 /** The times first, then the pictures in the same order. */
-function seen(result: Result<readonly SeenMoment[]>): CallToolResult {
+function seen(result: Result<readonly SeenMoment[] | ProjectClosed>): CallToolResult {
   if (!result.ok) return refused(result.error.reason)
+  if ("status" in result.value) return json(result.value)
   const moments = result.value.map(({ atMs, isAfterTheEnd }) => ({ atMs, isAfterTheEnd }))
   return { content: [...json({ moments }).content, ...result.value.map(({ jpeg }) => ({ type: "image" as const, data: Buffer.from(jpeg).toString("base64"), mimeType: "image/jpeg" }))] }
 }

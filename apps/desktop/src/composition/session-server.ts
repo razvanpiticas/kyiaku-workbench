@@ -4,7 +4,7 @@ import { app } from "electron"
 
 import { AccountNews } from "../application/account-news.ts"
 import { Compare } from "../application/compare.ts"
-import type { ProjectPage } from "../application/editor/agent-tools.ts"
+import type { ProjectPage, VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { PageTools } from "../application/page-tools.ts"
 import type { Questions } from "../application/questions.ts"
 import type { RealmAccess } from "../application/realm-access.ts"
@@ -30,8 +30,7 @@ interface SessionParts {
   /** The tab of the console that the agent works in. */
   readonly session: string
   readonly inFront: () => boolean
-  /** Missing in a Workbench that offers no video tools. */
-  readonly videos: AgentVideos | undefined
+  readonly videos: AgentVideos
 }
 
 /** The tools of one session: the page the member sees, and each product's own as the account that is signed in there. */
@@ -51,10 +50,11 @@ export function serveSession({ lines, realms, reveals, questions, debuggers, ove
     log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
   })
   return {
-    [SESSION_SERVER]: new Bridge({ version, pages, failed, lists: records, questions: questions.of(session), videos: videos && actionsOn(videos, pages, lines), compare: new Compare(lines.map(line => new LineSource(line)), news) }),
+    [SESSION_SERVER]: new Bridge({ version, pages, failed, lists: records, questions: questions.of(session), videos: videos.tools && actionsOn(videos.tools, videos.projectPage, { pages, session, inFront }, lines), compare: new Compare(lines.map(line => new LineSource(line)), news) }),
     ...Object.fromEntries(lines.map(line => [line.product.id, new ProductDesk({
       version, news, failed,
       tools: new LineTools({
+        ...line.product.videos && { answered: call => videos.work.heard(session, call), refusal: call => videos.work.refusalFor(session, call) },
         line, saved: change => pages.saved(change), changing: () => realms.outdated(line.product.id, "changed"),
         failed: (product, error) => console.error(`naming a change of ${product} failed: ${safeCause(error)}`),
       }),
@@ -62,16 +62,14 @@ export function serveSession({ lines, realms, reveals, questions, debuggers, ove
   }
 }
 
-/** The videos of this computer, through the page that this session uses. It stays with what the member sees. */
-function actionsOn({ tools, projectPage }: AgentVideos, pages: PageTools, lines: readonly ProductLine[]): VideoActions {
+/** The videos of this computer, for the agent of one tab. */
+function actionsOn(tools: VideoAgentTools, projectPage: AgentVideos["projectPage"], { pages, session, inFront }: Pick<SessionParts, "session" | "inFront"> & { readonly pages: PageTools }, lines: readonly ProductLine[]): VideoActions {
   const line = lines.find(({ product }) => product.videos)
   if (!line) throw new Error("No product edits videos")
   const page: ProjectPage = {
-    open: async (projectId, signal) => {
-      const webUrl = projectPage(projectId)
-      const view = await pages.currentView(signal)
-      return view.ok && isAt(view.value.address, webUrl) ? view : pages.run([{ action: "navigate", webUrl }], false, signal)
-    },
+    tab: session,
+    isInFront: inFront,
+    open: (projectId, signal) => pages.run([{ action: "navigate", webUrl: projectPage(projectId) }], false, signal),
   }
   return {
     isOffered: async signal => await line.catalogue(signal) !== undefined,
@@ -82,9 +80,4 @@ function actionsOn({ tools, projectPage }: AgentVideos, pages: PageTools, lines:
     lookAt: (input, signal) => tools.lookAt(input, page, signal),
     listFiles: (input, signal) => tools.listFiles(input, signal),
   }
-}
-
-function isAt(address: string, page: string): boolean {
-  const { origin, pathname } = new URL(address)
-  return `${origin}${pathname}` === page
 }

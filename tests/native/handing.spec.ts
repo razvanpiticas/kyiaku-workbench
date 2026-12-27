@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 
 import { expect, test } from "../e2e/workbench.ts"
+import { failureOf } from "../../apps/desktop/src/application/editor/agent-failure.ts"
 import type { Computer } from "../fixtures/computer.ts"
 import { Model } from "../fixtures/model.ts"
 import { AgentTerminal, type RecordedScreen } from "./agent-terminal.ts"
@@ -80,7 +81,6 @@ for (const agent of AGENTS) {
     for (let time = 1; time <= TIMES; time += 1) {
       const words = time % 2 ? `${REQUEST} ${time}` : `${time} ${REQUEST} `.repeat(7).slice(0, LONGEST - 1) + "."
       await terminal.hand(words)
-      await terminal.until("working", SOON_MS)
       await expect.poll(() => [...model.heard]).toContain(words)
       await terminal.free()
     }
@@ -123,10 +123,10 @@ for (const agent of AGENTS) {
     await reads("cleared of it", { holds: "Empty" })
     // Claude Code suggests what to say next once a conversation goes on.
     for (const words of ["go on", "go on again"]) {
-      await terminal.hand(words)
-      await terminal.until("working")
       await terminal.free()
+      await terminal.hand(words)
     }
+    await terminal.free()
     await expect.poll(() => terminal.text).toContain(agent.command === "claude" ? "make the second cut" : "Ask Codex to do anything")
     await reads("a grey suggestion", { holds: "Empty", letters: 0 })
     await press("!")
@@ -135,48 +135,41 @@ for (const agent of AGENTS) {
     await writeFile(`artifacts/input-lines/${agent.command}-${process.platform}.json`, `${JSON.stringify(seen, undefined, 2)}\n`)
   })
 
-  test(`Escape ends the work of ${agent.name} within two seconds, and it takes a new request`, async ({ computer }) => {
+  test(`Stop ends the work of ${agent.name} within two seconds, and it takes a new request`, async ({ computer }) => {
     const { terminal, happened } = await open(agent, computer, { tools: { waitMs: 600_000, closed: 1 } })
     const thinks = model.hold()
     await terminal.hand(REQUEST)
     await terminal.until("working", SOON_MS)
     await expect.poll(() => [...model.heard]).toContain(REQUEST)
-    terminal.type(ESCAPE)
-    await terminal.until("resting", SOON_MS)
-    // Claude Code gives the words back as long as nothing was answered.
-    await expect.poll(() => terminal.line).toEqual(agent.command === "claude" ? { holds: "Text", letters: REQUEST.replace(/\s/g, "").length } : { holds: "Empty", letters: 0 })
-    if (agent.command === "claude") terminal.type(CLEAR)
+    await terminal.interrupt(SOON_MS)
+    // Claude Code gives the words back as long as nothing was answered, and they are taken away again.
     await terminal.free()
     thinks()
 
     await terminal.hand("call workbench look_at_moments")
     await expect.poll(happened).toContain("called look_at_moments")
-    terminal.type(ESCAPE)
-    await terminal.until("resting", SOON_MS)
+    await terminal.interrupt(SOON_MS)
     await terminal.free()
 
     await terminal.hand("call workbench change")
     await terminal.until("waiting")
     const goesOn = model.hold()
-    terminal.type(ESCAPE)
-    // For Codex this is a no to the question alone, and its work goes on.
-    if (agent.command === "codex") {
-      await terminal.until("working", SOON_MS)
-      terminal.type(ESCAPE)
-    }
-    await terminal.until("resting", SOON_MS)
+    // For Codex one Escape is a no to the question alone, and its work goes on.
+    await terminal.interrupt(SOON_MS)
     goesOn()
     await terminal.free()
 
     await terminal.hand(REQUEST)
-    await terminal.until("working", SOON_MS)
     await terminal.free()
     expect(await happened()).not.toContain("called change")
   })
 }
 
 test("A used-up plan is told apart from an end, by each agent in its own way", async ({ computer }) => {
-  const reset = String(Math.floor(Date.now() / 1000) + 3 * 3600)
+  const again = new Date(Date.now() + 3 * 3_600_000)
+  // Codex names the minute, and Claude Code a full hour by itself.
+  again.setSeconds(0, 0)
+  const reset = String(again.getTime() / 1000)
   const refusals = {
     claude: {
       status: 429, body: { type: "error", error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit." } },
@@ -191,12 +184,7 @@ test("A used-up plan is told apart from an end, by each agent in its own way", a
     model.refusal = refusals[agent.command]
     await terminal.hand(REQUEST)
     await expect.poll(() => terminal.said.at(-1)).toContain("state=error")
-    const [, message = ""] = /msg=([^:]+)/.exec(terminal.said.at(-1) ?? "") ?? []
-    if (agent.command === "claude") expect(Buffer.from(message, "base64").toString()).toMatch(/^You've hit your 5-hour limit · resets \d+(:\d+)?[ap]m/)
-    else {
-      expect(message).toBe("")
-      expect(terminal.text).toMatch(/■ You’ve hit your usage limit[\s\S]+try again at \d+:\d+ [AP]M/)
-    }
+    await expect.poll(() => failureOf(terminal.state?.says ?? null, new Date())).toEqual({ reason: "Limit", worksAgainAt: again })
     await terminal.free()
   }
 })

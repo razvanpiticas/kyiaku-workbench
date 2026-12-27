@@ -30,7 +30,7 @@ export interface Entry {
 
 /** A change that only adds rows to these lists leaves all others as they were, so it selects other specs than its entry. */
 export interface Rows {
-  /** The form of a row in each list. */
+  /** The form of a row in each list. An import on a line of its own counts too: one that doesn't load fails the type check. */
   readonly of: Readonly<Record<string, RegExp>>
   /** What a new row can break, besides what its feature's own files select: Workbench doesn't start with it. */
   readonly e2e: readonly string[]
@@ -118,6 +118,9 @@ const LINUX_PACKAGES = ["install.linux", "released.linux", "presence.linux", "up
 /** Loads every live site and signs in there. The other live specs prove what an agent does on them. */
 const LIVE_SITES = ["sites"]
 
+/** An import that stands on a line of its own. */
+export const IMPORT_ROW = /^import (?:type )?\{ [^{}]+ \} from "[^"]+"$/
+
 export const MAP: readonly Entry[] = [
   {
     why: "How the window looks: colours, sizes and places of every screen",
@@ -167,13 +170,15 @@ export const MAP: readonly Entry[] = [
         "packages/contracts/src/workspace.ts": /^ {2}(?:\w+: "workbench:[\w-]+",|\w+\(.*\): Promise<.+>|\/\*\* .* \*\/)$/,
         "apps/desktop/src/presentation/ipc.ts": /^ {2}handle\(CHANNEL\.\w+, .+\)$/,
         "apps/desktop/src/preload/index.ts": /^ {2}\w+: .* => ipcRenderer\.invoke\(CHANNEL\.\w+.*\),$/,
+        // Hands the editor what the window made already. What it does with it belongs to the editor's wiring.
+        "apps/desktop/src/composition/window.ts": /^ {2}editor\.follow\(\{ [\w, ]+ \}\)$/,
       },
       e2e: ["start"],
     },
   },
   {
     why: "The video editor's wiring, which every start with a window goes through, and its answers to Benevox's page",
-    sources: ["apps/desktop/src/composition/{editor,editor-answers}.ts"],
+    sources: ["apps/desktop/src/composition/{editor,editor-answers,editor-console}.ts"],
     e2e: ["editor", "start"],
   },
   {
@@ -202,8 +207,13 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "What an agent does with the videos of this computer",
-    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks}.ts", "apps/desktop/src/infrastructure/editor/member-projects.ts"],
+    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,project-pages}.ts"],
     e2e: ["editor"],
+  },
+  {
+    why: "The founder's request to an agent in a tab: which one is free, handing it one line, and which project it works on",
+    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,agent-failure,unsent-text}.ts"],
+    e2e: ["editor"], native: ["handing"],
   },
   {
     why: "How the video engine writes, and what it says when nothing more fits",
@@ -251,12 +261,13 @@ export const MAP: readonly Entry[] = [
   {
     why: "The console's tabs, terminals, sessions and the links of an agent to its session",
     sources: [
-      "apps/desktop/src/renderer/{console-tabs.tsx,tabs.ts,tab-strip.ts,new-tab.tsx,folder.ts,terminal.tsx,terminal-views.ts,program-status.ts,input-line.ts}",
+      "apps/desktop/src/renderer/{console-tabs.tsx,tabs.ts,tab-strip.ts,new-tab.tsx,folder.ts,terminal.tsx,terminal-views.ts,program-status.ts,input-line.ts,agent-watch.ts,failure-words.ts}",
       "apps/desktop/src/application/{sessions,terminals}.ts", "apps/desktop/src/infrastructure/{pty,shells,shell-environment,tab-keys}.ts",
       "apps/desktop/src/infrastructure/session/**", "apps/desktop/src/launcher/**", "packaging/csharp.ts", "packages/contracts/src/session-bridge.ts",
       "packages/agents/src/{claude-code,codex}/launch.ts", "packages/agents/src/terminal-step.ts",
     ],
-    e2e: SESSIONS, native: [...REAL_AGENTS, "handing", "pointer.linux"], live: ["agents"],
+    // The page of the video editor hears what the agents in the tabs do.
+    e2e: [...SESSIONS, "editor"], native: [...REAL_AGENTS, "handing", "pointer.linux"], live: ["agents"],
     unit: ["apps/desktop/src/infrastructure/session/windows-link.test.ts"],
   },
   {

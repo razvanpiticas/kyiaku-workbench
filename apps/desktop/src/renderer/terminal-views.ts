@@ -3,7 +3,8 @@ import { FitAddon } from "@xterm/addon-fit"
 import { Terminal, type ITheme } from "@xterm/xterm"
 import { useSyncExternalStore } from "react"
 
-import { PROGRAM_STATUS, ProgramStatus, SUPPORTED, type Activity } from "./program-status.ts"
+import { AgentWatch } from "./agent-watch.ts"
+import type { Activity } from "./program-status.ts"
 
 export type { Activity } from "./program-status.ts"
 
@@ -36,8 +37,8 @@ class TerminalViews {
         this.#sessions = event.sessions.map(({ id }) => id)
         for (const { id, agent, exitCode } of event.sessions) {
           if (exitCode !== undefined) this.#view(id).end()
-          // One that was ended from outside never took its last word back.
-          if (!agent) this.#views.get(id)?.forgetStatus()
+          if (agent) this.#view(id).followAgent(true)
+          else this.#views.get(id)?.followAgent(false)
         }
         return
       case "row":
@@ -61,7 +62,8 @@ class TerminalViews {
 
   /** True when the agent of a terminal said that it has nothing to do. One that never says anything may be at work. */
   isAtRest(id: string): boolean {
-    return this.#activity.get(id) === "resting"
+    const activity = this.#activity.get(id)
+    return activity === "resting" || activity === "failed"
   }
 
   focus(id: string): void {
@@ -131,15 +133,11 @@ class TerminalView {
   readonly #fit = new FitAddon()
   /** One letter wide, so it changes whenever the member or the window changes the text size. */
   readonly #ruler = document.createElement("i")
-  readonly #status: ProgramStatus
+  readonly #agent: AgentWatch
 
   constructor(id: string, fullscreen: () => boolean, report: (activity: Activity | undefined) => void) {
     this.#id = id
-    this.#status = new ProgramStatus(report)
-    this.#terminal.parser.registerOscHandler(PROGRAM_STATUS, words => {
-      if (this.#status.hear(words)) this.#terminal.input(SUPPORTED, false)
-      return true
-    })
+    this.#agent = new AgentWatch(this.#terminal, { activity: report, state: state => void window.workbench.agentState(id, state) })
     this.#element.className = "terminal"
     this.#ruler.className = "ruler"
     this.#element.append(this.#ruler)
@@ -159,8 +157,9 @@ class TerminalView {
     this.#terminal.focus()
   }
 
-  forgetStatus(): void {
-    this.#status.forget()
+  /** Says whether an agent of Workbench works in this terminal now. */
+  followAgent(isThere: boolean): void {
+    this.#agent.follow(isThere)
   }
 
   /** Keeps the last output readable without a cursor that suggests more. */
@@ -190,6 +189,7 @@ class TerminalView {
   }
 
   dispose(): void {
+    this.#agent.stop()
     this.#terminal.dispose()
     this.#element.remove()
   }

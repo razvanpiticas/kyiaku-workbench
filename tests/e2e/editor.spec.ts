@@ -7,7 +7,8 @@ import { run } from "@workbench/programs"
 
 import { TOOLS } from "../../packaging/video-tools/built.ts"
 import { INSTALLED_VIDEO_TOOLS_HOOK, VIDEO_TOOLS_HOOK, VideoToolsHost } from "../fixtures/video-tools-host.ts"
-import { DECLARED_VERSION, expect, openSettings, row, siteOf, test, type Products, type Workbench } from "./workbench.ts"
+import { AGENTS, connectAgent, dataOf, memberClicks, textOf } from "./agent-session.ts"
+import { DECLARED_VERSION, expect, openSettings, row, screen, siteOf, tabs, test, type Products, type Workbench } from "./workbench.ts"
 
 /** What a page of a site can reach of this computer, and what a hello from there is answered. */
 const reach = async (frame: Frame) => frame.evaluate(async () => {
@@ -95,6 +96,110 @@ test("a page of Benevox fills the whole screen for a video and gives it back, an
   // The frame's own wish was refused before the site's others were.
   expect(await place()).toEqual(before)
   expect(await site.mainFrame().childFrames()[0]?.evaluate(() => document.fullscreenElement)).toBeNull()
+})
+
+/** Starts an agent as soon as the page is there and its member confirmed, before anybody pressed anything. */
+const STARTS_BY_ITSELF = `<p id="by-itself"></p><script>{
+  const ask = (name, input) => kyiakuEditor.ask(JSON.stringify({ v: 1, do: name, with: input }))
+  const start = () => ask("agents.start", { projectId: "0199f0d0-0000-7000-8000-0000000000a1", agent: "Claude Code" })
+  ask("hello", {}).then(() => start().catch(() => "refused"), () => "no hello").then(said => { document.getElementById("by-itself").textContent = said })
+}</script>`
+
+test("only a press of the founder on Benevox's page types their request into the tab of the free agent and sends it, and never over what they typed themselves", async ({ computer, products, start }) => {
+  products.benevox.page = `<h1>Product page</h1><button id="send">Send</button><output></output>${STARTS_BY_ITSELF}`
+  const [claude] = AGENTS
+  const { app, window } = await connectAgent({ computer, products, start }, claude, ["benevox"], { takesRequests: true })
+  const terminal = screen(window, "Claude Code terminal")
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
+  const site = siteOf(app, products.benevox)
+  if (!site) throw new Error("Benevox has no view")
+  const [PROJECT, WORDS] = ["0199f0d0-0000-7000-8000-0000000000a1", "Make the first cut of “My video”."]
+  await site.evaluate(([projectId, words]) => {
+    const link = (window as unknown as { kyiakuEditor: { ask(question: string): Promise<string>, hear(listener: (event: string) => void): () => void } }).kyiakuEditor
+    const ask = async (name: string, input: object) => (JSON.parse(await link.ask(JSON.stringify({ v: 1, do: name, with: input }))) as { value: { tabId: string } }).value
+    const list = async () => { document.querySelector("output")?.replaceChildren(JSON.stringify(await ask("agents.list", { projectId }))) }
+    // The page asks again only when Workbench tells it to.
+    link.hear(event => { if (event === "{\"kind\":\"agents\"}") void list() })
+    document.querySelector("button")?.addEventListener("click", ({ currentTarget }) => {
+      void list().then(async () => ask("agents.send", { projectId, tabId: (await ask("agents.list", { projectId })).tabId, words })).then(sent => JSON.stringify(sent), () => "refused").then(said => { (currentTarget as HTMLElement).textContent = said })
+    })
+    return list()
+  }, [PROJECT, WORDS] as const)
+  await expect(site.locator("#by-itself")).toHaveText("refused")
+  await expect(tabs(window).getByRole("button", { name: /^Close/ })).toHaveCount(1)
+  const [list, button] = [site.locator("output"), site.getByRole("button")]
+  await expect(list).toContainText("\"agent\":\"Claude Code\",\"number\":1,\"state\":\"Ready\",\"hasUnsentText\":false")
+
+  // The founder began a sentence of their own there.
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  await window.keyboard.type("wait")
+  await expect(list).toContainText("\"hasUnsentText\":true")
+  await button.click()
+  await expect(button).toHaveText("{\"outcome\":\"UnsentText\"}")
+  await expect(terminal).not.toContainText("Make the first cut")
+  for (let letter = 0; letter < "wait".length; letter += 1) await window.keyboard.press("Backspace")
+  await expect(list).toContainText("\"state\":\"Ready\",\"hasUnsentText\":false")
+
+  await button.click()
+  await expect(button).toHaveText("{\"outcome\":\"Sent\"}")
+  await expect(terminal).toContainText(`you said ${WORDS}`)
+  await expect(list).toContainText("\"state\":\"Working\"")
+  await expect(tabs(window).getByRole("button", { name: /^Claude Code in .*, working$/ })).toBeVisible()
+  await button.click()
+  await expect(button).toHaveText("{\"outcome\":\"Busy\"}")
+
+  // The agent clicks there itself, which the page can't tell from the founder.
+  const { text } = dataOf<{ text: string }>(await computer.ask("claude", "read_page"))
+  const handle = /\[(e\d+-\d+) button/.exec(text)?.[1]
+  expect((await computer.ask("claude", "click", { handle })).failed).toBeUndefined()
+  await expect(button).toHaveText("refused")
+  await memberClicks(app, site, "send")
+  await expect(button).toHaveText("{\"outcome\":\"Busy\"}")
+})
+
+test("Stop on Benevox's page presses Escape in the agent's tab and lets nothing of that run pass, and Benevox hears of a tab that was closed", async ({ computer, products, start }) => {
+  products.benevox.page = "<h1>Product page</h1><button>Stop</button>"
+  const [claude] = AGENTS
+  const { app, window } = await connectAgent({ computer, products, start }, claude, ["benevox"], { takesRequests: true })
+  const { videos } = products.benevox
+  const projectId = "0199f0d0-0000-7000-8000-0000000000a1"
+  /** The agent works on the project, which it says in its tab too. */
+  const begin = async () => {
+    await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+    await window.keyboard.type("work\r")
+    const { id } = dataOf<{ id: string }>(await computer.ask("claude", "benevox_start_run", { request: { editProjectId: projectId } }))
+    await expect.poll(() => videos.heard.filter(({ run }) => run === id)).toEqual([{ run: id, what: "standing", said: { program: "Claude Code", waitsFor: null } }])
+    return id
+  }
+  const edit = async (runId: string) => textOf(await computer.ask("claude", "benevox_make_edits", { request: { projectId, runId } }))
+
+  const stopped = await begin()
+  expect(await edit(stopped)).toContain("made")
+  await window.getByRole("button", { name: "Benevox", exact: true }).click()
+  const site = siteOf(app, products.benevox)
+  if (!site) throw new Error("Benevox has no view")
+  await site.evaluate(input => {
+    const { kyiakuEditor } = window as unknown as { kyiakuEditor: { ask(question: string): Promise<string> } }
+    document.querySelector("button")?.addEventListener("click", ({ currentTarget }) => {
+      void kyiakuEditor.ask(JSON.stringify({ v: 1, do: "agents.stop", with: input })).then(answer => { (currentTarget as HTMLElement).textContent = answer })
+    })
+  }, { projectId, runId: stopped })
+  await site.getByRole("button").click()
+  await expect(site.getByRole("button")).toHaveText("{\"ok\":true,\"value\":null}")
+  await expect(screen(window, "Claude Code terminal")).toContainText("you pressed Escape")
+  expect(await edit(stopped)).toMatch(/^The founder stopped this work\./)
+  expect(videos.edited).toEqual([stopped])
+
+  // It works on in spite of Escape, and doesn't put itself back to work. Once it rests, whatever it does is the founder's word.
+  expect(textOf(await computer.ask("claude", "benevox_start_run", { request: { editProjectId: projectId } }))).toMatch(/^The founder stopped this work\./)
+  await window.getByRole("region", { name: "Claude Code terminal" }).getByRole("textbox").focus()
+  await window.keyboard.type("rest\r")
+  await expect(tabs(window).getByRole("button", { name: /, working$/ })).toHaveCount(0)
+  const left = await begin()
+  await tabs(window).getByRole("button", { name: /^Close/ }).click()
+  await window.getByRole("alertdialog", { name: "Close tab" }).getByRole("button", { name: "Close tab" }).click()
+  await expect.poll(() => videos.heard.at(-1)).toEqual({ run: left, what: "lost", said: { reason: "TabClosed", says: null, worksAgainAtUtc: null } })
+  expect(videos.heard.filter(({ run, what }) => run === stopped && what === "lost")).toEqual([])
 })
 
 /** What a stretch of a video shows, as the page names it. */

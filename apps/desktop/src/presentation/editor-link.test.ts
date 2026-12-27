@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "7d2cee32e6df13a24fe4ba50a6aa37aafac7a621e5a5e101e4b49cb1ec66c5bc"
+const SHA_256 = "869e48e4f55a5c54b15082ab6d34b4ec8e587466655dfb14ed66ebd5ff9e9300"
 
 interface Exchange {
   readonly name: string
@@ -29,7 +29,8 @@ interface ContractFile {
 const bytes = await readFile(join(import.meta.dirname, "..", "..", "..", "..", "tests", "fixtures", "editor-link-v1.json"))
 const contract = JSON.parse(bytes.toString("utf8")) as ContractFile
 
-const PAGE: Asker = { isMainFrame: true, origin: "https://benevox.dev", view: {} }
+/** Asks while the founder presses something, which only the questions that steer an agent need. */
+const PAGE: Asker = { isMainFrame: true, origin: "https://benevox.dev", isPressed: true, view: {} }
 const [, HELLO] = contract.questions
 if (!HELLO) throw new Error("The contract has no hello")
 const hello = helloSchema.parse(HELLO.answer.value)
@@ -39,9 +40,9 @@ const EVERY = contract.questions.findLast(({ ask }) => ask.do === "hello")
 const everyAbility = helloSchema.parse(EVERY?.answer.value)
 
 /** A desk with these answers to every question but hello, whose own is put together from `said`. */
-function deskWith({ isMember = () => true, said = hello, answers = {}, failed = () => undefined }: { isMember?: () => boolean, said?: Hello, answers?: Partial<Record<string, unknown>>, failed?: (error: unknown) => void } = {}): EditorLinkDesk {
+function deskWith({ isMember = () => true, isFoundersTurn = () => true, said = hello, answers = {}, failed = () => undefined }: { isMember?: () => boolean, isFoundersTurn?: (view: object) => boolean, said?: Hello, answers?: Partial<Record<string, unknown>>, failed?: (error: unknown) => void } = {}): EditorLinkDesk {
   return new EditorLinkDesk({
-    origin: PAGE.origin, admits: isMember, workbench: said.workbench, place: () => Promise.resolve(said.place), media: { open: () => said.media, close: () => undefined }, tools: () => said.tools ?? undefined, failed,
+    origin: PAGE.origin, admits: isMember, workbench: said.workbench, place: () => Promise.resolve(said.place), isFoundersTurn, media: { open: () => said.media, close: () => undefined }, tools: () => said.tools ?? undefined, failed,
     abilities: Object.fromEntries(ABILITIES.filter(ability => said.abilities.includes(ability)).map(ability => [ability, answers as unknown as AbilityAnswers<typeof ability>])),
   })
 }
@@ -83,7 +84,7 @@ describe("the contract file", () => {
 
   test.each(contract.refused.map(({ name, ask }) => [name, ask] as const))("%s: is refused before anybody works on it", async (_name, ask) => {
     const work = vi.fn()
-    await expect(deskWith({ said: everyAbility, answers: { "exports.start": work, "copies.prepare": work, "words.read": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
+    await expect(deskWith({ said: everyAbility, answers: { "exports.start": work, "copies.prepare": work, "words.read": work, "agents.send": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
     expect(work).not.toHaveBeenCalled()
   })
 })
@@ -115,6 +116,18 @@ describe("who may ask", () => {
     await vi.advanceTimersByTimeAsync(15_000)
     await refused
   })
+})
+
+test("no page types into an agent's tab, starts an agent or stops one before the founder pressed something, an agent's own click is no press of theirs, and any page may ask which are open", async () => {
+  const work = vi.fn(() => Promise.resolve({ ok: true, value: { tabs: [], tabId: null } }))
+  const agentsView = {}
+  const desk = deskWith({ said: everyAbility, isFoundersTurn: view => view !== agentsView, answers: { "agents.send": work, "agents.start": work, "agents.stop": work, "agents.list": work } })
+  const exampleOf = (name: string) => JSON.stringify(contract.questions.find(({ ask }) => ask.do === name)?.ask)
+  for (const name of ["agents.send", "agents.start", "agents.stop"]) await expect(desk.answer(exampleOf(name), { ...PAGE, isPressed: false })).rejects.toThrow("which the founder didn't press")
+  for (const name of ["agents.send", "agents.start", "agents.stop"]) await expect(desk.answer(exampleOf(name), { ...PAGE, view: agentsView })).rejects.toThrow("which the founder didn't press")
+  expect(work).not.toHaveBeenCalled()
+  await desk.answer(exampleOf("agents.list"), { ...PAGE, isPressed: false })
+  expect(work).toHaveBeenCalledOnce()
 })
 
 test("a page never hears what broke, which may name a folder of the member", async () => {

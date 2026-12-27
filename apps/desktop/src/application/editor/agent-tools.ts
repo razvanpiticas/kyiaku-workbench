@@ -4,6 +4,9 @@ import {
 } from "@workbench/contracts"
 
 import type { AgentLooks, SeenMoment } from "./agent-looks.ts"
+import type { ProjectOpen } from "./agent-tabs-ports.ts"
+import type { AgentWork } from "./agent-work.ts"
+import type { RecordingFile } from "./file-kinds.ts"
 import type { LocalFiles, UsedFile } from "./local-files.ts"
 import type { Transcriptions } from "./transcriptions.ts"
 
@@ -28,18 +31,31 @@ export interface MemberProjects {
   read(projectId: string, signal: AbortSignal): Promise<MemberProject | undefined>
 }
 
-/** The page of one session. It works only while the member sees that session's tab. */
+/** The tab of one session, and what it can do with the page beside it. */
 export interface ProjectPage {
-  /** Opens a project, unless it is open already. */
+  readonly tab: string
+  /** Whether the member sees that tab. Only then its agent may bring them to another page. */
+  isInFront(): boolean
+  /** Opens a project in front of the member. */
   open(projectId: string, signal: AbortSignal): Promise<Result<unknown>>
+}
+
+/** Said while an agent needs a project that nobody has open. */
+export interface ProjectClosed {
+  readonly status: "ProjectClosed"
+  readonly next: string
 }
 
 interface VideoAgentDependencies {
   readonly projects: MemberProjects
   readonly files: Pick<LocalFiles, "here" | "openRecording" | "usedFor">
-  readonly transcriptions: Pick<Transcriptions, "write">
+  readonly transcriptions: Pick<Transcriptions, "write" | "soFar">
   readonly exports: { list(): readonly VideoExport[] }
   readonly looks: Pick<AgentLooks, "look">
+  readonly pages: ProjectOpen
+  readonly work: Pick<AgentWork, "mayOpen" | "waitsForPage" | "videoRefusalFor">
+  /** Keeps the open page drawing while nobody sees it, until the returned function runs. */
+  readonly keepAwake: () => () => void
   /** Where the plans are. */
   readonly plans: string
   readonly tell: (event: Extract<LinkEvent, { kind: "agentExport" }>) => void
@@ -71,6 +87,7 @@ const NAMED_USES: readonly FileUse[] = ["PictureOrClip", "Music", "ShortSound"]
 const MOST_NAMED = 200
 
 type AgentExport = Extract<LinkEvent, { kind: "agentExport" }>
+type SpokenSound = MemberProject["used"][number]
 interface Ready {
   readonly project: MemberProject
   /** This computer's id of the file behind each recording. */
@@ -81,6 +98,10 @@ interface Ready {
 const START_MS = 45_000
 /** An agent asks again after this long, so a call never hangs for a whole export. */
 const FOLLOW_MS = 25_000
+/** Claude Code moves a call that takes two minutes to the background, and its agent would go on without the answer. */
+const WAITS_MS = 90_000
+
+const CLOSED: ProjectClosed = { status: "ProjectClosed", next: "Call this again. It goes on by itself when the founder opens the project." }
 
 /**
  * What an agent does with the videos of this computer. It names projects and recordings by their ids and nothing else, so it
@@ -92,6 +113,7 @@ export class VideoAgentTools {
   /** The exports that a page was asked for and hasn't ordered yet. */
   readonly #asked = new Map<string, { readonly event: AgentExport, readonly answered: (answer: Answer<VideoExport>) => void }>()
   readonly #following = new Set<() => void>()
+  readonly #listening = new Set<() => void>()
   /** Settles when the page is done with everything that was asked of it so far. */
   #page: Promise<void> = Promise.resolve()
 
@@ -99,28 +121,67 @@ export class VideoAgentTools {
     this.#deps = deps
   }
 
-  /** Begins to write a recording's words down, or goes on, and says how far they are. The open page keeps them. */
-  async transcribe({ projectId, recordingId }: TranscribeInput, page: ProjectPage, signal: AbortSignal): Promise<Result<WordsReport>> {
-    const ready = await this.#ready(projectId, signal)
+  /** Writes a recording's words down, or goes on, and waits a while for the end. The open page keeps them. */
+  async transcribe({ projectId, recordingId }: TranscribeInput, page: ProjectPage, signal: AbortSignal): Promise<Result<WordsReport | ProjectClosed>> {
+    const ready = await this.#readyFor(page, projectId, signal)
     if (!ready.ok) return ready
     const { project, fileOf } = ready.value
     const used = project.used.find(({ id }) => id === recordingId)
     if (!used) return refusal("invalid", project.recordings.some(({ id }) => id === recordingId) ? "This recording was taken out of the video, so nobody needs its words." : ONLY_THE_FOUNDER_ADDS)
     if (!used.hasSound) return refusal("invalid", "This recording has no sound, so there are no words to write down.")
-    return this.#inPage(projectId, page, signal, async () => {
-      const file = await this.#deps.files.openRecording(fileOf.get(recordingId) ?? "")
-      if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
-      const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.write(file, used.spokenTrack, used.language)
-      return { ok: true, value: { writtenMs, lengthMs, isWriting } }
-    })
+    const { files, transcriptions, pages } = this.#deps
+    const file = await files.openRecording(fileOf.get(recordingId) ?? "")
+    if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
+    const untilMs = Date.now() + WAITS_MS
+    for (;;) {
+      const begun = await this.#inPage(projectId, page, signal, untilMs, async () => ({ ok: true, value: await transcriptions.write(file, used.spokenTrack, used.language) }))
+      if (!begun.ok || "status" in begun.value) return begun
+      await this.#listened(projectId, file, used, untilMs, signal)
+      if (signal.aborted) return CANCELLED
+      // The open page is what keeps the words. So without it an agent waits, and never hears that they are there.
+      if (pages.isOpen(projectId)) return { ok: true, value: await this.#wordsOf(file, used) }
+    }
+  }
+
+  async #wordsOf(file: RecordingFile, { spokenTrack, language }: SpokenSound): Promise<WordsReport> {
+    const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.soFar(file, spokenTrack, language)
+    return { writtenMs, lengthMs, isWriting }
+  }
+
+  /** Waits until everything is written down, nothing more comes, the project is closed, or time is up. */
+  async #listened(projectId: string, file: RecordingFile, used: SpokenSound, untilMs: number, signal: AbortSignal): Promise<void> {
+    const { pages, failed } = this.#deps
+    const { promise: ended, resolve } = Promise.withResolvers<undefined>()
+    const done = () => resolve(undefined)
+    const look = () => {
+      void this.#wordsOf(file, used).then(({ writtenMs, lengthMs, isWriting }) => {
+        if (!isWriting || writtenMs === lengthMs || !pages.isOpen(projectId)) done()
+      }, (error: unknown) => {
+        failed(error)
+        done()
+      })
+    }
+    const late = setTimeout(done, untilMs - Date.now())
+    const unwatch = pages.watch(look)
+    this.#listening.add(look)
+    signal.addEventListener("abort", done, { once: true })
+    try {
+      look()
+      await ended
+    } finally {
+      clearTimeout(late)
+      unwatch()
+      this.#listening.delete(look)
+      signal.removeEventListener("abort", done)
+    }
   }
 
   /** Has the open page order the export, into the folder that was used last. */
-  async export({ projectId, fileName, size }: ExportVideoInput, page: ProjectPage, signal: AbortSignal): Promise<Result<ExportReport>> {
-    const ready = await this.#ready(projectId, signal)
+  async export({ projectId, fileName, size }: ExportVideoInput, page: ProjectPage, signal: AbortSignal): Promise<Result<ExportReport | ProjectClosed>> {
+    const ready = await this.#readyFor(page, projectId, signal, true)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to export in this project. Bring something back first.")
-    return this.#inPage(projectId, page, signal, () => this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
+    return this.#inPage(projectId, page, signal, Date.now() + WAITS_MS, () => this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
   }
 
   /** Asks the open page for an export, and waits until it ordered one. */
@@ -168,11 +229,11 @@ export class VideoAgentTools {
   }
 
   /** The finished picture at some moments, drawn by the page as it draws an export. */
-  async lookAt({ projectId, momentsMs }: LookInput, page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[]>> {
-    const ready = await this.#ready(projectId, signal)
+  async lookAt({ projectId, momentsMs }: LookInput, page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[] | ProjectClosed>> {
+    const ready = await this.#readyFor(page, projectId, signal)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to look at in this project. Bring something back first.")
-    return this.#inPage(projectId, page, signal, () => this.#deps.looks.look(projectId, momentsMs, signal))
+    return this.#inPage(projectId, page, signal, Date.now() + WAITS_MS, () => this.#deps.looks.look(projectId, momentsMs, signal))
   }
 
   /** The pictures, clips and sounds that the founder used in any project on this computer and that are still there, the last used first. */
@@ -185,6 +246,11 @@ export class VideoAgentTools {
   /** Something changed in the list of exports. */
   exportsChanged(): void {
     for (const look of [...this.#following]) look()
+  }
+
+  /** More words of a recording were written down, or nothing is written down any more. */
+  wordsChanged(): void {
+    for (const look of [...this.#listening]) look()
   }
 
   /** Another page came, which doesn't know what the one before it was asked for. */
@@ -203,18 +269,56 @@ export class VideoAgentTools {
   }
 
   /**
-   * Opens a project and has the page do something in it. The page shows one project at a time, so an agent that asks for two
-   * things at once gets the second when the first is done; otherwise the first one's project would be left under it.
+   * Has the open project's page do something, whichever tab is in front of the member. A project that isn't open is opened once
+   * for the agent whose tab they see. After that nobody takes them back to it: the call waits for them, up to a moment.
    */
-  async #inPage<T>(projectId: string, page: ProjectPage, signal: AbortSignal, work: () => Promise<Result<T>>): Promise<Result<T>> {
+  async #inPage<T>(projectId: string, page: ProjectPage, signal: AbortSignal, untilMs: number, work: () => Promise<Result<T>>): Promise<Result<T | ProjectClosed>> {
+    const { pages, work: agents } = this.#deps
+    for (;;) {
+      const done = await this.#inTurn(async () => {
+        if (signal.aborted) return CANCELLED
+        if (!pages.isOpen(projectId)) {
+          if (!page.isInFront() || !agents.mayOpen(page.tab, projectId)) return undefined
+          const opened = await page.open(projectId, signal)
+          if (!opened.ok) return opened
+        }
+        const rest = this.#deps.keepAwake()
+        try {
+          return await work()
+        } finally {
+          rest()
+        }
+      })
+      if (done) return done
+      const leftMs = agents.waitsForPage(page.tab, projectId)
+      const isOpen = leftMs > 0 && await this.#opened(projectId, Math.min(untilMs - Date.now(), leftMs), signal)
+      if (signal.aborted) return CANCELLED
+      if (isOpen) continue
+      return leftMs > 0 && agents.waitsForPage(page.tab, projectId) > 0 ? { ok: true, value: CLOSED } : CLOSED_TOO_LONG
+    }
+  }
+
+  async #opened(projectId: string, withinMs: number, signal: AbortSignal): Promise<boolean> {
+    const late = new AbortController()
+    const timer = setTimeout(() => late.abort(), Math.max(0, withinMs))
+    try {
+      return await this.#deps.pages.opened(projectId, AbortSignal.any([signal, late.signal]))
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * The page shows one project at a time, so an agent that asks for two things at once gets the second when the first is done;
+   * otherwise the first one's project would be left under it.
+   */
+  async #inTurn<T>(work: () => Promise<T>): Promise<T> {
     const before = this.#page
     const { promise, resolve } = Promise.withResolvers<undefined>()
     this.#page = promise.then(() => before)
     try {
       await before
-      if (signal.aborted) return refusal("cancelled", "Cancelled")
-      const opened = await page.open(projectId, signal)
-      return opened.ok ? await work() : opened
+      return await work()
     } finally {
       resolve(undefined)
     }
@@ -227,6 +331,12 @@ export class VideoAgentTools {
     const project = await this.#asking(() => this.#deps.projects.read(projectId, signal), signal)
     if (!project.ok) return project
     return project.value ? { ok: true, value: project.value } : refusal("invalid", "There is no such project. Benevox's list_edit_projects answers those there are.")
+  }
+
+  /** The same for an agent whose work the founder hasn't stopped, and that makes no file where none is wanted. */
+  async #readyFor({ tab }: ProjectPage, projectId: string, signal: AbortSignal, makesFile = false): Promise<Result<Ready>> {
+    const reason = this.#deps.work.videoRefusalFor(tab, makesFile)
+    return reason === undefined ? this.#ready(projectId, signal) : refusal("denied", reason)
   }
 
   /** The project, once every recording in its film lies on this computer too. */
@@ -263,6 +373,9 @@ export class VideoAgentTools {
     }
   }
 }
+
+const CANCELLED = refusal("cancelled", "Cancelled")
+const CLOSED_TOO_LONG = refusal("invalid", "The project was closed for 20 minutes, so this work was ended. Say so in one sentence and end your turn.")
 
 const REFUSED: Readonly<Partial<Record<Problem["code"], string>>> = {
   NoRoom: "The disk has no room for this video. The founder can make room, or choose another folder under Export.",

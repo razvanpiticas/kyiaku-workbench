@@ -1,4 +1,4 @@
-import type { TerminalSize } from "@workbench/contracts"
+import type { AgentState, TerminalSize } from "@workbench/contracts"
 
 export interface TerminalCommand {
   readonly file: string
@@ -35,11 +35,20 @@ interface OpenTerminal {
   paused: boolean
 }
 
+/** What happens in the terminals, beside what the programs print. */
+export interface TerminalWatcher {
+  /** The member typed. */
+  typed(terminal: string, data: string): void
+  /** The window read what an agent does there. */
+  told(terminal: string, state: AgentState): void
+}
+
 /** The programs running in terminals the member sees. */
 export class Terminals {
   readonly #start: StartProgram
   readonly #publish: (terminal: string, data: string) => void
   readonly #open = new Map<string, OpenTerminal>()
+  readonly #watchers = new Set<TerminalWatcher>()
   /** A new terminal starts at the size of the last one, so the program rarely has to draw twice. */
   #size: TerminalSize = { columns: 80, rows: 24 }
 
@@ -71,9 +80,25 @@ export class Terminals {
     }
   }
 
-  /** The program may have ended while the member still typed, so a closed terminal ignores input. */
+  /** What the member types. The program may have ended meanwhile, so a closed terminal ignores input. */
   write(id: string, data: string): void {
+    this.hand(id, data)
+    for (const watcher of this.#watchers) watcher.typed(id, data)
+  }
+
+  /** What Workbench types for the member. */
+  hand(id: string, data: string): void {
     this.#open.get(id)?.program.write(data)
+  }
+
+  /** Takes what the window read in the terminal of an agent. */
+  tell(id: string, state: AgentState): void {
+    for (const watcher of this.#watchers) watcher.told(id, state)
+  }
+
+  watch(watcher: TerminalWatcher): () => void {
+    this.#watchers.add(watcher)
+    return () => { this.#watchers.delete(watcher) }
   }
 
   resize(id: string, size: TerminalSize): void {

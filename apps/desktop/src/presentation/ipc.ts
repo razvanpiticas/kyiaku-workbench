@@ -3,6 +3,7 @@ import {
   terminalAcknowledgeSchema, terminalInputSchema, terminalResizeSchema, textSizeSchema, toolSchema,
   type Shell, type Tool,
 } from "@workbench/contracts"
+import { agentStateSchema } from "@workbench/contracts"
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron"
 import { z } from "zod"
 
@@ -90,6 +91,7 @@ export function registerIpc(deps: IpcDependencies): void {
   })
   handle(CHANNEL.resize, terminalResizeSchema, ({ terminal, size }) => terminals.resize(terminal, size))
   handle(CHANNEL.acknowledge, terminalAcknowledgeSchema, ({ terminal, characters }) => terminals.acknowledge(terminal, characters))
+  handle(CHANNEL.agentState, agentStateSchema, ({ terminal, ...state }) => terminals.tell(terminal, state))
   handle(CHANNEL.openLink, linkSchema, url => deps.openLink(url))
   handle(CHANNEL.textSize, textSizeSchema, size => preferences.textSize(size))
   handle(CHANNEL.fullscreen, z.boolean(), on => window.setFullScreen(on))

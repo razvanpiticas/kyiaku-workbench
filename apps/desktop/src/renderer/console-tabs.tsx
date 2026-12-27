@@ -54,7 +54,7 @@ export function ConsoleTabs({ sessions, active, news, waiting, tabs, children }:
       onWheel={({ deltaX, deltaY, currentTarget }) => { currentTarget.scrollLeft += deltaX || deltaY }}
       onScroll={({ currentTarget }) => setHidden(hiddenIn(currentTarget))}
     >
-      {sessions.map(session => {
+      {sessions.map((session, at) => {
         const { id, folder } = session
         const sign = signOf(waiting.has(id) ? "waiting" : activity.get(id), id === active ? undefined : news.get(id))
         const name = `${nameOf(session)} in ${folderName(folder)}${sign ? `, ${sign.words}` : ""}`
@@ -62,7 +62,7 @@ export function ConsoleTabs({ sessions, active, news, waiting, tabs, children }:
           key={id} className="session" data-active={id === active || undefined}
           onAuxClick={({ button }) => { if (button === 1) tabs.close(session) }}
         >
-          <button type="button" title={`${nameOf(session)}\n${folder}${sign ? `\n${sign.words}` : ""}`} aria-label={name} aria-pressed={id === active} onClick={() => tabs.select(id)}>
+          <button type="button" title={`${nameOf(session)}, tab ${at + 1}\n${folder}${sign ? `\n${sign.words}` : ""}`} aria-label={name} aria-pressed={id === active} onClick={() => tabs.select(id)}>
             <TabMark agent={session.agent?.tool} /><span>{folderName(folder)}</span>{sign && <i className={sign.look} />}
           </button>
           <button type="button" className="close" title="Close tab (Ctrl+Shift+W)" aria-label={`Close ${nameOf(session)} in ${folderName(folder)}`} onClick={() => tabs.close(session)}><X /></button>

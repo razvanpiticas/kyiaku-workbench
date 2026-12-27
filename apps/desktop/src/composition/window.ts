@@ -215,6 +215,7 @@ export async function openWindow(core: Core): Promise<OpenWindow> {
     },
   })
 
+  editor.follow({ sessions, terminals, questions, views })
   const routines = new Routines({
     computer,
     sources: sites.flatMap(({ runners }) => runners),

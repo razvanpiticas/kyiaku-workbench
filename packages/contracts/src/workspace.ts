@@ -4,6 +4,7 @@ import { latestOpeningSchema, receiptSchema, traceSchema } from "./change.ts"
 import { consoleListSchema, consoleQuestionSchema } from "./console-messages.ts"
 import { deviceActionSchema, deviceSchema, type Device, type DeviceAction } from "./device.ts"
 import { toolsStateSchema, type ToolsState } from "./editor.ts"
+import type { AgentState } from "./editor.ts"
 import { productIdSchema, productSchema } from "./product.ts"
 import { updateEventSchema } from "./release.ts"
 import type { RestartEffect } from "./restart.ts"
@@ -195,6 +196,7 @@ export const CHANNEL = {
   writeInput: "workbench:write-input",
   resize: "workbench:resize",
   acknowledge: "workbench:acknowledge",
+  agentState: "workbench:agent-state",
   openLink: "workbench:open-link",
   textSize: "workbench:text-size",
   fullscreen: "workbench:fullscreen",
@@ -244,6 +246,8 @@ export interface WorkbenchBridge {
   resize(terminal: string, size: TerminalSize): Promise<void>
   /** Says how much output has been drawn, so a fast program waits for the window. */
   acknowledge(terminal: string, characters: number): Promise<void>
+  /** Says what the terminal of an agent shows of it now. */
+  agentState(terminal: string, state: AgentState): Promise<void>
   openLink(url: string): Promise<void>
   /** Larger or standard text in the console. */
   textSize(size: TextSize): Promise<Result<Settings>>

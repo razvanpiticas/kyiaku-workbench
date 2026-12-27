@@ -68,6 +68,11 @@ export class RequestGuard {
     return this.#isAgentsPage
   }
 
+  /** An agent used the page last, so what is pressed there is its press and not the member's. */
+  get isUsedByAgent(): boolean {
+    return this.#acting || (this.#lastAction !== undefined && !this.#memberTookOver)
+  }
+
   /** What the first request that was stopped since somebody asked would have done, in the words of `MEMBER_ONLY`. */
   takeStopped(): string | undefined {
     const stopped = this.#stopped

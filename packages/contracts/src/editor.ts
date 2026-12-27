@@ -9,7 +9,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts", "agents"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const milliseconds = z.int().nonnegative()
@@ -281,8 +281,68 @@ export const MOST_MOMENTS = 10
 /** Why an agent gets no picture: the project was closed meanwhile, a file isn't where it was, or this computer couldn't draw it. */
 const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw"])
 
+/** An agent of the founder's in a tab of the console. */
+export const agentTabSchema = z.object({
+  /** One start of an agent in a tab. Another start there is another id. */
+  id: z.uuid(),
+  /** "Claude Code", "Codex", or one that a later Workbench knows. */
+  agent: z.string().min(1).max(40),
+  /** The tab's place in the console, from 1. */
+  number: z.int().positive(),
+  /** `Waiting`: it asks the founder something. `Unknown`: it never says what it does. */
+  state: z.enum(["Ready", "Working", "Waiting", "Unknown"]),
+  /** Somebody typed something in its line and didn't send it. */
+  hasUnsentText: z.boolean(),
+  worksOn: z.object({ projectId: z.uuid(), runId: z.uuid() }).nullable(),
+})
+export type AgentTab = z.infer<typeof agentTabSchema>
+
+/** `tabId` is the one that a request for the project goes to. Null without any, and with several of which none was chosen. */
+const agentTabsSchema = z.object({ tabs: z.array(agentTabSchema), tabId: z.uuid().nullable() })
+export type AgentTabs = z.infer<typeof agentTabsSchema>
+
+/** Control characters, every line break, and the signs that turn the direction of text. */
+const NOT_PLAIN = /[\p{Cc}\u2028\u2029\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u
+/** What begins a command of an agent, a line for its shell, a note to itself or the name of a file. */
+const COMMAND = /^[/!#@]/
+/** One line that a founder could have typed to an agent. */
+export const requestWordsSchema = z.string().min(1).max(500).refine(words => !NOT_PLAIN.test(words), "Not one plain line").refine(words => !COMMAND.test(words), "A command of an agent")
+
+/** `UnsentText`: the founder's own text stands in the line. `NotStarted`: the words stand there, and the agent didn't begin. */
+const sendOutcomeSchema = z.enum(["Sent", "Busy", "UnsentText", "Gone", "NotStarted"])
+export type SendOutcome = z.infer<typeof sendOutcomeSchema>
+
+const startableAgentSchema = z.enum(["Claude Code", "Codex"])
+export type StartableAgent = z.infer<typeof startableAgentSchema>
+/** Either the tab, or the sentence with which Workbench refuses the start. */
+const startAnswerSchema = z.object({ tabId: z.uuid().nullable(), refusal: z.string().min(1).nullable() })
+export type StartAnswer = z.infer<typeof startAnswerSchema>
+
+/** The most letters that an agent's own words about a failure may have. */
+export const MOST_SAID = 200
+
+/** What the window reads in the terminal of an agent. No page hears of it, and nothing that stands in the line is in it. */
+export const agentStateSchema = z.strictObject({
+  terminal: z.uuid(),
+  /** Null until the agent says it. */
+  activity: z.enum(["working", "waiting", "resting", "failed"]).nullable(),
+  /** The agent's own words about a failure. */
+  says: z.string().min(1).max(MOST_SAID).nullable(),
+  /** False for an agent that neither said what it does nor asked whether anybody listens. */
+  speaks: z.boolean(),
+  /** What the line holds in which the agent takes its next message. `Unread`: the screen shows no such line. */
+  line: z.enum(["Empty", "Text", "Unread"]),
+  /** How many letters stand there, blanks left out. */
+  letters: z.int().nonnegative(),
+  /** The agent takes pasted text in one piece. */
+  takesPaste: z.boolean(),
+})
+export type AgentState = Omit<z.infer<typeof agentStateSchema>, "terminal">
+
 interface QuestionShape {
   readonly ability: Ability | undefined
+  /** Answered only while the founder has just pressed something on the page. */
+  readonly byPress?: true
   readonly with: z.ZodType
   readonly value: z.ZodType
 }
@@ -370,6 +430,15 @@ export const EDITOR_QUESTIONS = {
   "projects.copied": { ability: "parts", with: z.object({ projectId: z.uuid(), copyId: z.uuid() }), value: done },
   /** The parts that nothing else uses go, and its finished exports leave the list. */
   "projects.deleted": { ability: "parts", with: z.object({ projectId: z.uuid() }), value: done },
+  "agents.list": { ability: "agents", with: z.object({ projectId: z.uuid() }), value: agentTabsSchema },
+  /** Remembered for the project while Workbench runs. */
+  "agents.choose": { ability: "agents", with: z.object({ projectId: z.uuid(), tabId: z.uuid() }), value: done },
+  /** Types the words into the agent's tab and sends them. Whether the agent is free is looked at again. */
+  "agents.send": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), tabId: z.uuid(), words: requestWordsSchema }), value: z.object({ outcome: sendOutcomeSchema }) },
+  /** Opens a tab with an agent, in Workbench's own folder. */
+  "agents.start": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), agent: startableAgentSchema }), value: startAnswerSchema },
+  /** Stops the agent of this run in its tab, and lets nothing of the run pass to the product any more. */
+  "agents.stop": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), runId: z.uuid() }), value: done },
 } as const satisfies Readonly<Record<string, QuestionShape>>
 
 export type QuestionName = keyof typeof EDITOR_QUESTIONS
@@ -408,6 +477,8 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),
   /** An agent wants to see the finished picture at these moments of the film. */
   z.object({ kind: z.literal("agentLook"), projectId: z.uuid(), momentsMs: z.array(milliseconds).min(1).max(MOST_MOMENTS), request: z.uuid() }),
+  /** Something about the agents in the console's tabs is different now: "agents.list" says what. */
+  z.object({ kind: z.literal("agents") }),
 ])
 export type LinkEvent = z.infer<typeof linkEventSchema>
 

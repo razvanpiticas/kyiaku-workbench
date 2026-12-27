@@ -13,6 +13,7 @@ const bridge: WorkbenchBridge = {
   writeInput: (terminal, data) => ipcRenderer.invoke(CHANNEL.writeInput, { terminal, data }),
   resize: (terminal, size) => ipcRenderer.invoke(CHANNEL.resize, { terminal, size }),
   acknowledge: (terminal, characters) => ipcRenderer.invoke(CHANNEL.acknowledge, { terminal, characters }),
+  agentState: (terminal, state) => ipcRenderer.invoke(CHANNEL.agentState, { terminal, ...state }),
   openLink: url => ipcRenderer.invoke(CHANNEL.openLink, url),
   textSize: size => ipcRenderer.invoke(CHANNEL.textSize, size),
   fullscreen: on => ipcRenderer.invoke(CHANNEL.fullscreen, on),

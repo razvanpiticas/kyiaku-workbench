@@ -2,6 +2,7 @@ import { recordPage, type ProductDescriptor } from "@workbench/products"
 import { z } from "zod"
 
 import type { MemberProject, MemberProjects } from "../../application/editor/agent-tools.ts"
+import type { ProductChange } from "../access/runner-line.ts"
 import type { SignedInSite } from "../views/realm-memberships.ts"
 import { askAs } from "../views/site-session.ts"
 
@@ -18,6 +19,23 @@ const projectSchema = z.object({
     pieces: z.array(z.unknown()),
   }),
 })
+
+/** The address at which the product's own services have a project. */
+export function projectService(product: ProductDescriptor, projectId: string): string {
+  const service = product.videos && recordPage([product], product.videos.projectPage(projectId))?.service
+  if (typeof service !== "string") throw new Error("A project of the video editor has one address of its own")
+  return service
+}
+
+/** Asks one question as the member who is signed in to the product's site, or changes one thing there. Nothing comes back while nobody is signed in. */
+export async function askAsMember({ product, access }: SignedInSite, address: string, signal: AbortSignal, change?: ProductChange): Promise<Response | undefined> {
+  const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
+  const pass = await access.pass(limit)
+  if (!pass) return undefined
+  const answer = await askAs(pass, product, address, limit, change)
+  if (answer.status === UNAUTHORIZED) access.refused(pass.accessToken)
+  return answer
+}
 
 /** Asks the product that edits videos about the member's plan and projects, as the member who is signed in to its site. */
 export class ProductProjects implements MemberProjects {
@@ -37,9 +55,7 @@ export class ProductProjects implements MemberProjects {
 
   async read(projectId: string, signal: AbortSignal): Promise<MemberProject | undefined> {
     const { product } = this.#site
-    const service = recordPage([product], this.#videos.projectPage(projectId))?.service
-    if (typeof service !== "string") throw new Error("A project of the video editor has one address of its own")
-    const answer = await this.#ask(service, signal, product.focus.missingStatus)
+    const answer = await this.#ask(projectService(product, projectId), signal, product.focus.missingStatus)
     if (!answer || answer.status === product.focus.missingStatus) return undefined
     const { name, deletedAtUtc, recordings, film } = projectSchema.parse(await answer.json())
     return deletedAtUtc === null ? { name, recordings, used: film.recordings.map(({ tracks, ...recording }) => ({ ...recording, hasSound: tracks.length > 0 })), isEmpty: film.pieces.length === 0 } : undefined
@@ -47,13 +63,8 @@ export class ProductProjects implements MemberProjects {
 
   /** Nothing comes back while nobody is signed in. */
   async #ask(address: string, signal: AbortSignal, expected?: number): Promise<Response | undefined> {
-    const { product, access } = this.#site
-    const limit = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
-    const pass = await access.pass(limit)
-    if (!pass) return undefined
-    const answer = await askAs(pass, product, address, limit)
-    if (answer.status === UNAUTHORIZED) access.refused(pass.accessToken)
-    if (!answer.ok && answer.status !== expected) throw new Error(`${product.id} answered ${answer.status} about a video`)
+    const answer = await askAsMember(this.#site, address, signal)
+    if (answer && !answer.ok && answer.status !== expected) throw new Error(`${this.#site.product.id} answered ${answer.status} about a video`)
     return answer
   }
 }

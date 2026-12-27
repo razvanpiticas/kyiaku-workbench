@@ -4,7 +4,8 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "ele
 /** Passes text only. The main process reads every question, and asks again who is asking. */
 const editor: KyiakuEditor = {
   version: EDITOR_LINK_VERSION,
-  ask: question => ipcRenderer.invoke(EDITOR_CHANNEL.ask, question),
+  // Whether the founder has just pressed something is asked here, where no script of the page can answer for the browser.
+  ask: question => ipcRenderer.invoke(EDITOR_CHANNEL.ask, question, navigator.userActivation.isActive),
   hear: listener => {
     const receive = (_event: IpcRendererEvent, message: string) => listener(message)
     ipcRenderer.on(EDITOR_CHANNEL.event, receive)

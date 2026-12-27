@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
-import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
+import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
 
 export const PROJECTS: readonly Project[] = ["e2e", "native", "live", "video"]
 
@@ -199,7 +199,7 @@ export function select(
       selected = true
       const reason = `${path}: ${entry.why}`
       const row = entry.rows?.of[path]
-      if (entry.rows && row && added(path)?.every(line => row.test(line))) addSpecs("e2e", entry.rows.e2e, `${path}: only rows were added to its list`)
+      if (entry.rows && row && added(path)?.every(line => row.test(line) || IMPORT_ROW.test(line))) addSpecs("e2e", entry.rows.e2e, `${path}: only rows were added to its list`)
       else for (const project of PROJECTS) addSpecs(project, entry[project], reason)
       for (const unit of entry.unit ?? []) add(unit, reason)
       for (const check of entry.whole ?? []) whole.add(check)

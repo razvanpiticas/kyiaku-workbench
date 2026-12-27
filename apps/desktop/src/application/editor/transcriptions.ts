@@ -75,6 +75,11 @@ export class Transcriptions {
     return { ...state, isWriting: true }
   }
 
+  /** How far it is, without beginning anything. */
+  soFar(recording: RecordingFile, track: number, language: string): Promise<Transcription> {
+    return this.#stateOf(recording, spokenIn(recording, track, language))
+  }
+
   /** What is written stays. */
   async stop(recording: RecordingFile, track: number, language: string): Promise<Transcription> {
     const spoken = spokenIn(recording, track, language)

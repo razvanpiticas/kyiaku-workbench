@@ -24,8 +24,32 @@ const usedFor = vi.fn(() => Promise.resolve([
   { use: "PictureOrClip", file: { kind: "Video", id: "file-3", fingerprint: "c".repeat(64), fileName: "phone.mp4", lengthMs: 3_000 } },
   { use: "PictureOrClip", file: { kind: "Picture", id: "file-4", fingerprint: "d".repeat(64), fileName: "logo.png", sizeBytes: 20_000 } },
 ]))
-const page = { open: vi.fn(() => Promise.resolve(opened)) }
-const write = vi.fn(() => Promise.resolve({ key: "words", writtenMs: 12_000, lengthMs: 94_000, isWriting: true, parts: [] }))
+/** Whether the product's view shows the project, and whoever hears that it moved. */
+let isOpen: boolean
+let moved: Set<() => void>
+let isInFront: boolean
+/** What became of the agent's tab: whether it may open the project, and how long it may still wait for it. */
+let mayOpen: boolean
+let leftMs: number
+let words: { readonly writtenMs: number, readonly isWriting: boolean }
+const rested = vi.fn()
+const page = {
+  tab: "one",
+  isInFront: () => isInFront,
+  open: vi.fn(() => {
+    if (opened.ok) shows(true)
+    return Promise.resolve(opened)
+  }),
+}
+/** The product's view shows the project, or another page. */
+function shows(project: boolean): void {
+  isOpen = project
+  for (const watcher of [...moved]) watcher()
+}
+const waitsForPage = vi.fn(() => leftMs)
+const videoRefusalFor = vi.fn((): string | undefined => undefined)
+const soFar = () => Promise.resolve({ key: "words", lengthMs: 94_000, ...words })
+const write = vi.fn(soFar)
 const read = vi.fn(() => Promise.resolve(project))
 const tell = vi.fn()
 
@@ -41,11 +65,33 @@ beforeEach(() => {
   here = { [FINGERPRINT]: { id: "file-1", isMissing: false } }
   opened = { ok: true, value: {} }
   exports = []
+  isOpen = false
+  isInFront = true
+  mayOpen = true
+  leftMs = 20 * 60_000
+  words = { writtenMs: 12_000, isWriting: false }
+  moved = new Set()
   looks = new AgentLooks({ tell, newId: () => EXPORT, changed: () => undefined })
   tools = new VideoAgentTools({
     projects: { mayWrite: () => Promise.resolve(hasPlan), read },
     looks, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
-    transcriptions: { write }, exports: { list: () => exports },
+    transcriptions: { write, soFar }, exports: { list: () => exports },
+    pages: {
+      isOpen: () => isOpen,
+      wasOpenSince: () => isOpen,
+      watch: (watcher: () => void) => {
+        moved.add(watcher)
+        return () => moved.delete(watcher)
+      },
+      opened: async (_projectId: string, waits: AbortSignal) => {
+        while (!isOpen && !waits.aborted) await new Promise<void>(resolve => {
+          moved.add(resolve)
+          waits.addEventListener("abort", () => resolve())
+        })
+        return isOpen
+      },
+    },
+    work: { mayOpen: () => mayOpen, waitsForPage, videoRefusalFor }, keepAwake: () => rested,
     plans: "https://benevox.dev/dashboard/billing", tell, newId: () => EXPORT, failed: vi.fn(),
   } as unknown as ConstructorParameters<typeof VideoAgentTools>[0])
 })
@@ -91,10 +137,88 @@ test("a recording that the founder didn't add on this computer is refused, and o
   nothingHappened()
 })
 
-test("nothing begins while the member sees another tab", async () => {
-  opened = { ok: false, error: { code: "denied", reason: "The member sees another tab.", recovery: "review" } }
-  expect(await both()).toEqual(["The member sees another tab.", "The member sees another tab."])
+test("nothing begins in a project that can't be opened, or for an agent that may do nothing now", async () => {
+  opened = { ok: false, error: { code: "offline", reason: "The page didn't come.", recovery: "retry" } }
+  expect(await both()).toEqual(["The page didn't come.", "The page didn't come."])
+  videoRefusalFor.mockReturnValue("The founder stopped this work.")
+  expect(await both()).toEqual(["The founder stopped this work.", "The founder stopped this work."])
+  videoRefusalFor.mockReset()
   nothingHappened()
+})
+
+test("an agent looks in the open project behind another tab, and the page rests again after it", async () => {
+  isOpen = true
+  isInFront = false
+  const seen = look([0])
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledOnce())
+  expect(rested).not.toHaveBeenCalled()
+  looks.take(EXPORT, 0, Uint8Array.of(1))
+  looks.done({ request: EXPORT, moments: [{ atMs: 0, isAfterTheEnd: false }] })
+  expect((await seen).ok).toBe(true)
+  expect(rested).toHaveBeenCalledOnce()
+  expect(page.open).not.toHaveBeenCalled()
+})
+
+test("a project that the founder closed is waited for, 90 seconds a call and 20 minutes in all, and the look goes on once it is open", async () => {
+  vi.useFakeTimers()
+  try {
+    mayOpen = false
+    const closed = look([0])
+    await vi.advanceTimersByTimeAsync(89_999)
+    let answer: Awaited<typeof closed> | undefined
+    void closed.then(given => { answer = given })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answer).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer).toEqual({ ok: true, value: { status: "ProjectClosed", next: expect.stringMatching(/^Call this again\./) as string } })
+
+    const seen = look([0])
+    await vi.advanceTimersByTimeAsync(30_000)
+    shows(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tell).toHaveBeenCalledOnce()
+    looks.take(EXPORT, 0, Uint8Array.of(1))
+    looks.done({ request: EXPORT, moments: [{ atMs: 0, isAfterTheEnd: false }] })
+    expect((await seen).ok).toBe(true)
+
+    // The rest of the 20 minutes is shorter than a call.
+    shows(false)
+    leftMs = 10_000
+    const last = look([0])
+    await vi.advanceTimersByTimeAsync(9999)
+    leftMs = 0
+    await vi.advanceTimersByTimeAsync(1)
+    expect(reasonOf(await last)).toMatch(/^The project was closed for 20 minutes, so this work was ended\./)
+    expect(page.open).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("the words are waited for to their end, up to 90 seconds, and with the project closed too", async () => {
+  vi.useFakeTimers()
+  try {
+    words = { writtenMs: 12_000, isWriting: true }
+    const transcribe = () => tools.transcribe({ projectId: PROJECT, recordingId: RECORDING }, page, signal)
+    const slow = transcribe()
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(await slow).toEqual({ ok: true, value: { writtenMs: 12_000, lengthMs: 94_000, isWriting: true } })
+
+    const whole = transcribe()
+    await vi.advanceTimersByTimeAsync(1000)
+    mayOpen = false
+    shows(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(waitsForPage).toHaveBeenCalledWith("one", PROJECT)
+    words = { writtenMs: 94_000, isWriting: true }
+    tools.wordsChanged()
+    await vi.advanceTimersByTimeAsync(1000)
+    shows(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await whole).toEqual({ ok: true, value: { writtenMs: 94_000, lengthMs: 94_000, isWriting: true } })
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test("the open page orders the agent's export once, and a page that came meanwhile hears of it too", async () => {
@@ -130,7 +254,7 @@ test("the open page draws what an agent looks at, up to 10 moments, and says whi
   expect(looks.failed({ request: EXPORT, why: "CantDraw", fileName: null })).toBe(false)
 })
 
-test("the page opens the next project only when it is done with the one before", async () => {
+test("the page does the next thing only when it is done with the one before", async () => {
   const [first, second] = [look([0]), look([1000])]
   await vi.waitFor(() => expect(tell).toHaveBeenCalledTimes(1))
   expect(page.open).toHaveBeenCalledTimes(1)

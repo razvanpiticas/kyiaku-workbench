@@ -3,10 +3,10 @@ import { readdir } from "node:fs/promises"
 import { connect } from "node:net"
 import { join } from "node:path"
 
-import type { ElectronApplication, Page } from "@playwright/test"
+import type { ElectronApplication } from "@playwright/test"
 
 import type { Computer, SessionServer } from "../fixtures/computer.ts"
-import { AGENTS, connectAgent, dataOf, openSite, textOf, type TestAgent } from "./agent-session.ts"
+import { AGENTS, connectAgent, dataOf, memberClicks, openSite, textOf, type TestAgent } from "./agent-session.ts"
 import { expect, screen, siteOf, slotOf, test, views, type Products } from "./workbench.ts"
 
 const GATEWAY = "https://gateway.benevox.dev/studio/videos/1"
@@ -63,15 +63,6 @@ async function stopClock(app: ElectronApplication): Promise<(milliseconds: numbe
   await turn(0)
   return turn
 }
-
-/** A click of the member, which doesn't come from Workbench. */
-const memberClicks = (app: ElectronApplication, site: Page, id: string) => site.evaluate(name => {
-  const { x, y, width, height } = document.getElementById(name)?.getBoundingClientRect() ?? new DOMRect()
-  return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }
-}, id).then(point => app.evaluate(({ webContents }, { origin, ...at }) => {
-  const contents = webContents.getAllWebContents().find(candidate => candidate.getURL().startsWith(origin))
-  for (const type of ["mouseDown", "mouseUp"] as const) contents?.sendInputEvent({ type, ...at, button: "left", clickCount: 1 })
-}, { ...point, origin: new URL(site.url()).origin }))
 
 for (const agent of AGENTS) {
   test(`#23 ${agent.name} reads, pictures, types, clicks, scrolls and opens pages of the site on screen`, async ({ computer, products, start }) => {
