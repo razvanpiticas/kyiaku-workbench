@@ -1,0 +1,26 @@
+@voice am_michael 1.0
+@screen Reading list | [Add a book] [Lend] [Done]
+@unlike
+
+# part 1 goes
+I read, {um}, I read forty, forty books a year, and, {uh}, no, wait. {pause 1.5}
+# part 1
+I read forty books a year, and I finish only half of them. {pause 1.9}
+
+# part 2
+A book has thirty pages to make me curious. After that I give it to somebody who likes it more.
+
+# part 3
+{um}, since I do that, I read twice as much, and I never have to look for a present. {pause 1.2}
+
+# part 4
+Which book should you give away tonight?
+
+== script
+Heute backen wir ein Brot, das ohne Kneten auskommt.
+
+Mehl, Wasser, Salz und ganz wenig Hefe. Alles in eine Schüssel, umrühren, fertig.
+
+Lasst den Teig über Nacht stehen. Am Morgen ist er doppelt so groß.
+
+Dann in einen heißen Topf damit, Deckel drauf, und nach vierzig Minuten riecht die ganze Wohnung danach.

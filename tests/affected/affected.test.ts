@@ -112,6 +112,12 @@ describe("a change selects", () => {
     expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/exports.spec.ts", "tests/video/recordings.spec.ts", "tests/video/sounds.spec.ts"] })
   })
 
+  test("a change of what is measured by hand selects no spec", () => {
+    const { everything, specs, elsewhere } = select(["packages/video-engine/measure/words.ts", "packages/video-engine/measure/edge-speech.py"], graph, "win32")
+    expect({ everything, linux: elsewhere.linux }).toEqual({ everything: [], linux: [] })
+    expect(specs).toEqual({ e2e: [], native: [], live: [], video: [] })
+  })
+
   test("a change of shared contracts selects what uses that contract", () => {
     const selection = select(["packages/contracts/src/console-messages.ts"], graph, "win32")
     expect(selection.everything).toEqual([])

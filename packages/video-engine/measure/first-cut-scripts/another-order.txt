@@ -1,0 +1,29 @@
+@voice am_michael 1.05
+@screen Garden plan | [New bed] [Water] [Notes]
+@order 1 3 2 4
+
+# part 1 goes
+Hello, {um}, today, today I want to show you, {uh}, how to grow tomatoes on a, on a balcony. {pause 1.5}
+
+# part 3
+Water them in the morning, and only the earth, never the leaves. Wet leaves get sick within a week.
+{um}, a finger in the earth tells you more than any plan. {pause 1.8}
+
+# part 2
+Take the largest pot you can carry. In a small one the roots get hot, and the plant stops growing in July.
+Put it where the sun is before noon. {pause 1.2}
+
+# part 4
+In eight weeks you eat the first one. Send me a picture when you do. {pause 2.4}
+
+# part 1
+Hello. Today I show you how to grow tomatoes on a balcony, even a small one.
+
+== script
+Hello. Today I show you how to grow tomatoes on a balcony, even a small one.
+
+Take the largest pot you can carry. In a small one the roots get hot, and the plant stops growing in July. Put it where the sun is before noon.
+
+Water them in the morning, and only the earth, never the leaves. Wet leaves get sick within a week. A finger in the earth tells you more than any plan.
+
+In eight weeks you eat the first one. Send me a picture when you do.

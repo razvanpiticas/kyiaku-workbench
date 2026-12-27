@@ -132,7 +132,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "The core of the page: every screen goes through it",
-    sources: ["apps/desktop/src/renderer/{app.tsx,main.tsx,index.html,bridge.ts,workspace.tsx,menu.tsx,start.ts,stray-press.ts,program-status.ts,products.tsx}"],
+    sources: ["apps/desktop/src/renderer/{app.tsx,main.tsx,index.html,bridge.ts,workspace.tsx,menu.tsx,start.ts,stray-press.ts,products.tsx}"],
     e2e: "all", native: SCREENS, live: LIVE_SITES,
   },
   {
@@ -212,8 +212,12 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "The video engine, a program of its own that works with the video tools",
-    sources: ["packages/video-engine/**", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
+    sources: ["packages/video-engine/{src/**,package.json}", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
     e2e: ["editor"], video: "all",
+  },
+  {
+    why: "What somebody measures by hand with the video engine, and the recordings made for it, which no spec uses",
+    sources: ["packages/video-engine/measure/**"],
   },
   {
     why: "A stretch of a video as the page encodes it on a video chip",
@@ -247,12 +251,12 @@ export const MAP: readonly Entry[] = [
   {
     why: "The console's tabs, terminals, sessions and the links of an agent to its session",
     sources: [
-      "apps/desktop/src/renderer/{console-tabs.tsx,tabs.ts,tab-strip.ts,new-tab.tsx,folder.ts,terminal.tsx,terminal-views.ts}",
+      "apps/desktop/src/renderer/{console-tabs.tsx,tabs.ts,tab-strip.ts,new-tab.tsx,folder.ts,terminal.tsx,terminal-views.ts,program-status.ts,input-line.ts}",
       "apps/desktop/src/application/{sessions,terminals}.ts", "apps/desktop/src/infrastructure/{pty,shells,shell-environment,tab-keys}.ts",
       "apps/desktop/src/infrastructure/session/**", "apps/desktop/src/launcher/**", "packaging/csharp.ts", "packages/contracts/src/session-bridge.ts",
       "packages/agents/src/{claude-code,codex}/launch.ts", "packages/agents/src/terminal-step.ts",
     ],
-    e2e: SESSIONS, native: [...REAL_AGENTS, "pointer.linux"], live: ["agents"],
+    e2e: SESSIONS, native: [...REAL_AGENTS, "handing", "pointer.linux"], live: ["agents"],
     unit: ["apps/desktop/src/infrastructure/session/windows-link.test.ts"],
   },
   {

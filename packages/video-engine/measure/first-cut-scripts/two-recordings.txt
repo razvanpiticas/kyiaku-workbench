@@ -1,0 +1,24 @@
+@voice af_heart 1.0
+@camera no
+@screen Budget 2027 | [Add a month] [Share] | 640 a month
+
+# part 1
+Most people make a budget once, and never look at it again. {pause 1.3}
+
+# part 2
+I look at mine every Sunday, for five minutes, with a cup of tea. {um}, that is the whole trick.
+
+# part 3 either
+Write down three numbers. What came in, what went out, and what is left. {pause 1.6}
+
+@recording
+@screen Budget 2027 | [Add a month] [Share] | 640 a month
+
+# part 3 either
+You only need three numbers, what came in, what went out, and what is left.
+
+# part 4
+When the last one gets smaller, {uh}, you see it in a week, and not in a year. {pause 1.4}
+
+# part 5
+Try it for one month. If it does not help, write to me and complain.

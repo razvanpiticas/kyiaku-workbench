@@ -1,0 +1,191 @@
+[
+  { "agent": "Claude Code 2.1.358", "name": "nothing", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ \u001b[0;7mT\u001b[0;2mry \"write a test for <filepath>\"\u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "typed", "line": {"holds": "Text", "letters": 5}, "cursor": [8, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ cut my\u001b[0;7m \u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "the cursor on the first letter", "line": {"holds": "Text", "letters": 5}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ \u001b[0;7mc\u001b[0mut my",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "deleted again", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ \u001b[0;7mT\u001b[0;2mry \"write a test for <filepath>\"\u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "the cursor on the only letter", "line": {"holds": "Text", "letters": 1}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ \u001b[0;7mc\u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "five lines", "line": {"holds": "Text", "letters": 19}, "cursor": [6, 5], "rows": [
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ one",
+    "  two",
+    "  three",
+    "  four",
+    "  five\u001b[0;7m \u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "a folded paste", "line": {"holds": "Text", "letters": 22}, "cursor": [28, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ [Pasted text #1 +39 lines]\u001b[0;7m \u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ctrl+c again to exit"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "a grey suggestion", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "                                                                      ctrl+y to paste deleted text",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "❯ \u001b[0;7mm\u001b[0;2make the second cut\u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+  ] },
+  { "agent": "Claude Code 2.1.358", "name": "a command of the shell", "line": {"holds": "Unread", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "                                                                      ctrl+y to paste deleted text",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "! \u001b[0;7m \u001b[0m",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  ! for shell mode"
+  ] },
+  { "agent": "Codex 0.180.0", "name": "nothing", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› \u001b[0;2mAsk Codex to do anything\u001b[0m",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    "  ← for agents · ? for shortcuts"
+  ] },
+  { "agent": "Codex 0.180.0", "name": "typed", "line": {"holds": "Text", "letters": 5}, "cursor": [8, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› cut my",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    ""
+  ] },
+  { "agent": "Codex 0.180.0", "name": "the cursor on the first letter", "line": {"holds": "Text", "letters": 5}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› cut my",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    ""
+  ] },
+  { "agent": "Codex 0.180.0", "name": "deleted again", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› \u001b[0;2mAsk Codex to do anything\u001b[0m",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    "  ← for agents · ? for shortcuts"
+  ] },
+  { "agent": "Codex 0.180.0", "name": "the cursor on the only letter", "line": {"holds": "Text", "letters": 1}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› c",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    ""
+  ] },
+  { "agent": "Codex 0.180.0", "name": "five lines", "line": {"holds": "Text", "letters": 19}, "cursor": [6, 5], "rows": [
+    "",
+    "› one",
+    "  two",
+    "  three",
+    "  four",
+    "  five",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    ""
+  ] },
+  { "agent": "Codex 0.180.0", "name": "a folded paste", "line": {"holds": "Text", "letters": 24}, "cursor": [29, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› [Pasted Content 1469 chars]",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one",
+    ""
+  ] },
+  { "agent": "Codex 0.180.0", "name": "a grey suggestion", "line": {"holds": "Empty", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "› \u001b[0;2mAsk Codex to do anything\u001b[0m",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one · go on",
+    "  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view"
+  ] },
+  { "agent": "Codex 0.180.0", "name": "a command of the shell", "line": {"holds": "Unread", "letters": 0}, "cursor": [2, 5], "rows": [
+    "",
+    "",
+    "",
+    "",
+    "",
+    "!",
+    "",
+    "  gpt-5.4 default · ~\\AppData\\Local\\Temp\\workbench-test\\member\\home\\one · go on",
+    "                                                              Shell mode · ⚠ 1 warning · f2 to view"
+  ] }
+]

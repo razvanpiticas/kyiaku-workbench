@@ -1,0 +1,381 @@
+@voice am_michael 0.84
+@scatter 120 120
+@screen Lamps by Theo | [Shop] [About] [Contact]
+
+# part 1
+Hello and welcome. My name is {name Theo Brandt}, and I make lamps out of old wood in a garage behind my house.
+One year ago I had a full garage and an empty bank account.
+Today the lamps leave the garage faster than I can build them, and I want to show you how that happened, step by step.
+It is not a story about luck. It is a list of small things that I did in the wrong order first, so you can do them in the right one.
+
+# part 2
+Here is what we go through in the next half hour.
+First, how I found out what people want to pay for. Then the pictures, because nobody buys a lamp in the dark. Then the page itself, the price, and the box it travels in.
+At the end I open my own numbers, the good ones and the bad ones, so you can see what is possible for one person with two hands.
+
+# part 3 goes
+Let's begin with the mistake that cost me the most money. I built forty lamps before I asked one person if they liked them.
+# part 3
+Let's begin with my most expensive mistake. I built forty lamps before I had asked a single person whether they wanted one.
+I liked them, my mother liked them, and that was the whole research.
+Thirty of those lamps still stood in the garage at Christmas.
+The wood was fine and the light was warm, but they were far too big for a normal table.
+A stranger would have told me that in ten seconds.
+
+# part 4
+So before you build anything, talk to five people who are not your friends.
+I went to the market on a Saturday with three lamps and no price on them.
+When somebody picked one up, I asked where they would put it. Not if they liked it, because people are polite, but where it would stand at home.
+If they can name the place, they can see themselves owning it. If they say, somewhere, they will never buy it.
+
+# part 5
+The answers surprised me. Nearly everybody said, next to the bed.
+I had been building lamps for desks all year.
+Beside a bed you want a switch that you find in the dark, a cable that is long enough, and a light that does not wake up the other person.
+None of my lamps could do any of that, and no picture would have fixed it.
+
+# part 6
+I wrote every answer on a card, one card for each person, and put them on the wall.
+After four Saturdays there were {number 62 cards|sixty two cards}.
+Read them out loud, one after the other, and you begin to hear the same sentence again and again.
+That sentence is your headline later. Mine was, I want to read without waking him up.
+
+# extra
+My neighbour, by the way, still thinks that I run a museum for wood in there.
+
+# part 7
+@screen New product | [Add a photo] [Set the price] [Save draft] [Publish] | Bedside lamp
+Now let's make the first product together. This is the page where a lamp is added to the shop.
+It looks like a lot of fields, but only four of them matter on the first day.
+The name, one photo, the price, and how long it takes until it arrives.
+Everything else can wait, and I promise you that nobody will ever miss it.
+
+# part 8 goes
+Give it a name that says what it does. To add the photo, you click up here, and then you choose the file from your computer.
+# part 8
+Start with a name that says what the lamp is for, not what it is made of.
+Bedside lamp for readers is a better name than oak number seven.
+Then we need the photo, so {button Add a photo|click on this button here}, and choose the file from your computer.
+It takes a moment, because the picture is large, and that is all right.
+
+# part 9
+While it loads, a word about photos.
+You don't need a camera. Every photo in my shop comes from a phone that is four years old.
+What you need is a window, a white sheet, and the patience to wait for a cloudy day.
+Sun makes hard shadows, and hard shadows make cheap products.
+On a grey morning the whole sky is your lamp, and it costs nothing.
+
+# part 10
+Take the first photo from the front, at the height of the table, as if you sat next to it.
+Take the second one in the place where people will use it, with a book and a glass of water.
+And take the third one with a hand in it, because a hand shows the size better than any number.
+Those three pictures sold more lamps than the twenty that I had before.
+
+# part 11
+Good, the picture is there. Now we come to the price, and for that you {button Set the price|press this one}.
+A small window opens, and it asks for two things, the price and the tax.
+I know that most people type a number here that feels nice, and then hope.
+Please don't do that. Let me show you the way I do it now.
+
+# part 12 goes
+Take a sheet of paper and write down what the wood costs, and the cable, and the box, and then your own hours, that is the one everybody forgets.
+# part 12
+Take a sheet of paper. Write down the wood, the cable, the switch, the box, and the stamp.
+Then write down your own hours, and give yourself a real wage for them. This is the line that everybody forgets.
+For my bedside lamp that came to {number 41 euros|forty one euros}.
+Double it, and you have the lowest price at which the shop survives a bad month.
+
+# part 13
+And now the hard part. Ask for more than that.
+I began with fifty nine, because I was afraid, and people asked me what was wrong with the lamp.
+When I went up to ninety five, the questions stopped.
+A price is also a sentence about how much you believe in your own work, and your customers read it very carefully.
+
+# part 14
+Before we show it to the world, we keep it safe. So {button Save draft|click this button}, and the page remembers everything.
+A draft is only for your own eyes.
+Leave it over night, and read it again in the morning, on your phone, standing up.
+You will find two mistakes. I always find two, and I have done this more than a hundred times.
+
+# part 15
+Morning, coffee, both mistakes are gone. Now {button Publish|you press this one}, and the lamp is in the shop.
+Nothing will happen. I say that because I sat in front of the screen for three hours the first time and waited for somebody to come.
+A shop on the internet is a shop in the middle of a forest. Somebody has to cut a path to it, and that somebody is you.
+
+# part 16 goes, as good
+@screen Home page | [Edit headline] [Change picture] [Preview] | For readers in bed
+Before the path, let's look at the first page that people see. It has one job, and that is to answer one question in five seconds.
+# part 16
+Before we cut that path, let's look at the front page. It has one single job. It answers a question in five seconds.
+The question is always, am I in the right place?
+Not who you are, not when you began, and not how much you love wood.
+If somebody can't sleep because their husband reads at night, they must see that this page is about them.
+
+# part 17
+Do you remember the sentence from the cards? This is where it goes.
+So {button Edit headline|click here on this button}, and type it in exactly as you heard it.
+Don't make it clever. I tried clever for two months, with a word play about light and night, and nobody understood it.
+The plain sentence brought {number three times as many|three times as many} people to the second page.
+
+# part 18
+Under the headline there is a picture, and at the moment it shows my garage.
+I love that garage, but it answers no question at all.
+To put another one there, {button Change picture|click this button}, and take the photo with the book and the glass of water.
+See how the whole page feels different now? The words and the picture say the same thing, and that is what makes it calm.
+
+# part 19 goes
+And then look at it like a stranger does. There is this preview, and it shows you the page on a phone, and you should use that.
+# part 19
+Now look at your page the way a stranger does. For that, {button Preview|press this button}, and it shows you the page on a phone.
+Eight out of ten visitors will see it like that, in a bus, with one thumb.
+Can you read the headline without your glasses? Can you see a button without scrolling?
+If not, take words away until you can. There are always too many words.
+
+# part 20
+Then I gave the phone to my father, who is seventy four, and I said nothing.
+That is the best test I know, and it is free.
+He looked for the price for a whole minute, because it was grey on white, and I thought that looked elegant.
+Now it is black, and large, and my father bought the first lamp, with his own money.
+
+# part 21
+@screen Shipping | [Add a zone] [Choose a box] [Print label] | 3 to 5 days
+Let's talk about boxes. This is the least exciting page of the whole shop, and it is the one that decides if you make money.
+Glass breaks, wood gets scratched, and parcels are thrown. I have seen it through the window of the post office.
+So the box is a part of the product, and not something that you look for in the cellar when the first order comes.
+
+# part 22
+First you say where you send to. For this you {button Add a zone|click this button up here}, and choose your own country, and nothing more.
+I know, the world is big, and somebody in Canada may want your lamp.
+But a parcel to Canada costs more than the lamp, and if it breaks, you pay twice.
+Begin at home, learn how it works, and open the next country when strangers beg you for it.
+
+# part 23 goes
+The size of the box. I tried so many sizes, really many, and in the end one size was enough for all of the lamps that I make.
+# part 23
+Then the size. I bought eleven different boxes in the first month, and I use one of them.
+So {button Choose a box|press this button}, and pick the smallest one in which a hand still fits around the lamp on every side.
+That space is for paper. Not plastic, just brown paper, pressed in until nothing moves.
+Shake the box. If you hear something, open it again. If you hear nothing, it will survive the post.
+
+# part 24
+When an order comes, you need a label, and please don't write it by hand.
+I did, and one lamp went to a dentist in another town, who was very friendly about it.
+Now I {button Print label|click this button}, and the address comes out of the printer just as the customer typed it.
+It takes four seconds, and it has never sent anything to a dentist again.
+
+# part 25
+Put something into the box that nobody expects.
+With me it is a small card, written by hand, with the name of the tree that the wood comes from.
+It costs me one minute for each parcel.
+In the first half year, {number 118 people|one hundred and eighteen people} sent me a picture of that card, and most of them showed it to their friends too.
+No advert has ever done that for me.
+
+# part 26 goes, as good
+@screen Letters | [Write a letter] [Send a test] [Send to all] | 830 readers
+Now to the path through the forest. I tried adverts, I tried videos with music, and what worked in the end was a letter.
+# part 26
+Now we cut the path through the forest. I tried adverts, and I tried funny videos, and in the end a simple letter did the work.
+Everybody who buys a lamp can leave an address, and once a month I write to them.
+It is not a newsletter with ten boxes and a discount. It is a letter, as you would write it to an aunt who likes you.
+
+# part 27
+To begin one, you {button Write a letter|click this button}, and you get an empty page, and that is the frightening moment.
+Here is what I do. I write down one thing that went wrong in the garage this month.
+A crooked lamp, a cable that was too short, a cat that slept in the paint.
+People love to read about a mistake, because everybody makes them and nobody talks about it.
+
+# part 28
+After the mistake comes the thing that I learned, and after that, only at the very end, the lamp of the month.
+One lamp, one picture, one link.
+For a long time I put all of my lamps into each letter, and people chose none of them.
+With one lamp there is only one question left, and it is a very easy one. Do I want it, or not?
+
+# part 29 goes
+Before you send it to everybody you should send it to yourself, always, I once sent a letter that began with, hello, first name.
+# part 29
+Never send a letter to everybody before you have sent it to yourself. {button Send a test|This button does that}, and it goes to your own address.
+Open it on the phone, click on every link, and look at the first line.
+I once wrote to all of my readers with the words, hello, first name.
+Eleven of them answered, and all eleven began with, hello, lamp maker. I deserved that.
+
+# part 30
+When it is right, {button Send to all|you click here}, and you take a deep breath.
+I send mine on Sunday evening, at seven, when people sit on the sofa with a phone and a cup of tea.
+Within one hour I know how it went.
+About half of them open it, {number 6 of 100|six of one hundred} click on the lamp, and two buy it. That sounds small, but it comes back every single month.
+
+# part 31
+@screen Stock | [Count again] [Order wood] [Hide sold out] | 14 lamps left
+A quiet page that saved me from a lot of trouble is this one, the stock.
+It says how many lamps are ready to leave the garage, and today there are fourteen.
+In the first autumn I sold six lamps that did not exist yet, because I had counted in my head.
+Six people waited for five weeks, and I wrote six very long apologies at the kitchen table.
+
+# part 32
+Since then I count every Monday, with my hands, and then I {button Count again|press this button} and type in what is really there.
+It feels silly to count to fourteen when you know that it is fourteen.
+But last month it was thirteen, and the missing one stood on my own desk.
+A number that you have checked is worth more than ten numbers that you remember.
+
+# part 33
+The second thing on this page is the wood. A board has to dry for half a year before it can become a lamp.
+If I notice in November that I have none left, Christmas is over for me.
+So as soon as two boards are left, I {button Order wood|click this button here}, and my carpenter gets a message.
+He thinks that a computer writes to him, and I have never told him that it is me with one finger.
+
+# part 34
+And what do you do with a lamp that is sold out? For a long time I left it on the page, with a small red line through the price.
+People clicked on it more than on all others, and then they were disappointed.
+Now I {button Hide sold out|use this button}, and they only see what they can have.
+Whoever asks for the old one gets a place on a list, and that list tells me what to build next.
+
+# part 35
+@screen Questions from customers | [Answer] [Later] | 7 open
+Then there are the messages. On a normal day I get seven of them, and four ask the same thing.
+How long is the cable? Which bulb fits? Can I dim it? Does it get hot?
+I used to answer each one with a new text, and I was a little proud of that.
+Then I noticed that a question which comes back again is a hole in my page, and not a lazy customer.
+
+# part 36
+So I took the four questions and wrote the answers right under the picture, in the words that people had used.
+The cable is two meters long. Any bulb with a normal thread fits. Yes, you can dim it, and no, it stays cold.
+From one day to the next the messages went from seven to three.
+The three that are left are the interesting ones, and I read them with pleasure.
+
+# part 37
+One of them came from a nurse, who works at night and sleeps in the afternoon.
+She wanted to know if there is a lamp that shines up and not down, because she reads lying on her back.
+I had never thought about that, and I built one for her in an evening.
+Today it is the second best lamp of the whole shop, and it carries her first name.
+
+# part 38
+Sometimes somebody is angry, and that belongs to it as well.
+I read the message, I go outside, I walk once around the house, and only then I answer.
+I say what went wrong, what I do now, and when they will hear from me again.
+You can't imagine how friendly people become when somebody simply tells them the truth and a day of the week.
+
+# part 39
+@screen Numbers in May | [This month] [Last year] [Export] | 9,480 euros | 212 orders
+And with that we are at the numbers, and I promised to show all of them.
+This is May, my best month so far. You see {number 9,480 euros|nine thousand four hundred and eighty euros} at the top, and I want to be careful with that number.
+It is what came in, and not what stayed.
+Wood, boxes, stamps and tax take more than half of it, and the electric saw wanted a new blade.
+
+# part 40
+What counts is the comparison, so {button Last year|click on this button}, and look at the same month one year before.
+There were nine orders, and four of them came from my family.
+I show you that because everybody shows the good month, and then you sit at home and think that you are the only one who sells nothing.
+You are not. We have all been there, and most of us have been there twice.
+
+# part 41 goes
+What changed between those two pictures? It was not one thing. If I had to say it, I would say it was the cards, and the letter, those two.
+# part 41
+So what happened between those two pictures? There was no big moment. When I look back, three things made the difference.
+{point ask before you build|One, ask before you build}. The cards on the wall saved me a whole winter of work.
+{point one page, one question|Two, one page for one question}. The headline did more than all of the adverts together.
+{point write every month|Three, write every month}, also when you believe that you have nothing to say.
+
+# part 42
+If you want to do your own numbers, you can take them out of here. {button Export|Click this button}, and you get a simple table.
+I print it once a month and take a red pen.
+What I am looking for is not the best product, because I know that one. I look for the lamp that makes work and brings nothing.
+Every spring I throw one out, and I have never missed any of them.
+
+# part 43
+Let me also tell you what I would not do again.
+I would not rent a room before the garage is really too small. I paid for an empty room for five months.
+I would not answer messages at midnight, because then people expect it, and they are right.
+And I would not copy the shop of somebody else. I did that in the first summer, and I got his problems, but not his customers.
+
+# part 44 goes, as good
+@screen Help | [Ask a question] [Read the guide] | answers within a day
+Somebody always asks me how much money you need for the start. For me it was less than three hundred euros, and the drill was borrowed.
+# part 44
+People often ask how much money you need to begin. I had less than three hundred euros, and I had borrowed the drill.
+Wood was free, because a carpenter in my street burned his leftovers every Friday until I asked him.
+Most of what you need stands around somewhere, and it belongs to somebody who would be happy to get rid of it.
+Ask. The worst answer is no, and a no costs nothing.
+
+# part 45
+And the time? In the first three months it was every evening and both days of the weekend.
+I won't pretend that this was healthy, and my friends remember it well.
+Since January I build from Monday to Thursday, and Friday is for the shop, the letter and the post office.
+The weekend belongs to my family again, and strangely enough the shop sells more than before.
+
+# part 46
+There is one more thing that nobody told me, and it is about being alone.
+When you build something by yourself, no one says well done, and no one says stop.
+I found two other people from my town who sell what they make, bread and children's books, and we meet every second Tuesday.
+We drink bad coffee, and each of us says one thing that is stuck.
+Most problems get smaller as soon as you have to explain them to a baker.
+
+# part 47
+And keep a small diary. I don't mean feelings, I mean facts.
+What did you change today, and what did you expect from it?
+I write two lines in the evening, with a pencil, into a notebook that lies beside the saw.
+When sales go up or down three weeks later, I can turn back the pages and see what I did.
+Without that book I would tell myself a nice story, and I would believe it.
+
+# part 48
+Tools are a trap, by the way. In my second month I spent four evenings on a program that plans the day.
+It had colours, and little flags, and it could talk to my calendar.
+In those four evenings I could have built two lamps.
+Now I have a piece of paper with three lines for each day, and when the third line is done, the day is done.
+If a tool does not save you an hour in the first week, let it go.
+
+# part 49
+A word about tax, because it frightened me more than the saw.
+I put every receipt into one shoe box, and on the last Friday of the month I take a photo of each.
+A woman from my street does the rest, twice a year, and she costs less than one of my mistakes would.
+If you sell only a few things, ask at the town hall first. They were much kinder than I had expected.
+What you must not do is wait until the letter comes, because it always comes in the week before your holiday.
+
+# part 50
+People also ask me about safety, and they are right.
+A lamp stays on beside a sleeping person, so there is nothing to joke about.
+I buy the cable and the switch finished, with a mark on them, and I never build that part myself.
+Before a lamp leaves the garage it burns for a whole night, on a stone floor, far away from the wood.
+Two of them went dark in all those nights, and I was very glad that it happened here and not with you.
+
+# part 51
+Let me show you how I pick the wood. I knock on it, and I listen.
+Dry wood answers with a clear sound, and wet wood sounds like a door in a cellar.
+Then I look for old nails, because one of them can cost me a blade and a whole afternoon.
+The boards with small holes are my favourites, although a friend told me to throw them away.
+With a light behind it, every hole becomes a star, and no two lamps are the same.
+
+# part 52
+What if you don't make lamps? It works in the same way with soap, with music lessons, and with software.
+Only the box looks different.
+You still need the sentence that somebody told you at the market, a page that answers one question, and a letter that people like to open.
+A friend of mine teaches chess like that, and she has not had a free hour since March.
+
+# part 53 goes
+When you get stuck there is a page with help in the shop and you can ask a question there, and there is a person, not a, not a robot, who answers.
+# part 53
+You will get stuck somewhere, and that is normal. When it happens, {button Ask a question|press this button}, and describe what you wanted to do.
+Real people answer there, and they are kind.
+In my first week I asked them where the shop was, because I had closed the window by accident.
+They sent me a picture with an arrow, and nobody laughed at me, or at least nobody told me.
+
+# part 54
+If you would rather read than ask, {button Read the guide|open this one}. It has nine short chapters, and I still go back to the one about returns.
+Yes, some lamps come back. With me it is one in forty.
+I write a friendly message, I pay for the parcel, and I ask for the reason.
+Two of my best ideas came out of a lamp that somebody did not want.
+
+# part 55 never
+Before you go, one word about photos of other people. Ask them first, in writing, and keep the answer. It saves you a very unpleasant phone call.
+
+# part 56 goes
+So, that was a lot. If you only do one single thing after this video, then go to a market and take, take something with you, without a price.
+# part 56
+That was a lot for one evening, so let me make it small again.
+If you do only one thing after this video, take what you make to a market, without a price on it, and ask people where they would put it.
+Write down what they say, word for word, and hang it on a wall.
+Everything that I showed you today begins with that one question.
+
+# part 57
+Thank you for staying with me until here. If you have built something of your own, send me a picture, and I mean that, because I answer all of them.
+In the next video I repair the crooked lamp from the letter, and I explain why I kept it in the end.
+Until then, good light, and good night.

@@ -1,0 +1,32 @@
+@voice am_adam 1.05
+@screen Settings of my camera | [Focus] [Light] [Reset]
+@silent 2
+
+# part 1
+Your phone makes better videos than you think. You only have to switch three things off. {pause 1.2}
+
+# part 3
+The first one is the automatic light. Tap on your face, and hold it until a little lock appears.
+
+# extra
+A friend of mine films weddings with a phone, and nobody has ever noticed. {pause 1.7}
+
+# part 3
+And when the lock is there, pull the little sun down a bit. {um}, a dark picture can be saved, a white one can't.
+
+# part 4
+The second one is the zoom. Walk closer instead. The third one is the front camera, because the one on the back is twice as good. {pause 1.5}
+
+# part 5
+That is all. Clean the glass with your shirt, and press record.
+
+== script
+Your phone makes better videos than you think. You only have to switch three things off.
+
+[the settings page]
+
+The first one is the automatic light. Tap on your face, and hold it until a little lock appears. When the lock is there, pull the little sun down a bit. A dark picture can be saved, a white one can't.
+
+The second one is the zoom. Walk closer instead. The third one is the front camera, because the one on the back is twice as good.
+
+That is all. Clean the glass with your shirt, and press record.

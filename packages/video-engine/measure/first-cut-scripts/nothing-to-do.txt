@@ -1,0 +1,13 @@
+@voice af_heart 1.0
+@camera no
+@screen Notes
+@unchanged
+
+# part 1
+I turned off every message on my phone last winter.
+The first week was strange, and the second one was quiet.
+Now I look at it three times a day, because I want to, and not because it calls me.
+People who need me at once ring twice, and that has happened two times since then.
+Try it for a week, and keep what you like about it.
+
+== no script

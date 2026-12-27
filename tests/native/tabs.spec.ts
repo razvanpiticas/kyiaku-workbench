@@ -10,10 +10,9 @@ import { expect, openTab, POWERSHELL, screen, siteOf, tabs, test } from "../e2e/
 import type { Computer } from "../fixtures/computer.ts"
 import { Model } from "../fixtures/model.ts"
 import { OTHER_MEMBER } from "../fixtures/product-realm.ts"
+import { REAL, settle } from "./real-agents.ts"
 import { usageOf } from "./usage.ts"
 
-/** Copies of the real programs. Never name an installed one: Claude Code updates the program it was started from. */
-const REAL = { claude: process.env["WORKBENCH_REAL_CLAUDE"], codex: process.env["WORKBENCH_REAL_CODEX"] }
 test.skip(process.platform !== "win32" || REAL.claude === undefined || REAL.codex === undefined, "Name copies in WORKBENCH_REAL_CLAUDE and WORKBENCH_REAL_CODEX")
 
 const PROJECT = "11111111-1111-4111-8111-111111111111"
@@ -27,31 +26,16 @@ let model: Model
 test.beforeEach(async () => { model = await Model.start() })
 test.afterEach(() => model.stop())
 
-/** Puts the real programs on the member's PATH, with a profile that is past every first question and has a status line. */
-async function settle(computer: Computer): Promise<Record<string, string>> {
+/** Puts the real programs on the member's PATH, with a profile that has a status line. */
+async function prepare(computer: Computer): Promise<Record<string, string>> {
   for (const [command, file = ""] of Object.entries(REAL)) await computer.provideReal(command, file)
-  const folders = [computer.home, ...FOLDERS.map(name => join(computer.home, name))]
-  for (const name of FOLDERS) await computer.folder(name)
+  const folders = await Promise.all(FOLDERS.map(name => computer.folder(name)))
   const line = join(computer.home, "status.mjs")
   await writeFile(line, "let text = ''\nprocess.stdin.on('data', data => { text += data }).on('end', () => console.log(`MY STATUS LINE ${JSON.parse(text).workspace.current_dir.split(/[\\\\/]/).at(-1)}`))\n")
-  const claude = join(computer.home, ".claude")
-  await writeFile(join(claude, ".claude.json"), JSON.stringify({
-    hasCompletedOnboarding: true, theme: "dark", projects: Object.fromEntries(folders.map(folder => [folder.replaceAll("\\", "/"), { hasTrustDialogAccepted: true }])),
-  }))
-  await writeFile(join(claude, "settings.json"), JSON.stringify({
-    permissions: { defaultMode: "default", allow: ["mcp__mentat__list_work_items"] }, tui: "fullscreen",
+  return settle(computer, model, [computer.home, ...folders], {
+    permissions: { defaultMode: "default", allow: ["mcp__mentat__list_work_items"] },
     statusLine: { type: "command", command: `"${process.execPath.replaceAll("\\", "/")}" "${line.replaceAll("\\", "/")}"` },
-  }))
-  await writeFile(join(computer.home, ".codex", "config.toml"), [
-    "model = \"gpt-5.4\"", "model_provider = \"scripted\"", "approval_policy = \"on-request\"", "sandbox_mode = \"danger-full-access\"", "check_for_update_on_startup = false",
-    "[model_providers.scripted]", "name = \"scripted\"", `base_url = "${model.address}/v1"`, "wire_api = \"responses\"", "env_key = \"SCRIPTED_KEY\"",
-    ...folders.flatMap(folder => [`[projects.'${folder.toLowerCase()}']`, "trust_level = \"trusted\""]),
-  ].join("\n"))
-  await writeFile(join(computer.home, ".codex", "auth.json"), JSON.stringify({ OPENAI_API_KEY: "untried" }))
-  return {
-    ANTHROPIC_BASE_URL: model.address, ANTHROPIC_AUTH_TOKEN: "untried", DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", ENABLE_TOOL_SEARCH: "false",
-    SCRIPTED_KEY: "untried", HTTPS_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1",
-  }
+  })
 }
 
 const status = (window: Page) => window.locator(".status [role=status]")
@@ -96,7 +80,7 @@ async function say(window: Page, name: string, text: string): Promise<void> {
 }
 
 test("#10 four real sessions of both agents work at once with the member's own profile, through a switch of the account and a crash", async ({ computer, products, start }) => {
-  const env = await settle(computer)
+  const env = await prepare(computer)
   const { mentat } = products
   mentat.projects = [{ id: PROJECT, name: "Workbench", records: ["Solo developers"] }]
   mentat.records.set(ENTRY, { title: "Solo developers" })
@@ -172,7 +156,7 @@ test("#10 four real sessions of both agents work at once with the member's own p
 })
 
 test("#11 typed in the member's own shell, the real Claude Code has its status line in both renderers", async ({ computer, start }) => {
-  const env = await settle(computer)
+  const env = await prepare(computer)
   const { window } = await start(env)
   await window.getByRole("button", { name: "Set up later" }).click()
   await openTab(window, POWERSHELL, "Workbench")

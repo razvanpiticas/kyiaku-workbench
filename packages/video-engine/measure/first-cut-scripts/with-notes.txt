@@ -1,0 +1,36 @@
+@voice bf_emma 1.05
+@screen A quiet room | [Curtains] [Carpet] [Door]
+@silent 1 2 4 5 8 10
+
+# part 3
+A room sounds bad when it is empty. The walls throw your voice back at you. {pause 1.4}
+
+# part 6
+Hang a blanket behind the camera, not behind you. {um}, that is where your voice goes first. {pause 1.8}
+
+# part 7
+Then clap once. If you still hear the clap after it is over, add a second blanket.
+
+# part 9
+And that is it. No foam, no studio, and nothing to buy.
+
+== script
+# A quiet room for no money
+
+[Opening: me in the empty kitchen, wide]
+
+A room sounds bad when it is empty. The walls throw your voice back at you.
+
+## The blanket
+
+(hold up the blue blanket, smile)
+
+Hang a blanket behind the camera, not behind you. That is where your voice goes first.
+
+Then clap once. If you still hear the clap after it is over, add a second blanket.
+
+https://example.com/quiet-room
+
+And that is it. No foam, no studio, and nothing to buy.
+
+[Music, end card, link to the next video]

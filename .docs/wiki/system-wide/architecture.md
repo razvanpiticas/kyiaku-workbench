@@ -322,7 +322,7 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 - **The address of a tab** — `LocalTabDoors` in `infrastructure/session/tab-doors.ts` listens for a typed agent on a pipe or socket of each tab. The shell's variables name it. The address is no secret, because any program of the member can list the pipes of Windows, so the door answers only a caller that brings the tab's own random key in `WORKBENCH_TAB_KEY`, which only that tab's shell has. It answers with an agent's command, and only while no agent works in that tab. The agent and everything it starts no longer have these variables, so an agent's shell command can't ask the door of its own tab or another. A program that the member runs in a tab without an agent could ask there for an agent's place, just as it could start the agent itself. A program of the same member that reads the memory of the tab's shell could find the key, as it could find anything else of that member.
 - **The end of an agent** — `processes` looks five times a second whether the agent still runs, because nothing tells a program about a process that it didn't start. Its tools, secrets and settings files go at that moment.
 - **On screen and behind** — Only the session on screen moves what the member sees on the right. Another one keeps all product tools and works on. Its page tools answer that the member looks at another tab, and its changes wait among its own messages until the member chooses one. Its tab shows that it changed something, waits for an answer or ended. `SiteDebuggers` numbers the readings of all sessions together, so a handle of one never fits another.
-- **What an agent does** — `ProgramStatus` in `apps/desktop/src/renderer/program-status.ts` implements the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501), in which a program tells its terminal that it works, waits or rests. Codex always says it. Claude Code asks first whether its terminal listens, and older versions than 2.1.295 never say it.
+- **What an agent does** — `ProgramStatus` in `apps/desktop/src/renderer/program-status.ts` implements the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) (OSC 7501), in which a program tells its terminal that it works, waits or rests. Codex always says it. Claude Code asks first whether its terminal listens, and older versions than 2.1.295 never say it. What the installed versions do is in [Tried with both agents](#tried-with-both-agents).
 - **Closing** — Closing a tab ends its shell, its agent and nothing else. The window asks before that only when the agent works, waits for an answer or never said what it does. A shell that the member leaves without an error takes its tab along. Closing Workbench closes every tab.
 - **Keys** — Ctrl+Shift+T opens the list for a new tab, Ctrl+Tab and Ctrl+Shift+Tab change the tab, and Ctrl+Shift+W closes it, as in Windows Terminal. On macOS the first and last are Command+T and Command+W. `onTabKey` in `infrastructure/tab-keys.ts` hears them before the window or a site does.
 - **The member's profile** — An agent runs with its own profile as in any terminal: status line, theme, plugins, skills and renderer. A session adds two settings to Claude Code, the product servers it turns off and `DISABLE_AUTOUPDATER`. Settings that the member names with `--settings` join them in one file, because Claude Code takes only one.
@@ -338,6 +338,21 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 - In full screen the first Escape leaves it, also from the terminal. The next one reaches the agent.
 - Claude Code asks to trust the home folder again on every start, and other folders once.
 - The window keeps each terminal outside React, so its program keeps drawing while the member looks at another tab or screen.
+
+#### Tried with both agents
+
+Tried on 27 December 2026 with Claude Code 2.1.358 and Codex 0.180.0 on Windows 11, each in a temporary home and with a scripted model. The rows marked with Linux were tried in the container too. `tests/native/handing.spec.ts` repeats them, except where a row says otherwise, and belongs to every new version of either agent.
+
+| What | Claude Code | Codex |
+| --- | --- | --- |
+| **Words pasted into the tab, then Enter** (also Linux) | 10 of 10 arrive whole, with 76 and with 500 letters. The line shows them within 70 ms | 10 of 10. On Windows the paste reaches it as single keys, and 500 letters took up to 2.9 s to show, once in two pieces. Enter before all letters are shown becomes a new line, so Enter waits for all of them and 200 ms more |
+| **Text in the line that nobody sent** (also Linux) | Told apart from an empty line and a grey suggestion. The first letter of the suggestion isn't dim, because the cursor stands on it. After `!` the line can't be read | The same |
+| **One Escape** | Rests within 0.1 s while it thinks, in a tool call and at a question. Stopped before its first answer, it puts the words back into its line | Rests within 0.2 s while it thinks and in a tool call. At a question Escape is only a no, and it works on until a second one |
+| **A failure told from an end** (the used-up plan in the spec, the rest by hand) | `state=error` with its message for a used-up plan, no credit, a failed service and no connection, the last two only after about three minutes of tries. A refused sign-in is `state=blocked:kind=auth` | `state=error` without a message, which stands only on its screen after `■`. Without a connection it says `working` for as long as it was watched, 200 s |
+| **The program is killed** (by hand) | Its last state stays, and only the end of the terminal tells it | The same |
+| **A tool that waits 90 s, called four times** (6 minutes by hand, one wait in the spec) | Says `working` all the time and goes on by itself. A single call of over two minutes goes to the background | Says `working` all the time and goes on by itself |
+
+Not tried yet: how often each asks for permission, and how well it aims at a place in a picture. Both need a real model.
 
 ### Session tools
 
