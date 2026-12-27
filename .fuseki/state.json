@@ -55,8 +55,14 @@
   },
   "activity": {
     "epic": "BEN-13",
-    "feature": "BEN-15",
+    "feature": "BEN-16",
     "recent": [
+      {
+        "atUtc": "2026-12-26T21:45:52.894Z",
+        "skill": "map-story",
+        "item": "BEN-22",
+        "note": "Mapped BEN-22: architecture, structure and testing updated, ADR-003 extended by what the proofs settled"
+      },
       {
         "atUtc": "2026-12-25T11:50:44.907Z",
         "skill": "map-story",
@@ -68,18 +74,12 @@
         "skill": "map-story",
         "item": "BEN-20",
         "note": "Mapped BEN-20: architecture, structure, testing, README, notices and product texts updated, 2 decision records"
-      },
-      {
-        "atUtc": "2026-12-23T06:03:51.858Z",
-        "skill": "map-story",
-        "item": "KWB-9",
-        "note": "Mapped KWB-9: 5 wiki documents and 3 product texts updated, 1 decision record written"
       }
     ],
     "implemented": [
+      "BEN-22",
       "BEN-21",
-      "BEN-20",
-      "KWB-9"
+      "BEN-20"
     ]
   },
   "uiTesting": {

@@ -14,7 +14,7 @@
 | `apps/helper/src/` | The helper in the same layers. It waits, and starts Workbench without its window at the time in `wake.json`. The desktop uses its `conversation` and `folder` exports to reach it, `conversation` for its sessions too, and `lock` for its versions. Both write files with its `whole-file` export |
 | `packages/contracts/src/` | Zod schemas and types shared by every process |
 | `packages/programs/src/` | Starting and ending outside programs, downloads that are checked by digest, and the failures of both. The agents, the desktop, the engine and packaging use it |
-| `packages/video-engine/src/` | The jobs of the video engine: reading, measuring, copying and writing down recordings, lining up a camera, cleaning a voice, mixing sound and making the finished file, with ffmpeg and whisper-cli. It knows neither Electron nor the desktop |
+| `packages/video-engine/src/` | The jobs of the video engine: reading, measuring, copying and writing down recordings, lining up a camera, cleaning a voice, mixing sound, and making and checking the finished file, with ffmpeg and whisper-cli. It knows neither Electron nor the desktop |
 | `packages/video-engine/measure/` | Measures for a person to run: `pnpm measure:words`, `pnpm measure:edges` with `edge-speech.py`, which makes its sounds, and `pnpm measure:exports` with `test-projects.ts`, which says what lies on its films. They aren't part of the app |
 | `packages/agents/src/` | Detection, verified installation, sign-in, the connection of a session and the unattended work of a routine for Claude Code and Codex, and setup of last30days and Treg in each agent's profile |
 | `packages/products/src/` | Origin, sign-in realm and label of each product site, the client for its tool server, the only site requests an agent may cause, the projects that Workbench reads, the shapes of the `routine-runner` contract with its addresses, the names of the plugins' scheduler entries, the addresses that video editing needs, and how a record is addressed and found on a page |
@@ -37,14 +37,14 @@ No subsystem has its own guide yet.
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
 - `.dev/` is ignored. `pnpm dev` keeps its own profile, the fake world of `--fake` and the address of its running server there.
-- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings, songs and pictures that the tests make (`video-recordings/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
+- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings, songs and pictures that the tests and `pnpm measure:exports` make (`video-recordings/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
 
 ## Root Configuration
 
 - `pnpm-workspace.yaml` lists `apps/*`, `packages/*` and `packaging`. `.npmrc` shortens the pnpm store names because NSIS fails on paths over 260 characters.
 - `tsconfig.json` type-checks everything at once. Imports name the `.ts` file, so Node runs the packaging scripts without a build.
 - `node-pty` is the only package outside the desktop bundle, because it holds native code. `packaging/package.ts` ships it unpacked and with the files of one system.
-- `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. `eslint.config.js` turns it on.
+- `eslint.boundaries.js` lists what each layer and package may import. It follows every import to its target. Of the code that it covers, only unit tests may import from `tests/fixtures`. `eslint.config.js` turns it on.
 - [PRODUCT.md](../../../PRODUCT.md) describes the product context. [DESIGN.md](../../../DESIGN.md) defines the approved shell and how it frames product websites.
 - `LICENSE` is the Apache License 2.0. `THIRD_PARTY_NOTICES.md` lists the fonts, the model that knows a voice from noise, the mock's libraries and the video tools, which come under other terms.
 - `.gitleaks.toml` extends gitleaks' default rules and allows only files that hold public values, each with its reason.
@@ -60,7 +60,7 @@ No subsystem has its own guide yet.
 - `tests/fixtures/publishers/` holds release lists exactly as the publishers signed them. Git must not change their bytes.
 - `tests/fixtures/routine-runner-v1.json` is the contract for routines, byte for byte the same in Mentat, Fuseki, Benevox and here. Git must not change its bytes, and a change is made in all four.
 - `tests/fixtures/chip-stretch.h264` is what the page of Benevox drew and encoded on a video chip in this Workbench: two seconds of a made clock.
-- `packages/video-engine/src/parts-version.ts` names the files that make the parts of a video that are kept. Its test says the new value after a change of one of them.
+- `packages/video-engine/src/parts-version.ts` holds a digest over the files that make the parts of a video that are kept. Its test names them, and says the new value after a change of one of them.
 - `tests/fixtures/editor-link-v1.json` is the contract of the video editor's link, byte for byte the same in Benevox and here. Git must not change its bytes, and a change is made in both, with its SHA-256 in both tests and the schemas on both sides.
 - `packages/video-engine/src/sound-mix.ts` mixes the sounds of a video, and `tests/fixtures/sound-mix-v1.json` holds its cases. Both are byte for byte the same in Benevox and here, so that a video sounds alike in its preview and in its file. Git must not change their bytes, the mixer imports nothing, and a change is made in both, with the SHA-256 in both tests.
 - Every new source file and spec needs its place in `tests/affected/map.ts`. `tests/affected/affected.test.ts` fails until it has one.

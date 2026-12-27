@@ -52,3 +52,34 @@ Nothing above changed. A film now has a camera, pictures, clips, music, short so
 **What it costs**
 - A change of the mixer is made in both repositories at once.
 - A film that was reckoned wrongly has its sound made up to three times.
+
+## Added on 26 December 2026, with BEN-22
+The page still draws, and the engine still makes the file. What changed is how: a finished video is made of parts that are kept, so the next one makes only what changed. The engine no longer joins finished stretches, no longer makes all of the sound in one go, and no longer measures the finished sound to know how loud it is.
+
+- **Parts are known by what they show or play**, never by where they stand. The page gives each stretch a key, and Workbench keeps the file by it. So Workbench still knows neither a cut nor a project, and an undone change, a copy, a cancelled export and work made ahead all go by the same rule.
+- **What a recording has as it should be is copied out of it**, from a whole picture on, without encoding it again.
+- **Pictures of several encoders stand in one file.** Each encoder's sets get numbers of their own, all of them stand in the one head, and a mark says before each run that a new picture begins.
+- **The file is written in one pass**, while the last parts are still made. ffmpeg gets pictures and sound through one pipe and keeps the room for the head free. The head alone is changed, once, so that every set says the same colours and the film's rate.
+- **The sound is made in parts of 60.8 seconds**, several at once, beside the pictures. Each says its energy, and from those Workbench reckons how loud the film is.
+- **Every file is compared with what it was made of** before it gets its name. A wrong one is made once more with nothing copied.
+
+| Proof | Chosen | Measured | How sure |
+| --- | --- | --- | --- |
+| One file from many encoders | Numbers of their own, one head, and a mark | Pictures that carry their own number, from the Intel and the NVIDIA chip, from x264, and out of made recordings like those of recording programs and phones. In Chrome, Windows' decoder and ffmpeg, each with and without the chip, every picture came once, in its order and equally bright. VLC 3.0.24 leaves out the last picture, as it does in a file of one encoder. Files joined by ffmpeg's `concat`, as before: 6 of 600 pictures wrong in ffmpeg and in Windows. A new head for each part: Chrome stops, and Windows loses 284 of 600. Sets between the pictures: VLC shows nothing, or the format forbids it. Without the mark VLC had 6 wrong | Sure for these players on one Windows computer. No AMD, no phone and no television. YouTube was not tried by then |
+| Writing in one pass | `-moov_size` with 40 bytes for each picture and piece of sound and 64 KB more, the next pictures read while ffmpeg takes the last ones, and the head changed with the first picture alone | A film of 1.25 GB took 5.0 s in place of 7.0, and ffmpeg's part of it 1.3 in place of 2.9. The file was the same to the last byte | Sure |
+| Sound in parts | Up to six at once, each mixed from 2 s before it on | 20 minutes: 14.8 to 16.8 s in place of 48.5 with a voice, 15.1 to 19.3 in place of 62.8 with a song too. Beside the sound that was made in one go, the 19 joins are as near as the rest: 38.8 dB in the middle of both, 28.9 at the worst join and 14.6 at the worst place elsewhere. -14.1 and -14.0 LUFS | Times: rough, on a busy computer, with one run before. Joins: sure |
+| Comparing the file | Its table, and at most eight joins | All 160 joins of a film took 45 s, these places 1.6 to 2.4 s. A picture that is missing shows in the table, a damaged one and one that goes by another encoder's sets at the join | What lies between two joins is copied as it is, and nobody looks at it |
+
+How long whole films take, before and after, stands in [Measured Times](../testing.md#how-long-a-finished-video-takes).
+
+**Turned down for it**
+- **Workbench compares two films and finds out what changed**: it would have to know cuts and everything that lies on a video.
+- **The file waits for all of the sound**, because a wrong loudness changes every part: one spoken word took 20 to 22 s so, and 16 since each part goes in as soon as it is there. When the loudness was wrong, the file is begun anew.
+- **`+faststart` for the head**: it writes all of the file twice.
+- **Comparing decoded sound**: ffmpeg's decoder fills in noise by chance, so the encoded pieces are compared.
+
+**What it costs**
+- Up to 20 GB of parts on the disk, beside the 20 GB of what is worked out from files. They give way to an export.
+- One file takes the sets of 18 different encoders, of which 14 may be recordings. Pictures of more are drawn.
+- Newer video tools, another graphics driver, another Chromium or a change of the engine makes all parts worthless.
+- A recording with few whole pictures gains less from copying, because a copied run can begin only with one.
