@@ -23,7 +23,7 @@ const ESCAPE = "\x1b"
 /** Takes away one line in every agent, and ends none. Ctrl+C soon after another one does. */
 const CLEAR = "\x15"
 const pasted = (words: string) => `\x1b[200~${words}\x1b[201~`
-const NOTHING_SAID: AgentState = { activity: null, says: null, speaks: false, line: "Unread", letters: 0, takesPaste: false }
+const NOTHING_SAID: AgentState = { activity: null, says: null, isOffline: false, speaks: false, line: "Unread", letters: 0, takesPaste: false }
 const AGENTS = Object.fromEntries(Object.values(AGENT).map(agent => [TOOL_LABEL[agent], agent])) as Readonly<Record<StartableAgent, Agent>>
 
 interface AgentTabsDependencies {
@@ -283,7 +283,7 @@ export class AgentTabs {
 
   /** An agent at work draws all the time. The page hears only of what it would show. */
   #announce(): void {
-    for (const agent of this.#open.values()) this.#deps.work.stands(agent.tab, { program: TOOL_LABEL[agent.agent], does: this.#doingOf(agent), says: agent.state.says })
+    for (const agent of this.#open.values()) this.#deps.work.stands(agent.tab, { program: TOOL_LABEL[agent.agent], does: this.#doingOf(agent), isOffline: agent.state.isOffline, says: agent.state.says })
     const now = JSON.stringify([this.#tabs(), [...this.#chosen]])
     if (now === this.#told) return
     this.#told = now

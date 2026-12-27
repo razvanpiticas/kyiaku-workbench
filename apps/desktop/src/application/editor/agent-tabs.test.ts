@@ -9,7 +9,7 @@ const PROJECT = "0199f0d0-0000-7000-8000-0000000000a1"
 const RUN = "0199f0d0-0000-7000-8000-0000000000b1"
 const WORDS = "Make the first cut of my video “My video” in Benevox."
 const SHELL = { id: "bash", label: "bash", connects: true }
-const AT_REST: AgentState = { activity: "resting", says: null, speaks: true, line: "Empty", letters: 0, takesPaste: true }
+const AT_REST: AgentState = { activity: "resting", says: null, isOffline: false, speaks: true, line: "Empty", letters: 0, takesPaste: true }
 
 let tabs: Session[]
 let watcher: ConsoleWatcher

@@ -64,6 +64,8 @@ export interface SavedChange {
   readonly verb: string
   readonly fields: readonly string[]
   readonly project?: string
+  /** Set for a change whose page opens only when the member presses it. */
+  readonly isQuiet?: true
 }
 
 interface RevealDependencies {
@@ -86,6 +88,8 @@ interface Entry {
   receipt: Receipt
   /** How often the member had chosen a record when this one was saved. */
   readonly turn: number
+  /** It never opens by itself, so whether the member saw it in place isn't counted either. */
+  readonly isQuiet: boolean
 }
 
 /** What the console lists for the agent of one tab. */
@@ -205,20 +209,20 @@ export class RevealChange {
   }
 
   /** Keeps what a product confirmed, and names it for `showSaved`. */
-  #save(session: string, { webUrl, title, code, project, verb, fields }: SavedChange): string {
+  #save(session: string, { webUrl, title, code, project, verb, fields, isQuiet }: SavedChange): string {
     const record = this.#deps.records.find(webUrl)
     if (!record) throw new Error("A product confirmed a change of a record without an address")
     const shelf = this.#shelf(session)
     shelf.found.set(keyOf(record), record.webUrl)
-    const { receipt: { runId, operationId } } = this.#add(shelf, record, { title, saved: { verb, fields: [...fields] }, ...(code !== undefined && { code }), ...(project !== undefined && { project }) })
-    this.#deps.measures.saved({ runId, operationId })
+    const { receipt: { runId, operationId } } = this.#add(shelf, record, { title, saved: { verb, fields: [...fields] }, ...(code !== undefined && { code }), ...(project !== undefined && { project }) }, isQuiet === true)
+    if (!isQuiet) this.#deps.measures.saved({ runId, operationId })
     return operationId
   }
 
-  /** Shows a saved change by itself, unless the member looks at another tab or chose what to look at since. */
+  /** Shows a saved change by itself, unless it is a quiet one, or the member looks at another tab or chose what to look at since. */
   async #showSaved(operationId: string, signal: AbortSignal): Promise<void> {
     const entry = this.#entry(operationId)
-    if (entry?.turn === this.#turn && this.#deps.inFront(entry.shelf.session)) await this.#reveal(entry, "agent", signal)
+    if (entry?.turn === this.#turn && !entry.isQuiet && this.#deps.inFront(entry.shelf.session)) await this.#reveal(entry, "agent", signal)
   }
 
   /** Shows the record of an address that the agent names. */
@@ -260,16 +264,16 @@ export class RevealChange {
     return shelf
   }
 
-  #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "code">): Entry {
-    const entry = this.#entryOf(shelf, record, details)
+  #add(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "code">, isQuiet = false): Entry {
+    const entry = this.#entryOf(shelf, record, details, isQuiet)
     this.#keep(shelf, [entry])
     return entry
   }
 
-  #entryOf(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "list" | "code" | "state">): Entry {
+  #entryOf(shelf: Shelf, record: RecordPage, details: Pick<Receipt, "title" | "saved" | "project" | "list" | "code" | "state">, isQuiet = false): Entry {
     const { product, label, code } = record
     const receipt = { runId: shelf.run, operationId: crypto.randomUUID(), at: this.#deps.order(), product, label, ...(code !== undefined && { code }), ...details }
-    return { shelf, record, turn: this.#turn, receipt }
+    return { shelf, record, turn: this.#turn, isQuiet, receipt }
   }
 
   /** Adds entries, and lets the oldest records and the rows of lists that are gone leave the console. */
@@ -432,7 +436,7 @@ export class RevealChange {
   #outlined(entry: Entry): void {
     this.#set(entry, { reveal: REVEAL.shown })
     const { runId, operationId, saved } = entry.receipt
-    if (saved) this.#deps.measures.shown({ runId, operationId })
+    if (saved && !entry.isQuiet) this.#deps.measures.shown({ runId, operationId })
   }
 
   #left(entry: Entry): void {

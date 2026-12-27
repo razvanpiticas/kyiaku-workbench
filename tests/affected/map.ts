@@ -211,8 +211,8 @@ export const MAP: readonly Entry[] = [
     e2e: ["editor"],
   },
   {
-    why: "The founder's request to an agent in a tab: which one is free, handing it one line, and which project it works on",
-    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,agent-failure,unsent-text}.ts"],
+    why: "The founder's request to an agent in a tab: which one is free, handing it one line, which project it works on, and the comments written for it",
+    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,agent-failure,editor-comments,unsent-text}.ts"],
     e2e: ["editor"], native: ["handing"],
   },
   {

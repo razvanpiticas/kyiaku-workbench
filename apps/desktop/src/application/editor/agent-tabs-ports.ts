@@ -37,6 +37,8 @@ export interface TabStanding {
   /** The agent, as the member knows it. */
   readonly program: AgentTab["agent"]
   readonly does: "Works" | "Waits" | "Rests" | "Failed" | "Unknown"
+  /** It works and gets nowhere, because it has no connection. */
+  readonly isOffline: boolean
   /** Its own words about a failure. */
   readonly says: string | null
 }

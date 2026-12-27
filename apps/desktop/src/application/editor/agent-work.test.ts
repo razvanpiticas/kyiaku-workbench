@@ -18,7 +18,7 @@ const refused = (request: AnsweredCall["request"], ...fields: string[]): Answere
   ({ tool: "make_edits", request, isRefused: true, answer: { code: "CONFLICT", message: "", fields: fields.map(name => ({ name, problem: "" })), recovery: "" } })
 const started = (operationCode: string | null = "first-cut") => answered("start_run", { editProjectId: PROJECT }, { id: RUN, editProject: { id: PROJECT, name: "My video" }, operationCode })
 const edited = answered("make_edits", { runId: RUN })
-const stands = (does: TabStanding["does"], says: string | null = null, tab = "one") => work.stands(tab, { program: "Claude Code", does, says })
+const stands = (does: TabStanding["does"], says: string | null = null, tab = "one") => work.stands(tab, { program: "Claude Code", does, isOffline: false, says })
 /** What the product heard of the agent since the last look. */
 const told = () => reports.standing.mock.calls.splice(0).map(([, , waitsFor]) => waitsFor as unknown)
 const lost = () => reports.lost.mock.calls.splice(0).map(([work, ...why]: unknown[]) => [(work as { runId: string }).runId === RUN, ...why])
@@ -102,6 +102,22 @@ test("one that rests for 20 seconds in one go has stopped, and one that waits fo
   stands("Rests")
   vi.advanceTimersByTime(20_000)
   expect(lost()).toEqual([[true, "Rested", null, null]])
+})
+
+test("one that works without a connection for 35 seconds has lost the internet, and one that is connected again before goes on", () => {
+  const codex = (isOffline: boolean) => work.stands("one", { program: "Codex", does: "Works", isOffline, says: null })
+  work.heard("one", started())
+  codex(true)
+  vi.advanceTimersByTime(34_999)
+  codex(false)
+  vi.advanceTimersByTime(MINUTE)
+  codex(true)
+  vi.advanceTimersByTime(34_999)
+  // Its screen is read twice a second.
+  codex(true)
+  expect(lost()).toEqual([])
+  vi.advanceTimersByTime(1)
+  expect(lost()).toEqual([[true, "NoInternet", null, null]])
 })
 
 test("the product hears once a minute that an agent works or waits, and at once what it waits for", () => {

@@ -328,6 +328,8 @@ export const agentStateSchema = z.strictObject({
   activity: z.enum(["working", "waiting", "resting", "failed"]).nullable(),
   /** The agent's own words about a failure. */
   says: z.string().min(1).max(MOST_SAID).nullable(),
+  /** It works and gets nowhere: it waits for the network. */
+  isOffline: z.boolean(),
   /** False for an agent that neither said what it does nor asked whether anybody listens. */
   speaks: z.boolean(),
   /** What the line holds in which the agent takes its next message. `Unread`: the screen shows no such line. */
@@ -439,6 +441,8 @@ export const EDITOR_QUESTIONS = {
   "agents.start": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), agent: startableAgentSchema }), value: startAnswerSchema },
   /** Stops the agent of this run in its tab, and lets nothing of the run pass to the product any more. */
   "agents.stop": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), runId: z.uuid() }), value: done },
+  /** The product has a new comment of the founder. It asks for nothing. */
+  "comments.written": { ability: "agents", with: z.object({ projectId: z.uuid(), commentId: z.uuid(), number: z.int().positive() }), value: done },
 } as const satisfies Readonly<Record<string, QuestionShape>>
 
 export type QuestionName = keyof typeof EDITOR_QUESTIONS

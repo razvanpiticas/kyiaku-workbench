@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "869e48e4f55a5c54b15082ab6d34b4ec8e587466655dfb14ed66ebd5ff9e9300"
+const SHA_256 = "7afc64ddc0797c21117c29b3a5fb998a4a9c52986a5dcadfab4798f0037d2e11"
 
 interface Exchange {
   readonly name: string
@@ -118,15 +118,15 @@ describe("who may ask", () => {
   })
 })
 
-test("no page types into an agent's tab, starts an agent or stops one before the founder pressed something, an agent's own click is no press of theirs, and any page may ask which are open", async () => {
+test("no page types into an agent's tab, starts an agent or stops one before the founder pressed something, an agent's own click is no press of theirs, and any page may ask which are open and tell of a new comment", async () => {
   const work = vi.fn(() => Promise.resolve({ ok: true, value: { tabs: [], tabId: null } }))
   const agentsView = {}
-  const desk = deskWith({ said: everyAbility, isFoundersTurn: view => view !== agentsView, answers: { "agents.send": work, "agents.start": work, "agents.stop": work, "agents.list": work } })
+  const desk = deskWith({ said: everyAbility, isFoundersTurn: view => view !== agentsView, answers: { "agents.send": work, "agents.start": work, "agents.stop": work, "agents.list": work, "comments.written": () => Promise.resolve({ ok: true, value: null }) } })
   const exampleOf = (name: string) => JSON.stringify(contract.questions.find(({ ask }) => ask.do === name)?.ask)
   for (const name of ["agents.send", "agents.start", "agents.stop"]) await expect(desk.answer(exampleOf(name), { ...PAGE, isPressed: false })).rejects.toThrow("which the founder didn't press")
   for (const name of ["agents.send", "agents.start", "agents.stop"]) await expect(desk.answer(exampleOf(name), { ...PAGE, view: agentsView })).rejects.toThrow("which the founder didn't press")
   expect(work).not.toHaveBeenCalled()
-  await desk.answer(exampleOf("agents.list"), { ...PAGE, isPressed: false })
+  for (const name of ["agents.list", "comments.written"]) await desk.answer(exampleOf(name), { ...PAGE, isPressed: false })
   expect(work).toHaveBeenCalledOnce()
 })
 

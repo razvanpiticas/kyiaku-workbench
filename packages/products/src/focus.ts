@@ -10,6 +10,8 @@ export interface RecordAddress {
   readonly service: string | ChosenService
   /** What the member reads when this kind of record isn't there, for a product that has several. */
   readonly missing?: string
+  /** Set for what a list only names, such as a project of the video editor and everything in its video. */
+  readonly isSeenOnItsPageOnly?: true
 }
 
 /** An address that names everything the product needs to find the record. */
@@ -35,6 +37,8 @@ export interface SavedRecord {
   readonly verb: string
   /** Names of what was sent, in the member's words. */
   readonly fields: readonly string[]
+  /** Set where the product's page shows the change by itself. It stands in the console, and its page opens only by a press on it. */
+  readonly isQuiet?: true
 }
 
 export interface Change {
@@ -73,6 +77,12 @@ export function recordPage(products: readonly ProductDescriptor[], webUrl: strin
   if (!product || url.username || url.password) return undefined
   const record = product.focus.recordAt(url)
   return record && { ...record, product }
+}
+
+/** Whether a page that outlines a record can stay when the record is asked for again. Its row in a list is enough, unless the record is only seen on its own page. */
+export function canStayAt({ focus }: ProductDescriptor, page: URL, asked: URL): boolean {
+  const record = focus.recordAt(asked)
+  return record?.isSeenOnItsPageOnly !== true || focus.recordAt(page)?.entity === record.entity
 }
 
 /** Names the fields that a request filled in. Ids and versions have no name here, so they are left out. */

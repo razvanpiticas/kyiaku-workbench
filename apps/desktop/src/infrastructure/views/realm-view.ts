@@ -1,5 +1,5 @@
 import { TAB_KEY, type Bounds, type TabKey } from "@workbench/contracts"
-import { isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
+import { canStayAt, isSignIn, landingOf, mayOpen, providerOf, type ProductDescriptor } from "@workbench/products"
 import { session, WebContentsView, type BrowserWindow, type WebContents } from "electron"
 
 import type { Actor, SiteViews, Staleness, Start, ViewChange } from "../../application/realm-access.ts"
@@ -185,7 +185,7 @@ export class RealmViews implements SiteViews {
     entry.page = to
     entry.turn += 1
     const isLoaded = entry.hasPage && !entry.view.webContents.isLoadingMainFrame()
-    if (keep && isLoaded && entry.stale === undefined) {
+    if (keep && isLoaded && entry.stale === undefined && canStayAt(entry.product, from, to)) {
       entry.report({ load: "ready" })
       return
     }

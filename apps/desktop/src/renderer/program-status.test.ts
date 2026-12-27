@@ -1,7 +1,8 @@
 import { MOST_SAID } from "@workbench/contracts"
+import { Terminal } from "@xterm/xterm"
 import { expect, test } from "vitest"
 
-import { shortened } from "./failure-words.ts"
+import { isOfflineOnScreen, shortened } from "./failure-words.ts"
 import { ProgramStatus, type Said } from "./program-status.ts"
 
 function terminal() {
@@ -45,6 +46,16 @@ test("a long failure is cut to what the product keeps, which counts an emoji as 
   expect(shortened(`⏳${"a".repeat(300)}`)).toHaveLength(MOST_SAID)
   expect(shortened(`🚫${"a".repeat(300)}`)).toHaveLength(MOST_SAID)
   expect(shortened(`${"a".repeat(MOST_SAID - 1)}🚫`)).toBe("a".repeat(MOST_SAID - 1))
+})
+
+test("Codex without a connection is known by its status row, and not by what an agent writes about one", async () => {
+  // The first is drawn by Codex 0.180.0.
+  for (const [row, isOffline] of [["• Reconnecting... waiting for network (3m 19s • esc to interrupt)", true], ["• Working (3m 19s • esc to interrupt)", false], ["• Reconnecting... is what Codex says without a network.", false]] as const) {
+    const screen = new Terminal({ cols: 100, rows: 34, allowProposedApi: true })
+    await new Promise<void>(resolve => screen.write(`• I read the words.\r\n\r\n${row}\r\n  └ Connection failed: error sending request\r\n\r\n› Ask Codex to do anything`, resolve))
+    expect(isOfflineOnScreen(screen.buffer.active)).toBe(isOffline)
+    screen.dispose()
+  }
 })
 
 test("several programs in one terminal count together, and a question comes first", () => {

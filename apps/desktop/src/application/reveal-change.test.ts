@@ -129,6 +129,19 @@ test("a saved change is listed, opened as the agent's page, outlined and traced"
   expect(traces).toEqual([{ operationId: id, product: "fuseki", middle: 40.5 }])
 })
 
+test("a quiet change is listed and opens nothing by itself, until the member presses it", async () => {
+  const quiet = agent.save({ ...change("A-1"), isQuiet: true })
+  await agent.showSaved(quiet, signal)
+  expect(realms.visit).not.toHaveBeenCalled()
+  expect(receipts).toMatchObject([{ operationId: quiet, saved: { verb: "Updated" } }])
+  await reveals.choose(quiet)
+  expect(realms.visit).toHaveBeenCalledExactlyOnceWith("fuseki", "https://fuseki.dev/A-1", "member", expect.any(AbortSignal), false)
+  expect(receipts).toMatchObject([{ reveal: "shown" }])
+  // Nobody was meant to see it by itself, so it says nothing about how often that works.
+  expect(measures.saved).not.toHaveBeenCalled()
+  expect(measures.shown).not.toHaveBeenCalled()
+})
+
 test("two records with the same title stay apart, and only the latest one shown has the line", async () => {
   const [first, second] = [agent.save(change("A-1")), agent.save(change("A-2"))]
   await agent.showSaved(first, signal)

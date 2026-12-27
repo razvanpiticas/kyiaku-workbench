@@ -2558,6 +2558,22 @@
         "ok": true,
         "value": null
       }
+    },
+    {
+      "name": "comments.written",
+      "ask": {
+        "v": 1,
+        "do": "comments.written",
+        "with": {
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "commentId": "0199f0d0-0000-7000-8000-0000000000c7",
+          "number": 3
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
     }
   ],
   "problems": [

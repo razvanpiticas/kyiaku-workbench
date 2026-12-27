@@ -39,7 +39,7 @@ export interface SiteViews {
   begin(product: string, start: Start): void
   /**
    * Opens another page of the product in the same view, with the site's own navigation where it can. `keep` leaves a page
-   * that is there already, unless something changed the product since it was loaded.
+   * that is there already, unless something changed the product since it was loaded, or the record is only seen on its own page.
    */
   visit(product: string, address: string, by: Actor, keep: boolean): void
   /**

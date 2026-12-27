@@ -14,6 +14,7 @@ import { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { AgentWork } from "../application/editor/agent-work.ts"
 import { CopiedRecordings } from "../application/editor/copied-recordings.ts"
 import { Copies } from "../application/editor/copies.ts"
+import { EditorComments } from "../application/editor/editor-comments.ts"
 import { ExportFault } from "../application/editor/export-fault.ts"
 import { ExportFolders } from "../application/editor/export-folders.ts"
 import { ExportPace } from "../application/editor/export-pace.ts"
@@ -276,7 +277,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         mix: {},
         parts: answerParts(kept, exports, ahead),
       },
-      agents: answerAgents(agentTabs),
+      agents: answerAgents(agentTabs, new EditorComments()),
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },

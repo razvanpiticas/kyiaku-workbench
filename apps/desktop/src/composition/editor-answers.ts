@@ -5,6 +5,7 @@ import type { AgentLooks } from "../application/editor/agent-looks.ts"
 import type { AgentTabs } from "../application/editor/agent-tabs.ts"
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import type { Copies } from "../application/editor/copies.ts"
+import type { EditorComments } from "../application/editor/editor-comments.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
 import type { Exports } from "../application/editor/exports.ts"
 import { KINDS_FOR, type RecordingFile } from "../application/editor/file-kinds.ts"
@@ -111,8 +112,8 @@ export function answerMoments(looks: AgentLooks): AbilityAnswers<"moments"> {
   }
 }
 
-/** The founder's request to an agent in a tab of the console. */
-export function answerAgents(tabs: AgentTabs): AbilityAnswers<"agents"> {
+/** The founder's request to an agent in a tab of the console, and the comments that they write for one. */
+export function answerAgents(tabs: AgentTabs, comments: EditorComments): AbilityAnswers<"agents"> {
   return {
     "agents.list": ({ projectId }) => Promise.resolve({ ok: true, value: tabs.list(projectId) }),
     "agents.choose": ({ projectId, tabId }) => {
@@ -123,6 +124,10 @@ export function answerAgents(tabs: AgentTabs): AbilityAnswers<"agents"> {
     "agents.start": async ({ projectId, agent }) => ({ ok: true, value: await tabs.start(projectId, agent) }),
     "agents.stop": ({ runId }) => {
       tabs.stop(runId)
+      return Promise.resolve({ ok: true, value: null })
+    },
+    "comments.written": comment => {
+      comments.written(comment)
       return Promise.resolve({ ok: true, value: null })
     },
   }

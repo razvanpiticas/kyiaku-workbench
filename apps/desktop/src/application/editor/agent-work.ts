@@ -28,7 +28,7 @@ interface OpenWork extends TabWork {
   readonly sinceMs: number
   /** What the product heard last. Undefined before the first time. */
   told: WaitsFor | null | undefined
-  /** Runs while the agent rests and hasn't ended its work. */
+  /** Runs while the agent rests and hasn't ended its work, or can't go on with it. */
   rest: NodeJS.Timeout | undefined
 }
 
@@ -52,6 +52,8 @@ const FIRST_CUT = "first-cut"
 
 /** An agent between two calls rests for a moment. One that rests this long has stopped. */
 const RESTED_MS = 20_000
+/** A connection that is back sooner is no news. After this the founder reads it within a minute. */
+const OFFLINE_MS = 35_000
 /** Nobody opened the project for so long. */
 export const PAGE_CLOSED_MS = 20 * 60_000
 /** Without a word for ten minutes the product counts an agent as gone. */
@@ -127,9 +129,9 @@ export class AgentWork {
 
   /** What the agent of a tab does now. */
   stands(tab: string, standing: TabStanding): void {
-    const { program, does, says } = this.#standings.get(tab) ?? {}
+    const { program, does, isOffline, says } = this.#standings.get(tab) ?? {}
     if (standing.does === "Works" && does !== "Works" && does !== "Waits") this.#turns.set(tab, Date.now())
-    if (program === standing.program && does === standing.does && says === standing.says) return
+    if (program === standing.program && does === standing.does && isOffline === standing.isOffline && says === standing.says) return
     this.#standings.set(tab, standing)
     const isOver = standing.does === "Rests" || standing.does === "Failed"
     if (isOver) {
@@ -247,13 +249,14 @@ export class AgentWork {
     this.#deps.changed()
   }
 
-  /** Counts how long the agent of a tab rests with its work not ended. */
+  /** Counts how long the agent of a tab rests with its work not ended, or gets nowhere without a connection. */
   #follow(tab: string): void {
     const work = this.#works.get(tab)
     if (!work) return
     clearTimeout(work.rest)
-    const does = this.#standings.get(tab)?.does
-    work.rest = does === "Rests" || does === "Failed" ? setTimeout(() => this.#lose(tab, "Rested"), RESTED_MS) : undefined
+    const { does, isOffline } = this.#standings.get(tab) ?? {}
+    if (does === "Rests" || does === "Failed") work.rest = setTimeout(() => this.#lose(tab, "Rested"), RESTED_MS)
+    else work.rest = does === "Works" && isOffline ? setTimeout(() => this.#lose(tab, "NoInternet"), OFFLINE_MS) : undefined
   }
 
   #goesOnWithoutThePage(tab: string): void {
