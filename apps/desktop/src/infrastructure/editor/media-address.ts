@@ -5,7 +5,7 @@ import { extname } from "node:path"
 import { Readable } from "node:stream"
 import type { ReadableStream as NodeStream } from "node:stream/web"
 
-import { MEDIA_SCHEME, cleaningStrengthSchema } from "@workbench/contracts"
+import { MEDIA_SCHEME, cleaningStrengthSchema, lookFileSchema } from "@workbench/contracts"
 import type { Session } from "electron"
 
 import type { AgentLooks } from "../../application/editor/agent-looks.ts"
@@ -58,7 +58,7 @@ interface MediaAddressDependencies {
   readonly origin: string
   /** True while the product confirms the member. */
   readonly admits: () => boolean
-  readonly files: Pick<LocalFiles, "open" | "openRecording" | "find" | "paste">
+  readonly files: Pick<LocalFiles, "open" | "openRecording" | "find" | "paste" | "takeFromLook">
   readonly cache: RecordingCache
   readonly copies: Pick<Copies, "part">
   readonly copied: Pick<CopiedRecordings, "picturesOf">
@@ -142,6 +142,12 @@ export class MediaAddress {
       if (length > 0 || method !== "POST" || !body || name === null || name === "") return nothing()
       const bytes = await upTo(PASTED_LIMIT, body)
       return bytes ? Response.json(await this.#deps.files.paste(name, bytes)) : new Response(null, { status: TOO_LARGE })
+    },
+    /** A file of a look, from the page that reads it at Benevox. It is written as it comes, never held whole. */
+    "look-file": async ({ length }, { method, url, body }) => {
+      const asked = lookFileSchema.safeParse(Object.fromEntries(new URL(url).searchParams))
+      if (length > 0 || method !== "POST" || !body || !asked.success) return nothing()
+      return Response.json(await this.#deps.files.takeFromLook(asked.data, body as unknown as AsyncIterable<Uint8Array>))
     },
     still: async ([id = "", atMs = "", ...rest], request) => {
       const file = rest.length === 0 && request.method === "GET" && NUMBER.test(atMs) ? await this.#openRecording(id) : undefined

@@ -32,6 +32,15 @@ export const localSoundSchema = z.object({ kind: z.literal("Sound"), ...facts, l
 export const localFileSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("Video"), ...localRecordingSchema.shape }), localPictureSchema, localSoundSchema])
 export type LocalFile = z.infer<typeof localFileSchema>
 
+/** The largest file that a look holds. */
+export const LOOK_FILE_MOST_BYTES = 50_000_000
+
+/**
+ * What stands in the address of a file of a look: `POST <media>/look-file?name=…&fingerprint=…&bytes=…`, with the file as the
+ * body. It answers like a question, with the file as it is here now. Comes with the ability "looks".
+ */
+export const lookFileSchema = z.object({ name: z.string().min(1), fingerprint, bytes: z.coerce.number().int().positive().max(LOOK_FILE_MOST_BYTES) })
+
 /** What the founder adds a file for. It decides which kinds are taken, and which files are offered again. */
 export const fileUseSchema = z.enum(["Camera", "PictureOrClip", "Music", "ShortSound"])
 export type FileUse = z.infer<typeof fileUseSchema>

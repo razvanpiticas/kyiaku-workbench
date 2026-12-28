@@ -1,9 +1,10 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 
 import type { ElectronApplication, Frame, Page } from "@playwright/test"
 import { run } from "@workbench/programs"
+import { fingerprintOf } from "@workbench/video-engine/fingerprint"
 
 import { TOOLS } from "../../packaging/video-tools/built.ts"
 import { INSTALLED_VIDEO_TOOLS_HOOK, VIDEO_TOOLS_HOOK, VideoToolsHost } from "../fixtures/video-tools-host.ts"
@@ -297,7 +298,9 @@ test.describe("with video tools to download", () => {
 /** Every request of every browser storage of the program, with how much it sent. */
 const watchRequests = (app: ElectronApplication) => app.evaluate(({ app: program, session }) => {
   const sent: { readonly url: string, readonly bytes: number }[] = []
-  const watch = (one: Electron.Session) => one.webRequest.onBeforeSendHeaders(({ url, uploadData = [] }, goOn) => {
+  // Every way out of the computer. A request to the editor's own scheme stays here, and one whose body is a stream would wait for ever for whoever reads it here.
+  const urls = ["http", "https", "ws", "wss"].map(scheme => `${scheme}://*/*`)
+  const watch = (one: Electron.Session) => one.webRequest.onBeforeSendHeaders({ urls }, ({ url, uploadData = [] }, goOn) => {
     // A body that isn't bytes in memory is a file or a stream, which could be anything.
     sent.push({ url, bytes: uploadData.reduce((sum, { bytes }) => sum + (bytes.length > 0 ? bytes.length : Infinity), 0) })
     goOn({})
@@ -307,11 +310,11 @@ const watchRequests = (app: ElectronApplication) => app.evaluate(({ app: program
   Object.assign(globalThis, { sentRequests: () => sent })
 })
 
-/** What leaves the computer: every request with a body, but for those that the page sends to the scheme of the video editor. */
+/** What leaves the computer: every request with a body. */
 const sentAway = async (app: ElectronApplication) => {
   const sent = await app.evaluate(() => (globalThis as unknown as { sentRequests(): { url: string, bytes: number }[] }).sentRequests())
   expect(sent.some(({ url }) => url.startsWith("https://"))).toBe(true)
-  return sent.filter(({ url, bytes }) => bytes > 0 && !url.startsWith("kyiaku-media://"))
+  return sent.filter(({ bytes }) => bytes > 0)
 }
 
 /** Works with the link as Benevox's own page does. */
@@ -357,6 +360,23 @@ class EditorPage {
   async read(address: string): Promise<number> {
     const { media } = await this.ask<{ media: string }>("hello")
     return this.#site.evaluate(async from => (await (await fetch(from)).arrayBuffer()).byteLength, `${media}/${address}`)
+  }
+
+  /** Hands over a file of a look as Benevox's page does: in pieces, as it reads them. */
+  async giveLookFile(name: string, path: string) {
+    const file = await readFile(path)
+    const { media } = await this.ask<{ media: string }>("hello")
+    const query = new URLSearchParams({ name, fingerprint: await fingerprintOf(path), bytes: String(file.length) })
+    return this.#site.evaluate(async ([address, bytes]) => {
+      const whole = Uint8Array.from(atob(bytes), letter => letter.charCodeAt(0))
+      let from = 0
+      const body = new ReadableStream({ pull: stream => {
+        if (from >= whole.length) return stream.close()
+        stream.enqueue(whole.slice(from, from += 5_000))
+      } })
+      const sending: RequestInit & { readonly duplex: "half" } = { method: "POST", body, duplex: "half" }
+      return (await fetch(address, sending)).json() as Promise<{ ok: true, value: { id: string } } | { ok: false }>
+    }, [`${media}/look-file?${query}`, file.toString("base64")] as const)
   }
 
   /** What a frame of another origin in the page gets of these addresses, which the page itself may ask for. */
@@ -480,6 +500,15 @@ test.describe("with the video tools installed", () => {
     expect(await page.ask("camera.lineUp", { recording: talk, track: 0, camera: filmed })).toMatchObject({ isLinedUp: true })
     await expect.poll(async () => (await page.ask<{ isDone: boolean }>("voice.clean", { id: talk, track: 0, strength: "Medium" })).isDone, { timeout: 30_000 }).toBe(true)
     expect(await page.read(`voice/${talk}/0/Medium`)).toBeGreaterThan(10_000)
+
+    // A picture of the look, which the page read at Benevox and streams here in pieces.
+    const mark = await page.giveLookFile("mark.png", picture)
+    expect(mark).toMatchObject({ ok: true, value: { kind: "Picture", id: shown, fileName: "logo.png" } })
+    const lent = join(computer.home, "lent.mp3")
+    await ffmpeg(computer.home, ["-f", "lavfi", "-i", "sine=frequency=880:duration=1", "-c:a", "libmp3lame", lent])
+    const chime = await page.giveLookFile("chime.mp3", lent)
+    expect(chime).toMatchObject({ ok: true, value: { kind: "Sound", fileName: "chime.mp3" } })
+    if (chime.ok) expect(await page.read(`recording/${chime.value.id}`)).toBe((await readFile(lent)).length)
 
     await page.exportDrawn({
       id: "0199f0d0-0000-7000-8000-0000000000e2", folder: await page.folder(folder), files: [talk, filmed, shown, laid, music], loudness: { liftDb: 0, lufs: -14, peakDb: -1 },

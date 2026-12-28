@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 
 import { ALONE, ALSO_ON_LINUX, EVERYTHING, MANIFESTS, MAP, NOTHING, WINDOWS_ONLY } from "./map.ts"
-import { addedLines, changedFields, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph } from "./select.ts"
+import { changedFields, changedLines, isSpec, isUnit, matches, PROJECTS, repositoryFiles, ROOT, select, TestGraph, type LineChange } from "./select.ts"
 
 const files = repositoryFiles()
 const graph = TestGraph.load(ROOT, files)
@@ -203,44 +203,54 @@ describe("a change selects", () => {
     expect(selection.specs.native).not.toContain("tests/native/login-task.spec.ts")
   })
 
-  describe("a row that is added to a list of the bridge", () => {
-    const lists = MAP.flatMap(entry => Object.entries(entry.rows?.of ?? {}))
-    /** What the button "Clear" of the finished parts added, and the line in which the editor follows the console. */
-    const added: Readonly<Record<string, readonly string[]>> = {
-      "packages/contracts/src/workspace.ts": ['  clearFinishedParts: "workbench:clear-finished-parts",', "  /** Removes the finished parts of the member's videos. */", "  clearFinishedParts(): Promise<Result<ToolsState>>"],
-      "apps/desktop/src/presentation/ipc.ts": ["  handle(CHANNEL.clearFinishedParts, nothing, () => offered(videoTools).clearFinishedParts())"],
-      "apps/desktop/src/preload/index.ts": ["  clearFinishedParts: () => ipcRenderer.invoke(CHANNEL.clearFinishedParts),"],
-      "apps/desktop/src/composition/window.ts": ['import { join } from "node:path"', "  editor.follow({ sessions, terminals, questions })"],
+  describe("a change of nothing but rows of a list", () => {
+    const lists = MAP.flatMap(({ why, rows }) => Object.entries(rows?.of ?? {}).map(([path, row]) => ({ path, row, why, mayChange: rows?.mayChange === true })))
+    const GATEWAY = "${new URL(gateway).hostname}/studio"
+    /** For each list what a change of it once added, and what that selects. */
+    const changes: Readonly<Record<string, { readonly added: readonly string[], readonly e2e?: readonly string[], readonly native?: readonly string[] }>> = {
+      "packages/contracts/src/workspace.ts": { added: ['  clearFinishedParts: "workbench:clear-finished-parts",', "  /** Removes the finished parts of the member's videos. */", "  clearFinishedParts(): Promise<Result<ToolsState>>"], e2e: ["start"] },
+      "apps/desktop/src/presentation/ipc.ts": { added: ["  handle(CHANNEL.clearFinishedParts, nothing, () => offered(videoTools).clearFinishedParts())"], e2e: ["start"] },
+      "apps/desktop/src/preload/index.ts": { added: ["  clearFinishedParts: () => ipcRenderer.invoke(CHANNEL.clearFinishedParts),"], e2e: ["start"] },
+      "apps/desktop/src/composition/window.ts": { added: ['import { join } from "node:path"', "  editor.follow({ sessions, terminals, questions })"], e2e: ["start"] },
+      "packages/products/src/benevox/descriptor.ts": { added: [`      method: [\`${GATEWAY}/method/**\`, \`${GATEWAY}/insights/*/apply\`],`, "      looks: [", `        \`${GATEWAY}/looks/*/decide\`,`, "      ],"], e2e: ["page", "start"] },
+      "packages/products/src/member-only.ts": { added: ['  fonts: "say that a font may be used",', "    fonts: [],"], e2e: ["page"] },
+      "apps/desktop/src/presentation/bridge.ts": { added: ['const VIDEO_INSTRUCTION = "They take ids only: no tool adds a file."'] },
+      "packaging/remove.ts": { added: [" * play, the files of looks, and the sample.", 'const VIDEO_FOLDERS = ["tools", "looks"]'], native: ["remove"] },
     }
-    const paths = lists.map(([path]) => path)
     const behind = ["apps/desktop/src/application/editor/video-tools-row.ts", "apps/desktop/src/renderer/video-editing-row.tsx", "apps/desktop/src/composition/editor.ts"]
-    const selected = (changed: readonly string[], lines: typeof added = added) => select(changed, graph, "win32", undefined, path => lines[path])
+    const selected = (changed: readonly string[], lines: Readonly<Record<string, LineChange>>) => select(changed, graph, "win32", undefined, path => lines[path])
+    const addedTo = (path: string): Readonly<Record<string, LineChange>> => ({ [path]: { added: changes[path]?.added ?? [], taken: [] } })
+    const specsNamed = (project: string, names: readonly string[] = []) => names.map(name => `tests/${project}/${name}.spec.ts`)
 
-    test("selects the start alone, and with the files behind the row their own spec", () => {
-      expect(paths.toSorted()).toEqual(Object.keys(added).toSorted())
-      const { everything, specs: own, elsewhere } = selected(paths)
-      expect({ everything, own, linux: elsewhere.linux }).toEqual({ everything: [], own: { e2e: ["tests/e2e/start.spec.ts"], native: [], live: [], video: [] }, linux: ["tests/e2e/start.spec.ts"] })
-      expect(selected([...paths, ...behind]).specs).toMatchObject({ e2e: ["tests/e2e/editor.spec.ts", "tests/e2e/start.spec.ts"], native: [], live: [] })
+    test("is named here for every list of the map", () => {
+      expect(lists.map(({ path }) => path).toSorted()).toEqual(Object.keys(changes).toSorted())
     })
 
-    test.each(paths)("with any other change of %s selects all of its entry", path => {
+    test.each(lists)("selects what a row of $path can break, and all of its entry with any other change", ({ path, mayChange }) => {
+      const { e2e, native, added = [] } = changes[path] ?? {}
+      const ofRows = { e2e: specsNamed("e2e", e2e), native: specsNamed("native", native), live: [], video: [] }
       const whole = select([path], graph, "win32").specs
-      expect(whole.native.length).toBeGreaterThan(5)
-      expect(whole.live).toEqual(["tests/live/sites.spec.ts"])
-      // A statement inside a function, and a diff that adds nothing or that nobody could read.
-      for (const lines of [{ [path]: [...added[path] ?? [], "    return undefined"] }, {}]) expect(selected([path], lines).specs).toEqual(whole)
-      expect(selected([path, "apps/desktop/src/infrastructure/main-window.ts"]).specs).toEqual(whole)
+      expect(selected([path], addedTo(path))).toMatchObject({ everything: [], specs: ofRows })
+      expect(whole.e2e.length + whole.native.length).toBeGreaterThan(ofRows.e2e.length + ofRows.native.length)
+
+      // One row in another's place, a statement inside a function, and a diff that nobody could read.
+      expect(selected([path], { [path]: { added, taken: added.slice(0, 1) } }).specs).toEqual(mayChange ? ofRows : whole)
+      for (const lines of [{ [path]: { added: [...added, "    return undefined"], taken: [] } }, { [path]: { added, taken: ["    return undefined"] } }, {}]) expect(selected([path], lines).specs).toEqual(whole)
     })
 
-    test("is known by a diff that takes no line away", () => {
+    test("selects the specs of the files behind the row beside its own", () => {
+      const path = "apps/desktop/src/presentation/ipc.ts"
+      expect(selected([path, ...behind], addedTo(path)).specs).toMatchObject({ e2e: ["tests/e2e/editor.spec.ts", "tests/e2e/start.spec.ts"], native: [], live: [] })
+    })
+
+    test("is known by a diff without context", () => {
       const head = "diff --git a/list.ts b/list.ts\nindex 1..2 100644\n--- a/list.ts\n+++ b/list.ts\n"
-      expect(addedLines(`${head}@@ -4,0 +5,2 @@ export const LIST = {\n+  one: 1,\n+  two: 2,\n@@ -9,0 +12 @@\n+++ three\n`)).toEqual(["  one: 1,", "  two: 2,", "++ three"])
-      expect(addedLines(`${head}@@ -4 +4 @@\n-  one: 1,\n+  one: 2,\n`)).toBeUndefined()
-      expect(addedLines(`${head}@@ -4,0 +5 @@\n+  one: 1,\n@@ -9 +9,0 @@\n-  two: 2,\n`)).toBeUndefined()
-      expect(addedLines("")).toBeUndefined()
+      expect(changedLines(`${head}@@ -4,0 +5,2 @@ export const LIST = {\n+  one: 1,\n+  two: 2,\n@@ -9,0 +12 @@\n+++ three\n`)).toEqual({ added: ["  one: 1,", "  two: 2,", "++ three"], taken: [] })
+      expect(changedLines(`${head}@@ -4 +4 @@\n-  one: 1,\n+  one: 2,\n`)).toEqual({ added: ["  one: 2,"], taken: ["  one: 1,"] })
+      expect(changedLines("")).toBeUndefined()
     })
 
-    test.each(lists)("%s still has rows of the form that the map names", (path, row) => {
+    test.each(lists)("$path still has rows of the form that the map names", ({ path, row }) => {
       expect(readFileSync(join(ROOT, path), "utf8").split(/\r?\n/).some(line => row.test(line))).toBe(true)
     })
   })

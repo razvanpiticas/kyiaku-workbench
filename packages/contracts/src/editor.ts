@@ -11,7 +11,7 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, PROGRAM_PORT, STRETCH_PORT } from ".
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts", "agents", "programs"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts", "agents", "programs", "looks"] as const
 export type Ability = (typeof ABILITIES)[number]
 
 const frame = z.int().nonnegative()

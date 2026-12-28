@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "da895d6ab5b74c50fb0a26b59b05a6f33b7a7aa1efd65584ee11ed4b91e2ae97"
+const SHA_256 = "285019d3f734477a0be15b4615ce2740bea08e8de2267a0ef799f2dd62e1e471"
 
 interface Exchange {
   readonly name: string
@@ -61,7 +61,7 @@ describe("the contract file", () => {
   })
 
   // What a newer Workbench names in its hello is for the page to read. This one never says it.
-  test.each(contract.questions.filter(({ answer }) => !JSON.stringify(answer).includes("\"looks\"")).map(exchange => [exchange.name, exchange] as const))("%s: is asked and answered without losing anything", async (_name, { ask, answer }) => {
+  test.each(contract.questions.filter(({ answer }) => !JSON.stringify(answer).includes("\"somethingLater\"")).map(exchange => [exchange.name, exchange] as const))("%s: is asked and answered without losing anything", async (_name, { ask, answer }) => {
     const heard: unknown[] = []
     const answers = { [ask.do]: (input: unknown) => {
       heard.push(input)
@@ -194,5 +194,5 @@ test("the port of a stretch goes to the page that asked, and to nobody else", ()
 
 test("a question of a newer page, or of an ability that isn't here, is unsupported", async () => {
   const unsupported = { ok: false, problem: { code: "Unsupported" } }
-  for (const name of ["looks.list", "toString", "exports.list"]) expect(read(await deskWith().answer(JSON.stringify({ v: 1, do: name, with: {} }), PAGE))).toEqual(unsupported)
+  for (const name of ["somethingLater.list", "toString", "exports.list"]) expect(read(await deskWith().answer(JSON.stringify({ v: 1, do: name, with: {} }), PAGE))).toEqual(unsupported)
 })

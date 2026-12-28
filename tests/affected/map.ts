@@ -32,8 +32,11 @@ export interface Entry {
 export interface Rows {
   /** The form of a row in each list. An import on a line of its own counts too: one that doesn't load fails the type check. */
   readonly of: Readonly<Record<string, RegExp>>
-  /** What a new row can break, besides what its feature's own files select: Workbench doesn't start with it. */
-  readonly e2e: readonly string[]
+  /** One row in another's place counts too. Left out where a row that goes takes something away from everybody. */
+  readonly mayChange?: true
+  /** What a row can break, besides what its feature's own files select. Left out for one that breaks nothing there. */
+  readonly e2e?: Specs
+  readonly native?: Specs
 }
 
 export type Whole = "lint" | "units" | "list"
@@ -155,6 +158,8 @@ export const MAP: readonly Entry[] = [
       "packages/products/src/*/descriptor.ts",
     ],
     e2e: "all", native: ["agents", "tabs", "restart", "update", "pointer.linux"], live: "all",
+    // Addresses that only the member's own press reaches. The guard goes through them one by one.
+    rows: { of: { "packages/products/src/benevox/descriptor.ts": /^\s+(?:\w+: \[)?(?:`\$\{new URL\(gateway\)\.hostname\}\/studio\/[\w/*-]+`(?:, )?)*\]?,?$/ }, e2e: ["page", "start"] },
   },
   {
     why: "The program's start, window, settings and bridge",
@@ -198,7 +203,7 @@ export const MAP: readonly Entry[] = [
     why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
     sources: [
       "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,or-aborted,sample,transcriptions,voice-cleaning}.ts",
-      "apps/desktop/src/infrastructure/editor/{file-list-store,pasted-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
+      "apps/desktop/src/infrastructure/editor/{file-list-store,file-names,pasted-files,look-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
     ],
     e2e: ["editor"],
   },
@@ -308,6 +313,8 @@ export const MAP: readonly Entry[] = [
       "packages/contracts/src/page-actions.ts", "packages/products/src/{site-agent,member-only}.ts",
     ],
     e2e: PAGE, native: ["agents", "tabs"], live: ["agents", "speed", "deletes", "console", "focus"],
+    // A name with its words, or a name that no other site has an address for.
+    rows: { of: { "packages/products/src/member-only.ts": /^\s+\w+: (?:"[^"]+"|\[\]),$/ }, e2e: ["page"] },
   },
   {
     why: "An agent's marks on a page",
@@ -335,6 +342,8 @@ export const MAP: readonly Entry[] = [
       "packages/products/src/lists.ts", "packages/products/src/*/{reads,projects}.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
     ],
     e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents"],
+    // What a tool says of itself. No spec reads it, and its unit test runs in any case.
+    rows: { of: { "apps/desktop/src/presentation/bridge.ts": /^(?:const [A-Z_]+ = |\s+)"[^"]+",?$/ }, mayChange: true },
   },
   {
     why: "The products' routines, and which of them run on this computer",
@@ -428,6 +437,8 @@ export const MAP: readonly Entry[] = [
     why: "The installer's hooks and the removal",
     sources: ["packaging/remove.ts"],
     e2e: ["presence"], native: ["install", "remove", "remove.linux", "update"],
+    // Which folders go with Workbench.
+    rows: { of: { "packaging/remove.ts": /^(?:const VIDEO_FOLDERS = \[(?:"\w+"(?:, )?)+\]|\s*(?:\/\*\*|\*|\/\/).*)$/ }, mayChange: true, native: ["remove", "remove.linux"] },
   },
   {
     why: "The Linux packages: their folders, profiles and signatures",

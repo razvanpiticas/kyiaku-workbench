@@ -43,6 +43,7 @@ import { HabitsFile } from "../infrastructure/editor/habits-file.ts"
 import { HeardWordsStore } from "../infrastructure/editor/heard-words-store.ts"
 import { bringSample } from "../infrastructure/editor/kept-sample.ts"
 import { localDisk } from "../infrastructure/editor/local-disk.ts"
+import { LookFiles } from "../infrastructure/editor/look-files.ts"
 import { MediaAddress } from "../infrastructure/editor/media-address.ts"
 import { ProductProjects } from "../infrastructure/editor/member-projects.ts"
 import { MemberWork } from "../infrastructure/editor/member-work.ts"
@@ -152,7 +153,9 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     await Promise.all([ahead.stopAll(), copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll()])
     await engine.stop()
   }
-  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
+  const lookFiles = new LookFiles({ folder, now: () => Date.now() })
+  void lookFiles.trim().catch((error: unknown) => console.error(`making room among the files of looks failed: ${safeCause(error)}`))
+  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), looks: lookFiles, engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
   const lineUps = new LineUps({ files, engine, changed: () => ahead.look() })
   const sample = new Sample({
     files, words,
@@ -287,6 +290,8 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
         mix: {},
         parts: answerParts(kept, exports, ahead),
+        // Nothing is asked for it: the page hands a file of a look to the media address.
+        looks: {},
       },
       agents: answerAgents(agentTabs, new EditorComments()),
       programs: answerPrograms(programs, hand),

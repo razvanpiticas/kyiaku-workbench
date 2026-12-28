@@ -20,6 +20,7 @@ let disk: Map<string, { readonly changedAtMs: number, readonly holds: RecordingF
 /** What the clock says. */
 let nowMs: number
 let kept: readonly LocalFile[]
+let freeBytes: number
 const changed = vi.fn()
 
 function open(): LocalFiles {
@@ -53,6 +54,20 @@ function open(): LocalFiles {
         return Promise.resolve({ path, takeBack: () => { disk.delete(path); return Promise.resolve() } })
       },
     },
+    looks: {
+      missingFor: bytes => Promise.resolve(Math.max(0, bytes - freeBytes)),
+      keep: async ({ name }, body) => {
+        const path = `/looks/${name}`
+        let fingerprint = ""
+        for await (const piece of body) fingerprint += new TextDecoder().decode(piece)
+        if (fingerprint === "") return undefined
+        disk.set(path, { changedAtMs: 1, holds: picture(fingerprint) })
+        return { path, takeBack: () => { disk.delete(path); return Promise.resolve() } }
+      },
+      holds: path => path.startsWith("/looks/"),
+      used: () => Promise.resolve(),
+      trim: () => Promise.resolve(),
+    },
     engine: { read: path => read<RecordingFacts>(path), readPicture: path => read<PictureFacts>(path), readSound: path => read<SoundFacts>(path) },
     newId: () => `id-${++last}`,
     now: () => nowMs,
@@ -64,6 +79,7 @@ beforeEach(() => {
   disk = new Map([["/videos/week.mkv", { changedAtMs: 1, holds: facts() }]])
   kept = []
   nowMs = 1_000
+  freeBytes = 1_000_000
   changed.mockClear()
 })
 
@@ -186,6 +202,46 @@ describe("a picture that was changed in another program and saved in its place",
     disk = new Map()
     expect(await files.here([first])).toEqual({ [first]: { id: "id-1", isMissing: true } })
     expect(kept).toHaveLength(3)
+  })
+})
+
+describe("a file of a look", () => {
+  const LOGO = { name: "logo.png", fingerprint: FINGERPRINT, bytes: 48_213 }
+  const sent = async function* (fingerprint = FINGERPRINT) { yield await Promise.resolve(new TextEncoder().encode(fingerprint)) }
+  const never = async function* (): AsyncGenerator<Uint8Array> { yield await Promise.reject(new Error("Nobody reads this")) }
+
+  test("is a file like the others once it came, is answered at once when it is here, and is offered again only after somebody used it", async () => {
+    const files = open()
+    expect(await files.takeFromLook(LOGO, sent())).toEqual({ ok: true, value: { kind: "Picture", id: "id-1", fileName: "logo.png", ...picture(FINGERPRINT) } })
+    expect(await files.takeFromLook(LOGO, never())).toMatchObject({ ok: true, value: { id: "id-1" } })
+    expect(await files.open("id-1")).toMatchObject({ path: "/looks/logo.png" })
+    expect(await files.usedBefore(["PictureOrClip"], 4)).toEqual([])
+    await files.used("id-1", "PictureOrClip")
+    expect(await files.usedBefore(["PictureOrClip"], 4)).toMatchObject([{ id: "id-1" }])
+
+    // The founder adds the same file: from then on it is theirs, wherever they keep it.
+    disk.set("/brand/logo.png", { changedAtMs: 4, holds: picture(FINGERPRINT) })
+    expect(await files.add("/brand/logo.png", KINDS_FOR.PictureOrClip)).toMatchObject({ ok: true, value: { id: "id-1" } })
+    expect(await files.open("id-1")).toMatchObject({ path: "/brand/logo.png" })
+  })
+
+  test("comes again when it is gone or somebody changed it, and never becomes another picture", async () => {
+    const files = open()
+    await files.takeFromLook(LOGO, sent())
+    disk.set("/looks/logo.png", { changedAtMs: 9, holds: picture(OTHER) })
+    expect(await files.here([FINGERPRINT])).toEqual({ [FINGERPRINT]: { id: "id-1", isMissing: true } })
+    expect(await files.takeFromLook(LOGO, sent())).toMatchObject({ ok: true, value: { id: "id-1" } })
+    expect(await files.here([FINGERPRINT])).toEqual({ [FINGERPRINT]: { id: "id-1", isMissing: false } })
+  })
+
+  test("that is another one than was announced, came in part or has no room is refused, and nothing stays", async () => {
+    const files = open()
+    const refused = { ok: false, problem: { code: "CantBeRead", fileName: "logo.png" } }
+    expect(await files.takeFromLook(LOGO, sent(OTHER))).toEqual(refused)
+    expect(await files.takeFromLook(LOGO, (async function* () { /* The page went away before the first byte. */ })())).toEqual(refused)
+    freeBytes = 48_000
+    expect(await files.takeFromLook(LOGO, never())).toEqual({ ok: false, problem: { code: "NoRoom", missingBytes: 213 } })
+    expect([kept, disk.has("/looks/logo.png")]).toEqual([[], false])
   })
 })
 

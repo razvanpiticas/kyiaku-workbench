@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
-import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Specs, type Whole } from "./map.ts"
+import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Rows, type Specs, type Whole } from "./map.ts"
 
 export const PROJECTS: readonly Project[] = ["e2e", "native", "live", "video"]
 
@@ -42,11 +42,25 @@ export function changedFields(before: string | undefined, after: string | undefi
   return [...keys].filter(key => JSON.stringify(old[key]) !== JSON.stringify(now[key])).sort()
 }
 
-/** The lines that a diff of one file without context adds, or undefined when it takes one away or changes none. */
-export function addedLines(diff: string): string[] | undefined {
+/** The lines that a change of one file adds and takes away. */
+export interface LineChange {
+  readonly added: readonly string[]
+  readonly taken: readonly string[]
+}
+
+/** What a diff of one file without context changes, or undefined when it changes no line. */
+export function changedLines(diff: string): LineChange | undefined {
   const [, ...hunks] = diff.split(/^@@ .*$/m)
   const changes = hunks.join("").split("\n").filter(line => /^[+-]/.test(line))
-  return changes.length === 0 || changes.some(line => line.startsWith("-")) ? undefined : changes.map(line => line.slice(1))
+  const linesWith = (sign: string) => changes.filter(line => line.startsWith(sign)).map(line => line.slice(1))
+  return changes.length === 0 ? undefined : { added: linesWith("+"), taken: linesWith("-") }
+}
+
+/** Whether a change touches nothing but rows of a list. A row that goes counts only where one may take another's place. */
+function isOfRows(rows: Rows, path: string, change: LineChange | undefined): boolean {
+  const row = rows.of[path]
+  if (!row || !change) return false
+  return change.added.every(line => row.test(line) || IMPORT_ROW.test(line)) && change.taken.every(line => rows.mayChange === true && row.test(line))
 }
 
 /** Matches a path with `*`, `**`, `?` and `{a,b}`. Paths and patterns use forward slashes. */
@@ -146,13 +160,13 @@ export class TestGraph {
 
 /**
  * Selects the tests that a change of these paths can affect, for this platform. `fields` answers which top-level fields
- * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything. `added` answers the
- * lines that a changed file has more, or undefined when nobody knows or something else of it changed too.
+ * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything. `change` answers
+ * which lines of a changed file came and went, or undefined when nobody knows.
  */
 export function select(
   changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform,
   fields: (manifest: string) => readonly string[] | undefined = () => undefined,
-  added: (path: string) => readonly string[] | undefined = () => undefined,
+  change: (path: string) => LineChange | undefined = () => undefined,
 ): Selection {
   const all = graph.files
   const everything: string[] = []
@@ -198,8 +212,7 @@ export function select(
       if (!anyOf(entry.sources, path)) continue
       selected = true
       const reason = `${path}: ${entry.why}`
-      const row = entry.rows?.of[path]
-      if (entry.rows && row && added(path)?.every(line => row.test(line) || IMPORT_ROW.test(line))) addSpecs("e2e", entry.rows.e2e, `${path}: only rows were added to its list`)
+      if (entry.rows && isOfRows(entry.rows, path, change(path))) for (const project of ["e2e", "native"] as const) addSpecs(project, entry.rows[project], `${path}: only rows of its list changed`)
       else for (const project of PROJECTS) addSpecs(project, entry[project], reason)
       for (const unit of entry.unit ?? []) add(unit, reason)
       for (const check of entry.whole ?? []) whole.add(check)

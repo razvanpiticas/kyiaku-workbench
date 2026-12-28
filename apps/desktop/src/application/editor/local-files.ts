@@ -27,16 +27,39 @@ export interface PastedFiles {
   }>
 }
 
+/** A file of a look as Benevox names it. */
+export interface LookFileName {
+  readonly name: string
+  readonly fingerprint: string
+  readonly bytes: number
+}
+
+/** Where the files of an organisation's looks lie, which come from Benevox and not from the founder's own folders. */
+export interface LookFilePlace {
+  /** How many bytes this computer lacks for a file; 0 when there is room. */
+  missingFor(bytes: number): Promise<number>
+  /** Writes a file and answers where. Nothing, and nothing is left of it, when other bytes came than were announced. */
+  keep(file: LookFileName, body: AsyncIterable<Uint8Array>): Promise<{ readonly path: string, readonly takeBack: () => Promise<void> } | undefined>
+  holds(path: string): boolean
+  /** Remembers that a file there was asked for now. Nothing happens for one that lies elsewhere. */
+  used(path: string): Promise<void>
+  /** Empties what nobody used for long, when all of it takes too much. */
+  trim(): Promise<void>
+}
+
 /** A file as a page hears of it, and what it was used for last. */
 export interface UsedFile {
   readonly file: Answered<LocalFileKind>
   readonly use: FileUse
 }
 
+const ALL_KINDS: readonly LocalFileKind[] = Object.keys(FILE_KINDS) as LocalFileKind[]
+
 interface LocalFilesDependencies {
   readonly list: FileList
   readonly disk: Disk
   readonly pasted: PastedFiles
+  readonly looks: LookFilePlace
   readonly engine: FileReader
   readonly newId: () => string
   readonly now: () => number
@@ -84,6 +107,30 @@ export class LocalFiles {
     } finally {
       // Nothing would ever name it.
       if (!isAdded) await takeBack()
+    }
+  }
+
+  /**
+   * Takes a file of a look, which a colleague added on another computer. From then on it is a file like the others, without
+   * internet too. One that is here already is answered at once, wherever it lies.
+   */
+  async takeFromLook(file: LookFileName, body: AsyncIterable<Uint8Array>): Promise<Answer<Answered<LocalFileKind>>> {
+    const { looks, disk } = this.#deps
+    const known = (await this.#deps.list.read()).find(({ facts }) => facts.fingerprint === file.fingerprint)
+    if (known && await this.#isThere(known)) return { ok: true, value: answered(known) }
+    const missingBytes = await looks.missingFor(file.bytes)
+    if (missingBytes > 0) return refuse({ code: "NoRoom", missingBytes })
+    const kept = await looks.keep(file, body)
+    if (!kept) return refuse({ code: "CantBeRead", fileName: file.name })
+    let isTaken = false
+    try {
+      if (await disk.fingerprint(kept.path) !== file.fingerprint) return refuse({ code: "CantBeRead", fileName: file.name })
+      const added = await this.add(kept.path, ALL_KINDS)
+      isTaken = added.ok
+      return added
+    } finally {
+      if (isTaken) await looks.trim()
+      else await kept.takeBack()
     }
   }
 
@@ -164,7 +211,8 @@ export class LocalFiles {
    * when no picture lies there. No page is told that a file was added: the one that asked hears it.
    */
   async #becameOf({ kind, path, usedAtMs }: LocalFile): Promise<Answered<"Picture"> | undefined> {
-    if (!FILE_KINDS[kind].followsItsPlace) return undefined
+    // A file of a look is what Benevox says it is, so one that somebody changed comes again as it was.
+    if (!FILE_KINDS[kind].followsItsPlace || this.#deps.looks.holds(path)) return undefined
     // It is asked for again and again for as long as a project has the old one.
     const [found, files] = await Promise.all([this.#deps.disk.look(path), this.#deps.list.read()])
     const known = files.find(other => other.path === path && other.facts.sizeBytes === found?.sizeBytes && other.changedAtMs === found.changedAtMs)
@@ -199,7 +247,10 @@ export class LocalFiles {
     const { disk } = this.#deps
     const found = await disk.look(file.path)
     if (!found) return false
-    if (found.sizeBytes === file.facts.sizeBytes && found.changedAtMs === file.changedAtMs) return true
+    if (found.sizeBytes === file.facts.sizeBytes && found.changedAtMs === file.changedAtMs) {
+      await this.#deps.looks.used(file.path)
+      return true
+    }
     if (await disk.fingerprint(file.path) !== file.facts.fingerprint) return false
     await this.#change(files => [files.map(other => other.id === file.id ? { ...other, changedAtMs: found.changedAtMs } : other), undefined])
     return true
