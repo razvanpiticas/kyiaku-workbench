@@ -22,6 +22,7 @@ let nowMs: number
 let kept: readonly LocalFile[]
 let freeBytes: number
 const changed = vi.fn()
+const untrimmed = vi.fn<(error: unknown) => void>()
 
 function open(): LocalFiles {
   let last = 0
@@ -66,12 +67,13 @@ function open(): LocalFiles {
       },
       holds: path => path.startsWith("/looks/"),
       used: () => Promise.resolve(),
-      trim: () => Promise.resolve(),
+      trim: () => Promise.reject(new Error("Another program holds a file there.")),
     },
     engine: { read: path => read<RecordingFacts>(path), readPicture: path => read<PictureFacts>(path), readSound: path => read<SoundFacts>(path) },
     newId: () => `id-${++last}`,
     now: () => nowMs,
     changed,
+    untrimmed,
   })
 }
 
@@ -81,6 +83,7 @@ beforeEach(() => {
   nowMs = 1_000
   freeBytes = 1_000_000
   changed.mockClear()
+  untrimmed.mockClear()
 })
 
 describe("adding a recording", () => {
@@ -213,6 +216,7 @@ describe("a file of a look", () => {
   test("is a file like the others once it came, is answered at once when it is here, and is offered again only after somebody used it", async () => {
     const files = open()
     expect(await files.takeFromLook(LOGO, sent())).toEqual({ ok: true, value: { kind: "Picture", id: "id-1", fileName: "logo.png", ...picture(FINGERPRINT) } })
+    expect(untrimmed, "making room failed, and the file is there").toHaveBeenCalledOnce()
     expect(await files.takeFromLook(LOGO, never())).toMatchObject({ ok: true, value: { id: "id-1" } })
     expect(await files.open("id-1")).toMatchObject({ path: "/looks/logo.png" })
     expect(await files.usedBefore(["PictureOrClip"], 4)).toEqual([])

@@ -65,6 +65,8 @@ interface LocalFilesDependencies {
   readonly now: () => number
   /** A file was added or found again. */
   readonly changed: () => void
+  /** Making room among the files of looks failed. The file that came is there all the same. */
+  readonly untrimmed: (error: unknown) => void
 }
 
 /**
@@ -129,7 +131,7 @@ export class LocalFiles {
       isTaken = added.ok
       return added
     } finally {
-      if (isTaken) await looks.trim()
+      if (isTaken) await looks.trim().catch(this.#deps.untrimmed)
       else await kept.takeBack()
     }
   }

@@ -89,11 +89,12 @@ export class LookFiles implements LookFilePlace {
   }
 
   async trim(): Promise<void> {
-    const names = await readdir(this.#folder).catch((error: unknown) => {
+    const entries = await readdir(this.#folder, { withFileTypes: true }).catch((error: unknown) => {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
       throw error
     })
-    const folders = await Promise.all(names.map(async name => {
+    // A system may lay a file of its own there when somebody opens the folder, as macOS does.
+    const folders = await Promise.all(entries.filter(entry => entry.isDirectory()).map(async ({ name }) => {
       const folder = join(this.#folder, name)
       const sizes = await Promise.all((await readdir(folder)).map(async file => (await stat(join(folder, file))).size))
       return { folder, bytes: sizes.reduce((sum, size) => sum + size, 0), usedAtMs: (await stat(folder)).mtimeMs }

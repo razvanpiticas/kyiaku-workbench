@@ -160,8 +160,9 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     await engine.stop()
   }
   const lookFiles = new LookFiles({ folder, now: () => Date.now() })
-  void lookFiles.trim().catch((error: unknown) => console.error(`making room among the files of looks failed: ${safeCause(error)}`))
-  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), looks: lookFiles, engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }) })
+  const untrimmed = (error: unknown) => console.error(`making room among the files of looks failed: ${safeCause(error)}`)
+  void lookFiles.trim().catch(untrimmed)
+  const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), looks: lookFiles, engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }), untrimmed })
   const lineUps = new LineUps({ files, engine, changed: () => ahead.look() })
   const sample = new Sample({
     files, words,

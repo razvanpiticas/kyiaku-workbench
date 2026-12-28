@@ -53,13 +53,14 @@ test("too much is emptied from the longest unused on, but nothing that was used 
     await utimes(own, new Date(NOW - daysAgo * DAY_MS), new Date(NOW - daysAgo * DAY_MS))
   }
   for (const [name, daysAgo] of [["oldest", 200], ["older", 150], ["old", 120], ["asked-again", 300], ["new", 10]] as const) await lie(name, daysAgo)
+  await writeFile(join(folder, "looks", ".DS_Store"), "written by the system")
   const files = new LookFiles({ folder, now: () => NOW, limitBytes: 350 })
   await files.used(join(folder, "looks", "asked-again", "song.mp3"))
   expect((await stat(join(folder, "looks", "asked-again"))).mtimeMs).toBe(NOW)
 
   await files.trim()
-  expect((await readdir(join(folder, "looks"))).toSorted()).toEqual(["asked-again", "new", "old"])
+  expect((await readdir(join(folder, "looks"))).toSorted()).toEqual([".DS_Store", "asked-again", "new", "old"])
   await new LookFiles({ folder, now: () => NOW, limitBytes: 50 }).trim()
-  expect((await readdir(join(folder, "looks"))).toSorted()).toEqual(["asked-again", "new"])
+  expect((await readdir(join(folder, "looks"))).toSorted()).toEqual([".DS_Store", "asked-again", "new"])
   await new LookFiles({ folder: join(folder, "nothing-yet"), now: () => NOW }).trim()
 })
