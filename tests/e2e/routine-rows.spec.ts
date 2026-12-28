@@ -1,7 +1,7 @@
 import { DESKTOP_2 } from "../fixtures/product-runner.ts"
 import { openSite } from "./agent-session.ts"
 import { helper, openRoutines, routineList } from "./routines.ts"
-import { expect, resize, shorten, test } from "./workbench.ts"
+import { expect, resize, shorten, siteOf, test } from "./workbench.ts"
 
 const NIGHTLY = { name: "Nightly distiller", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: true }
 
@@ -73,6 +73,8 @@ test("#34 #36 Routines lists what the products scheduled, read as the account on
   await products.serve(app, "mentat")
   await list.getByRole("button", { name: "Sign in to Mentat" }).click()
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
+  // The site is still on its way there, and would lead away from the page that the sign-in below opens.
+  await expect.poll(() => siteOf(app, products.mentat)?.getByRole("heading").textContent()).toBe("Sign in")
 
   const signIn = async (product: "mentat" | "fuseki" | "benevox") => {
     await window.getByRole("button", { name: "Workspace", exact: true }).click()

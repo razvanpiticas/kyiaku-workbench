@@ -3,7 +3,7 @@
 ## System Overview
 
 - Workbench lets members direct a terminal agent across the product sites they use. The agent can gather evidence from several projects, operate the page beside the member and reveal a saved record. The member also chooses which of the products' routines run on this computer.
-- **Status** — Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Built are setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the background helper, [the products' routines](#routines-on-this-computer) also while the window is closed, usage measures, updates and removal, and [this computer's part of Benevox's video editor](#video-editing). The code for macOS is written, not verified.
+- **Status** — Workbench and Workbench Dev are released for Windows and Linux from GitHub, see [Channels and releases](#channels-and-releases). Built are setup checks, verified agent installation, sign-in to both agents, tabs for several interactive sessions at once, postponed setup, the optional tools last30days and Treg, product tabs with their sign-ins, each product's own tools inside a session as the account of its tab, tools for the page, showing saved changes in place, lists and questions of the agent in the console, the background helper, [the products' routines](#routines-on-this-computer) also while the window is closed, usage measures, updates and removal, and [this computer's part of Benevox's video editor](#video-editing), with the requests of its page to an agent in a tab. The code for macOS is written, not verified.
 - **MVP** — [KWB-2](https://fuseki.dev/dashboard/items/KWB-2) supplies the desktop, guided setup and interactive controls. [KWB-3](https://fuseki.dev/dashboard/items/KWB-3) supplies the routines, the World scanner of Mentat's administrators included. Both must ship.
 - **Later** — [KWB-4](https://fuseki.dev/dashboard/items/KWB-4) delivers a Benevox frame, element and message to the intended agent through a supported channel or text fallback.
 
@@ -80,6 +80,8 @@ flowchart LR
     sites --> sessions
     sites <-->|"Benevox's own pages: questions, events, files"| desk
     desk <-->|"Jobs, news"| engine
+    desk -->|"One line or Escape, by the member's press"| host
+    desk -->|"How an agent's work on a video stands"| products
     sites -->|"HTTPS"| products
     bridge -->|"Product MCP"| products
     host <-->|"Per-user IPC: status and stop"| helper
@@ -97,7 +99,7 @@ flowchart LR
 | Workspace UI | Terminal, setup, console messages, routines and device status | Transient view state | Member intents | Typed results and events | React, Vite, xterm.js |
 | Desktop host | Shell, setup, realm sessions and process lifecycle | Profile references, device preferences and live session bindings | Narrow commands and status | Installed tool probes and user choices | Electron main, node-pty |
 | Session tools | Show records in place, mediate visible-page actions and pass product tools on | Ephemeral session capabilities | Local MCP tools | Authorized session, selected view and the sign-in of each product's site | TypeScript, MCP, CDP |
-| Editor link | Answer Benevox's own pages about this computer: files, words, a camera's place, clean voices, exports, video tools | The list of the member's files, what was worked out from them, the exports, the finished parts of videos | Abilities, events, `kyiaku-media://` | Questions of the page, the confirmed member | TypeScript, Zod, Electron `protocol` |
+| Editor link | Answer Benevox's own pages about this computer: files, words, a camera's place, clean voices, exports, video tools. Hand the member's request to an agent in a tab, stop it, and tell Benevox how its work stands | The list of the member's files, what was worked out from them, the exports, the finished parts of videos, which tab works on which project | Abilities, events, `kyiaku-media://` | Questions of the page, the confirmed member, what the agents in the tabs do | TypeScript, Zod, Electron `protocol` |
 | Video engine | Read, measure, copy and write down recordings, line up a camera, clean a voice, make the finished file with its sound, and compare it with what it was made of | Nothing: it reads and writes where it is told | Parts of words, parts of copies, progress, which part of a video came damaged | The installed video tools | `utilityProcess`, ffmpeg, whisper.cpp |
 | Product views | Render each eligible site | Realm-specific browser storage | Page readiness and focus targets | Product web content | Electron WebContentsView |
 | Routine runner | Ask the products what is due, start one agent for each claimed start and report its end | The book: what each product said last | Contacts, claims and ends, the time to wake | Due times and starting texts of the products | Electron main, `routine-runner` over REST |
@@ -118,6 +120,8 @@ flowchart LR
 | Interactive agent | Session tools | Session-scoped request | Local MCP over stdio through a per-session bridge | Operate the visible site without exposing a debug port, and use the products' tools |
 | Session tools | Product view | Targeted command | Electron debugger attached to the bound web contents | Inspect, capture, navigate, click, type, press, scroll, mark or outline, one step or several |
 | Benevox's own page | Editor link | Questions, answers and events, version 1 | JSON through a preload of that view, and `kyiaku-media://` for bytes | Edit videos with the files of this computer |
+| Editor link | Interactive agent | One line and Enter, or Escape, only by the member's press on the page | The pseudoterminal of its tab | [Ask it for something](#video-editing), or stop it |
+| Editor link | Benevox | Report as the member, told again when it isn't heard | REST through the product's gateway with the token of its site | Say that an agent works, waits, or ended too early |
 | Editor link | Video engine | Jobs with news, each can be stopped, and one hears of its parts while it runs | Messages and ports of an Electron `utilityProcess` | Read, copy, write down and export |
 | Desktop host | Helper | Request, reply and status events | Per-user named pipe on Windows or Unix domain socket on macOS and Linux | Control opt-in, check version and show last check-in |
 | Helper | Desktop | Start of the installed program | `--background`, at the time in `wake.json` | Look for due routines while the window is closed |
@@ -130,6 +134,7 @@ flowchart LR
 - Act as the account that is signed in on the product's tab at the moment a request begins. Never finish a request that began as one account as another, and tell the agent when the account changed. Do not edit unrelated sessions or share the page bridge globally.
 - Carry product, account, organization where applicable, project or channel, and stable entity ID through every result. Resolve ambiguous names with the member. Require an explicit target before copying information between projects.
 - Product sites run in separate persistent [WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view) partitions with sandboxing, context isolation and Node disabled. Reserve privileged preload functions for the local UI. The one exception is [the link](#video-editing) of Benevox's own pages, which are the only ones that may also fill the screen, for a video. Every other wish of a site for the computer is refused (`limitPermissions`). Validate IPC senders and restrict navigation per the [Electron security guidance](https://www.electronjs.org/docs/latest/tutorial/security).
+- Beside the member's own keys, only their press on a page of Benevox puts words into the tab of an agent or stops one, see [ADR-004](decisions/ADR-004-a-request-of-a-page-goes-into-an-agents-tab-by-the-members-press-alone.md).
 - Issue page control only to an interactive launch. Bind each invocation to the initiating session, realm, visible document and current account. Invalidate stale handles on navigation, sign-out, tab replacement or session exit.
 - Use the [Electron debugger](https://www.electronjs.org/docs/latest/api/debugger) internally. Expose bounded operations. Exclude arbitrary scripts, raw debugging commands, credential fields and identity-provider screens from page tools and screenshots.
 - Workbench asks no question of its own about a change or delete. The agent's own permission questions in the terminal, as the member set them, decide whether a tool runs. Say with every tool whether it can take something away. Page text cannot grant consent.
@@ -343,7 +348,9 @@ A **routine** is recurring work that a product keeps: a schedule in its own time
 
 #### Tried with both agents
 
-Tried on 27 December 2026 with Claude Code 2.1.358 and Codex 0.180.0 on Windows 11, each in a temporary home and with a scripted model. The rows marked with Linux were tried in the container too. `tests/native/handing.spec.ts` repeats them, except where a row says otherwise, and belongs to every new version of either agent.
+Claude Code 2.1.358 and Codex 0.180.0 on Windows 11, on 27 and 28 December 2026. `tests/native/handing.spec.ts` belongs to every new version of either agent.
+
+**With a scripted model**, each in a temporary home. The rows marked with Linux were tried in the container too. The spec repeats all of them, except where a row says otherwise.
 
 | What | Claude Code | Codex |
 | --- | --- | --- |
@@ -353,10 +360,22 @@ Tried on 27 December 2026 with Claude Code 2.1.358 and Codex 0.180.0 on Windows 
 | **A failure told from an end** (the used-up plan in the spec, the rest by hand) | `state=error` with its message for a used-up plan, no credit, a failed service and no connection, the last two only after about three minutes of tries. A refused sign-in is `state=blocked:kind=auth` | `state=error` without a message, which stands only on its screen after `■`. Without a connection it says `working` for as long as it was watched, 200 s |
 | **The program is killed** (by hand) | Its last state stays, and only the end of the terminal tells it | The same |
 | **A tool that waits 90 s, called four times** (6 minutes by hand, one wait in the spec) | Says `working` all the time and goes on by itself. A single call of over two minutes goes to the background | Says `working` all the time and goes on by itself |
+| **Pictures while nobody sees the page** (by hand) | `look_at_moments` gave the same ten pictures of a recording with a clock in it as in view: with another product in front, with another tab of the console in front, and with the window minimised | Not asked there. The page draws them, whichever agent asks |
 
-**Pictures while nobody sees the page** — `look_at_moments` was asked for ten moments of a recording with a clock in it, by hand: with another product in front, with another tab of the console in front, and with the window minimised. Each time the ten pictures were the same as in view.
+**With a real model**, by hand, each in a home of its own that somebody had signed in to: Claude Code with Opus 5.6 at medium effort, Codex with GPT-6.3 Astra at low effort.
 
-**With a real model**, by hand, in homes that somebody had signed in to — whether they ask for permission depends on how the member has set them, and Workbench changes nothing about that. Codex, set to ask the person (`/permissions`, "Ask for approval"), asked nothing in a first version, and once for a click on the page beside it: only Workbench's page tools count as reaching further. The test home has Codex's own reviewer answer in the person's place. Its records show that none was asked in the first 27 walks, and 10 in the two days, all for page tools and all allowed. Claude Code in its auto mode asked nothing. In any other mode it asks for every single tool, its reading ones too: 18 times in one short first version, each time with a yes for this tool from then on beside it. The project says meanwhile that it waits for an answer in its tab. Asked for a zoom on each of the 20 buttons that a recording of half an hour points at, each had all 20 whole in the picture; it aims by the pictures of `look_at_moments` alone, to a few pixels. Codex asks one question of its own in a new home, how its sandbox is set up. A first version of a recording of half an hour, asked for from the page and was ready after 4.4 minutes with Claude Code (38 calls, 93 pictures) and 4.0 with Codex (35 calls, 47 pictures), timed once each on 28 December with the method's text as it ships. Three runs each the day before, while that text still changed from one to the next, took 3.6 to 4.7 minutes. On 28 December each walked every scenario of the editor once more: stopped while it edits, both rest within 0.9 s of the press, and no change comes after it. Work of the one goes on with the other. When the member leaves the project, both wait and go on by themselves. Codex reads tool answers with code of its own and prints a part of them, so what it must know stands at the beginning of an answer or a refusal.
+| What | Claude Code | Codex |
+| --- | --- | --- |
+| **Questions for permission in one first cut** | None in its auto mode. In the mode that accepts edits it asked for every single tool, its reading ones too: 18 times in a short one, each time with a yes for this tool from then on beside it | None, also when it is set to ask the person. It asks for Workbench's page tools, because of Workbench's own tools only those for videos are marked as reaching nothing further (`openWorldHint`) |
+| **A zoom on each of the 20 buttons that a recording of half an hour points at** | All 20 whole in the picture, aimed by the pictures of `look_at_moments` alone | The same |
+| **A first cut of a recording of half an hour**, from the press on the page until it was ready | 4.4 minutes, 38 calls, 93 pictures. Three runs the day before took 3.9 to 4.5 | 4.0 minutes, 35 calls, 47 pictures. Three runs the day before took 3.6 to 4.7 |
+| **Stopped while it edits** (five times in all) | At rest within 0.9 s of the press, and no change after it | The same |
+| **The member leaves the project** | Waits, and goes on by itself once the project is open again | The same. Told not to open the project itself, it did so by a click, so such a step is refused now |
+| **Goes on with the work of the other one** | Yes | Yes |
+
+- Whether an agent asks for permission is the member's own setting, and Workbench changes nothing about it. While one asks, the project says that it waits for an answer in its tab.
+- Codex asks one question of its own in a new home: how its sandbox is set up.
+- Codex reads the answers of tools with code of its own and prints a part of them. What it must know therefore stands at the beginning of an answer or a refusal.
 
 ### Session tools
 
@@ -405,7 +424,7 @@ After an agent changed a record, its page opens beside the terminal, the record 
 - **Addresses** — `recordPage` in `packages/products/src/focus.ts` accepts only the exact own page of a Mentat canvas entry, a Fuseki work item, a Benevox video or a project of its video editor, and rebuilds it from its ids. A project's address may name one thing inside it: `?element={id}` for something that was added to the video, or `?part={recording}:{ms}` for the part that plays that moment. The `data-entity` is then that thing's, and the product is asked about the project. Anything else is called untrusted and never opens.
 - **The mark** — Each product puts `data-entity` with the id from the address on the record. The wiki of each product describes it as a contract. Workbench looks at nothing else on a page, apart from the `data-kyiaku-navigation` attribute of [the navigation contract](#session-tools). Elements under `aria-hidden="true"` don't count, because a list stays behind an open dialog.
 - **A site that moves by itself** — A site can write the address of a page once more just after it loaded, Fuseki loads its page anew a moment after it fetched its data again, and an overtaken document can still arrive after the newer one was asked for. None of the three means that the member went elsewhere. `realm-view.ts` therefore ignores the repeated address, loads the page it asked for instead of the one that reloads, and doesn't count the overtaken document.
-- **Finding a record** — `RevealChange` in `apps/desktop/src/application/reveal-change.ts` opens the record's own address, with the site's own navigation where it can. Lists may filter, page or leave out the row, and no list address shows every record for sure, so there is no "Show in list" command. A record that the member sees outlined already keeps its page, unless a product tool may have changed the product since it was loaded. A project of the video editor and what is in its video are only seen on the project's page (`isSeenOnItsPageOnly`), so a press on one goes to its place there from a list, and from another place of the video. Then a site of the navigation contract fetches its data again, and any other one loads the page.
+- **Finding a record** — `RevealChange` in `apps/desktop/src/application/reveal-change.ts` opens the record's own address, with the site's own navigation where it can. Lists may filter, page or leave out the row, and no list address shows every record for sure, so there is no "Show in list" command. A record that the member sees outlined already keeps its page, unless a product tool may have changed the product since it was loaded. Then a site of the navigation contract fetches its data again, and any other one loads the page. A project of the video editor and what is in its video are only seen on the project's page (`isSeenOnItsPageOnly`), so a press on one goes to its place there from a list, and from another place of the video.
 - **What the product says** — `ProductRecords` asks the product for the record as the member who is signed in to its site, while its page opens. 403 is "Access denied", and missing is the product's own sentence. Both end the wait for the mark at once, and the site explains it on its page. A record whose page outlined it before the answer stays shown, and its title comes with the answer. An address that leaves out the project is asked about first, and then a denied record's page stays closed. Fuseki and Benevox don't tell missing and hidden apart, so Workbench says missing. A Mentat address without its project is looked up in the project that the member chose last, as the site does. Once the product has a record, `RevealChange` keeps the full address of it for the rest of the session. Every result of that record opens there, whatever project was chosen since and however somebody names the record next.
 - **Nothing to outline** — Two matches that stay for a second are "No unique match". A page without a mark for 15 seconds says that the record can't be marked. If the product couldn't be asked before, Workbench asks again first, and says so when it still gets no answer. A later single match is still outlined. If the tab leaves the record's own page before the record was found, the receipt says that another page was opened in its place.
 - **Drawing** — `SiteOverlays` runs `mark-script.ts` in a JavaScript world that the site can't see. It draws the outline and the website's half of the line above the page, takes no clicks and changes no element of the site. The outline stops where a menu, notice or fixed bar of the site covers the record, and the line ends where the record can be seen. The window draws the other half up to the divider in `connector.ts`. At a display scale such as 125% both halves and the outline fill whole pixels of the screen, because a line over parts of pixels looks pale. Each side tells the other when its end is out of view, and then neither half is drawn. The record that was opened last stays in view of the messages when sizes or messages change, together with the reason when it can't be seen, unless the member scrolled it away. Only the next opening or the next message scrolls them again. The console's half starts beyond the right edge of the record's row, at the height of its title. `RevealChange` counts the openings, because one that fails at once is over before the window drew it.
@@ -427,12 +446,12 @@ An agent can put three kinds of message into the console of its tab: a list of r
 
 ### Video editing
 
-A founder edits recordings in Benevox's video editor with the files of this computer. Benevox's page draws, plays and cuts, and Benevox keeps the projects. Workbench keeps the files, writes down what is said, finds where a camera's file belongs, cleans a voice, makes the finished file and keeps its parts, so that the next one makes only what changed. No picture and no sound leaves the computer. The editor's screens and its method belong to Benevox and aren't described here. Why it is split this way: [ADR-002](decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md) and [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md).
+A founder edits recordings in Benevox's video editor with the files of this computer. Benevox's page draws, plays and cuts, and Benevox keeps the projects. Workbench keeps the files, writes down what is said, finds where a camera's file belongs, cleans a voice, makes the finished file and keeps its parts, so that the next one makes only what changed. It also hands the member's requests to the agents in its tabs. No picture and no sound leaves the computer. The editor's screens and its method belong to Benevox and aren't described here. Why it is split this way: [ADR-002](decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md) and [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md). Why a request goes in as a typed line: [ADR-004](decisions/ADR-004-a-request-of-a-page-goes-into-an-agents-tab-by-the-members-press-alone.md).
 
 | Word | Means |
 | --- | --- |
 | Link | `window.kyiakuEditor` on Benevox's own pages: a version, questions with answers, and events |
-| Ability | What this Workbench can do for the page: `tools`, `update`, `recordings`, `words`, `exports`, `files`, `camera`, `voice`, `mix`, `moments`, `parts`. `hello` names those that are there |
+| Ability | What this Workbench can do for the page: `tools`, `update`, `recordings`, `words`, `exports`, `files`, `camera`, `voice`, `mix`, `moments`, `parts`, `agents`. `hello` names those that are there |
 | Video tools | ffmpeg, ffprobe, whisper-cli, the speech model, the voice detection and a sample. A download of its own, about 400 MB |
 | Engine | The program in `packages/video-engine` that starts the video tools, in a process beside the window |
 | Copy | A recording in parts of 4 seconds that every page can read, for one that the page can't read well |
@@ -442,6 +461,8 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 | Finished part | A file that is kept by its key: the H.264 of one stretch, or the AAC of 60.8 seconds of sound |
 | Copied run | Pictures that a film takes out of a recording as they lie there, without encoding them again |
 | Strength | How strongly a voice is cleaned: `Light`, `Medium` or `Strong` |
+| Work | What one agent does on one project between its start and its end. Benevox calls it a run |
+| First cut | The first version of a video, which a founder asks an agent for. How it is made belongs to Benevox |
 | Line of loudness | How loud a sound is over the film's time, straight between two points. Every line of a sound counts, all multiplied |
 
 **Where it runs** — The link, the download, the engine, writing words down, cleaning voices, exporting and making ahead need the window and end with it. Nothing of them runs in the helper or in a start without a window. `openEditor` in `apps/desktop/src/composition/editor.ts` puts them together, and `openWindow` calls it. What each ability of the link answers stands in `editor-answers.ts` beside it.
@@ -453,7 +474,7 @@ A founder edits recordings in Benevox's video editor with the files of this comp
 - **The contract** — Version 1 stands in `packages/contracts/src/editor.ts` and the names without Zod in `editor-wire.ts` beside it. Benevox keeps schemas of its own, and both repositories check the same bytes of `tests/fixtures/editor-link-v1.json` with its SHA-256. What one side doesn't know is left out, and an unknown question is answered `Unsupported`. A new question comes with an ability. `mix` alone has no question: it says that `exports.start` takes lines of loudness, and that the page can read how loud a file is. `parts` holds what goes by keys: `exports.estimate`, `ahead.begin`, `ahead.stop`, `projects.copied` and `projects.deleted`. The version rises only when an older page could no longer use a newer Workbench.
 - **Paths** — The page gets ids, names and facts of files, never a path. A dropped file's path is read in the preload and goes to the main process alone. The page learns a chosen folder's name, not its place. Of a question that fails it hears only that it failed, because the error may name a folder: the log has the cause. It never hears either what the finished parts take: `pageToolsSchema` leaves that out, and only Workbench's own Settings get it.
 - **Files** — The page reads them at `kyiaku-media://<key>/`, which `MediaAddress` in `infrastructure/editor/media-address.ts` answers: `recording` for a file of any kind, `still`, `copy`, `voice` for a cleaned one, `levels` and `loudness` for what was measured of a sound, also of a cleaned one, the picture of a `project`, `pictures` for the index of a recording's pictures, or 204 when none can be copied, `stretch` for the encoded pieces of an export or of an offer, each with the byte at which it begins (`?at=`), `pasted`, which takes a picture of up to 50 MB that is nowhere on the disk, and `look`, which takes the pictures that an agent asked for. A copy or a voice that is still being made is answered with 503 after 20 seconds, and the page asks again. Every page gets a key of its own that ends with it. Electron names who asks (`initiatorOrigin`), and whoever may not ask gets 404 for everything. The handler answers a range with 206 itself. Finished parts have no address: nobody but Workbench reads them.
-- **A request to an agent** — The ability `agents`. `AgentTabs` in `apps/desktop/src/application/editor/agent-tabs.ts` answers which agents are open in the tabs, which of them is free and which one a request for a project goes to: the one that worked on it last or that the member chose since, or the only one. `agents.send` types one line of at most 500 letters into that tab, waits until all of it stands there and presses Enter. It refuses an agent that works, asks something, or whose line holds the member's own text. `requestWordsSchema` lets no line break, control character, change of direction or command of the agent through. `agents.send`, `agents.start` and `agents.stop` are answered only while the member has just pressed something on the page. The preload asks the browser itself whether something was pressed. An agent's own click there looks the same to the browser, so `EditorLinkDesk` also asks the view's `RequestGuard` who used the page last, and refuses while that was an agent. `comments.written` tells Workbench of a new comment once the product has it. It needs no press and asks for nothing: `EditorComments` beside `AgentTabs` hands it to whoever listens, and nobody does yet.
+- **A request to an agent** — The ability `agents`. `AgentTabs` in `apps/desktop/src/application/editor/agent-tabs.ts` answers which agents are open in the tabs, which of them is free and which one a request for a project goes to: the one that worked on it last or that the member chose since, or the only one. `agents.choose` keeps such a choice while Workbench runs, `agents.start` opens a tab with Claude Code or Codex, and the event `agents` says that something of the list is different. `agents.send` types one line of at most 500 letters into that tab, waits until all of it stands there and presses Enter. It refuses an agent that works, asks something, or whose line holds the member's own text. `requestWordsSchema` lets no line break, control character, change of direction or command of the agent through. `agents.send`, `agents.start` and `agents.stop` are answered only while the member has just pressed something on the page. The preload asks the browser itself whether something was pressed. An agent's own click there looks the same to the browser, so `EditorLinkDesk` also asks the view's `RequestGuard` who used the page last, and refuses while that was an agent. `comments.written` tells Workbench of a new comment once the product has it. It needs no press and asks for nothing: `EditorComments` beside `AgentTabs` hands it to whoever listens, and nobody does yet.
 - **An agent's work** — `AgentWork` beside it learns from the product's answers to an agent (`LineTools`) which tab works on which project. Nothing is made ahead meanwhile. `agents.stop` types Escape once into that tab, once more only when the agent goes on after a question, and takes away words of the page that the agent gives back into its line. From then on `LineTools` refuses every call that names the run, until it goes on, and every `start_run` on a project from that tab, until its agent has come to rest: what it does after that is the member's word. Of every work `MemberWork` tells the product as the member: once a minute that the agent is alive, at once when it waits for an answer in its tab or for the project to be opened, and why it ended too early: its tab was closed, its program ended, it failed with a message (`agent-failure.ts`), it rested for 20 seconds with its work not ended, it waited for the network for 35 seconds, or the project stayed closed for 20 minutes. What isn't heard is told again after 5 seconds and after a minute; the product ends a silent work by itself.
 - **Update** — A page that needs a newer Workbench asks `workbench.update`. `WorkbenchUpdate` looks for it and starts it as soon as it is ready. The window asks first when the restart ends something.
 
@@ -601,7 +622,7 @@ The owner answered the four points of 20 December on 21 December. The strip of c
 - **Marks per tab** — They are not kept per console tab on screen. A session that goes behind leaves its marks drawn until it removes them or ends. The member removes them with Reload website.
 - **A session behind** — It can't read the page either, not only change it.
 - **Shells** — A shell whose own files replace or end it, such as a `.bashrc` with `exec fish`, doesn't start the agent by itself, and the member types it. After an agent is killed from outside, plain `sh` on Linux can keep the terminal in raw mode, as in any terminal. A program started from a tab, such as an editor, can have the `claude` typed in its own terminal counted as that tab's agent while the tab is free.
-- **Claude Code before 2.1.295** — It doesn't report its state, so closing its tab always asks and the tab shows no working mark.
+- **Claude Code before 2.1.295** — It doesn't report its state, so closing its tab always asks, the tab shows no working mark, and no page can hand it a request.
 - **Pages that the sites don't refresh yet** — Fuseki's items list and roadmap, and Benevox's paged lists (articles, comments), wiki tree, site settings and editor answer a refresh with "unsupported-page", so they still load anew after a tool's change. The contract is proven against a fake site that implements it. On the live sites it works once their change is deployed; until then they take the router fallback, and `tests/live/speed.spec.ts` names the way each sample took.
 - **Fuseki's dialog** — Its own navigation opens an item in a dialog over the page that was there. The outline is right, the hidden copy behind doesn't count, but it looks unlike a fully loaded item page. A record that is denied now has its page opened while the product is asked, so the site shows its own message beside the console's "Access denied".
 - **Agent and person on Fuseki** — Fuseki records what an agent changes with its tools as an agent's, because its tool server exchanges the site's token before a write. What an agent clicks or types on the site shows as the person's.
@@ -611,6 +632,7 @@ The owner answered the four points of 20 December on 21 December. The strip of c
 - **Video editing** — There are no video tools for macOS. Those for arm64 are built by the release workflow and were never tried on such a computer. The exports were tried on one Windows computer with its Intel and its NVIDIA chip, and with encoding on the chip turned off. AMD and Linux with the real page weren't. The line that cleans a voice was run with ffmpeg's builds for Linux, x64 and an emulated arm64, and gave the same sound as on Windows. An export that finds no room for the full-size copy of an HDR recording says only that it could not be made. HDR comes out a little darker than the same picture in normal colours. An animated WebP is refused as a picture that can't be read.
 - **Quick exports** — A copied run begins only with a whole picture, so a recording that has one only every 250 pictures gains less: behind each cut four seconds are drawn on average, at 30 pictures a second. After a video that waited for its clean voice, the next export makes the sound once more. A recording that once made a file wrong is drawn until the parts have another maker, also after **Clear**. After the graphics process ended three times, Chromium offers no video chip any more, and exports go on with x264 until Workbench is started again. VLC 3.0 leaves out the last picture of every file, also of one that a single encoder made.
 - **Sound of a video** — A camera was lined up in made files only, never in one of a real camera. A loud fan close to the microphone stays under the words, even in Strong; only the pauses are quiet. In a recording that is quiet already, a stronger cleaning takes hardly more noise away than a lighter one. One voice in two microphones is reckoned too loud beforehand, by 2.2 dB in one measured film. The engine sets the finished file right, so the preview can be louder than the file.
+- **A request to an agent** — What stands in an agent's line, and some of what it does, is read from its screen, so a new version can change that. What was tried is under [Tried with both agents](#tried-with-both-agents): no other theme, no vi mode and nothing on macOS. When not all the words are seen in the line, or no work follows Enter, they stay there and the page hears `NotStarted`. That happened once with Codex without a known cause, and not again in ten tries. Claude Code tries again for about three minutes when its service fails or can't be reached, and counts as working until then. After a restart Workbench no longer knows which agent was chosen for a project, or which one worked there.
 - **Workbench that was first installed as 0.1.3 or older** — An update in place changes neither the installed package nor its removal hooks, which knew no video editing. Removing such a copy leaves `video/` with its gigabytes, and on Windows the registry entry of the links. On Linux its package registers no links and doesn't ask for `libgomp1`, without which whisper-cli doesn't start. Installing the newest package over it puts all of that right.
 - **How well it hears** — "Um" and "uh" are written down in English only, and fewer are found where people talk in a meeting, see [ADR-003](decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md). Beside other busy programs writing down took up to 13 times as long, because the threads of whisper-cli wait for each other. A lower priority makes that worse, so it runs at the normal one.
 
@@ -624,7 +646,7 @@ Workbench sends nothing until `WORKBENCH_TRACKING_URL` names a collector on that
 - **Repeats** — A repeat has the same `eventId`. The collector may keep both, because the report counts each once.
 - **Member** — `memberKey` is the SHA-256 of `mentat:<account>`, with the product's own name and the account's `sub` in its sign-in realm. The product's agent server sees the same `sub`, so its usage can be joined without names.
 - **Active** — Once a week for each account, while an agent runs in a tab. A routine's agent isn't counted. It counts the accounts signed in on the product sites, which the agent acts as too. Typing in the terminal counts as work. A site that came back to its sign-in page counts nobody.
-- **Saved and shown** — `RevealChange` calls the `WriteMeasures` port with the receipt's `runId` and `operationId`. The run is the agent's session. A change is saved as soon as its product confirmed it, and shown only after its own record was outlined in front of the member, by itself or after a press on the result. A record that was only shown isn't a change. A delete gets no receipt and counts as neither, because nothing is left to show.
+- **Saved and shown** — `RevealChange` calls the `WriteMeasures` port with the receipt's `runId` and `operationId`. The run is the agent's session. A change is saved as soon as its product confirmed it, and shown only after its own record was outlined in front of the member, by itself or after a press on the result. A record that was only shown isn't a change. An edit of a video counts as neither, because nothing opens by itself for it. A delete gets no receipt and counts as neither, because nothing is left to show.
 
 `pnpm usage [--week 2026-12-14] <events.jsonl> [agent-uses.jsonl]` gives an analyst the week's numbers. Weeks start on Monday, UTC. Each line of the second file is `{"memberKey", "atUtc"}` for one use of a product's agent server.
 
@@ -721,6 +743,59 @@ sequenceDiagram
 - **What the product decides** — The scheduled time, also across a clock change; that it may start for 15 minutes; that a time nobody ran is missed, with its reason; that a computer silent for 15 minutes isn't reachable; and that a run whose computer went silent for 10 minutes has failed. The limits stand in the contract file.
 - **What was missed** — A computer that was off, asleep or signed out gets one catch-up at its next contact, however many times passed. Nothing is made up for while a routine is off.
 - **What a routine may not do** — See or move the member's page. A step that a person decides is raised in the product's inbox, and the row says "Waiting for you".
+
+### An agent works on a video
+
+A founder asks an open agent for something from the page of their project, and can stop it there.
+
+```mermaid
+sequenceDiagram
+    actor F as Founder
+    participant P as Benevox's page
+    participant W as Workbench
+    participant A as Agent in a tab
+    participant B as Benevox's service
+    P->>W: agents.list
+    W-->>P: Which agents are open, and which one is free
+    F->>P: Send the request
+    P->>W: agents.send with one line
+    alt The agent rests and nothing stands in its line
+        W->>A: The line, then Enter once all of it is seen
+        A-->>W: It works
+        W-->>P: Sent
+    else
+        W-->>P: Busy, UnsentText, Gone or NotStarted
+    end
+    A->>W: start_run on the project
+    W->>B: Pass on as the account on Benevox's tab
+    B-->>W: The run, by which Workbench knows the work of this tab
+    W-->>A: The same answer
+    loop Until the run ends
+        A->>W: An edit
+        W->>B: Pass on
+        W-->>F: A line in the console that opens nothing by itself
+        A->>W: look_at_moments
+        alt The project is open
+            W->>P: Draw these moments
+            P-->>W: Pictures
+            W-->>A: Pictures
+        else The founder left it
+            W-->>A: ProjectClosed, after up to 90 seconds
+        end
+        W->>B: The agent works, or waits for an answer or for the project
+    end
+    opt The founder stops it
+        F->>P: Stop
+        P->>W: agents.stop
+        W->>A: Escape
+        W-->>A: Refuse every later call of this run
+    end
+    opt The agent is gone, failed or rests with its work not ended
+        W->>B: Why its work ended
+    end
+```
+
+- The page never hears what stands in a tab. What each step refuses and how long it waits: [Video editing](#video-editing).
 
 ### A recording becomes a finished video
 

@@ -22,6 +22,8 @@ want() {
   done
   return 1
 }
+# An update stays in the member's home until the removal, and overtaken.linux needs a home without one.
+if want update.linux && want overtaken.linux && ! want remove.linux; then WANTED="$WANTED""tests/native/remove.linux.spec.ts "; fi
 E2E=""
 for spec in "$@"; do
   case "$spec" in tests/e2e/*) E2E="$E2E $spec" ;; esac

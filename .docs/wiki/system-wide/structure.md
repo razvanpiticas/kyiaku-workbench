@@ -37,7 +37,7 @@ No subsystem has its own guide yet.
 
 - `.impeccable/mocks/approved/workbench/` holds the [Focus workspace mock](../../../.impeccable/mocks/approved/workbench/index.html) for [KWB-2](https://fuseki.dev/dashboard/items/KWB-2). Its source, sample model and captures belong to the offline mock. The desktop application has its own architecture.
 - `.dev/` is ignored. `pnpm dev` keeps its own profile, the fake world of `--fake` and the address of its running server there.
-- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings, songs and pictures that the tests and `pnpm measure:exports` make (`video-recordings/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
+- `artifacts/` is ignored. It holds packages, test updates, generated installer hooks, test signing keys, test screenshots, a release's notes, the video tools (`video-tools/`), the recordings, songs and pictures that the tests and `pnpm measure:exports` make (`video-recordings/`), those that a first cut is tried on (`first-cut/`), the screens that `handing.spec.ts` read (`input-lines/`) and the settings and texts of `pnpm measure:words` (`measure-words/`), which hold what people said and never get into Git. `.gitignore` also keeps every `*.pem`, `*.key`, `*.p12` and `*.crt` out, because signing keys live only in the release environment.
 
 ## Root Configuration
 

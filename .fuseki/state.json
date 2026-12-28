@@ -37,7 +37,8 @@
       "decisions": [
         ".docs/wiki/system-wide/decisions/ADR-001-workbench-runs-routines-without-its-window-and-the-helper-only-wakes-it.md",
         ".docs/wiki/system-wide/decisions/ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md",
-        ".docs/wiki/system-wide/decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md"
+        ".docs/wiki/system-wide/decisions/ADR-003-the-page-draws-a-film-and-an-engine-beside-workbench-makes-the-file.md",
+        ".docs/wiki/system-wide/decisions/ADR-004-a-request-of-a-page-goes-into-an-agents-tab-by-the-members-press-alone.md"
       ],
       "otherDocs": [
         ".docs/wiki/wiki-readme.md"
@@ -55,8 +56,14 @@
   },
   "activity": {
     "epic": "BEN-13",
-    "feature": "BEN-16",
+    "feature": "BEN-17",
     "recent": [
+      {
+        "atUtc": "2026-12-28T06:47:36.599Z",
+        "skill": "map-story",
+        "item": "BEN-23",
+        "note": "Mapped BEN-23: architecture, structure and testing updated, ADR-004 added"
+      },
       {
         "atUtc": "2026-12-26T21:45:52.894Z",
         "skill": "map-story",
@@ -68,18 +75,12 @@
         "skill": "map-story",
         "item": "BEN-21",
         "note": "Mapped BEN-21: architecture, structure, testing and notices updated, ADR-003 extended by what the proofs settled"
-      },
-      {
-        "atUtc": "2026-12-24T05:53:08.820Z",
-        "skill": "map-story",
-        "item": "BEN-20",
-        "note": "Mapped BEN-20: architecture, structure, testing, README, notices and product texts updated, 2 decision records"
       }
     ],
     "implemented": [
+      "BEN-23",
       "BEN-22",
-      "BEN-21",
-      "BEN-20"
+      "BEN-21"
     ]
   },
   "uiTesting": {
