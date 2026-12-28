@@ -23,6 +23,13 @@ export const LINK_LIMIT = 8_000_000
 
 /** Names the message in which a page's window gets the port for the pictures of a stretch. */
 export const STRETCH_PORT = "kyiakuEditor.stretchPort"
+/** The same for the port to the window of a program. */
+export const PROGRAM_PORT = "kyiakuEditor.programPort"
+
+/** Tells the preload that it stands in the window of a program, on the command line of that one's process. */
+export const PROGRAM_SWITCH = "--workbench-program"
+/** Brings that window's document its port. */
+export const PROGRAM_CHANNEL = "program:port"
 
 export const EDITOR_CHANNEL = {
   ask: "editor:ask",

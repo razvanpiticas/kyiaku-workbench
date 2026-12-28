@@ -290,8 +290,11 @@ export class KeptParts {
 
 /** Keeps a part, or moves it to where it goes with its export when there is no room for it. */
 export async function placeOf(part: NewPart, kept: Pick<KeptParts, "unfinished" | "keep">, elsewhere: string, move: (from: string, to: string) => Promise<void>): Promise<PlacedPart> {
-  const here = await kept.keep(part)
-  if (here) return here
+  return await kept.keep(part) ?? placeElsewhere(part, kept, elsewhere, move)
+}
+
+/** Moves a part to where it goes with its export, and keeps nothing of it. */
+export async function placeElsewhere(part: NewPart, kept: Pick<KeptParts, "unfinished">, elsewhere: string, move: (from: string, to: string) => Promise<void>): Promise<PlacedPart> {
   await move(await kept.unfinished(part.key, part.ending), elsewhere)
   return { bytes: part.bytes, sha256: part.sha256, file: elsewhere }
 }

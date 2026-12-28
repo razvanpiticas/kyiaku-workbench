@@ -1,16 +1,16 @@
 import type { ExportOrder } from "@workbench/contracts"
 
 import type { CopySources } from "./copied-recordings.ts"
-import { DrawnStretches } from "./drawn-stretches.ts"
+import { DrawnStretches, type DrawnPart } from "./drawn-stretches.ts"
 import { ExportCheck } from "./export-check.ts"
 import { ExportFault } from "./export-fault.ts"
 import { copiedBytesOf, drawingOf, drawnOnce, keysOf, planOf, type PlannedStretch } from "./export-plan.ts"
 import type { ExportProgress } from "./export-progress.ts"
 import type { ExportSound } from "./export-sound.ts"
 import { FilmSoundParts, soundPartAt, soundPartCount } from "./film-sound-parts.ts"
-import { placeOf, type KeptParts, type PlacedPart } from "./kept-parts.ts"
+import { placeElsewhere, placeOf, type KeptParts, type PlacedPart } from "./kept-parts.ts"
 import { orAborted } from "./or-aborted.ts"
-import type { FilmJob, FilmNews, FilmPart, FilmWriting, VideoEngine, WrittenPart } from "./video-engine.ts"
+import type { FilmJob, FilmNews, FilmPart, FilmWriting, VideoEngine } from "./video-engine.ts"
 
 const MS_PER_SECOND = 1000
 
@@ -176,8 +176,8 @@ export class ExportRun {
     })
   }
 
-  /** A stretch was written. */
-  async #keep(index: number, written: WrittenPart): Promise<void> {
+  /** A stretch was written. One in which something stands in for what couldn't be drawn goes into this file, and is kept for no other. */
+  async #keep(index: number, { isMakeshift, ...written }: DrawnPart): Promise<void> {
     const { order: { projectId }, kept, files, progress } = this.#parts
     const { key } = this.#stretch(index)
     this.#made.add(index)
@@ -186,7 +186,8 @@ export class ExportRun {
       this.#there({ what: "Picture", index }, { ...written, file: files.stretch(index) })
       return
     }
-    const part = await placeOf({ ...written, key, ending: "h264", project: projectId, about: "" }, kept, files.stretch(index), files.move)
+    const made = { ...written, key, ending: "h264" as const, project: projectId, about: "" }
+    const part = isMakeshift ? await placeElsewhere(made, kept, files.stretch(index), files.move) : await placeOf(made, kept, files.stretch(index), files.move)
     // Another place with the same pictures waits for them too, unless it was told of older ones, or has them out of its recording.
     const isWaiting = (same: number) => !this.#copied.has(same) && !this.#told.has(nameOf({ what: "Picture", index: same }))
     for (const same of this.#withKey(key)) if (same === index || isWaiting(same)) this.#there({ what: "Picture", index: same }, part)

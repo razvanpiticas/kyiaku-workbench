@@ -1,6 +1,6 @@
 import {
   EDITOR_CHANNEL, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, LINK_LIMIT, fileUseSchema, linkEventSchema, questionSchema,
-  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type PageTools,
+  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type PageTools, type PortNote,
 } from "@workbench/contracts"
 import type { IpcMainInvokeEvent, MessagePortMain, WebContents } from "electron"
 import { z } from "zod"
@@ -92,14 +92,14 @@ export class EditorLinkDesk {
     }
   }
 
-  /** Hands the way for the pictures of a stretch to the page that asked for it, and to no other. */
-  hand({ view }: Asker, stretch: { readonly exportId: string, readonly index: number }, port: MessagePortMain): void {
+  /** Hands a port to the page that asked for it, and to no other. @param about Tells the page which one it is. */
+  hand({ view }: Asker, about: PortNote, port: MessagePortMain): void {
     const contents = [...this.#views].find(candidate => candidate === view)
     if (!contents || contents.mainFrame.isDestroyed() || contents.mainFrame.origin !== this.#deps.origin || !this.#deps.admits()) {
       port.close()
       throw new Error("The page that asked for a port is gone")
     }
-    contents.mainFrame.postMessage(EDITOR_CHANNEL.port, { exportId: stretch.exportId, index: stretch.index }, [port])
+    contents.mainFrame.postMessage(EDITOR_CHANNEL.port, about, [port])
   }
 
   /** Something may have changed about the member, so whoever waits for it looks again. */
@@ -164,7 +164,7 @@ export class EditorLinkDesk {
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
     const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts, ...abilities.agents }
+    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts, ...abilities.agents, ...abilities.programs }
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {

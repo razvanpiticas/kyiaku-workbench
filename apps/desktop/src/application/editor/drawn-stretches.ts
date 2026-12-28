@@ -28,9 +28,15 @@ interface Intake {
   bytes: number
 }
 
+/** A stretch that the page drew. */
+export interface DrawnPart extends WrittenPart {
+  /** Something stands in it for what this computer couldn't draw, so it is good for one file alone. */
+  readonly isMakeshift: boolean
+}
+
 /** A stretch that the page is asked for. */
 interface Wanted {
-  readonly drawn: PromiseWithResolvers<WrittenPart>
+  readonly drawn: PromiseWithResolvers<DrawnPart>
   intake: Intake | undefined
 }
 
@@ -50,10 +56,10 @@ export class DrawnStretches {
   }
 
   /** Has the page draw stretches, beside those that it draws already. Tells each as soon as it is written, and resolves with the last one. */
-  async draw(indexes: readonly number[], signal: AbortSignal, onDrawn: (index: number, written: WrittenPart) => Promise<void>): Promise<void> {
+  async draw(indexes: readonly number[], signal: AbortSignal, onDrawn: (index: number, drawn: DrawnPart) => Promise<void>): Promise<void> {
     signal.throwIfAborted()
     if (indexes.length === 0) return
-    const wanted = indexes.map(index => [index, { drawn: Promise.withResolvers<WrittenPart>(), intake: undefined } satisfies Wanted] as const)
+    const wanted = indexes.map(index => [index, { drawn: Promise.withResolvers<DrawnPart>(), intake: undefined } satisfies Wanted] as const)
     for (const [index, one] of wanted) this.#wanted.set(index, one)
     const abort = () => { for (const [, { drawn }] of wanted) drawn.reject(signal.reason) }
     signal.addEventListener("abort", abort, { once: true })
@@ -117,7 +123,7 @@ export class DrawnStretches {
   }
 
   /** The page gave all of a stretch. False when that one isn't wanted, or couldn't be written. */
-  async done(index: number): Promise<boolean> {
+  async done(index: number, isMakeshift: boolean): Promise<boolean> {
     const wanted = this.#wanted.get(index)
     const intake = wanted?.intake
     if (!wanted || !intake) return false
@@ -126,7 +132,7 @@ export class DrawnStretches {
     const written = await intake.written.catch(() => undefined)
     if (!written || this.#wanted.get(index) !== wanted || wanted.intake !== intake) return false
     this.#wanted.delete(index)
-    wanted.drawn.resolve(written)
+    wanted.drawn.resolve({ ...written, isMakeshift })
     if (this.#parts.takesOne) this.#ask()
     return true
   }

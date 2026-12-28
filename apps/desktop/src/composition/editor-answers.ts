@@ -1,4 +1,4 @@
-import { COPY_PART_MS, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport, type VoiceState } from "@workbench/contracts"
+import { COPY_PART_MS, PROGRAM_PORT, STRETCH_PORT, type Answer, type DroppedFile, type FileUse, type LocalFile, type LocalRecording, type Transcription, type VideoExport, type VoiceState } from "@workbench/contracts"
 import type { MessagePortMain } from "electron"
 
 import type { AgentLooks } from "../application/editor/agent-looks.ts"
@@ -13,6 +13,7 @@ import type { KeptParts } from "../application/editor/kept-parts.ts"
 import type { LineUps } from "../application/editor/line-ups.ts"
 import type { LocalFiles } from "../application/editor/local-files.ts"
 import type { MakingAhead } from "../application/editor/making-ahead.ts"
+import type { ProgramPages } from "../application/editor/program-pages.ts"
 import type { Sample } from "../application/editor/sample.ts"
 import type { Transcriptions } from "../application/editor/transcriptions.ts"
 import type { VideoTools } from "../application/editor/video-tools.ts"
@@ -152,7 +153,10 @@ export function askedStretches(exports: Exports, ahead: MakingAhead): AskedStret
   }
 }
 
-export function answerExports(exports: Exports, stretches: AskedStretches, folders: ExportFolders, agents: VideoAgentTools, hand: (...handed: Parameters<EditorLinkDesk["hand"]>) => void): AbilityAnswers<"exports"> {
+/** Hands a port to the page that asked for it. */
+type Hand = (...handed: Parameters<EditorLinkDesk["hand"]>) => void
+
+export function answerExports(exports: Exports, stretches: AskedStretches, folders: ExportFolders, agents: VideoAgentTools, hand: Hand): AbilityAnswers<"exports"> {
   const known = async (video: VideoExport | Promise<VideoExport>): Promise<Answer<VideoExport>> => ({ ok: true, value: await video })
   // The page may still work on a stretch of an export that was cancelled.
   const wanted = (isWanted: boolean): Answer<null> => isWanted ? { ok: true, value: null } : { ok: false, problem: { code: "NotHere" } }
@@ -173,11 +177,28 @@ export function answerExports(exports: Exports, stretches: AskedStretches, folde
     "stretches.port": async ({ exportId, index }, asker) => {
       const port = await stretches.port(exportId, index)
       // The engine's own port, which the application only passes on.
-      if (port) hand(asker, { exportId, index }, port as MessagePortMain)
+      if (port) hand(asker, { kind: STRETCH_PORT, exportId, index }, port as MessagePortMain)
       return wanted(port !== undefined)
     },
-    "stretches.done": async ({ exportId, index }) => wanted(await stretches.drawn(exportId, index, true)),
+    "stretches.done": async ({ exportId, index, isMakeshift }) => wanted(await stretches.drawn(exportId, index, true, isMakeshift)),
     "stretches.failed": async ({ exportId, index }) => wanted(await stretches.drawn(exportId, index, false)),
+  }
+}
+
+/** The hidden windows in which the programs of a look run. */
+export function answerPrograms(programs: ProgramPages, hand: Hand): AbilityAnswers<"programs"> {
+  return {
+    "programs.open": async ({ id, document }, asker) => {
+      const port = await programs.open(id, document, asker.view)
+      if (port === undefined) return { ok: false, problem: { code: "NoRoom" } }
+      // The window's own port, which the application only passes on.
+      hand(asker, { kind: PROGRAM_PORT, id }, port as MessagePortMain)
+      return { ok: true, value: null }
+    },
+    "programs.close": ({ id }, { view }) => {
+      programs.close(id, view)
+      return Promise.resolve({ ok: true, value: null })
+    },
   }
 }
 

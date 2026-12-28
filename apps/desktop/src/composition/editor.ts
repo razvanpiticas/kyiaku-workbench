@@ -23,6 +23,7 @@ import { KeptParts } from "../application/editor/kept-parts.ts"
 import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
 import { MakingAhead } from "../application/editor/making-ahead.ts"
+import { ProgramPages } from "../application/editor/program-pages.ts"
 import { Sample } from "../application/editor/sample.ts"
 import { Transcriptions } from "../application/editor/transcriptions.ts"
 import { VideoTools } from "../application/editor/video-tools.ts"
@@ -31,6 +32,7 @@ import { VoiceCleaning } from "../application/editor/voice-cleaning.ts"
 import { WorkbenchUpdate } from "../application/editor/workbench-update.ts"
 import type { Updates } from "../application/updates.ts"
 import { CachedCopies } from "../infrastructure/editor/cached-copies.ts"
+import { ProgramWindows } from "../infrastructure/editor/closed-window.ts"
 import { FoundersFolders } from "../infrastructure/editor/computer-folders.ts"
 import { DrawingPages } from "../infrastructure/editor/drawing-pages.ts"
 import { EngineProcess } from "../infrastructure/editor/engine-process.ts"
@@ -57,7 +59,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { RealmViews, SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerAgents, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerAgents, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerPrograms, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
 import { EditorConsole, type ConsoleParts } from "./editor-console.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
@@ -65,6 +67,8 @@ const VIDEO_FOLDER = "video"
 const TOOLS_FOLDER = "tools"
 /** The download goes to its own release host with nothing of any sign-in. */
 const TOOLS_PARTITION = "video-tools"
+/** The built preload of the pages that edit videos, and of the windows in which their programs run. */
+const PRELOAD_FOLDER = join(import.meta.dirname, "..", "editor-preload")
 
 interface EditorParts {
   /** The app data folder. */
@@ -237,6 +241,8 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const stretches = askedStretches(exports, ahead)
   const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, exports: stretches, looks, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
+  const programs = new ProgramPages({ windows: new ProgramWindows(PRELOAD_FOLDER), tell: (page, event) => desk.tell(event, page) })
+  const hand = (...handed: Parameters<EditorLinkDesk["hand"]>) => desk.hand(...handed)
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
     origin: product.origin,
@@ -260,6 +266,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       close: view => {
         media.close(view)
         ahead.left(view)
+        programs.left(view)
         // The project that was watched is gone with its page.
         copies.leave("Play")
         lineUps.stop()
@@ -272,7 +279,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         tools: answerTools(tools, row),
         recordings: answerRecordings(files, copies, sample, choose),
         words: answerWords(files, transcriptions),
-        exports: answerExports(exports, stretches, folders, agentTools, (...handed) => desk.hand(...handed)),
+        exports: answerExports(exports, stretches, folders, agentTools, hand),
         files: answerFiles(files, choose),
         camera: answerCamera(lineUps),
         voice: answerVoice(files, voices),
@@ -282,6 +289,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         parts: answerParts(kept, exports, ahead),
       },
       agents: answerAgents(agentTabs, new EditorComments()),
+      programs: answerPrograms(programs, hand),
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },
@@ -297,7 +305,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   }
   powerMonitor.on("suspend", sleeps).on("resume", wakes)
   const link: SiteLink = {
-    preload: join(import.meta.dirname, "..", "editor-preload", "editor.cjs"),
+    preload: join(PRELOAD_FOLDER, "editor.cjs"),
     switches: [`${EDITOR_ORIGIN_SWITCH}=${product.origin}`],
     attach: contents => {
       // Not before: the browser storage of a product that this member never opens isn't even touched.
@@ -330,6 +338,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       reports.stop()
       consoleTabs.dispose()
       media.stop()
+      await programs.dispose()
       await Promise.all([tools?.dispose(), exports.dispose()])
       await release()
       await kept.dispose()

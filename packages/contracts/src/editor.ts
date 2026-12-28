@@ -1,6 +1,8 @@
 import { z } from "zod"
 
-import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.ts"
+import { fileUseSchema, lineUpSchema, localFileSchema, localPictureSchema, localRecordingSchema } from "./editor-files.ts"
+import { bytes, fingerprint, milliseconds } from "./editor-values.ts"
+import { EDITOR_LINK_VERSION, MEDIA_SCHEME, PROGRAM_PORT, STRETCH_PORT } from "./editor-wire.ts"
 
 /**
  * The link between Benevox's page and Workbench, version 1. Benevox keeps the same schemas in
@@ -9,14 +11,10 @@ import { EDITOR_LINK_VERSION, MEDIA_SCHEME, STRETCH_PORT } from "./editor-wire.t
  */
 
 /** What this Workbench can do for the page. The page offers a tool only when its ability is named. */
-export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts", "agents"] as const
+export const ABILITIES = ["tools", "update", "recordings", "words", "exports", "files", "camera", "voice", "mix", "moments", "parts", "agents", "programs"] as const
 export type Ability = (typeof ABILITIES)[number]
 
-const milliseconds = z.int().nonnegative()
-const bytes = z.int().nonnegative()
 const frame = z.int().nonnegative()
-/** SHA-256 of a recording's size and of blocks spread over it. */
-const fingerprint = z.string().regex(/^[0-9a-f]{64}$/)
 /** Names what was heard in one sound of a recording: its fingerprint, the number of the sound, and the language or "auto". */
 export const TRANSCRIPTION_KEY = /^([0-9a-f]{64}):(\d{1,3}):(auto|[a-z]{2,3})$/
 const transcriptionKey = z.string().regex(TRANSCRIPTION_KEY)
@@ -50,48 +48,6 @@ export const toolsStateSchema = pageToolsSchema.extend({
   finishedParts: z.object({ bytes, limitBytes: bytes }).optional(),
 })
 export type ToolsState = z.infer<typeof toolsStateSchema>
-
-/** A file that the founder added. Its place on the computer never leaves Workbench. */
-export const localRecordingSchema = z.object({
-  id: z.uuid(),
-  fingerprint,
-  fileName: z.string().min(1),
-  sizeBytes: bytes,
-  lengthMs: milliseconds,
-  width: z.int().positive(),
-  height: z.int().positive(),
-  frameRate: z.number().positive(),
-  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
-  isHdr: z.boolean(),
-  /** The recording program ended before it could finish the file. */
-  isCutOff: z.boolean(),
-  soundTracks: z.array(z.object({ index: z.int().nonnegative(), name: z.string().min(1).nullable() })),
-})
-export type LocalRecording = z.infer<typeof localRecordingSchema>
-
-const facts = { id: z.uuid(), fingerprint, fileName: z.string().min(1), sizeBytes: bytes }
-
-/** How large it is seen isn't said: the page draws it, and finds out. */
-export const localPictureSchema = z.object({ kind: z.literal("Picture"), ...facts })
-
-/** A song or a short sound. */
-export const localSoundSchema = z.object({ kind: z.literal("Sound"), ...facts, lengthMs: milliseconds, soundTracks: localRecordingSchema.shape.soundTracks })
-
-/** A file of any kind that the founder added. */
-export const localFileSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("Video"), ...localRecordingSchema.shape }), localPictureSchema, localSoundSchema])
-export type LocalFile = z.infer<typeof localFileSchema>
-
-/** What the founder adds a file for. It decides which kinds are taken, and which files are offered again. */
-export const fileUseSchema = z.enum(["Camera", "PictureOrClip", "Music", "ShortSound"])
-export type FileUse = z.infer<typeof fileUseSchema>
-
-/** Where a camera's file stands beside a recording. Its moment is `(t - startsLaterMs) * (1 + clockPpm / 1,000,000)`. */
-export const lineUpSchema = z.discriminatedUnion("isLinedUp", [
-  z.object({ isLinedUp: z.literal(true), startsLaterMs: z.int(), clockPpm: z.number() }),
-  /** The two files share no sound. */
-  z.object({ isLinedUp: z.literal(false) }),
-])
-export type LineUp = z.infer<typeof lineUpSchema>
 
 /** Its times are the quiet points beside it, so a cut of whole words starts and ends in the quiet. */
 export const heardWordSchema = z.object({ text: z.string().min(1), startMs: milliseconds, endMs: milliseconds, sentence: z.int().nonnegative() })
@@ -341,6 +297,9 @@ export const agentStateSchema = z.strictObject({
 })
 export type AgentState = Omit<z.infer<typeof agentStateSchema>, "terminal">
 
+/** The longest document of a page in which programs run. The programs themselves come over its port. */
+const MOST_PROGRAM_PAGE_LETTERS = 40_000
+
 interface QuestionShape {
   readonly ability: Ability | undefined
   /** Answered only while the founder has just pressed something on the page. */
@@ -350,7 +309,8 @@ interface QuestionShape {
 }
 
 const oneExport = { ability: "exports", with: z.object({ id: z.uuid() }), value: videoExportSchema } as const
-const oneStretch = { ability: "exports", with: z.object({ exportId: z.uuid(), index: z.int().nonnegative() }), value: done } as const
+const stretch = { exportId: z.uuid(), index: z.int().nonnegative() }
+const oneStretch = { ability: "exports", with: z.object(stretch), value: done } as const
 const spoken = z.object({ id: z.uuid(), track: z.int().nonnegative(), language: z.string().min(2).max(35) })
 const oneVoice = { ability: "voice", with: z.object({ id: z.uuid(), track: z.int().nonnegative(), strength: cleaningStrengthSchema }), value: voiceStateSchema } as const
 
@@ -409,7 +369,8 @@ export const EDITOR_QUESTIONS = {
   "exports.list": { ability: "exports", with: nothing, value: z.array(videoExportSchema) },
   /** Asks for a port into the engine, for the whole pictures of a stretch. It comes to the page's window as `stretchPortSchema` says. */
   "stretches.port": oneStretch,
-  "stretches.done": oneStretch,
+  /** With `isMakeshift` a still picture stands in it for a program that this computer couldn't draw: it is used in this file, and not kept. */
+  "stretches.done": { ability: "exports", with: z.object({ ...stretch, isMakeshift: z.boolean().optional() }), value: done },
   /** The page can't draw or encode it. Workbench asks once more, for whole pictures, and then gives up. */
   "stretches.failed": oneStretch,
   /** How long an export would take, how large its file gets, and what room it needs in the folder. What of kept parts can give way there counts as free. */
@@ -432,6 +393,10 @@ export const EDITOR_QUESTIONS = {
   "projects.copied": { ability: "parts", with: z.object({ projectId: z.uuid(), copyId: z.uuid() }), value: done },
   /** The parts that nothing else uses go, and its finished exports leave the list. */
   "projects.deleted": { ability: "parts", with: z.object({ projectId: z.uuid() }), value: done },
+  /** Opens a window that nobody sees, for the code that somebody wrote for a look: closed off, without net, links or storage. It shows this document alone. Its port comes to the page's window as `programPortSchema` says. */
+  "programs.open": { ability: "programs", with: z.object({ id: z.uuid(), document: z.string().min(1).max(MOST_PROGRAM_PAGE_LETTERS) }), value: done },
+  /** Ends it at once, whatever its code is at. */
+  "programs.close": { ability: "programs", with: z.object({ id: z.uuid() }), value: done },
   "agents.list": { ability: "agents", with: z.object({ projectId: z.uuid() }), value: agentTabsSchema },
   /** Remembered for the project while Workbench runs. */
   "agents.choose": { ability: "agents", with: z.object({ projectId: z.uuid(), tabId: z.uuid() }), value: done },
@@ -483,6 +448,8 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("agentLook"), projectId: z.uuid(), momentsMs: z.array(milliseconds).min(1).max(MOST_MOMENTS), request: z.uuid() }),
   /** Something about the agents in the console's tabs is different now: "agents.list" says what. */
   z.object({ kind: z.literal("agents") }),
+  /** The window of a program ended by itself, or was closed for the memory that it took. */
+  z.object({ kind: z.literal("programs.ended"), id: z.uuid(), why: z.enum(["Crashed", "TookTooMuch"]) }),
 ])
 export type LinkEvent = z.infer<typeof linkEventSchema>
 
@@ -492,3 +459,9 @@ export type LinkEvent = z.infer<typeof linkEventSchema>
  * the page closes the port after the last answer. A port that Workbench closes was given up.
  */
 export const stretchPortSchema = z.object({ kind: z.literal(STRETCH_PORT), exportId: z.uuid(), index: z.int().nonnegative() })
+
+/** What a page's window hears when the port of a program's window arrives, as a message from the window itself with that one port. */
+export const programPortSchema = z.object({ kind: z.literal(PROGRAM_PORT), id: z.uuid() })
+
+/** What a port is for that a page gets. */
+export type PortNote = z.infer<typeof stretchPortSchema> | z.infer<typeof programPortSchema>

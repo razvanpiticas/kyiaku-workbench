@@ -173,10 +173,10 @@ export class Exports {
     return this.#drawnFor(id)?.port(index)
   }
 
-  /** The page gave all of a stretch, or can't. False when that one isn't wanted any more. */
-  async drawn(id: string, index: number, isDrawn: boolean): Promise<boolean> {
+  /** The page gave all of a stretch, or can't. False when that one isn't wanted any more. @param isMakeshift Something stands in it for what this computer couldn't draw. */
+  async drawn(id: string, index: number, isDrawn: boolean, isMakeshift = false): Promise<boolean> {
     const drawn = this.#drawnFor(id)
-    return isDrawn ? await drawn?.done(index) ?? false : drawn?.failed(index) ?? false
+    return isDrawn ? await drawn?.done(index, isMakeshift) ?? false : drawn?.failed(index) ?? false
   }
 
   /** Another page came, which knows of nothing that the one before had begun. */

@@ -1,5 +1,7 @@
-import { EDITOR_CHANNEL, EDITOR_GLOBAL, EDITOR_LINK_VERSION, EDITOR_ORIGIN_SWITCH, STRETCH_PORT, type DroppedFile, type KyiakuEditor } from "@workbench/contracts/editor-wire"
+import { EDITOR_CHANNEL, EDITOR_GLOBAL, EDITOR_LINK_VERSION, EDITOR_ORIGIN_SWITCH, PROGRAM_SWITCH, type DroppedFile, type KyiakuEditor } from "@workbench/contracts/editor-wire"
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
+
+import { handOnPort } from "./program.ts"
 
 /** Passes text only. The main process reads every question, and asks again who is asking. */
 const editor: KyiakuEditor = {
@@ -19,7 +21,8 @@ const editor: KyiakuEditor = {
 if (process.argv.includes(`${EDITOR_ORIGIN_SWITCH}=${location.origin}`)) {
   contextBridge.exposeInMainWorld(EDITOR_GLOBAL, editor)
   // The bridge can't carry a port. The page's own window can, and only a page of the same origin hears it.
-  ipcRenderer.on(EDITOR_CHANNEL.port, ({ ports }, stretch: { readonly exportId: string, readonly index: number }) => {
-    window.postMessage({ kind: STRETCH_PORT, ...stretch }, location.origin, ports)
-  })
+  ipcRenderer.on(EDITOR_CHANNEL.port, ({ ports }, about: object) => { window.postMessage(about, location.origin, ports) })
 }
+
+// The window in which a program runs gets one port, and none of the above.
+if (process.argv.includes(PROGRAM_SWITCH)) handOnPort()

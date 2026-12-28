@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "7afc64ddc0797c21117c29b3a5fb998a4a9c52986a5dcadfab4798f0037d2e11"
+const SHA_256 = "da895d6ab5b74c50fb0a26b59b05a6f33b7a7aa1efd65584ee11ed4b91e2ae97"
 
 interface Exchange {
   readonly name: string
@@ -182,7 +182,7 @@ test("the port of a stretch goes to the page that asked, and to nobody else", ()
   const hand = (asker: object) => desk.hand({ ...PAGE, view: asker }, stretch, port as unknown as MessagePortMain)
 
   hand(page)
-  expect(page.mainFrame.postMessage.mock.calls).toEqual([["editor:port", { exportId: stretch.exportId, index: stretch.index }, [port]]])
+  expect(page.mainFrame.postMessage.mock.calls).toEqual([["editor:port", stretch, [port]]])
   expect(port.close).not.toHaveBeenCalled()
   // The view went on to the sign-in, was never one of the product's, or lost its member meanwhile.
   for (const asker of [signIn, {}]) expect(() => hand(asker)).toThrow("is gone")

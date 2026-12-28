@@ -184,10 +184,15 @@ export const MAP: readonly Entry[] = [
   {
     why: "The video editor's link between Benevox's page and this computer",
     sources: [
-      "packages/contracts/src/{editor,editor-wire}.ts", "apps/desktop/src/preload/editor.ts", "apps/desktop/src/presentation/editor-link.ts",
+      "packages/contracts/src/{editor,editor-files,editor-values,editor-wire}.ts", "apps/desktop/src/preload/editor.ts", "apps/desktop/src/presentation/editor-link.ts",
       "apps/desktop/src/infrastructure/editor/habits-file.ts",
     ],
-    e2e: ["editor"],
+    e2e: ["editor", "programs"],
+  },
+  {
+    why: "The pages in which programs run",
+    sources: ["apps/desktop/src/application/editor/program-pages.ts", "apps/desktop/src/infrastructure/editor/closed-window.ts", "apps/desktop/src/preload/program.ts"],
+    e2e: ["programs"],
   },
   {
     why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",

@@ -1905,6 +1905,22 @@
       }
     },
     {
+      "name": "stretches.done, with a still picture in place of a program",
+      "ask": {
+        "v": 1,
+        "do": "stretches.done",
+        "with": {
+          "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
+          "index": 2,
+          "isMakeshift": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
       "name": "stretches.failed",
       "ask": {
         "v": 1,
@@ -2352,7 +2368,8 @@
             "mix",
             "moments",
             "parts",
-            "agents"
+            "agents",
+            "programs"
           ],
           "workbench": "0.2.0",
           "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
@@ -2568,6 +2585,52 @@
           "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
           "commentId": "0199f0d0-0000-7000-8000-0000000000c7",
           "number": 3
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "programs.open",
+      "ask": {
+        "v": 1,
+        "do": "programs.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000d1",
+          "document": "<!doctype html><script></script>"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "programs.open, with as many windows as a page may have",
+      "ask": {
+        "v": 1,
+        "do": "programs.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000d1",
+          "document": "<!doctype html><script></script>"
+        }
+      },
+      "answer": {
+        "ok": false,
+        "problem": {
+          "code": "NoRoom"
+        }
+      }
+    },
+    {
+      "name": "programs.close",
+      "ask": {
+        "v": 1,
+        "do": "programs.close",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000d1"
         }
       },
       "answer": {
@@ -2889,6 +2952,14 @@
       "value": {
         "kind": "agents"
       }
+    },
+    {
+      "name": "programs.ended",
+      "value": {
+        "kind": "programs.ended",
+        "id": "0199f0d0-0000-7000-8000-0000000000d1",
+        "why": "TookTooMuch"
+      }
     }
   ],
   "ports": [
@@ -2898,6 +2969,13 @@
         "kind": "kyiakuEditor.stretchPort",
         "exportId": "0199f0d0-0000-7000-8000-0000000000e1",
         "index": 0
+      }
+    },
+    {
+      "name": "the way to the window of a program",
+      "value": {
+        "kind": "kyiakuEditor.programPort",
+        "id": "0199f0d0-0000-7000-8000-0000000000d1"
       }
     }
   ],

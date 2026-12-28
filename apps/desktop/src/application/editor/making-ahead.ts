@@ -129,9 +129,9 @@ export class MakingAhead {
     return this.#drawnOf(id)?.port(index)
   }
 
-  async drawn(id: string, index: number, isDrawn: boolean): Promise<boolean> {
+  async drawn(id: string, index: number, isDrawn: boolean, isMakeshift = false): Promise<boolean> {
     const drawn = this.#drawnOf(id)
-    return isDrawn ? await drawn?.done(index) ?? false : drawn?.failed(index) ?? false
+    return isDrawn ? await drawn?.done(index, isMakeshift) ?? false : drawn?.failed(index) ?? false
   }
 
   #drawnOf(id: string): DrawnStretches | undefined {
@@ -159,9 +159,11 @@ export class MakingAhead {
     const sources = await copied.of(stretches)
     stop.signal.throwIfAborted()
     const missing = drawnOnce(planOf(offer, key => kept.find(key) !== undefined, sources)).map(({ index }) => index)
-    await drawn.draw(missing, stop.signal, async (index, written) => {
+    await drawn.draw(missing, stop.signal, async (index, { isMakeshift, ...written }) => {
       stop.signal.throwIfAborted()
-      if (!await this.#keep(offer, index, written, keys)) this.#forget(standing)
+      // Whoever exports has it drawn again, and hears then that something stands in it.
+      if (isMakeshift) await kept.discard(stretchOf(offer, index).key, "h264")
+      else if (!await this.#keep(offer, index, written, keys)) this.#forget(standing)
       else if (!await this.#hasRoom()) stop.abort(new Error("The disk is nearly full"))
     })
     this.#forget(standing)

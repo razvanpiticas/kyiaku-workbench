@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -58,8 +58,8 @@ async function start(): Promise<void> {
   const pace = new ExportPace({ habits: { exportPaces: () => Promise.resolve(undefined), rememberExportPaces: () => Promise.resolve() }, soundPartsAtOnce: 6 })
   kept = new KeptParts({ store: new SqlitePartStore(folder), maker: () => Promise.resolve("this computer"), isNeeded: () => false, now: () => Date.now(), cleared: () => undefined, changed: () => undefined })
   const store: ExportStore = {
-    read: () => Promise.resolve(saved), write: exports => Promise.resolve(void (saved = exports)), folder: () => Promise.resolve(folder), removeFolder: () => Promise.resolve(), stretchFile: (_, index) => `${index}`, soundFile: (_, index) => `${index}`,
-    move: () => Promise.resolve(), freeBytes: () => Promise.resolve(1_000_000_000), isOnDiskOf: () => Promise.resolve(isSameDisk),
+    read: () => Promise.resolve(saved), write: exports => Promise.resolve(void (saved = exports)), folder: () => Promise.resolve(folder), removeFolder: () => Promise.resolve(), stretchFile: (at, index) => join(at, `${index}`), soundFile: (_, index) => `${index}`,
+    move: rename, freeBytes: () => Promise.resolve(1_000_000_000), isOnDiskOf: () => Promise.resolve(isSameDisk),
   }
   const files: FinishedFiles = {
     nameOf: path => path, canSave: () => Promise.resolve(true), freeBytes: () => Promise.resolve(freeBytes - unfinishedBytes), takenNames: () => Promise.resolve([]), makeFolder: () => Promise.resolve(), removeParts: () => Promise.resolve(void (unfinishedBytes = 0)), show: () => Promise.resolve(), play: () => Promise.resolve(true),
@@ -253,6 +253,18 @@ test("a file that is wrong twice is not finished, and nothing of it stays that m
 /** The stretches that the page was asked for last. */
 const lastList = () => events.findLast(event => event.kind === "stretches")
 const give = (number: number, index: number, text: string, at: number) => exports.take(idOf(number), index, (async function* () { yield await Promise.resolve(Buffer.from(text)) })(), at)
+
+test("a stretch in which something stands in for what this computer couldn't draw is in this file, and the next file has it drawn again", async () => {
+  for (const [number, isMakeshift] of [[1, true], [2, false]] as const) {
+    await exports.start(orderOf(number, "ab"), "Person")
+    for (const index of number === 1 ? [0, 1] : [0]) {
+      await seen(async () => expect(await give(number, index, `${number}${index}`, 0)).toBe(true))
+      expect(await exports.drawn(idOf(number), index, true, isMakeshift && index === 0)).toBe(true)
+    }
+    await seen(() => expect(video(number)?.status).toBe("Completed"))
+  }
+  expect([await fileOf(1), await fileOf(2)].map(text => ["10", "11", "20"].filter(part => text.includes(part)))).toEqual([["10", "11"], ["11", "20"]])
+})
 
 test("a sleep, and the end of Workbench in the middle of an export, cost no stretch that was whole", async () => {
   await exports.start(orderOf(1, "abcd"), "Person")
