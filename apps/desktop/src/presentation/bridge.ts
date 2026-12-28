@@ -21,6 +21,8 @@ export interface VideoActions {
   isOffered(signal: AbortSignal): Promise<boolean>
   /** Reports that this may have changed, until the returned function runs. */
   watch(watcher: () => void): () => void
+  /** Why the agent may not do these steps on the page now. Undefined when it may. */
+  pageRefusal(steps: readonly PageStep[]): string | undefined
   transcribe(input: TranscribeInput, signal: AbortSignal): Promise<Result<object>>
   export(input: ExportVideoInput, signal: AbortSignal): Promise<Result<object>>
   follow(exportId: string, signal: AbortSignal): Promise<Result<object>>
@@ -86,7 +88,7 @@ export class Bridge {
 
   constructor(deps: BridgeDependencies) {
     this.#deps = deps
-    this.#tools = new Map([...pageTools(deps.pages), ...sourceTools(deps.compare), ...messageTools(deps)])
+    this.#tools = new Map([...pageTools(deps.pages, steps => deps.videos?.pageRefusal(steps)), ...sourceTools(deps.compare), ...messageTools(deps)])
     this.#videoTools = new Map(deps.videos ? videoTools(deps.videos) : [])
     this.#desk = new Desk(() => this.#createServer(), deps.failed)
     this.#unwatch = deps.videos?.watch(() => this.#desk.toolsChanged())
@@ -120,8 +122,11 @@ export class Bridge {
   }
 }
 
-function pageTools(pages: PageTools): [string, LocalTool][] {
-  const run = async (steps: readonly PageStep[], signal: AbortSignal, read = false) => answered(await pages.run(steps, read, signal))
+function pageTools(pages: PageTools, refusal: (steps: readonly PageStep[]) => string | undefined): [string, LocalTool][] {
+  const run = async (steps: readonly PageStep[], signal: AbortSignal, read = false) => {
+    const reason = refusal(steps)
+    return reason === undefined ? answered(await pages.run(steps, read, signal)) : refused(reason)
+  }
   return [
     [PAGE_ACTION.read, checked(pageInputSchema[PAGE_ACTION.read], true,
       "Reads the text and controls that are visible on the product page the member sees. A control stands in brackets with its handle, kind, name and state. Scroll to read further down. loading says that the page still waited for the site.",
@@ -158,7 +163,10 @@ function pageTools(pages: PageTools): [string, LocalTool][] {
       async ({ steps, read }, signal) => run(steps.map(stepOf), signal, read)) }],
     [PAGE_ACTION.show, checked(pageInputSchema[PAGE_ACTION.show], false,
       "Opens the own page of one record, outlines the record and draws a line to it from the member's console. Answers why when the member can't see it there.",
-      async ({ webUrl }, signal) => answered(await pages.show(webUrl, signal)))],
+      async ({ webUrl }, signal) => {
+        const reason = refusal([{ action: "navigate", webUrl }])
+        return reason === undefined ? answered(await pages.show(webUrl, signal)) : refused(reason)
+      })],
   ]
 }
 
@@ -176,16 +184,16 @@ function messageTools({ lists, questions }: Pick<BridgeDependencies, "lists" | "
 function videoTools(videos: VideoActions): [string, LocalTool][] {
   return [
     [VIDEO_ACTION.transcribe, onVideos(videoInputSchema[VIDEO_ACTION.transcribe], false,
-      "Writes down what is said in a recording of a project of Benevox's video editor, on this computer, or goes on where it stopped. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. Waits up to 90 seconds for the end, and answers how far it is, in milliseconds of the recording: call it again until writtenMs is lengthMs. An hour of recording takes minutes.",
+      "Writes down what is said in a recording of a project of Benevox's video editor, on this computer, or goes on where it stopped. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, for 20 minutes if need be, and it goes on by itself once they open it. Never open it yourself, which would take them away from what they look at. Waits up to 90 seconds for the end, and answers how far it is, in milliseconds of the recording: call it again until writtenMs is lengthMs. An hour of recording takes minutes.",
       async (input, signal) => answered(await videos.transcribe(input, signal)), aboutFiles(VIDEO_ACTION.transcribe))],
     [VIDEO_ACTION.export, onVideos(videoInputSchema[VIDEO_ACTION.export], false,
-      "Makes the finished video file of a project, with its subtitles beside it, in the folder that was used last. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. A name that is taken gets a number, so no file is replaced. Answers the export's id for follow_export. Only when the member asked for the file.",
+      "Makes the finished video file of a project, with its subtitles beside it, in the folder that was used last. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, for 20 minutes if need be, and it goes on by itself once they open it. Never open it yourself, which would take them away from what they look at. A name that is taken gets a number, so no file is replaced. Answers the export's id for follow_export. Only when the member asked for the file.",
       async (input, signal) => answered(await videos.export(input, signal)), aboutFiles(VIDEO_ACTION.export))],
     [VIDEO_ACTION.follow, onVideos(videoInputSchema[VIDEO_ACTION.follow], true,
       "Waits up to 25 seconds for the end of an export, and answers its share and the time left, or the finished file's name and folder. Call it again until status is Completed, Failed or Cancelled.",
       async ({ exportId }, signal) => answered(await videos.follow(exportId, signal)), aboutFiles(VIDEO_ACTION.follow))],
     [VIDEO_ACTION.look, onVideos(videoInputSchema[VIDEO_ACTION.look], true,
-      "Shows the finished picture of a project at up to 10 moments of the video, as an export would show it, with titles, zooms, pictures and colours. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, it goes on by itself once the project is open. Answers one picture for each moment, in the order asked, with its time; a moment after the end gets the last picture. Look before a zoom, to see where a detail is, and after a title or a picture, to see what it covers.",
+      "Shows the finished picture of a project at up to 10 moments of the video, as an export would show it, with titles, zooms, pictures and colours. Works in the open project. When the founder closed it, answers `ProjectClosed` within 90 seconds: call it again, for 20 minutes if need be, and it goes on by itself once they open it. Never open it yourself, which would take them away from what they look at. Answers one picture for each moment, in the order asked, with its time; a moment after the end gets the last picture. Look before a zoom, to see where a detail is, and after a title or a picture, to see what it covers.",
       async (input, signal) => seen(await videos.lookAt(input, signal)), aboutFiles(VIDEO_ACTION.look))],
     [VIDEO_ACTION.files, onVideos(videoInputSchema[VIDEO_ACTION.files], true,
       "Lists the pictures, clips, music and short sounds that the member used in Benevox's video editor on this computer and that are still there, the last used first, by name. Send file to Benevox's set_picture, set_music or set_short_sound. A file that isn't in the list has to be added by the member first.",

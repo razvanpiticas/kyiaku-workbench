@@ -9,13 +9,14 @@ import { Bridge } from "./bridge.ts"
 
 test("an agent hears of videos only where the product that edits them offers its own tools", async () => {
   let isOffered = false
+  const run = vi.fn(() => Promise.resolve({ ok: true, value: {} }))
   let changed: () => void = () => undefined
   const bridge = new Bridge({
-    version: "1", failed: vi.fn(), pages: { close: () => Promise.resolve() }, compare: {}, lists: {}, questions: {},
+    version: "1", failed: vi.fn(), pages: { close: () => Promise.resolve(), run }, compare: {}, lists: {}, questions: {},
     videos: { isOffered: () => Promise.resolve(isOffered), watch: (watcher: () => void) => {
       changed = watcher
       return () => undefined
-    } },
+    }, pageRefusal: (steps: { action: string }[]) => steps.some(({ action }) => action === "click") ? "They left it." : undefined },
   } as unknown as ConstructorParameters<typeof Bridge>[0])
   /** An agent at the session's own server, over the same bytes as a real one. */
   const connect = async () => {
@@ -37,5 +38,8 @@ test("an agent hears of videos only where the product that edits them offers its
   await vi.waitFor(() => expect(heard).toHaveBeenCalled())
   expect(await names()).toEqual(expect.arrayContaining(videoTools))
   expect((await connect()).client.getInstructions()).toContain(VIDEO_ACTION.export)
+  // An agent whose project the member left points things out to them, and leads them nowhere.
+  const [click, mark] = await Promise.all([client.callTool({ name: "click", arguments: { name: "My video" } }), client.callTool({ name: "mark", arguments: { name: "My video", style: "outline" } })])
+  expect([click.isError, click.content, mark.isError, run.mock.calls.length]).toEqual([true, [{ type: "text", text: "They left it." }], undefined, 1])
   await bridge.close()
 })

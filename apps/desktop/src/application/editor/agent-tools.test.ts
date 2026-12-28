@@ -78,7 +78,8 @@ beforeEach(() => {
     transcriptions: { write, soFar }, exports: { list: () => exports },
     pages: {
       isOpen: () => isOpen,
-      wasOpenSince: () => isOpen,
+      wasLeftSince: () => false,
+      leadsTo: () => "Elsewhere",
       watch: (watcher: () => void) => {
         moved.add(watcher)
         return () => moved.delete(watcher)
@@ -170,7 +171,7 @@ test("a project that the founder closed is waited for, 90 seconds a call and 20 
     await vi.advanceTimersByTimeAsync(0)
     expect(answer).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
-    expect(answer).toEqual({ ok: true, value: { status: "ProjectClosed", next: expect.stringMatching(/^Call this again\./) as string } })
+    expect(answer).toEqual({ ok: true, value: { status: "ProjectClosed", next: expect.stringMatching(/^Call this again,/) as string } })
 
     const seen = look([0])
     await vi.advanceTimersByTimeAsync(30_000)

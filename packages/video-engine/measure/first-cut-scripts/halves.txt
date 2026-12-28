@@ -6,7 +6,7 @@
 Your phone makes better videos than you think. You only have to switch three things off. {pause 1.2}
 
 # part 3
-The first one is the automatic light. Tap on your face, and hold it until a little lock appears.
+{point the automatic light|The first one is the automatic light}. Tap on your face, and hold it until a little lock appears.
 
 # extra
 A friend of mine films weddings with a phone, and nobody has ever noticed. {pause 1.7}
@@ -15,7 +15,7 @@ A friend of mine films weddings with a phone, and nobody has ever noticed. {paus
 And when the lock is there, pull the little sun down a bit. {um}, a dark picture can be saved, a white one can't.
 
 # part 4
-The second one is the zoom. Walk closer instead. The third one is the front camera, because the one on the back is twice as good. {pause 1.5}
+{point the zoom|The second one is the zoom}. Walk closer instead. {point the front camera|The third one is the front camera}, because the one on the back is twice as good. {pause 1.5}
 
 # part 5
 That is all. Clean the glass with your shirt, and press record.

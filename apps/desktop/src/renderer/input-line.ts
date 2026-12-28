@@ -12,6 +12,8 @@ export interface InputLine {
 const PROMPTS = ["❯", "›"]
 /** Claude Code closes its input with a line of these. */
 const RULE = "─"
+/** How the mark begins that Claude Code itself puts before a message while it is connected to an editor: the file that is open there, in brackets. */
+const OPEN_IN_EDITOR = "[⧉"
 /** The first column after the prompt. The next rows of the same message begin there too. */
 const INDENT = 2
 
@@ -28,9 +30,21 @@ export function inputLine(screen: IBuffer): InputLine {
   const typed = signs.filter((sign, at) => !isSuggested(sign, signs[at + 1]))
   if (signs.length > 0 && typed.length === 0) return { holds: "Empty", letters: 0 }
   const more = nextRows(screen, first).flatMap(row => signsOf(row))
-  const letters = [...typed, ...more].map(cell => cell.getChars()).join("").length
+  const letters = withoutMark([...typed, ...more].map(cell => cell.getChars()).join("")).length
   // A message may begin with empty rows. Without any, Codex shows its suggestion, and Claude Code's rule comes next.
   return { holds: letters === 0 && begins(screen.getLine(first + 1), RULE) ? "Empty" : "Text", letters }
+}
+
+/** The words behind the file that is open in the editor. A file's own name may hold brackets, as `[id].tsx` does. */
+function withoutMark(words: string): string {
+  if (!words.startsWith(OPEN_IN_EDITOR)) return words
+  let opened = 0
+  for (const [at, letter] of [...words].entries()) {
+    if (letter === "[") opened += 1
+    if (letter === "]") opened -= 1
+    if (opened === 0) return [...words].slice(at + 1).join("")
+  }
+  return words
 }
 
 /** The row of the prompt that the cursor's row belongs to. */

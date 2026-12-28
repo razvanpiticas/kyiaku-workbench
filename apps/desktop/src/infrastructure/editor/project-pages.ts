@@ -5,22 +5,28 @@ import type { ProjectOpen } from "../../application/editor/agent-tabs-ports.ts"
 /** Knows from the addresses of the product's views which project is open there, whether the member sees them now or not. */
 export class ProjectPages implements ProjectOpen {
   readonly #projectPage: (projectId: string) => string
+  readonly #isMovedByAgent: (view: WebContents) => boolean
   readonly #views = new Set<WebContents>()
   readonly #watchers = new Set<() => void>()
-  /** When each page was left that was open here. */
+  /** When the member left each page that was open here. */
   readonly #left = new Map<string, number>()
   #open: ReadonlySet<string> = new Set()
 
-  /** @param projectPage The address of a project's own page. */
-  constructor(projectPage: (projectId: string) => string) {
+  /** @param projectPage The address of a project's own page. @param isMovedByAgent Whether an agent, and not the member, leads a view to the page that it shows now. */
+  constructor(projectPage: (projectId: string) => string, isMovedByAgent: (view: WebContents) => boolean) {
     this.#projectPage = projectPage
+    this.#isMovedByAgent = isMovedByAgent
   }
 
   attach(contents: WebContents): void {
     const moved = () => {
       const before = this.#open
       this.#open = new Set([...this.#views].flatMap(view => pageOf(view.getURL()) ?? []))
-      for (const page of before) if (!this.#open.has(page)) this.#left.set(page, Date.now())
+      for (const page of before) {
+        if (this.#open.has(page)) continue
+        if (this.#isMovedByAgent(contents)) this.#left.delete(page)
+        else this.#left.set(page, Date.now())
+      }
       for (const watcher of [...this.#watchers]) watcher()
     }
     this.#views.add(contents)
@@ -36,8 +42,14 @@ export class ProjectPages implements ProjectOpen {
     return this.#open.has(this.#projectPage(projectId))
   }
 
-  wasOpenSince(projectId: string, sinceMs: number): boolean {
-    return this.isOpen(projectId) || (this.#left.get(this.#projectPage(projectId)) ?? 0) >= sinceMs
+  wasLeftSince(projectId: string, sinceMs: number): boolean {
+    return (this.#left.get(this.#projectPage(projectId)) ?? 0) >= sinceMs
+  }
+
+  leadsTo(address: string, projectId: string): "Project" | "Product" | "Elsewhere" {
+    const project = this.#projectPage(projectId)
+    if (!URL.canParse(address) || new URL(address).origin !== new URL(project).origin) return "Elsewhere"
+    return pageOf(address)?.replace(/\/+$/, "") === project ? "Project" : "Product"
   }
 
   async opened(projectId: string, signal: AbortSignal): Promise<boolean> {

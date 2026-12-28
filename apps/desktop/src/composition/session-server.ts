@@ -50,7 +50,7 @@ export function serveSession({ lines, realms, reveals, questions, debuggers, ove
     log: { failure: error => console.error(`using a page for an agent failed: ${safeCause(error)}`) },
   })
   return {
-    [SESSION_SERVER]: new Bridge({ version, pages, failed, lists: records, questions: questions.of(session), videos: videos.tools && actionsOn(videos.tools, videos.projectPage, { pages, session, inFront }, lines), compare: new Compare(lines.map(line => new LineSource(line)), news) }),
+    [SESSION_SERVER]: new Bridge({ version, pages, failed, lists: records, questions: questions.of(session), videos: videos.tools && actionsOn(videos, videos.tools, { pages, realms, session, inFront }, lines), compare: new Compare(lines.map(line => new LineSource(line)), news) }),
     ...Object.fromEntries(lines.map(line => [line.product.id, new ProductDesk({
       version, news, failed,
       tools: new LineTools({
@@ -63,7 +63,7 @@ export function serveSession({ lines, realms, reveals, questions, debuggers, ove
 }
 
 /** The videos of this computer, for the agent of one tab. */
-function actionsOn(tools: VideoAgentTools, projectPage: AgentVideos["projectPage"], { pages, session, inFront }: Pick<SessionParts, "session" | "inFront"> & { readonly pages: PageTools }, lines: readonly ProductLine[]): VideoActions {
+function actionsOn({ projectPage, work }: AgentVideos, tools: VideoAgentTools, { pages, realms, session, inFront }: Pick<SessionParts, "realms" | "session" | "inFront"> & { readonly pages: PageTools }, lines: readonly ProductLine[]): VideoActions {
   const line = lines.find(({ product }) => product.videos)
   if (!line) throw new Error("No product edits videos")
   const page: ProjectPage = {
@@ -74,6 +74,7 @@ function actionsOn(tools: VideoAgentTools, projectPage: AgentVideos["projectPage
   return {
     isOffered: async signal => await line.catalogue(signal) !== undefined,
     watch: watcher => line.watch(watcher),
+    pageRefusal: steps => work.pageRefusalFor(session, steps, realms.onScreen?.id === line.product.id),
     transcribe: (input, signal) => tools.transcribe(input, page, signal),
     export: (input, signal) => tools.export(input, page, signal),
     follow: (exportId, signal) => tools.follow(exportId, signal),

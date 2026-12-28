@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
+import type { PageStep } from "../page-tools.ts"
 import type { TabStanding } from "./agent-tabs-ports.ts"
 import { AgentWork, type AnsweredCall } from "./agent-work.ts"
 
@@ -28,7 +29,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   open = PROJECT
   leftAtMs = 0
-  work = new AgentWork({ reports, pages: { isOpen: projectId => projectId === open, wasOpenSince: (projectId, sinceMs) => projectId === open || leftAtMs >= sinceMs }, changed })
+  work = new AgentWork({ reports, pages: { isOpen: projectId => projectId === open, wasLeftSince: (_, sinceMs) => leftAtMs >= sinceMs, leadsTo: address => address === PROJECT ? "Project" : address.startsWith("/") ? "Product" : "Elsewhere" }, changed })
   stands("Works")
 })
 afterEach(() => {
@@ -152,6 +153,15 @@ test("a project is opened for an agent once, and never after the member had it o
   vi.advanceTimersByTime(1000)
   work.heard("one", started())
   expect(work.mayOpen("one", PROJECT)).toBe(false)
+  // Neither may it press its way there, as long as the project is closed and its work goes on. A page of something else that they ask for opens.
+  const click: PageStep = { action: "click", target: { name: "My video" } }
+  const goTo = (webUrl: string): PageStep => ({ action: "navigate", webUrl })
+  const refuses = (steps: readonly PageStep[], isOnProduct = true, tab = "one") => work.pageRefusalFor(tab, steps, isOnProduct)?.startsWith("The founder left the project") ?? false
+  expect([refuses([click]), refuses([goTo(PROJECT)], false), refuses([goTo("/list"), click], false)]).toEqual([true, true, true])
+  expect([refuses([{ action: "scroll", deltaY: 5 }]), refuses([click], false), refuses([goTo("https://fuseki.dev"), click]), refuses([goTo("/method")]), refuses([click], true, "two")]).toEqual([false, false, false, false, false])
+  open = PROJECT
+  expect(refuses([click])).toBe(false)
+  open = undefined
   leftAtMs = asked
   expect(work.mayOpen("one", PROJECT)).toBe(true)
   // A question in between, or a word of theirs, doesn't make it another work.

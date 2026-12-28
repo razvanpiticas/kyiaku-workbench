@@ -101,7 +101,7 @@ const FOLLOW_MS = 25_000
 /** Claude Code moves a call that takes two minutes to the background, and its agent would go on without the answer. */
 const WAITS_MS = 90_000
 
-const CLOSED: ProjectClosed = { status: "ProjectClosed", next: "Call this again. It goes on by itself when the founder opens the project." }
+const CLOSED: ProjectClosed = { status: "ProjectClosed", next: "Call this again, and don't end your work for it: it goes on by itself when the founder opens the project. Never open it yourself: they left it, and read in their list of projects that you wait." }
 
 /**
  * What an agent does with the videos of this computer. It names projects and recordings by their ids and nothing else, so it

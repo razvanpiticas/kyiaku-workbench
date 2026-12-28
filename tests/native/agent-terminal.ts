@@ -41,7 +41,7 @@ export class AgentTerminal {
   /** What the main process hears of the agent. */
   state: AgentState | undefined
   readonly #tabs: AgentTabs
-  readonly #work = new AgentWork({ reports: { standing: () => undefined, lost: () => undefined }, pages: { isOpen: () => false, wasOpenSince: () => false }, changed: () => undefined })
+  readonly #work = new AgentWork({ reports: { standing: () => undefined, lost: () => undefined }, pages: { isOpen: () => false, wasLeftSince: () => false, leadsTo: () => "Elsewhere" }, changed: () => undefined })
   readonly #tab = crypto.randomUUID()
 
   constructor(file: string, args: readonly string[], start: { readonly cwd: string, readonly env: Readonly<Record<string, string>> }) {

@@ -167,7 +167,12 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const drawing = new DrawingPages()
   /** What keeps the pages awake while an export is made. */
   let restAfterExports: (() => void) | undefined
-  const pages = new ProjectPages(videos.projectPage)
+  let views: Surroundings["views"] | undefined
+  const guardOf = (view: object) => {
+    const page = views?.page(product.id)
+    return page?.contents === view ? page.guard : undefined
+  }
+  const pages = new ProjectPages(videos.projectPage, view => guardOf(view)?.isMovedByAgent ?? false)
   const folders: ExportFolders = new ExportFolders({ computer, habits, newId: randomUUID, promised: path => exports.underWay(path) })
   const kept = new KeptParts({
     store: new SqlitePartStore(folder),
@@ -233,15 +238,14 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, exports: stretches, looks, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
-  let views: Surroundings["views"] | undefined
   const desk = new EditorLinkDesk({
     origin: product.origin,
     admits: isMember,
     workbench: app.getVersion(),
     place: () => habits.place(),
     isFoundersTurn: view => {
-      const page = views?.page(product.id)
-      return page?.contents === view && !page.guard.isUsedByAgent
+      const guard = guardOf(view)
+      return guard !== undefined && !guard.isUsedByAgent
     },
     media: {
       open: view => {

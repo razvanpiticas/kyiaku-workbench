@@ -59,7 +59,7 @@ beforeEach(() => {
   done = []
   asking = undefined
   types = () => undefined
-  work = new AgentWork({ reports, pages: { isOpen: () => false, wasOpenSince: () => false }, changed: () => undefined })
+  work = new AgentWork({ reports, pages: { isOpen: () => false, wasLeftSince: () => false, leadsTo: () => "Elsewhere" }, changed: () => undefined })
   agents = new AgentTabs({ console, work, changed })
 })
 afterEach(() => {

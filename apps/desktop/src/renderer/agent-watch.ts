@@ -1,7 +1,7 @@
 import type { AgentState } from "@workbench/contracts"
 import type { Terminal } from "@xterm/xterm"
 
-import { failureOnScreen, isOfflineOnScreen, shortened } from "./failure-words.ts"
+import { asksOnScreen, failureOnScreen, isOfflineOnScreen, shortened } from "./failure-words.ts"
 import { inputLine } from "./input-line.ts"
 import { PROGRAM_STATUS, ProgramStatus, SUPPORTED, type Activity } from "./program-status.ts"
 
@@ -72,7 +72,8 @@ export class AgentWatch {
     if (!this.#isAgent) return
     const { active } = this.#terminal.buffer
     const { holds, letters } = inputLine(active)
-    const activity = this.#said?.activity ?? null
+    const said = this.#said?.activity ?? null
+    const activity = said === "working" && asksOnScreen(active) ? "waiting" : said
     const says = activity === "failed" ? this.#said?.message ?? failureOnScreen(active) : undefined
     const state: AgentState = {
       activity, says: says ? shortened(says) : null, isOffline: activity === "working" && isOfflineOnScreen(active), speaks: this.#status.speaks,

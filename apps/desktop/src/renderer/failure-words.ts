@@ -14,6 +14,16 @@ export function isOfflineOnScreen(screen: IBuffer): boolean {
   return rowsOn(screen).some(row => OFFLINE.test(row))
 }
 
+/** Codex can ask without stopping: it sleeps or does something else until the answer comes, and says of itself that it works. Two rows above its line tell: "? 1 question", "shift+← to answer". */
+const QUESTIONS = /^\s+\? \d+ questions?$/
+const TO_ANSWER = /^\s+\S+ to answer$/
+
+/** Whether a question of an agent that goes on meanwhile stands open. */
+export function asksOnScreen(screen: IBuffer): boolean {
+  const rows = rowsOn(screen).map(row => row.trimEnd())
+  return rows.some((row, at) => QUESTIONS.test(row) && TO_ANSWER.test(rows[at + 1] ?? ""))
+}
+
 /** Codex says of itself only that it failed. The reason stands on its screen, behind this sign. */
 const FAILURE = "■"
 

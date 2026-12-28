@@ -24,6 +24,8 @@ export class RequestGuard {
   #memberTookOver = false
   /** True while a page that the agent asked for is on its way. The page before it still belongs to whoever used it. */
   #opening = false
+  /** The member pressed something since an agent last asked for a page. One that is on screen already brings no new one. */
+  #hasPressed = false
   #isAgentsPage = false
   #stopped: string | undefined
   /** When each request of the page that waits for its answer gives up holding somebody up. */
@@ -53,6 +55,7 @@ export class RequestGuard {
   agentOpens(): void {
     this.#watch()
     this.#opening = true
+    this.#hasPressed = false
     this.#isAgentsPage = true
   }
 
@@ -71,6 +74,11 @@ export class RequestGuard {
   /** An agent used the page last, so what is pressed there is its press and not the member's. */
   get isUsedByAgent(): boolean {
     return this.#acting || (this.#lastAction !== undefined && !this.#memberTookOver)
+  }
+
+  /** An agent, and not the member, brings the page that comes now: it asked for it, or pressed what leads there. */
+  get isMovedByAgent(): boolean {
+    return (this.#opening && !this.#hasPressed) || this.isUsedByAgent
   }
 
   /** What the first request that was stopped since somebody asked would have done, in the words of `MEMBER_ONLY`. */
@@ -113,7 +121,7 @@ export class RequestGuard {
     if (this.#watching) return
     this.#watching = true
     this.#contents.on("input-event", (_event, { type }) => {
-      if (!this.#acting && PRESSES.has(type)) this.#memberTookOver = true
+      if (!this.#acting && PRESSES.has(type)) this.#memberTookOver = this.#hasPressed = true
     })
     const opened = () => {
       if (this.#opening) this.#handOver()

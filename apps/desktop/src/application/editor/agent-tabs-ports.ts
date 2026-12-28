@@ -57,8 +57,10 @@ export interface WorkReports {
 /** The projects of the video editor that are open in the product's view, whether the member sees it now or not. */
 export interface ProjectOpen {
   isOpen(projectId: string): boolean
-  /** Whether it is open, or was at any time since then. */
-  wasOpenSince(projectId: string, sinceMs: number): boolean
+  /** Whether the member left it since then, by themselves and for the last time. A page that an agent led away is none that they left. */
+  wasLeftSince(projectId: string, sinceMs: number): boolean
+  /** Where an address leads: to the project's own page, to another page of its product, or elsewhere. */
+  leadsTo(address: string, projectId: string): "Project" | "Product" | "Elsewhere"
   /** Resolves true once the project is open, and false when nobody waits any more. */
   opened(projectId: string, signal: AbortSignal): Promise<boolean>
   /** Hears whenever the view shows another page, until the returned function runs. */

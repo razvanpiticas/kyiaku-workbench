@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import type { PageStep } from "../page-tools.ts"
 import { failureOf } from "./agent-failure.ts"
 import type { LostReason, ProjectOpen, TabStanding, TabWork, WaitsFor, WorkReports } from "./agent-tabs-ports.ts"
 
@@ -17,7 +18,7 @@ export interface AnsweredCall extends AgentCall {
 
 interface AgentWorkDependencies {
   readonly reports: WorkReports
-  readonly pages: Pick<ProjectOpen, "isOpen" | "wasOpenSince">
+  readonly pages: Pick<ProjectOpen, "isOpen" | "wasLeftSince" | "leadsTo">
   /** Another agent works, or one of them does no more. */
   readonly changed: () => void
 }
@@ -49,6 +50,8 @@ const RUN_ID = "runId"
 /** The tools that end work, and what each calls it. */
 const ENDS: ReadonlyMap<string, string> = new Map([["end_run", RUN_ID], ["pause_run", RUN_ID], ["cancel_run", "targetRunId"]])
 const FIRST_CUT = "first-cut"
+/** What can follow a link of a page. */
+const PRESSES: ReadonlySet<PageStep["action"]> = new Set(["click", "type", "press"])
 
 /** An agent between two calls rests for a moment. One that rests this long has stopped. */
 const RESTED_MS = 20_000
@@ -61,6 +64,8 @@ const TOLD_EVERY_MS = 60_000
 
 /** What an agent hears whose work the founder stopped. */
 export const STOPPED_BY_FOUNDER = "The founder stopped this work. Say in one sentence that you stopped, and end your turn. Only their word starts you again."
+/** What an agent hears that would open the project it works on for itself. */
+const LEFT_BY_FOUNDER = "The founder left the project that you work on. Leave the page as it is: they open the project when they want to, and read in their list of projects that you wait for it. look_at_moments goes on by itself then. Another page that they ask you for you can open by its address."
 const NO_FILE_IN_A_FIRST_CUT = "A first cut makes no file: the founder looks at it first. End this work, and export only when they ask for the file then."
 
 /**
@@ -194,15 +199,37 @@ export class AgentWork {
   }
 
   /**
-   * Whether an agent may open the project itself. Once the member had it open during this work, they closed it, and nobody takes
-   * them back to it. An agent without work on it, or whose work has ended, goes by when it last began to do something.
+   * Whether an agent may open the project itself. Once the member left it during this work, nobody takes them back to it. An agent
+   * that led them away from it itself may lead them back. One without work on it, or whose work has ended, goes by when it last began to do something.
    */
   mayOpen(tab: string, projectId: string): boolean {
     const [work, wait] = [this.#works.get(tab), this.#pageWaits.get(tab)]
     // It heard already that nobody opened the project.
     if (wait?.projectId === projectId && leftOf(wait) === 0) return false
     const sinceMs = work?.projectId === projectId ? work.sinceMs : this.#turns.get(tab)
-    return sinceMs === undefined || !this.#deps.pages.wasOpenSince(projectId, sinceMs)
+    return sinceMs === undefined || !this.#deps.pages.wasLeftSince(projectId, sinceMs)
+  }
+
+  /**
+   * Why an agent may not steer the page that the member sees: it could take them back to a project that they left while it works there.
+   * @param isOnProduct Whether the member sees a page of the product that edits videos. A press anywhere else leads nowhere near the project.
+   */
+  pageRefusalFor(tab: string, steps: readonly PageStep[], isOnProduct: boolean): string | undefined {
+    const projectId = this.#works.get(tab)?.projectId
+    if (projectId === undefined || this.#deps.pages.isOpen(projectId) || this.mayOpen(tab, projectId)) return undefined
+    return this.#canLeadTo(projectId, steps, isOnProduct) ? LEFT_BY_FOUNDER : undefined
+  }
+
+  #canLeadTo(projectId: string, steps: readonly PageStep[], isOnProduct: boolean): boolean {
+    let isThere = isOnProduct
+    for (const step of steps) {
+      if (step.action === "navigate") {
+        const to = this.#deps.pages.leadsTo(step.webUrl, projectId)
+        if (to === "Project") return true
+        isThere = to === "Product"
+      } else if (isThere && PRESSES.has(step.action)) return true
+    }
+    return false
   }
 
   /**

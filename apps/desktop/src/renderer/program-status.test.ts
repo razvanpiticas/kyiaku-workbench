@@ -2,7 +2,7 @@ import { MOST_SAID } from "@workbench/contracts"
 import { Terminal } from "@xterm/xterm"
 import { expect, test } from "vitest"
 
-import { isOfflineOnScreen, shortened } from "./failure-words.ts"
+import { asksOnScreen, isOfflineOnScreen, shortened } from "./failure-words.ts"
 import { ProgramStatus, type Said } from "./program-status.ts"
 
 function terminal() {
@@ -54,6 +54,16 @@ test("Codex without a connection is known by its status row, and not by what an 
     const screen = new Terminal({ cols: 100, rows: 34, allowProposedApi: true })
     await new Promise<void>(resolve => screen.write(`• I read the words.\r\n\r\n${row}\r\n  └ Connection failed: error sending request\r\n\r\n› Ask Codex to do anything`, resolve))
     expect(isOfflineOnScreen(screen.buffer.active)).toBe(isOffline)
+    screen.dispose()
+  }
+})
+
+test("a question of Codex that it doesn't stop for is known by its two rows, and not by what an agent writes about one", async () => {
+  // The first is drawn by Codex 0.180.0.
+  for (const [rows, asks] of [["• Queued follow-up inputs\r\n  ? 1 question\r\n    shift+← to answer", true], ["• I have\r\n  ? 1 question\r\n  and go on.", false]] as const) {
+    const screen = new Terminal({ cols: 100, rows: 34, allowProposedApi: true })
+    await new Promise<void>(resolve => screen.write(`• Working (3m 04s • esc to interrupt)\r\n\r\n${rows}\r\n\r\n› Ask Codex to do anything`, resolve))
+    expect(asksOnScreen(screen.buffer.active)).toBe(asks)
     screen.dispose()
   }
 })

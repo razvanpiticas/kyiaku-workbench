@@ -31,3 +31,12 @@ test.each([
 ] as const)("%s", async (_, rows, cursor, holds) => {
   expect((await read(rows, cursor)).holds).toBe(holds)
 })
+
+test.each([
+  ["with words behind it", "❯ [⧉ In notes for the week.md] cut my", "  video", { holds: "Text", letters: 10 }],
+  ["alone", "❯ [⧉ In notes for the week.md]", undefined, { holds: "Empty", letters: 0 }],
+  ["with brackets in its name and words behind it", "❯ [⧉ In [[...slug]].tsx] cut my", "  [first] video", { holds: "Text", letters: 17 }],
+  ["with brackets in its name, alone", "❯ [⧉ In [id].tsx]", undefined, { holds: "Empty", letters: 0 }],
+] as const)("the file that is open in the member's editor, which nobody typed, %s", async (_, first, next, line) => {
+  expect(await read([RULE, first, ...next === undefined ? [] : [next], RULE], [2, 1])).toEqual(line)
+})
