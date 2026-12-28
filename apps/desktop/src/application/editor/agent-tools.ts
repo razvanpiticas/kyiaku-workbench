@@ -1,19 +1,28 @@
 import {
-  ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type FileUse, type LinkEvent, type ListVideoFilesInput, type LookInput, type Problem, type Result,
+  ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type FileUse, type LinkEvent, type ListVideoFilesInput, type LookInput, type PhotographInput, type Problem, type Result,
   type TranscribeInput, type Transcription, type VideoExport,
 } from "@workbench/contracts"
 
-import type { AgentLooks, SeenMoment } from "./agent-looks.ts"
+import type { AgentLooks, LookedAt, SeenMoment } from "./agent-looks.ts"
 import type { AgentWork } from "./agent-work.ts"
 import type { RecordingFile } from "./file-kinds.ts"
 import type { LocalFiles, UsedFile } from "./local-files.ts"
-import type { PageOpen, WantedPage } from "./page-open.ts"
+import { ANY_PAGE, type PageOpen, type WantedPage } from "./page-open.ts"
+import type { PagePhoto, PagePhotos } from "./page-photos.ts"
 import type { Transcriptions } from "./transcriptions.ts"
+
+interface ProjectRecording {
+  readonly id: string
+  readonly fileName: string
+  readonly fingerprint: string
+  /** It is the intro or the outro of a look: the page brings its file to this computer, and nobody writes its words down. */
+  readonly isOfLook: boolean
+}
 
 /** A project as its product answers it for the member. */
 export interface MemberProject {
   readonly name: string
-  readonly recordings: readonly { readonly id: string, readonly fileName: string, readonly fingerprint: string }[]
+  readonly recordings: readonly ProjectRecording[]
   /** The recordings that are in its film, with the sound whose words are written down. */
   readonly used: readonly { readonly id: string, readonly spokenTrack: number, readonly language: string, readonly hasSound: boolean }[]
   /** Whether nothing is left in the video. */
@@ -52,6 +61,7 @@ interface VideoAgentDependencies {
   readonly transcriptions: Pick<Transcriptions, "write" | "soFar">
   readonly exports: { list(): readonly VideoExport[] }
   readonly looks: Pick<AgentLooks, "look">
+  readonly photos: PagePhotos
   readonly pages: PageOpen
   readonly work: Pick<AgentWork, "mayOpen" | "waitsForPage" | "videoRefusalFor">
   /** Keeps the open page drawing while nobody sees it, until the returned function runs. */
@@ -101,6 +111,8 @@ const FOLLOW_MS = 25_000
 /** Claude Code moves a call that takes two minutes to the background, and its agent would go on without the answer. */
 const WAITS_MS = 90_000
 
+/** The same for what any page of Benevox can draw. */
+const NO_PAGE: ProjectClosed = { status: "ProjectClosed", next: "Call this again. It goes on by itself once a page of Benevox is open." }
 const CLOSED: ProjectClosed = { status: "ProjectClosed", next: "Call this again, and don't end your work for it: it goes on by itself when the founder opens the project. Never open it yourself: they left it, and read in their list of projects that you wait." }
 
 /**
@@ -128,6 +140,7 @@ export class VideoAgentTools {
     const { project, fileOf } = ready.value
     const used = project.used.find(({ id }) => id === recordingId)
     if (!used) return refusal("invalid", project.recordings.some(({ id }) => id === recordingId) ? "This recording was taken out of the video, so nobody needs its words." : ONLY_THE_FOUNDER_ADDS)
+    if (project.recordings.some(({ id, isOfLook }) => id === recordingId && isOfLook)) return refusal("invalid", "This is the intro or outro of the look. Nobody needs its words.")
     if (!used.hasSound) return refusal("invalid", "This recording has no sound, so there are no words to write down.")
     const { files, transcriptions, pages } = this.#deps
     const file = await files.openRecording(fileOf.get(recordingId) ?? "")
@@ -181,7 +194,16 @@ export class VideoAgentTools {
     const ready = await this.#readyFor(page, projectId, signal, true)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to export in this project. Bring something back first.")
-    return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, () => this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
+    const { project } = ready.value
+    return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, async () => await this.#lateFile(project) ?? this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
+  }
+
+  /** What keeps an export back while an intro or an outro isn't here. The open page brings it. */
+  async #lateFile({ recordings, used }: MemberProject): Promise<Result<never> | undefined> {
+    const ofLook = recordings.filter(({ id, isOfLook }) => isOfLook && used.some(recording => recording.id === id))
+    const here = await this.#deps.files.here(ofLook.map(({ fingerprint }) => fingerprint))
+    const late = ofLook.find(({ fingerprint }) => here[fingerprint]?.isMissing ?? true)
+    return late && refusal("invalid", `“${late.fileName}” is still on its way to this computer. Ask again in a minute.`)
   }
 
   /** Asks the open page for an export, and waits until it ordered one. */
@@ -228,12 +250,30 @@ export class VideoAgentTools {
     return video ? { ok: true, value: reportOf(video) } : refusal("invalid", "This export isn't in the list any more.")
   }
 
-  /** The finished picture at some moments, drawn by the page as it draws an export. */
-  async lookAt({ projectId, momentsMs }: LookInput, page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[] | ProjectClosed>> {
+  /** The finished picture at some moments, drawn by the page as it draws an export; or a look, or a piece of one, which any page of the product draws. */
+  async lookAt({ projectId, lookId, pieceId, momentsMs, isLarge }: LookInput, page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[] | ProjectClosed>> {
+    if (lookId !== undefined) return this.#lookAtLook({ lookId, pieceId: pieceId ?? null, isLarge: isLarge ?? false }, momentsMs, page, signal)
+    if (projectId === undefined) return refusal("invalid", "Name a project or a look, one of the two.")
     const ready = await this.#readyFor(page, projectId, signal)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to look at in this project. Bring something back first.")
-    return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, () => this.#deps.looks.look(projectId, momentsMs, signal))
+    return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, () => this.#deps.looks.look({ projectId }, momentsMs, signal))
+  }
+
+  async #lookAtLook(at: Extract<LookedAt, { lookId: string }>, momentsMs: readonly number[], page: ProjectPage, signal: AbortSignal): Promise<Result<readonly SeenMoment[] | ProjectClosed>> {
+    const allowed = await this.#allowed(signal)
+    if (!allowed.ok) return allowed
+    const reason = this.#deps.work.videoRefusalFor(page.tab, false)
+    if (reason !== undefined) return refusal("denied", reason)
+    return this.#inPage(ANY_PAGE, page, signal, Date.now() + WAITS_MS, () => this.#deps.looks.look(at, momentsMs, signal))
+  }
+
+  /** A public page as people see it, for an agent whose own shell can't start a browser: a brand is made from it. */
+  async photograph({ url, isDark, fromPx }: PhotographInput, { tab }: ProjectPage, signal: AbortSignal): Promise<Result<PagePhoto>> {
+    const allowed = await this.#allowed(signal)
+    if (!allowed.ok) return allowed
+    const reason = this.#deps.work.videoRefusalFor(tab, false)
+    return reason === undefined ? this.#deps.photos.take({ url, isDark: isDark ?? false, fromPx: fromPx ?? 0 }, signal) : refusal("denied", reason)
   }
 
   /** The pictures, clips and sounds that the founder used in any project on this computer and that are still there, the last used first. */
@@ -294,7 +334,7 @@ export class VideoAgentTools {
       const isOpen = leftMs > 0 && await this.#opened(wanted, Math.min(untilMs - Date.now(), leftMs), signal)
       if (signal.aborted) return CANCELLED
       if (isOpen) continue
-      return leftMs > 0 && agents.waitsForPage(page.tab, wanted) > 0 ? { ok: true, value: CLOSED } : CLOSED_TOO_LONG
+      return leftMs > 0 && agents.waitsForPage(page.tab, wanted) > 0 ? { ok: true, value: "projectId" in wanted ? CLOSED : NO_PAGE } : "projectId" in wanted ? CLOSED_TOO_LONG : NO_PAGE_TOO_LONG
     }
   }
 
@@ -339,13 +379,13 @@ export class VideoAgentTools {
     return reason === undefined ? this.#ready(projectId, signal) : refusal("denied", reason)
   }
 
-  /** The project, once every recording in its film lies on this computer too. */
+  /** The project, once every recording that the founder added to its film lies on this computer too. */
   async #ready(projectId: string, signal: AbortSignal): Promise<Result<Ready>> {
     const project = await this.#project(projectId, signal)
     if (!project.ok) return project
     const { recordings, used } = project.value
-    if (used.length === 0) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
-    const inFilm = recordings.filter(({ id }) => used.some(recording => recording.id === id))
+    const inFilm = recordings.filter(({ id, isOfLook }) => !isOfLook && used.some(recording => recording.id === id))
+    if (inFilm.length === 0) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
     const here = await this.#deps.files.here(inFilm.map(({ fingerprint }) => fingerprint))
     for (const { fingerprint, fileName } of inFilm) {
       const file = here[fingerprint]
@@ -375,6 +415,7 @@ export class VideoAgentTools {
 }
 
 const CANCELLED = refusal("cancelled", "Cancelled")
+const NO_PAGE_TOO_LONG = refusal("invalid", "No page of Benevox was open for 20 minutes, so nobody could draw it. Go on without looking, and say in your report what you could not see.")
 const CLOSED_TOO_LONG = refusal("invalid", "The project was closed for 20 minutes, so this work was ended. Say so in one sentence and end your turn.")
 
 const REFUSED: Readonly<Partial<Record<Problem["code"], string>>> = {

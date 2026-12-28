@@ -52,6 +52,7 @@ const soFar = () => Promise.resolve({ key: "words", lengthMs: 94_000, ...words }
 const write = vi.fn(soFar)
 const read = vi.fn(() => Promise.resolve(project))
 const tell = vi.fn()
+const take = vi.fn((_wanted: object) => Promise.resolve({ ok: true, value: { title: "Shop", url: "https://shop.example/", widthPx: 1440, heightPx: 900, nextPx: null, jpegs: [Uint8Array.of(1)] } }))
 
 const video = (change: Partial<VideoExport> = {}): VideoExport => ({
   id: EXPORT, projectId: PROJECT, fileName: "Talk", folder: "Videos", size: "AsRecorded", status: "Running", percentDone: 10, secondsLeft: 40, tookSeconds: null,
@@ -61,7 +62,7 @@ const video = (change: Partial<VideoExport> = {}): VideoExport => ({
 beforeEach(() => {
   vi.clearAllMocks()
   hasPlan = true
-  project = { name: "Talk", recordings: [{ id: RECORDING, fileName: "talk.mp4", fingerprint: FINGERPRINT }], used: [{ id: RECORDING, spokenTrack: 1, language: "en", hasSound: true }], isEmpty: false }
+  project = { name: "Talk", recordings: [{ id: RECORDING, fileName: "talk.mp4", fingerprint: FINGERPRINT, isOfLook: false }], used: [{ id: RECORDING, spokenTrack: 1, language: "en", hasSound: true }], isEmpty: false }
   here = { [FINGERPRINT]: { id: "file-1", isMissing: false } }
   opened = { ok: true, value: {} }
   exports = []
@@ -74,7 +75,7 @@ beforeEach(() => {
   looks = new AgentLooks({ tell, newId: () => EXPORT, changed: () => undefined })
   tools = new VideoAgentTools({
     projects: { mayWrite: () => Promise.resolve(hasPlan), read },
-    looks, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
+    looks, photos: { take }, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
     transcriptions: { write, soFar }, exports: { list: () => exports },
     pages: {
       isOpen: () => isOpen,
@@ -196,6 +197,23 @@ test("a project that the founder closed is waited for, 90 seconds a call and 20 
   }
 })
 
+test("an intro of the look keeps no words back, and an export only until its file is here", async () => {
+  const INTRO = { id: "44444444-4444-4444-8444-444444444444", fileName: "hello.mp4", fingerprint: "e".repeat(64), isOfLook: true }
+  project = { name: "Talk", isEmpty: false, recordings: [INTRO, ...project?.recordings ?? []], used: [{ id: INTRO.id, spokenTrack: 0, language: "auto", hasSound: true }, ...project?.used ?? []] }
+  expect(reasonOf(await tools.transcribe({ projectId: PROJECT, recordingId: INTRO.id }, page, signal))).toBe("This is the intro or outro of the look. Nobody needs its words.")
+  const [words, video] = await both()
+  expect(words).toBe("done")
+  expect(video).toBe("“hello.mp4” is still on its way to this computer. Ask again in a minute.")
+  expect(tell).not.toHaveBeenCalled()
+
+  here = { ...here, [INTRO.fingerprint]: { id: "file-9", isMissing: false } }
+  const stop = new AbortController()
+  const asked = tools.export({ projectId: PROJECT }, page, stop.signal)
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledWith(expect.objectContaining({ kind: "agentExport" })))
+  stop.abort()
+  await asked
+})
+
 test("the words are waited for to their end, up to 90 seconds, and with the project closed too", async () => {
   vi.useFakeTimers()
   try {
@@ -253,6 +271,54 @@ test("the open page draws what an agent looks at, up to 10 moments, and says whi
   await vi.waitFor(() => expect(looks.failed({ request: EXPORT, why: "FileMissing", fileName: "camera.mp4" })).toBe(true))
   expect(reasonOf(await missing)).toMatch(/^camera\.mp4 isn't where it was.*Find it/)
   expect(looks.failed({ request: EXPORT, why: "CantDraw", fileName: null })).toBe(false)
+})
+
+test("an agent looks at a look or a piece of it without a project, on any page of Benevox, and hears when it is gone or on its way", async () => {
+  const [LOOK, PIECE] = [RECORDING, FINGERPRINT.slice(0, 8) + "-4444-4444-8444-444444444444"]
+  const parse = (input: object) => videoInputSchema[VIDEO_ACTION.look].safeParse({ momentsMs: [0], ...input }).error?.issues.map(({ message }) => message)
+  const oneOfTwo = "Name a project or a look, one of the two."
+  expect([parse({}), parse({ projectId: PROJECT, lookId: LOOK }), parse({ lookId: LOOK, pieceId: PIECE, isLarge: true }), parse({ projectId: PROJECT, pieceId: PIECE })])
+    .toEqual([[oneOfTwo], [oneOfTwo], undefined, ["pieceId and isLarge belong to a look."]])
+
+  const at = () => tools.lookAt({ lookId: LOOK, pieceId: PIECE, momentsMs: [0, 900] }, page, signal)
+  const drawn = at()
+  await vi.waitFor(() => expect(tell).toHaveBeenCalledWith({ kind: "agentPieceLook", lookId: LOOK, pieceId: PIECE, momentsMs: [0, 900], isLarge: false, request: EXPORT }))
+  expect(page.open).toHaveBeenCalledWith({ page: "Any" }, signal)
+  for (const place of [0, 1]) looks.take(EXPORT, place, Uint8Array.of(place))
+  looks.done({ request: EXPORT, moments: [{ atMs: 0, isAfterTheEnd: false }, { atMs: 900, isAfterTheEnd: false }] })
+  expect((await drawn).ok).toBe(true)
+  // No project is read for it, so nothing of a project can refuse it.
+  expect(read).not.toHaveBeenCalled()
+
+  for (const [failure, sentence] of [[{ why: "Gone", fileName: null }, /isn't there any more/], [{ why: "OnItsWay", fileName: "loop.mp4" }, /^“loop\.mp4” is still on its way/]] as const) {
+    const refused = at()
+    await vi.waitFor(() => expect(looks.failed({ request: EXPORT, ...failure })).toBe(true))
+    expect(reasonOf(await refused)).toMatch(sentence)
+  }
+
+  shows(false)
+  mayOpen = false
+  const waiting = tools.lookAt({ lookId: LOOK, momentsMs: [0] }, page, signal)
+  await vi.waitFor(() => expect(waitsForPage).toHaveBeenCalled())
+  shows(true)
+  await vi.waitFor(() => expect(looks.failed({ request: EXPORT, why: "Gone", fileName: null })).toBe(true))
+  await waiting
+  hasPlan = false
+  expect(reasonOf(await at())).toMatch(/active plan or trial/)
+})
+
+test("a public page is photographed for an agent whose shell can't, and no other address is even asked for", async () => {
+  const named = (url: string) => videoInputSchema[VIDEO_ACTION.photograph].safeParse({ url }).success
+  expect(["https://shop.example/prices", "http://shop.example", "file:///C:/Users", "shop.example"].map(named)).toEqual([true, false, false, false])
+
+  expect((await tools.photograph({ url: "https://shop.example" }, page, signal)).ok).toBe(true)
+  expect(take).toHaveBeenCalledWith({ url: "https://shop.example", isDark: false, fromPx: 0 }, signal)
+  hasPlan = false
+  expect(reasonOf(await tools.photograph({ url: "https://shop.example" }, page, signal))).toMatch(/active plan or trial/)
+  hasPlan = true
+  videoRefusalFor.mockReturnValueOnce("The founder stopped this work.")
+  expect(reasonOf(await tools.photograph({ url: "https://shop.example" }, page, signal))).toBe("The founder stopped this work.")
+  expect(take).toHaveBeenCalledTimes(1)
 })
 
 test("the page does the next thing only when it is done with the one before", async () => {

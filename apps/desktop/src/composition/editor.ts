@@ -36,6 +36,7 @@ import { WorkbenchUpdate } from "../application/editor/workbench-update.ts"
 import type { Updates } from "../application/updates.ts"
 import { CachedCopies } from "../infrastructure/editor/cached-copies.ts"
 import { ProgramWindows } from "../infrastructure/editor/closed-window.ts"
+import { PhotoWindow } from "../infrastructure/editor/photo-window.ts"
 import { FoundersFolders } from "../infrastructure/editor/computer-folders.ts"
 import { DrawingPages } from "../infrastructure/editor/drawing-pages.ts"
 import { EngineProcess } from "../infrastructure/editor/engine-process.ts"
@@ -246,7 +247,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const agentTabs: AgentTabs = new AgentTabs({ console: consoleTabs, work, changed: () => tell({ kind: "agents" }) })
   const looks = new AgentLooks({ tell, newId: randomUUID, changed: () => ahead.look() })
   const agentTools = new VideoAgentTools({
-    files, transcriptions, exports, looks, pages, work, tell,
+    files, transcriptions, exports, looks, pages, work, tell, photos: new PhotoWindow(),
     keepAwake: () => drawing.need(),
     projects: new ProductProjects(site),
     plans: videos.plans,

@@ -655,6 +655,7 @@
     "POST gateway.benevox.dev/studio/looks/*/decide",
     "POST gateway.benevox.dev/studio/looks/*/pieces",
     "PATCH gateway.benevox.dev/studio/looks/*/pieces/*",
+    "POST gateway.benevox.dev/studio/looks/*/pieces/*/agent-saw",
     "POST gateway.benevox.dev/studio/looks/*/pieces/*/removal",
     "POST gateway.benevox.dev/studio/looks/*/pieces/*/restore",
     "PUT gateway.benevox.dev/studio/looks/*/pieces/*/trial",

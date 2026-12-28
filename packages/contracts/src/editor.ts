@@ -235,7 +235,8 @@ const MOST_USED_BEFORE = 200
 /** How many moments of a film an agent sees at once. */
 export const MOST_MOMENTS = 10
 /** Why an agent gets no picture: the project was closed meanwhile, a file isn't where it was, or this computer couldn't draw it. */
-const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw"])
+/** `Gone`: the look, or the piece of it, isn't there any more. `OnItsWay`: its file hasn't arrived on this computer. Only a look at a look answers these two. */
+const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw", "Gone", "OnItsWay"])
 
 /** An agent of the founder's in a tab of the console. */
 export const agentTabSchema = z.object({
@@ -453,6 +454,11 @@ export const linkEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("agentExport"), projectId: z.uuid(), fileName: z.string().min(1).nullable(), size: exportSizeSchema.nullable(), request: z.string().min(1) }),
   /** An agent wants to see the finished picture at these moments of the film. */
   z.object({ kind: z.literal("agentLook"), projectId: z.uuid(), momentsMs: z.array(milliseconds).min(1).max(MOST_MOMENTS), request: z.uuid() }),
+  /**
+   * An agent wants to see a piece of a look, or without one the whole look. No project belongs to it, so any page of the product
+   * draws it. The moments are those of the piece itself.
+   */
+  z.object({ kind: z.literal("agentPieceLook"), lookId: z.uuid(), pieceId: z.uuid().nullable(), momentsMs: z.array(milliseconds).min(1).max(MOST_MOMENTS), isLarge: z.boolean(), request: z.uuid() }),
   /** Something about the agents in the console's tabs is different now: "agents.list" says what. */
   z.object({ kind: z.literal("agents") }),
   /** The window of a program ended by itself, or was closed for the memory that it took. */

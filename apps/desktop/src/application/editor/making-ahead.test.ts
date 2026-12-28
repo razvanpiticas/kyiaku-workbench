@@ -152,7 +152,7 @@ test("whatever somebody waits for goes first: the page stops at once, and is ask
     "words that are written down": [() => words.write(RECORDING, 0, "en"), () => words.stop(RECORDING, 0, "en")],
     "a voice that is cleaned": [() => voices.clean(RECORDING, 0, "Medium"), () => voices.stop(RECORDING, 0, "Medium")],
     "a camera that is lined up": [() => void lineUps.lineUp({ recording: "recording", track: 0, camera: "camera" }), () => lineUps.stop()],
-    "an agent that waits for pictures": [() => void looks.look(PROJECT, [0], gaveUp.signal), () => gaveUp.abort()],
+    "an agent that waits for pictures": [() => void looks.look({ projectId: PROJECT }, [0], gaveUp.signal), () => gaveUp.abort()],
     "a copy to watch": [() => copies.prepare(RECORDING, "Play", 0), () => copies.leave("Play")],
   }
 

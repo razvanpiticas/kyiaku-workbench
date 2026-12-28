@@ -1,6 +1,6 @@
 import type { LinkEvent, LinkInput, Result } from "@workbench/contracts"
 
-type AgentLook = Extract<LinkEvent, { kind: "agentLook" }>
+type AgentLook = Extract<LinkEvent, { kind: "agentLook" | "agentPieceLook" }>
 type Outcome = { readonly drawn: LinkInput<"look.done">["moments"] } | { readonly failed: Omit<LinkInput<"look.failed">, "request"> } | undefined
 
 /** One picture of the finished video, as the page drew it. */
@@ -11,6 +11,9 @@ export interface SeenMoment {
   readonly isAfterTheEnd: boolean
   readonly jpeg: Uint8Array
 }
+
+/** What an agent looks at: a project's video, or a piece of a look, or without one the whole look. */
+export type LookedAt = { readonly projectId: string } | { readonly lookId: string, readonly pieceId: string | null, readonly isLarge: boolean }
 
 interface Look {
   readonly event: AgentLook
@@ -30,7 +33,12 @@ interface AgentLooksDependencies {
 /** The page may have to open the project and wait for a copy of a file first. */
 const DRAWN_WITHIN_MS = 60_000
 
-/** Has the open page draw moments of a project for an agent, as it draws them for an export, and collects what it sends. */
+const eventOf = (at: LookedAt, moments: readonly number[], request: string): AgentLook => {
+  const momentsMs = [...moments]
+  return "projectId" in at ? { kind: "agentLook", projectId: at.projectId, momentsMs, request } : { kind: "agentPieceLook", lookId: at.lookId, pieceId: at.pieceId, momentsMs, isLarge: at.isLarge, request }
+}
+
+/** Has the open page draw moments of a project or of a look for an agent, as it draws them for an export, and collects what it sends. */
 export class AgentLooks {
   readonly #deps: AgentLooksDependencies
   readonly #asked = new Map<string, Look>()
@@ -44,9 +52,9 @@ export class AgentLooks {
     return this.#asked.size > 0
   }
 
-  async look(projectId: string, momentsMs: readonly number[], signal: AbortSignal): Promise<Result<readonly SeenMoment[]>> {
+  async look(at: LookedAt, momentsMs: readonly number[], signal: AbortSignal): Promise<Result<readonly SeenMoment[]>> {
     const { promise: finished, resolve } = Promise.withResolvers<Outcome>()
-    const event: AgentLook = { kind: "agentLook", projectId, momentsMs: [...momentsMs], request: this.#deps.newId() }
+    const event = eventOf(at, momentsMs, this.#deps.newId())
     const pictures = new Map<number, Uint8Array>()
     this.#asked.set(event.request, { event, pictures, ended: resolve })
     this.#deps.changed()
@@ -56,7 +64,7 @@ export class AgentLooks {
     try {
       this.#deps.tell(event)
       const outcome = await finished
-      if (!outcome) return refusal("timeout", "The project didn't draw it in time. Ask for fewer moments, or look at the project with the founder.")
+      if (!outcome) return refusal("timeout", "projectId" in at ? "The project didn't draw it in time. Ask for fewer moments, or look at the project with the founder." : "It wasn't drawn in time. Ask for fewer moments, and again in a minute.")
       if ("failed" in outcome) return refusal("invalid", reasonOf(outcome.failed))
       const seen = outcome.drawn.flatMap((moment, place) => {
         const jpeg = pictures.get(place)
@@ -106,6 +114,10 @@ function reasonOf({ why, fileName }: Omit<LinkInput<"look.failed">, "request">):
       return "The project was closed before it was drawn. Ask again."
     case "FileMissing":
       return `${fileName ?? "A file of this project"} isn't where it was on this computer. Ask the founder to open the project and press Find it.`
+    case "Gone":
+      return "This look, or this piece of it, isn't there any more. The founder may have removed it: read the look again."
+    case "OnItsWay":
+      return `${fileName === null ? "Its file" : `“${fileName}”`} is still on its way to this computer. Ask again in a minute.`
     case "CantDraw":
       return "This computer couldn't draw the picture. Try again."
   }

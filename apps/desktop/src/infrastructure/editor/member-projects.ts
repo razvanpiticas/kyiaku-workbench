@@ -9,11 +9,14 @@ import { askAs } from "../views/site-session.ts"
 const UNAUTHORIZED = 401
 const TIMEOUT_MS = 15_000
 
+/** What the founder recorded, in a product that names no other recordings yet too. */
+const OWN_RECORDING = "Own"
+
 const writeAccessSchema = z.object({ writeAccess: z.enum(["Writing", "ReadOnly"]) })
 const projectSchema = z.object({
   name: z.string(),
   deletedAtUtc: z.string().nullable(),
-  recordings: z.array(z.object({ id: z.uuid(), fileName: z.string(), fingerprint: z.string() })),
+  recordings: z.array(z.object({ id: z.uuid(), fileName: z.string(), fingerprint: z.string(), role: z.string().default(OWN_RECORDING) })),
   film: z.object({
     recordings: z.array(z.object({ id: z.uuid(), spokenTrack: z.int().min(0), language: z.string(), tracks: z.array(z.unknown()) })),
     pieces: z.array(z.unknown()),
@@ -58,7 +61,7 @@ export class ProductProjects implements MemberProjects {
     const answer = await this.#ask(projectService(product, projectId), signal, product.focus.missingStatus)
     if (!answer || answer.status === product.focus.missingStatus) return undefined
     const { name, deletedAtUtc, recordings, film } = projectSchema.parse(await answer.json())
-    return deletedAtUtc === null ? { name, recordings, used: film.recordings.map(({ tracks, ...recording }) => ({ ...recording, hasSound: tracks.length > 0 })), isEmpty: film.pieces.length === 0 } : undefined
+    return deletedAtUtc === null ? { name, recordings: recordings.map(({ role, ...recording }) => ({ ...recording, isOfLook: role !== OWN_RECORDING })), used: film.recordings.map(({ tracks, ...recording }) => ({ ...recording, hasSound: tracks.length > 0 })), isEmpty: film.pieces.length === 0 } : undefined
   }
 
   /** Nothing comes back while nobody is signed in. */

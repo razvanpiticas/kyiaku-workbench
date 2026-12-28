@@ -217,7 +217,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "What an agent does with the videos of this computer",
-    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,project-pages}.ts", "packages/products/src/benevox/looks.ts"],
+    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks,page-photos}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,photo-window,project-pages,public-net}.ts", "packages/products/src/benevox/looks.ts"],
     e2e: ["editor"],
   },
   {

@@ -821,6 +821,38 @@
       }
     },
     {
+      "name": "look.failed, for a look",
+      "ask": {
+        "v": 1,
+        "do": "look.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f3",
+          "why": "Gone",
+          "fileName": null
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "look.failed, for a piece whose file is on its way",
+      "ask": {
+        "v": 1,
+        "do": "look.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f3",
+          "why": "OnItsWay",
+          "fileName": "loop.mp4"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
       "name": "words.write",
       "ask": {
         "v": 1,
@@ -3041,6 +3073,20 @@
           70000
         ],
         "request": "0199f0d0-0000-7000-8000-0000000000f2"
+      }
+    },
+    {
+      "name": "agentPieceLook",
+      "value": {
+        "kind": "agentPieceLook",
+        "lookId": "0199f0d0-0000-7000-8000-0000000000d1",
+        "pieceId": "0199f0d0-0000-7000-8000-0000000000d2",
+        "momentsMs": [
+          0,
+          1200
+        ],
+        "isLarge": false,
+        "request": "0199f0d0-0000-7000-8000-0000000000f3"
       }
     },
     {

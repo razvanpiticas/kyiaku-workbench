@@ -80,5 +80,6 @@ function actionsOn({ projectPage, work }: AgentVideos, tools: VideoAgentTools, {
     follow: (exportId, signal) => tools.follow(exportId, signal),
     lookAt: (input, signal) => tools.lookAt(input, page, signal),
     listFiles: (input, signal) => tools.listFiles(input, signal),
+    photograph: (input, signal) => tools.photograph(input, page, signal),
   }
 }
