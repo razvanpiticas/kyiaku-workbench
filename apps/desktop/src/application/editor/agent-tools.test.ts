@@ -290,7 +290,7 @@ test("an agent looks at a look or a piece of it without a project, on any page o
   // No project is read for it, so nothing of a project can refuse it.
   expect(read).not.toHaveBeenCalled()
 
-  for (const [failure, sentence] of [[{ why: "Gone", fileName: null }, /isn't there any more/], [{ why: "OnItsWay", fileName: "loop.mp4" }, /^“loop\.mp4” is still on its way/]] as const) {
+  for (const [failure, sentence] of [[{ why: "Gone", fileName: null }, /isn't there any more/], [{ why: "OnItsWay", fileName: "loop.mp4" }, /^“loop\.mp4” is still on its way/], [{ why: "NothingToSee", fileName: "Soft bell" }, /^“Soft bell” is a sound, .* Go on\.$/]] as const) {
     const refused = at()
     await vi.waitFor(() => expect(looks.failed({ request: EXPORT, ...failure })).toBe(true))
     expect(reasonOf(await refused)).toMatch(sentence)

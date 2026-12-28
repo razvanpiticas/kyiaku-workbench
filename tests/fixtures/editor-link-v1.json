@@ -821,6 +821,22 @@
       }
     },
     {
+      "name": "look.failed, for a sound of a look",
+      "ask": {
+        "v": 1,
+        "do": "look.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000f4",
+          "why": "NothingToSee",
+          "fileName": "Soft bell"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
       "name": "look.failed, for a look",
       "ask": {
         "v": 1,

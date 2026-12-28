@@ -118,6 +118,8 @@ function reasonOf({ why, fileName }: Omit<LinkInput<"look.failed">, "request">):
       return "This look, or this piece of it, isn't there any more. The founder may have removed it: read the look again."
     case "OnItsWay":
       return `${fileName === null ? "Its file" : `“${fileName}”`} is still on its way to this computer. Ask again in a minute.`
+    case "NothingToSee":
+      return `${fileName === null ? "This piece" : `“${fileName}”`} is a sound, so there is no picture of it, and nothing to look at. Go on.`
     case "CantDraw":
       return "This computer couldn't draw the picture. Try again."
   }

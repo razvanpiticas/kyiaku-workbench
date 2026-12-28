@@ -1,5 +1,5 @@
 import type { Result } from "@workbench/contracts"
-import { BrowserWindow, type Session, type WebContents } from "electron"
+import { BrowserWindow, type Certificate, type Session, type WebContents } from "electron"
 
 import type { PagePhoto, PagePhotos, WantedPhoto } from "../../application/editor/page-photos.ts"
 import { ownSession } from "../own-session.ts"
@@ -40,12 +40,19 @@ export class PhotoWindow implements PagePhotos {
     await session.setProxy({ proxyRules: net.rules, proxyBypassRules: "<-loopback>" })
     const window = new BrowserWindow({
       show: false, width: WIDTH, height: HEIGHT, useContentSize: true,
-      webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false, session },
+      webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true, contextIsolation: true, nodeIntegration: false, disableDialogs: true, session },
     })
     const { webContents: contents } = window
     contents.setAudioMuted(true)
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
     contents.setWindowOpenHandler(() => ({ action: "deny" }))
+    // Unasked, Electron shows a site that wants one the member's first fitting certificate.
+    contents.on("select-client-certificate", (event, _url, _certificates, choose) => {
+      event.preventDefault()
+      // Electron's types let none be chosen in the same event of `app` alone.
+      const answer = choose as (certificate?: Certificate) => void
+      answer()
+    })
     const end = () => {
       if (!contents.isDestroyed()) contents.forcefullyCrashRenderer()
       if (!window.isDestroyed()) window.destroy()
@@ -86,11 +93,7 @@ async function photograph(contents: WebContents, { url, isDark, fromPx }: Wanted
   page.attach()
   const send = <Answer>(method: string, params: object = {}) => page.sendCommand(method, params) as Promise<Answer>
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: isDark ? "dark" : "light" }] })
-  const loaded = contents.loadURL(url)
-  loaded.catch(() => undefined)
-  // Some pages never end loading, and are there long before.
-  await Promise.race([loaded, wait(LOADS_WITHIN_MS)])
-  if (!contents.getURL().startsWith("https:")) throw new Error("The page didn't come.")
+  if (!await arrivesAt(contents, url) || !contents.getURL().startsWith("https:")) throw new Error("The page didn't come.")
 
   // From here on nobody but the page itself leads it anywhere, and it stays.
   contents.on("will-navigate", event => event.preventDefault())
@@ -109,4 +112,25 @@ async function photograph(contents: WebContents, { url, isDark, fromPx }: Wanted
   }
   if (jpegs.length === 0) return refusal(`The page is ${heightPx} high, and nothing of it stands below ${fromPx}.`)
   return { ok: true, value: { title: contents.getTitle(), url: contents.getURL(), widthPx: WIDTH, heightPx, nextPx: y < heightPx ? y : null, jpegs } }
+}
+
+/**
+ * Opens an address, and waits for the page that is there in the end: one may lead itself on by script or a refresh, while it
+ * loads or right after. Some pages never end loading, and are there long before.
+ *
+ * @returns Whether that page came.
+ */
+async function arrivesAt(contents: WebContents, url: string): Promise<boolean> {
+  const untilMs = performance.now() + LOADS_WITHIN_MS
+  let isThere = false
+  contents.on("did-navigate", () => { isThere = true })
+  contents.on("did-fail-load", (_event, _code, _reason, _url, isMainFrame) => { if (isMainFrame) isThere = false })
+  // It rejects as well when another page took the place of this one.
+  contents.loadURL(url).catch(() => undefined)
+  do {
+    const stopped = new Promise<void>(resolve => { contents.once("did-stop-loading", resolve) })
+    if (contents.isLoadingMainFrame()) await Promise.race([stopped, wait(Math.max(0, untilMs - performance.now()))])
+    await wait(SETTLES_MS)
+  } while (contents.isLoadingMainFrame() && performance.now() < untilMs)
+  return isThere
 }

@@ -235,8 +235,8 @@ const MOST_USED_BEFORE = 200
 /** How many moments of a film an agent sees at once. */
 export const MOST_MOMENTS = 10
 /** Why an agent gets no picture: the project was closed meanwhile, a file isn't where it was, or this computer couldn't draw it. */
-/** `Gone`: the look, or the piece of it, isn't there any more. `OnItsWay`: its file hasn't arrived on this computer. Only a look at a look answers these two. */
-const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw", "Gone", "OnItsWay"])
+/** `Gone`: the look, or the piece of it, isn't there any more. `OnItsWay`: its file hasn't arrived on this computer. `NothingToSee`: it is a sound. Only a look at a look answers these three. */
+const lookFailureSchema = z.enum(["NotOpen", "FileMissing", "CantDraw", "Gone", "OnItsWay", "NothingToSee"])
 
 /** An agent of the founder's in a tab of the console. */
 export const agentTabSchema = z.object({
