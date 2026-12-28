@@ -116,13 +116,13 @@ export function answerMoments(looks: AgentLooks): AbilityAnswers<"moments"> {
 /** The founder's request to an agent in a tab of the console, and the comments that they write for one. */
 export function answerAgents(tabs: AgentTabs, comments: EditorComments): AbilityAnswers<"agents"> {
   return {
-    "agents.list": ({ projectId }) => Promise.resolve({ ok: true, value: tabs.list(projectId) }),
-    "agents.choose": ({ projectId, tabId }) => {
-      tabs.choose(projectId, tabId)
+    "agents.list": about => Promise.resolve({ ok: true, value: tabs.list(about) }),
+    "agents.choose": ({ tabId, ...about }) => {
+      tabs.choose(about, tabId)
       return Promise.resolve({ ok: true, value: null })
     },
     "agents.send": async ({ tabId, words }) => ({ ok: true, value: { outcome: await tabs.send(tabId, words) } }),
-    "agents.start": async ({ projectId, agent }) => ({ ok: true, value: await tabs.start(projectId, agent) }),
+    "agents.start": async ({ agent, ...about }) => ({ ok: true, value: await tabs.start(about, agent) }),
     "agents.stop": ({ runId }) => {
       tabs.stop(runId)
       return Promise.resolve({ ok: true, value: null })

@@ -10,6 +10,9 @@ export const MEMBER_ONLY = {
   people: "invite or remove people or change their roles",
   platform: "administer the platform",
   account: "sign in, sign out or switch the account",
+  method: "change how the agents work",
+  fonts: "say that a font may be used",
+  looks: "decide what a look keeps",
 } as const
 export type MemberOnly = keyof typeof MEMBER_ONLY
 
@@ -44,7 +47,7 @@ export function memberOnly(product: ProductDescriptor, { method, url }: SiteRequ
     .find(([, patterns]) => patterns.some(pattern => fits(sent, pattern)))?.[0]
 }
 
-/** All three sites have the same organisation service and sign-in. */
+/** All three sites have the same organisation service and sign-in. What else stays the member's, each product says itself. */
 function common({ origin, identity, membership }: ProductDescriptor): Required<MemberOnlyAddresses> {
   const [site, service] = [new URL(origin).hostname, `${new URL(membership).hostname}/tenancy`]
   return {
@@ -52,6 +55,9 @@ function common({ origin, identity, membership }: ProductDescriptor): Required<M
     people: [`${service}/invitations/**`, `${service}/memberships/**`],
     platform: [`${service}/platform/**`],
     account: [`${site}/api/accounts/**`, `${site}/api/auth/**`, `${new URL(identity.origin).hostname}/**`],
+    method: [],
+    fonts: [],
+    looks: [],
   }
 }
 

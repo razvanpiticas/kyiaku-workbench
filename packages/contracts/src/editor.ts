@@ -250,10 +250,12 @@ export const agentTabSchema = z.object({
   /** Somebody typed something in its line and didn't send it. */
   hasUnsentText: z.boolean(),
   worksOn: z.object({ projectId: z.uuid(), runId: z.uuid() }).nullable(),
+  /** The look that it works on. */
+  worksOnLook: z.object({ lookId: z.uuid(), runId: z.uuid() }).nullable().optional(),
 })
 export type AgentTab = z.infer<typeof agentTabSchema>
 
-/** `tabId` is the one that a request for the project goes to. Null without any, and with several of which none was chosen. */
+/** `tabId` is the one that a request for the project, or for the looks, goes to. Null without any, and with several of which none was chosen. */
 const agentTabsSchema = z.object({ tabs: z.array(agentTabSchema), tabId: z.uuid().nullable() })
 export type AgentTabs = z.infer<typeof agentTabsSchema>
 
@@ -262,7 +264,11 @@ const NOT_PLAIN = /[\p{Cc}\u2028\u2029\u061C\u200E\u200F\u202A-\u202E\u2066-\u20
 /** What begins a command of an agent, a line for its shell, a note to itself or the name of a file. */
 const COMMAND = /^[/!#@]/
 /** One line that a founder could have typed to an agent. */
-export const requestWordsSchema = z.string().min(1).max(500).refine(words => !NOT_PLAIN.test(words), "Not one plain line").refine(words => !COMMAND.test(words), "A command of an agent")
+export const requestWordsSchema = z.string().min(1).max(900).refine(words => !NOT_PLAIN.test(words), "Not one plain line").refine(words => !COMMAND.test(words), "A command of an agent")
+
+/** What a request to an agent is about: an opened project, or the page of the organisation's looks. */
+export type AskedAbout = { readonly projectId: string } | { readonly page: "Looks" }
+const about = <Shape extends z.ZodRawShape>(more: Shape) => z.union([z.object({ projectId: z.uuid(), ...more }), z.object({ page: z.literal("Looks"), ...more })])
 
 /** `UnsentText`: the founder's own text stands in the line. `NotStarted`: the words stand there, and the agent didn't begin. */
 const sendOutcomeSchema = z.enum(["Sent", "Busy", "UnsentText", "Gone", "NotStarted"])
@@ -397,15 +403,16 @@ export const EDITOR_QUESTIONS = {
   "programs.open": { ability: "programs", with: z.object({ id: z.uuid(), document: z.string().min(1).max(MOST_PROGRAM_PAGE_LETTERS) }), value: done },
   /** Ends it at once, whatever its code is at. */
   "programs.close": { ability: "programs", with: z.object({ id: z.uuid() }), value: done },
-  "agents.list": { ability: "agents", with: z.object({ projectId: z.uuid() }), value: agentTabsSchema },
-  /** Remembered for the project while Workbench runs. */
-  "agents.choose": { ability: "agents", with: z.object({ projectId: z.uuid(), tabId: z.uuid() }), value: done },
+  /** Every question about agents is asked for an opened project or for the page of looks. The latter comes with the ability "looks" as well. */
+  "agents.list": { ability: "agents", with: about({}), value: agentTabsSchema },
+  /** Remembered for the project, or for the looks, while Workbench runs. */
+  "agents.choose": { ability: "agents", with: about({ tabId: z.uuid() }), value: done },
   /** Types the words into the agent's tab and sends them. Whether the agent is free is looked at again. */
-  "agents.send": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), tabId: z.uuid(), words: requestWordsSchema }), value: z.object({ outcome: sendOutcomeSchema }) },
+  "agents.send": { ability: "agents", byPress: true, with: about({ tabId: z.uuid(), words: requestWordsSchema }), value: z.object({ outcome: sendOutcomeSchema }) },
   /** Opens a tab with an agent, in Workbench's own folder. */
-  "agents.start": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), agent: startableAgentSchema }), value: startAnswerSchema },
+  "agents.start": { ability: "agents", byPress: true, with: about({ agent: startableAgentSchema }), value: startAnswerSchema },
   /** Stops the agent of this run in its tab, and lets nothing of the run pass to the product any more. */
-  "agents.stop": { ability: "agents", byPress: true, with: z.object({ projectId: z.uuid(), runId: z.uuid() }), value: done },
+  "agents.stop": { ability: "agents", byPress: true, with: about({ runId: z.uuid() }), value: done },
   /** The product has a new comment of the founder. It asks for nothing. */
   "comments.written": { ability: "agents", with: z.object({ projectId: z.uuid(), commentId: z.uuid(), number: z.int().positive() }), value: done },
 } as const satisfies Readonly<Record<string, QuestionShape>>

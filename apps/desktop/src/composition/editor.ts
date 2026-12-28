@@ -5,6 +5,8 @@ import { join } from "node:path"
 import { EDITOR_ORIGIN_SWITCH, type FileUse, type HostEvent, type LinkEvent } from "@workbench/contracts"
 import { currentChannel } from "@workbench/packaging/channel"
 import { currentLayout } from "@workbench/packaging/install"
+import { landingOf } from "@workbench/products"
+import { looksAt } from "@workbench/products/benevox-looks"
 import { COPIED_ENCODERS, SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
 import { app, powerMonitor, shell, type BrowserWindow } from "electron"
 
@@ -23,6 +25,7 @@ import { KeptParts } from "../application/editor/kept-parts.ts"
 import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
 import { MakingAhead } from "../application/editor/making-ahead.ts"
+import type { WantedPage } from "../application/editor/page-open.ts"
 import { ProgramPages } from "../application/editor/program-pages.ts"
 import { Sample } from "../application/editor/sample.ts"
 import { Transcriptions } from "../application/editor/transcriptions.ts"
@@ -89,7 +92,8 @@ interface EditorParts {
 export interface AgentVideos {
   /** Missing in a copy without the signed list of the video tools. */
   readonly tools: VideoAgentTools | undefined
-  readonly projectPage: (projectId: string) => string
+  /** The address that is opened when an agent needs a page and none of that kind is open. */
+  readonly projectPage: (page: WantedPage) => string
   /** Hears what each of them asked the product. */
   readonly work: AgentWork
 }
@@ -121,6 +125,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const site = sites.find(({ product }) => product.videos)
   if (!site?.product.videos) throw new Error("No product edits videos")
   const { product, product: { videos } } = site
+  const lookPages = looksAt(product)
   const isMember = () => admits(product.id)
   const folder = join(data, VIDEO_FOLDER)
   const habits = new HabitsFile(folder)
@@ -174,12 +179,14 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   const drawing = new DrawingPages()
   /** What keeps the pages awake while an export is made. */
   let restAfterExports: (() => void) | undefined
+  /** What keeps them awake while an agent works on a look. */
+  let restAfterLooks: (() => void) | undefined
   let views: Surroundings["views"] | undefined
   const guardOf = (view: object) => {
     const page = views?.page(product.id)
     return page?.contents === view ? page.guard : undefined
   }
-  const pages = new ProjectPages(videos.projectPage, view => guardOf(view)?.isMovedByAgent ?? false)
+  const pages = new ProjectPages({ projectPage: videos.projectPage, isPage: address => address.origin === product.origin && landingOf(product, address) === "content" }, view => guardOf(view)?.isMovedByAgent ?? false)
   const folders: ExportFolders = new ExportFolders({ computer, habits, newId: randomUUID, promised: path => exports.underWay(path) })
   const kept = new KeptParts({
     store: new SqlitePartStore(folder),
@@ -221,12 +228,18 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     failed: error => console.error(`an export had a fault: ${error instanceof ExportFault ? error.message : safeCause(error)}`),
   })
   const consoleTabs = new EditorConsole()
-  const reports = new MemberWork({ site, over: runId => work.over(runId), failed: error => console.error(`telling Benevox of an agent's work failed: ${safeCause(error)}`) })
+  const reports = new MemberWork({ site, lookService: lookPages.service, over: runId => work.over(runId), failed: error => console.error(`telling Benevox of an agent's work failed: ${safeCause(error)}`) })
   const work: AgentWork = new AgentWork({
     reports, pages,
     changed: () => {
       agentTabs.workChanged()
       ahead.look()
+      // The page shows what the agent makes, and tries its programs, also while nobody sees it.
+      if (work.isOnLook) restAfterLooks ??= drawing.need()
+      else {
+        restAfterLooks?.()
+        restAfterLooks = undefined
+      }
     },
   })
   pages.watch(() => work.pagesMoved())
@@ -325,7 +338,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     tools,
     toolsRow: row,
     exports,
-    agents: { tools: tools && agentTools, projectPage: videos.projectPage, work },
+    agents: { tools: tools && agentTools, projectPage: page => "projectId" in page ? videos.projectPage(page.projectId) : lookPages.page, work },
     follow: parts => {
       views = parts.views
       consoleTabs.follow(parts)

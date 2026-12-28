@@ -217,12 +217,12 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "What an agent does with the videos of this computer",
-    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,project-pages}.ts"],
+    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,project-pages}.ts", "packages/products/src/benevox/looks.ts"],
     e2e: ["editor"],
   },
   {
-    why: "The founder's request to an agent in a tab: which one is free, handing it one line, which project it works on, and the comments written for it",
-    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,agent-failure,editor-comments,unsent-text}.ts"],
+    why: "The founder's request to an agent in a tab: which one is free, handing it one line, which project or look it works on, and the comments written for it",
+    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,page-open,agent-failure,editor-comments,unsent-text}.ts"],
     e2e: ["editor"], native: ["handing"],
   },
   {

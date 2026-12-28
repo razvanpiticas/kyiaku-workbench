@@ -11,6 +11,8 @@ const [UNAUTHORIZED, MISSING, CONFLICT, SERVER_FAILED] = [401, 404, 409, 500]
 
 interface MemberWorkDependencies {
   readonly site: SignedInSite
+  /** The address at which the product's own services have a look. */
+  readonly lookService: (lookId: string) => string
   /** The product says that this run has ended. */
   readonly over: (runId: string) => void
   readonly failed: (error: unknown) => void
@@ -56,9 +58,10 @@ export class MemberWork implements WorkReports {
     this.#telling.set(runId, { overtaken, ended })
   }
 
-  async #untilHeard({ projectId, runId }: TabWork, what: "standing" | "lost", change: ProductChange, signal: AbortSignal): Promise<void> {
-    const { site, over } = this.#deps
-    const address = `${projectService(site.product, projectId)}/work/${runId}/${what}`
+  async #untilHeard(work: TabWork, what: "standing" | "lost", change: ProductChange, signal: AbortSignal): Promise<void> {
+    const { site, lookService, over } = this.#deps
+    const { runId } = work
+    const address = `${"projectId" in work ? projectService(site.product, work.projectId) : lookService(work.lookId)}/work/${runId}/${what}`
     let fault: unknown
     for (const afterMs of AGAIN_AFTER_MS) {
       await pause(afterMs, undefined, { signal })

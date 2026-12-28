@@ -5,11 +5,12 @@ import type { TabStanding } from "./agent-tabs-ports.ts"
 import { AgentWork, type AnsweredCall } from "./agent-work.ts"
 
 const PROJECT = "0199f0d0-0000-7000-8000-0000000000a1"
+const VIDEO = { projectId: PROJECT }
 const RUN = "0199f0d0-0000-7000-8000-0000000000b1"
 const MINUTE = 60_000
 const changed = vi.fn()
 const reports = { standing: vi.fn(), lost: vi.fn() }
-/** The project that the product's view shows. */
+/** The project that the product's view shows, or "any" page of it. */
 let open: string | undefined
 let leftAtMs: number
 let work: AgentWork
@@ -29,7 +30,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   open = PROJECT
   leftAtMs = 0
-  work = new AgentWork({ reports, pages: { isOpen: projectId => projectId === open, wasLeftSince: (_, sinceMs) => leftAtMs >= sinceMs, leadsTo: address => address === PROJECT ? "Project" : address.startsWith("/") ? "Product" : "Elsewhere" }, changed })
+  work = new AgentWork({ reports, pages: { isOpen: page => ("projectId" in page ? page.projectId : "any") === open, wasLeftSince: (_, sinceMs) => leftAtMs >= sinceMs, leadsTo: address => address === PROJECT ? "Project" : address.startsWith("/") ? "Product" : "Elsewhere" }, changed })
   stands("Works")
 })
 afterEach(() => {
@@ -59,16 +60,16 @@ test.each([
   expect(work.isGoing).toBe(true)
   work.heard("one", call)
   expect(work.isGoing).toBe(false)
-  expect(work.lastOn(PROJECT)).toBe("one")
+  expect(work.lastOn(VIDEO)).toBe("one")
   work.left("one", "TabClosed")
-  expect(work.lastOn(PROJECT)).toBeUndefined()
+  expect(work.lastOn(VIDEO)).toBeUndefined()
   expect(lost()).toEqual([])
 })
 
 test("the same run can go on in another tab", () => {
   work.heard("one", started())
   work.heard("two", started())
-  expect([work.workOf("one"), work.workOf("two")?.runId, work.lastOn(PROJECT)]).toEqual([undefined, RUN, "two"])
+  expect([work.workOf("one"), work.workOf("two")?.runId, work.lastOn(VIDEO)]).toEqual([undefined, RUN, "two"])
 })
 
 test("an agent that is gone or can't go on is told at once, with what it said", () => {
@@ -145,14 +146,14 @@ test("a project is opened for an agent once, and never after the member had it o
   leftAtMs = Date.now()
   vi.advanceTimersByTime(1000)
   stands("Works")
-  expect(work.mayOpen("one", PROJECT)).toBe(true)
+  expect(work.mayOpen("one", VIDEO)).toBe(true)
   // They asked for it in the project, and left before the agent had begun its work.
   vi.advanceTimersByTime(1000)
   const asked = leftAtMs
   leftAtMs = Date.now()
   vi.advanceTimersByTime(1000)
   work.heard("one", started())
-  expect(work.mayOpen("one", PROJECT)).toBe(false)
+  expect(work.mayOpen("one", VIDEO)).toBe(false)
   // Neither may it press its way there, as long as the project is closed and its work goes on. A page of something else that they ask for opens.
   const click: PageStep = { action: "click", target: { name: "My video" } }
   const goTo = (webUrl: string): PageStep => ({ action: "navigate", webUrl })
@@ -163,47 +164,47 @@ test("a project is opened for an agent once, and never after the member had it o
   expect(refuses([click])).toBe(false)
   open = undefined
   leftAtMs = asked
-  expect(work.mayOpen("one", PROJECT)).toBe(true)
+  expect(work.mayOpen("one", VIDEO)).toBe(true)
   // A question in between, or a word of theirs, doesn't make it another work.
   leftAtMs = Date.now()
   for (const does of ["Waits", "Works", "Rests", "Works"] as const) {
     vi.advanceTimersByTime(1000)
     stands(does)
   }
-  expect(work.mayOpen("one", PROJECT)).toBe(false)
+  expect(work.mayOpen("one", VIDEO)).toBe(false)
   // Its work ends, and it looks once more in the same turn. What it is asked later, with the project closed, is something else.
   work.heard("one", answered("end_run", { runId: RUN }))
-  expect(work.mayOpen("one", PROJECT)).toBe(false)
+  expect(work.mayOpen("one", VIDEO)).toBe(false)
   stands("Rests")
   vi.advanceTimersByTime(1000)
   stands("Works")
-  expect(work.mayOpen("one", PROJECT)).toBe(true)
+  expect(work.mayOpen("one", VIDEO)).toBe(true)
 })
 
 test("an agent waits for a closed project, says so while nothing else goes on, and after 20 minutes its work is over", () => {
   work.heard("one", started())
   open = undefined
   told()
-  expect(work.waitsForPage("one", PROJECT)).toBe(20 * MINUTE)
+  expect(work.waitsForPage("one", VIDEO)).toBe(20 * MINUTE)
   expect(told()).toEqual(["Page"])
   vi.advanceTimersByTime(MINUTE / 2)
   work.heard("one", edited)
-  expect(work.waitsForPage("one", PROJECT)).toBe(19.5 * MINUTE)
+  expect(work.waitsForPage("one", VIDEO)).toBe(19.5 * MINUTE)
   expect(told()).toEqual([null, "Page"])
   open = PROJECT
   work.pagesMoved()
   expect(told()).toEqual([null])
 
   open = undefined
-  expect(work.waitsForPage("one", PROJECT)).toBe(20 * MINUTE)
+  expect(work.waitsForPage("one", VIDEO)).toBe(20 * MINUTE)
   vi.advanceTimersByTime(20 * MINUTE)
-  expect(work.waitsForPage("one", PROJECT)).toBe(0)
+  expect(work.waitsForPage("one", VIDEO)).toBe(0)
   expect(lost()).toEqual([[true, "PageClosed", null, null]])
   // It is told again to end its turn, until it does, and doesn't open the project in place of that.
-  expect(work.mayOpen("one", PROJECT)).toBe(false)
-  expect(work.waitsForPage("one", PROJECT)).toBe(0)
+  expect(work.mayOpen("one", VIDEO)).toBe(false)
+  expect(work.waitsForPage("one", VIDEO)).toBe(0)
   stands("Rests")
-  expect(work.waitsForPage("one", PROJECT)).toBe(20 * MINUTE)
+  expect(work.waitsForPage("one", VIDEO)).toBe(20 * MINUTE)
 })
 
 test("nothing of a run passes that the founder stopped, until it goes on", () => {
@@ -231,4 +232,33 @@ test("a first cut makes no file, and other work does when it is asked to", () =>
   expect(work.videoRefusalFor("one", true)).toMatch(/^A first cut makes no file/)
   work.heard("one", started(null))
   expect(work.videoRefusalFor("one", true)).toBeUndefined()
+})
+
+test("work on a look is told as such, needs no page of its own, and doesn't begin anew once the founder stopped it", () => {
+  const look = "0199f0d0-0000-7000-8000-0000000000d1"
+  const [begun, any] = [answered("start_run", { operationCode: "brand-kit" }, { id: RUN, editProject: null, look: { id: look, name: "My look" }, operationCode: "brand-kit" }), { page: "Any" }] as const
+  work.heard("one", begun)
+  expect([work.isOnLook, work.workOf("one"), work.lastOn({ page: "Looks" }), work.lastOn(VIDEO)]).toEqual([true, { lookId: look, runId: RUN }, "one", undefined])
+  expect(reports.standing).toHaveBeenCalledExactlyOnceWith({ lookId: look, runId: RUN }, "Claude Code", null)
+
+  // Nothing of the product is open: it waits for any page, for as long as for a project.
+  open = undefined
+  told()
+  expect([work.mayOpen("one", any), work.waitsForPage("one", any)]).toEqual([true, 20 * MINUTE])
+  open = "any"
+  work.pagesMoved()
+  expect(told()).toEqual(["Page", null])
+  expect(work.pageRefusalFor("one", [{ action: "click", target: { name: "My video" } }], true)).toBeUndefined()
+
+  work.stopped(RUN)
+  // Without a place it would begin with another look.
+  for (const request of [{ operationCode: "brand-kit" }, { lookId: look }, { resumedFromRunId: RUN }]) expect(work.refusalFor("one", { tool: "start_run", request })).toMatch(/^The founder stopped this work\./)
+  stands("Rests")
+  stands("Works")
+  work.heard("one", begun)
+  vi.advanceTimersByTime(MINUTE)
+  stands("Rests")
+  vi.advanceTimersByTime(20_000)
+  expect(lost()).toEqual([[true, "Rested", null, null]])
+  expect(work.isOnLook).toBe(false)
 })

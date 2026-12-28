@@ -7,8 +7,8 @@ import { expect, test } from "vitest"
 /** Every request of each site that changes something, read from the products' own code on 2026-12-19, with * in place of an id. A new one goes in here first. */
 const SURFACE = JSON.parse(readFileSync(join(import.meta.dirname, "..", "fixtures", "site-requests.json"), "utf8")) as Record<string, readonly string[]>
 
-/** The words in an address that say that only the member may cause it. A new one with such a word has to be named in the product's descriptor. */
-const TELLING = /\/(billing|invitations|members|memberships|platform|admin|roles|permissions|opportunity-scanner|accounts|auth)(\/|$)/
+/** The words in an address, and the addresses of one product, that say that only the member may cause it. A new one with such a word has to be named in the product's descriptor. */
+const TELLING = /\/(billing|invitations|members|memberships|platform|admin|roles|permissions|opportunity-scanner|accounts|auth)(\/|$)|\/studio\/(method\/.+|insights\/\*\/(apply|reject)|looks\/(fonts\/yes|fonts\/\*\/removal|\*\/(decide|removal|proposals\/\*\/choose|pieces\/\*\/removal))|edit-templates\/\*\/removal)$/
 /** Requests with such a word that are ordinary all the same, and why. */
 const ORDINARY: Readonly<Record<string, string>> = {
   "POST mentat.business/api/auth/session": "renews the sign-in",

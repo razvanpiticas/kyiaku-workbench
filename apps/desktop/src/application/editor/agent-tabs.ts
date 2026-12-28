@@ -1,7 +1,7 @@
-import { AGENT, TOOL_LABEL, type Agent, type AgentState, type AgentTab, type AgentTabs as AgentTabList, type SendOutcome, type StartableAgent, type StartAnswer } from "@workbench/contracts"
+import { AGENT, TOOL_LABEL, type Agent, type AgentState, type AgentTab, type AgentTabs as AgentTabList, type AskedAbout, type SendOutcome, type StartableAgent, type StartAnswer } from "@workbench/contracts"
 
 import type { Console, TabStanding } from "./agent-tabs-ports.ts"
-import type { AgentWork } from "./agent-work.ts"
+import { nameOf, type AgentWork } from "./agent-work.ts"
 import { UnsentText } from "./unsent-text.ts"
 
 /** An agent that said nothing of itself this long after its start never will. */
@@ -52,11 +52,11 @@ interface OpenAgent {
   handed: number | undefined
 }
 
-/** The agents in the console's tabs, as the page of a project may ask one for something: which are free, and one line for one of them. */
+/** The agents in the console's tabs, as a page of the product may ask one for something: which are free, and one line for one of them. */
 export class AgentTabs {
   readonly #deps: AgentTabsDependencies
   readonly #open = new Map<string, OpenAgent>()
-  /** Which agent the founder chose for a project, for as long as Workbench runs. */
+  /** Which agent the founder chose for a project, or for the looks, for as long as Workbench runs. */
   readonly #chosen = new Map<string, string>()
   readonly #waiting = new Set<() => void>()
   readonly #unwatch: () => void
@@ -72,19 +72,19 @@ export class AgentTabs {
     this.#look()
   }
 
-  /** `tabId` is the one that a request for this project goes to: the one that worked on it last or was chosen since, else one that was chosen before, else the only one. */
-  list(projectId: string): AgentTabList {
+  /** `tabId` is the one that a request about this goes to: the one that worked on it last or was chosen since, else one that was chosen before, else the only one. */
+  list(about: AskedAbout): AgentTabList {
     const tabs = this.#tabs()
-    const last = this.#deps.work.lastOn(projectId)
-    const wanted = [last === undefined ? undefined : this.#open.get(last)?.id, this.#chosen.get(projectId), tabs.length === 1 ? tabs[0]?.id : undefined]
+    const last = this.#deps.work.lastOn(about)
+    const wanted = [last === undefined ? undefined : this.#open.get(last)?.id, this.#chosen.get(nameOf(about)), tabs.length === 1 ? tabs[0]?.id : undefined]
     return { tabs, tabId: wanted.find(id => tabs.some(tab => tab.id === id)) ?? null }
   }
 
-  choose(projectId: string, tabId: string): void {
+  choose(about: AskedAbout, tabId: string): void {
     const agent = this.#find(tabId)
     if (!agent) return
-    this.#chosen.set(projectId, tabId)
-    this.#deps.work.chosen(projectId, agent.tab)
+    this.#chosen.set(nameOf(about), tabId)
+    this.#deps.work.chosen(about, agent.tab)
     this.#deps.changed()
   }
 
@@ -104,7 +104,7 @@ export class AgentTabs {
   }
 
   /** Opens a tab with an agent. The refusal is the sentence that the console itself would show. */
-  async start(projectId: string, name: StartableAgent): Promise<StartAnswer> {
+  async start(about: AskedAbout, name: StartableAgent): Promise<StartAnswer> {
     const opened = await this.#deps.console.open(AGENTS[name])
     if (!opened.ok) return { tabId: null, refusal: opened.error.reason }
     const tab = opened.value.id
@@ -112,7 +112,7 @@ export class AgentTabs {
     await this.#until(() => this.#open.has(tab) || !isThere(), JOINED_WITHIN_MS)
     const agent = this.#open.get(tab)
     if (!agent) return { tabId: null, refusal: isThere() ? `${name} didn't start. Its tab says why.` : "The tab was closed." }
-    this.choose(projectId, agent.id)
+    this.choose(about, agent.id)
     return { tabId: agent.id, refusal: null }
   }
 
@@ -183,9 +183,11 @@ export class AgentTabs {
     return this.#deps.console.tabs.flatMap(({ id }, at) => {
       const agent = this.#open.get(id)
       if (!agent) return []
+      const work = this.#deps.work.workOf(id)
       return [{
         id: agent.id, agent: TOOL_LABEL[agent.agent], number: at + 1, state: this.#stateOf(agent),
-        hasUnsentText: !agent.isHanding && !agent.isStopping && agent.unsent.holdsText, worksOn: this.#deps.work.workOf(id) ?? null,
+        hasUnsentText: !agent.isHanding && !agent.isStopping && agent.unsent.holdsText,
+        worksOn: work && "projectId" in work ? work : null, worksOnLook: work && "lookId" in work ? work : null,
       }]
     })
   }

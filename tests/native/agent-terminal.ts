@@ -100,7 +100,7 @@ export class AgentTerminal {
 
   /** Hands over one line, as the page of a project has it done. */
   async hand(words: string): Promise<void> {
-    const [tab] = this.#tabs.list("").tabs
+    const [tab] = this.#tabs.list({ page: "Looks" }).tabs
     expect(await this.#tabs.send(tab?.id ?? "", words)).toBe("Sent")
   }
 
@@ -118,7 +118,7 @@ export class AgentTerminal {
 
   /** Waits until a page would hear that the agent takes a request. */
   async free(): Promise<void> {
-    await expect.poll(() => this.#tabs.list("").tabs, { intervals: [10] }).toMatchObject([{ state: "Ready", hasUnsentText: false }])
+    await expect.poll(() => this.#tabs.list({ page: "Looks" }).tabs, { intervals: [10] }).toMatchObject([{ state: "Ready", hasUnsentText: false }])
   }
 
   record(name: string): RecordedScreen {

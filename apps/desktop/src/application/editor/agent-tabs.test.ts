@@ -6,6 +6,7 @@ import { AgentTabs } from "./agent-tabs.ts"
 import { AgentWork } from "./agent-work.ts"
 
 const PROJECT = "0199f0d0-0000-7000-8000-0000000000a1"
+const VIDEO = { projectId: PROJECT }
 const RUN = "0199f0d0-0000-7000-8000-0000000000b1"
 const WORDS = "Make the first cut of my video “My video” in Benevox."
 const SHELL = { id: "bash", label: "bash", connects: true }
@@ -50,7 +51,7 @@ function begin(tab: string, tool: "claude-code" | "codex" = "claude-code"): void
   watcher.changed()
 }
 const tell = (tab: string, state: Partial<AgentState> = {}) => watcher.told(tab, { ...AT_REST, ...state })
-const first = () => agents.list(PROJECT).tabs[0]
+const first = () => agents.list(VIDEO).tabs[0]
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -71,7 +72,7 @@ afterEach(() => {
 test("a tab says whether its agent is free, and one that never says anything is known after ten seconds", () => {
   tabs = [{ id: "shell", shell: SHELL, folder: "/work" }]
   begin("one")
-  expect(first()).toEqual({ id: "run of one", agent: "Claude Code", number: 2, state: "Working", hasUnsentText: false, worksOn: null })
+  expect(first()).toEqual({ id: "run of one", agent: "Claude Code", number: 2, state: "Working", hasUnsentText: false, worksOn: null, worksOnLook: null })
   for (const [activity, state] of [["working", "Working"], ["waiting", "Waiting"], ["resting", "Ready"], ["failed", "Ready"]] as const) {
     tell("one", { activity })
     expect(first()?.state).toBe(state)
@@ -84,10 +85,10 @@ test("a tab says whether its agent is free, and one that never says anything is 
   begin("starting")
   tell("starting", { activity: null })
   vi.advanceTimersByTime(9_999)
-  expect(agents.list(PROJECT).tabs.map(({ state }) => state)).toEqual(["Waiting", "Working", "Working"])
+  expect(agents.list(VIDEO).tabs.map(({ state }) => state)).toEqual(["Waiting", "Working", "Working"])
   changed.mockReset()
   vi.advanceTimersByTime(1)
-  expect(agents.list(PROJECT).tabs.map(({ state }) => state)).toEqual(["Waiting", "Unknown", "Working"])
+  expect(agents.list(VIDEO).tabs.map(({ state }) => state)).toEqual(["Waiting", "Unknown", "Working"])
   expect(changed).toHaveBeenCalledOnce()
 })
 
@@ -122,32 +123,52 @@ test("a line with text is told, and where it can't be read the member's keys cou
 })
 
 test("a project gets the tab that worked on it last or was chosen since, else one that was chosen before, else the only one", () => {
-  expect(agents.list(PROJECT)).toEqual({ tabs: [], tabId: null })
+  expect(agents.list(VIDEO)).toEqual({ tabs: [], tabId: null })
   begin("one")
-  expect(agents.list(PROJECT).tabId).toBe("run of one")
+  expect(agents.list(VIDEO).tabId).toBe("run of one")
   begin("two", "codex")
-  expect(agents.list(PROJECT).tabId).toBeNull()
-  agents.choose(PROJECT, "run of two")
-  expect(agents.list(PROJECT).tabId).toBe("run of two")
-  expect(agents.list("another project").tabId).toBeNull()
+  expect(agents.list(VIDEO).tabId).toBeNull()
+  agents.choose(VIDEO, "run of two")
+  expect(agents.list(VIDEO).tabId).toBe("run of two")
+  expect(agents.list({ projectId: "another project" }).tabId).toBeNull()
 
   work.heard("one", { tool: "start_run", request: { editProjectId: PROJECT }, isRefused: false, answer: { id: RUN, editProject: { id: PROJECT } } })
-  expect(agents.list(PROJECT)).toMatchObject({ tabId: "run of one", tabs: [{ worksOn: { projectId: PROJECT, runId: RUN } }, { worksOn: null }] })
+  expect(agents.list(VIDEO)).toMatchObject({ tabId: "run of one", tabs: [{ worksOn: { projectId: PROJECT, runId: RUN } }, { worksOn: null }] })
   work.heard("one", { tool: "end_run", request: { runId: RUN }, isRefused: false, answer: {} })
-  expect(agents.list(PROJECT)).toMatchObject({ tabId: "run of one", tabs: [{ worksOn: null }, {}] })
+  expect(agents.list(VIDEO)).toMatchObject({ tabId: "run of one", tabs: [{ worksOn: null }, {}] })
   // The founder wants another one now: the first has used up its plan. The page hears that the answer is another one.
   changed.mockReset()
-  agents.choose(PROJECT, "run of two")
-  expect(agents.list(PROJECT).tabId).toBe("run of two")
+  agents.choose(VIDEO, "run of two")
+  expect(agents.list(VIDEO).tabId).toBe("run of two")
   expect(changed).toHaveBeenCalledOnce()
-  agents.choose(PROJECT, "run of one")
-  agents.choose(PROJECT, "run of two")
+  agents.choose(VIDEO, "run of one")
+  agents.choose(VIDEO, "run of two")
   work.heard("one", { tool: "start_run", request: { editProjectId: PROJECT }, isRefused: false, answer: { id: RUN, editProject: { id: PROJECT } } })
-  expect(agents.list(PROJECT).tabId).toBe("run of one")
+  expect(agents.list(VIDEO).tabId).toBe("run of one")
   // Its agent ends. Another one in the same tab never worked on it.
   tabs = tabs.map(tab => tab.id === "one" ? { ...tab, agent: { tool: "claude-code", run: "another run" } } : tab)
   watcher.changed()
-  expect(agents.list(PROJECT).tabId).toBe("run of two")
+  expect(agents.list(VIDEO).tabId).toBe("run of two")
+})
+
+test("the looks have their own tab, whichever of them was worked on last", () => {
+  const [looks, look] = [{ page: "Looks" }, "0199f0d0-0000-7000-8000-0000000000d1"] as const
+  begin("one")
+  begin("two", "codex")
+  agents.choose(VIDEO, "run of one")
+  agents.choose(looks, "run of two")
+  expect([agents.list(VIDEO).tabId, agents.list(looks).tabId]).toEqual(["run of one", "run of two"])
+  changed.mockReset()
+  work.heard("one", { tool: "start_run", request: { operationCode: "brand-kit" }, isRefused: false, answer: { id: RUN, editProject: null, look: { id: look } } })
+  agents.workChanged()
+  expect(changed).toHaveBeenCalledOnce()
+  expect(agents.list(looks)).toMatchObject({ tabId: "run of one", tabs: [{ worksOn: null, worksOnLook: { lookId: look, runId: RUN } }, { worksOn: null, worksOnLook: null }] })
+  // Stopped from the page, its tab gets the key that stops it.
+  tell("one", { activity: "working" })
+  done = []
+  agents.stop(RUN)
+  expect(done).toEqual(["\x1b"])
+  expect(agents.list(looks).tabs[0]?.worksOnLook).toBeNull()
 })
 
 test("the words are pasted into the tab, and Enter follows only once every letter of them stood there for a moment", async () => {
@@ -280,16 +301,16 @@ test("a tab that is closed is told apart from a program that ended in it", () =>
 test("an agent that the page starts is the project's own from then on, and a refusal is the console's sentence", async () => {
   begin("one", "codex")
   begin("two")
-  expect(await agents.start(PROJECT, "Codex")).toEqual({ tabId: null, refusal: "Codex is signed out." })
-  const started = agents.start(PROJECT, "Claude Code")
+  expect(await agents.start(VIDEO, "Codex")).toEqual({ tabId: null, refusal: "Codex is signed out." })
+  const started = agents.start(VIDEO, "Claude Code")
   await vi.advanceTimersByTimeAsync(1000)
   begin("new")
   expect(await started).toEqual({ tabId: "run of new", refusal: null })
-  expect(agents.list(PROJECT).tabId).toBe("run of new")
+  expect(agents.list(VIDEO).tabId).toBe("run of new")
 
   tabs = []
   watcher.changed()
-  const silent = agents.start(PROJECT, "Claude Code")
+  const silent = agents.start(VIDEO, "Claude Code")
   await vi.advanceTimersByTimeAsync(30_000)
   expect(await silent).toEqual({ tabId: null, refusal: "Claude Code didn't start. Its tab says why." })
 })

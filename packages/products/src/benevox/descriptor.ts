@@ -32,6 +32,16 @@ export function benevoxAt({ site, gateway, toolServer }: BenevoxAddresses): Prod
     reads: benevoxReads,
     memberOnly: {
       platform: [`${new URL(gateway).hostname}/studio/platform/**`],
+      method: [`${new URL(gateway).hostname}/studio/method/**`, `${new URL(gateway).hostname}/studio/insights/*/apply`, `${new URL(gateway).hostname}/studio/insights/*/reject`],
+      fonts: [`${new URL(gateway).hostname}/studio/looks/fonts/yes`],
+      looks: [
+        `${new URL(gateway).hostname}/studio/looks/*/decide`,
+        `${new URL(gateway).hostname}/studio/looks/*/proposals/*/choose`,
+        `${new URL(gateway).hostname}/studio/looks/*/removal`,
+        `${new URL(gateway).hostname}/studio/looks/*/pieces/*/removal`,
+        `${new URL(gateway).hostname}/studio/looks/fonts/*/removal`,
+        `${new URL(gateway).hostname}/studio/edit-templates/*/removal`,
+      ],
     },
     focus: benevoxFocusAt({ site, gateway }),
     videos: { writeAccess: `${gateway}/tenancy/write-access`, plans: `${site}/dashboard/billing`, projectPage: projectId => `${site}${PROJECT_ROUTE}${projectId}`, isProjectPage },

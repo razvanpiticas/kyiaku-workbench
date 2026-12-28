@@ -2475,6 +2475,36 @@
       }
     },
     {
+      "name": "agents.list, for the page of looks, while one works on a look",
+      "ask": {
+        "v": 1,
+        "do": "agents.list",
+        "with": {
+          "page": "Looks"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabs": [
+            {
+              "id": "0199f0d0-0000-7000-8000-0000000000c1",
+              "agent": "Codex",
+              "number": 1,
+              "state": "Working",
+              "hasUnsentText": false,
+              "worksOn": null,
+              "worksOnLook": {
+                "lookId": "0199f0d0-0000-7000-8000-0000000000d1",
+                "runId": "0199f0d0-0000-7000-8000-0000000000b2"
+              }
+            }
+          ],
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1"
+        }
+      }
+    },
+    {
       "name": "agents.choose",
       "ask": {
         "v": 1,
@@ -2482,6 +2512,21 @@
         "with": {
           "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
           "tabId": "0199f0d0-0000-7000-8000-0000000000c2"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "agents.choose, for the page of looks",
+      "ask": {
+        "v": 1,
+        "do": "agents.choose",
+        "with": {
+          "page": "Looks",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1"
         }
       },
       "answer": {
@@ -2526,6 +2571,24 @@
       }
     },
     {
+      "name": "agents.send, about a look",
+      "ask": {
+        "v": 1,
+        "do": "agents.send",
+        "with": {
+          "page": "Looks",
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "words": "Make my brand kit in Benevox, the look “My look”. I want: calm and dark. My website is “https://my-app.com”. I don't have its source code."
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "outcome": "Sent"
+        }
+      }
+    },
+    {
       "name": "agents.start",
       "ask": {
         "v": 1,
@@ -2562,6 +2625,24 @@
       }
     },
     {
+      "name": "agents.start, for the page of looks",
+      "ask": {
+        "v": 1,
+        "do": "agents.start",
+        "with": {
+          "page": "Looks",
+          "agent": "Codex"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
+          "refusal": null
+        }
+      }
+    },
+    {
       "name": "agents.stop",
       "ask": {
         "v": 1,
@@ -2569,6 +2650,21 @@
         "with": {
           "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
           "runId": "0199f0d0-0000-7000-8000-0000000000b1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "agents.stop, of work on a look",
+      "ask": {
+        "v": 1,
+        "do": "agents.stop",
+        "with": {
+          "page": "Looks",
+          "runId": "0199f0d0-0000-7000-8000-0000000000b2"
         }
       },
       "answer": {
@@ -3295,14 +3391,14 @@
       }
     },
     {
-      "name": "a request of 501 letters",
+      "name": "a request of 901 letters",
       "ask": {
         "v": 1,
         "do": "agents.send",
         "with": {
           "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
           "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
-          "words": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          "words": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }
       }
     }

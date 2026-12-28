@@ -11,7 +11,7 @@
 
 ## Decision
 - The link of [ADR-002](ADR-002-benevox-pages-reach-this-computer-through-one-checked-link.md) gets the ability `agents`. `agents.send`, `agents.start` and `agents.stop` are answered only right after a press of the member: the preload asks the browser (`navigator.userActivation`), and `EditorLinkDesk` asks the view's `RequestGuard` that no agent used the page last.
-- `AgentTabs` types one line of at most 500 letters and then Enter. `requestWordsSchema` refuses a line break, a control character, a change of the text's direction, and a command of the agent.
+- `AgentTabs` types one line of at most 900 letters (500 until December 28, 2026) and then Enter. `requestWordsSchema` refuses a line break, a control character, a change of the text's direction, and a command of the agent.
 - A tab gets it only while its agent rests and its line holds nothing of the member. The page hears which agents are open, which are free and whether a line holds text, never what stands in a tab.
 - To stop, Escape goes into the tab, and `LineTools` refuses every later call of that work, whatever the agent does.
 

@@ -210,7 +210,7 @@ test("the words are waited for to their end, up to 90 seconds, and with the proj
     mayOpen = false
     shows(false)
     await vi.advanceTimersByTimeAsync(1000)
-    expect(waitsForPage).toHaveBeenCalledWith("one", PROJECT)
+    expect(waitsForPage).toHaveBeenCalledWith("one", { projectId: PROJECT })
     words = { writtenMs: 94_000, isWriting: true }
     tools.wordsChanged()
     await vi.advanceTimersByTimeAsync(1000)
