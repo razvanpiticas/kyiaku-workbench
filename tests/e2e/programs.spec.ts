@@ -101,7 +101,7 @@ const HTML = "<div style=\"position:absolute;inset:0;background:rgb(200 30 20)\"
 const CANVAS = "<canvas width=\"320\" height=\"180\"></canvas>"
 const ON_CANVAS = "(async () => { const paper = document.querySelector('#box canvas').getContext('2d'); paper.fillStyle = 'rgb(20 200 30)'; paper.fillRect(100, 50, 120, 80) })()"
 
-test("a program draws the same picture twice in a window that nobody sees, while Benevox is hidden and Workbench minimised, and goes with its page", async ({ products, start }) => {
+test("a program draws the same picture twice in a window that nobody sees, while Benevox is hidden and Workbench minimised, and goes with its page, also when that crashes", async ({ products, start }) => {
   const { app, site } = await hiddenSite({ products, start })
   const id = await site.evaluate(inPage.open, DOCUMENT)
   for (let time = 0; time < 2; time += 1) expect(await site.evaluate(inPage.ask, [id, { html: HTML }] as [string, object])).toEqual(["200,30,20,255", "20,30,200,255"])
@@ -110,6 +110,12 @@ test("a program draws the same picture twice in a window that nobody sees, while
 
   expect(await windowsOf(app)).toBe(1)
   await site.reload()
+  await expect.poll(() => windowsOf(app)).toBe(0)
+
+  // A page that crashed closes nothing itself, and stays as it is until somebody loads it again.
+  await site.evaluate(inPage.open, DOCUMENT)
+  expect(await windowsOf(app)).toBe(1)
+  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(contents => contents.getURL() === url)?.forcefullyCrashRenderer(), site.url())
   await expect.poll(() => windowsOf(app)).toBe(0)
 })
 

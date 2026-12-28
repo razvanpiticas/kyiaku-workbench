@@ -74,6 +74,8 @@ export class EditorLinkDesk {
     this.#views.add(contents)
     // Whatever page comes next has to say hello itself before it reads a file.
     contents.on("did-navigate", () => this.#deps.media.close(contents))
+    // One that crashed says nothing more, and stays until it is loaded again. What was opened for it would go on without it.
+    contents.on("render-process-gone", () => this.#deps.media.close(contents))
     contents.once("destroyed", () => {
       this.#views.delete(contents)
       this.#deps.media.close(contents)
