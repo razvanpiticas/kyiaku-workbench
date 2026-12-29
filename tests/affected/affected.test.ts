@@ -100,6 +100,10 @@ describe("a change selects", () => {
     expect(select(["tests/live/accounts.ts"], graph, "win32").specs.live.length).toBeGreaterThan(3)
   })
 
+  test("no spec for a file of the program of which the tests' helpers use a type alone", () => {
+    expect(select(["apps/desktop/src/application/editor/kept-parts.ts"], graph, "win32").specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: [] })
+  })
+
   test("a change of how the window looks starts no installed program and reaches no live site", () => {
     const { everything, specs: { e2e, ...others } } = select(["apps/desktop/src/renderer/theme.css"], graph, "win32")
     expect(e2e).toContain("tests/e2e/layout.spec.ts")
@@ -213,8 +217,17 @@ describe("a change selects", () => {
       "apps/desktop/src/preload/index.ts": { added: ["  clearFinishedParts: () => ipcRenderer.invoke(CHANNEL.clearFinishedParts),"], e2e: ["start"] },
       "apps/desktop/src/composition/window.ts": { added: ['import { join } from "node:path"', "  editor.follow({ sessions, terminals, questions })"], e2e: ["start"] },
       "packages/products/src/benevox/descriptor.ts": { added: [`      method: [\`${GATEWAY}/method/**\`, \`${GATEWAY}/insights/*/apply\`],`, "      looks: [", `        \`${GATEWAY}/looks/*/decide\`,`, "      ],"], e2e: ["page", "start"] },
-      "packages/products/src/member-only.ts": { added: ['  fonts: "say that a font may be used",', "    fonts: [],"], e2e: ["page"] },
-      "apps/desktop/src/presentation/bridge.ts": { added: ['const VIDEO_INSTRUCTION = "They take ids only: no tool adds a file."'] },
+      "packages/contracts/src/index.ts": { added: ['export * from "./editor-files.ts"'], e2e: ["start"] },
+      "apps/desktop/src/infrastructure/schemes.ts": { added: ['import { PROGRAM_SCHEME } from "./editor/closed-window.ts"', "    // No page reads it.", "    { scheme: PROGRAM_SCHEME, privileges: { standard: true, secure: true } },"], e2e: ["start"] },
+      "packages/products/src/member-only.ts": { added: ['  fonts: "say that a font may be used",', "    // Each product says these itself.", "    fonts: [],"], e2e: ["page"] },
+      "apps/desktop/src/presentation/bridge.ts": {
+        added: [
+          'const VIDEO_INSTRUCTION = "They take ids only: no tool adds a file."', "  type LookInput, type PageStep as ContractStep, type PhotographInput,", "  photograph(input: PhotographInput, signal: AbortSignal): Promise<Result<PagePhoto>>",
+          "    [VIDEO_ACTION.photograph, checked(videoInputSchema[VIDEO_ACTION.photograph], true,", '      "Takes pictures of a public page.",', "      async (input, signal) => photographed(await videos.photograph(input, signal)))],",
+          "function photographed(result: Result<PagePhoto>): CallToolResult {", "  if (!result.ok) return refused(result.error.reason)", "  return json(result.value)", "}", "",
+        ], e2e: ["page"],
+      },
+      "apps/desktop/src/composition/session-server.ts": { added: ["    photograph: (input, signal) => tools.photograph(input, page, signal),"], e2e: ["page"] },
       "packaging/remove.ts": { added: [" * play, the files of looks, and the sample.", 'const VIDEO_FOLDERS = ["tools", "looks"]'], native: ["remove"] },
     }
     const behind = ["apps/desktop/src/application/editor/video-tools-row.ts", "apps/desktop/src/renderer/video-editing-row.tsx", "apps/desktop/src/composition/editor.ts"]

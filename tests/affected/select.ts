@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
-import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY, type Project, type Rows, type Specs, type Whole } from "./map.ts"
+import type { Project, Rows, Specs, Whole } from "./entry.ts"
+import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY } from "./map.ts"
 
 export const PROJECTS: readonly Project[] = ["e2e", "native", "live", "video"]
 
@@ -56,11 +57,22 @@ export function changedLines(diff: string): LineChange | undefined {
   return changes.length === 0 ? undefined : { added: linesWith("+"), taken: linesWith("-") }
 }
 
+/** The added lines without whole new functions of their own: only what is new too can call one, and a name that stands twice fails the type check. */
+function withoutNewFunctions(added: readonly string[]): string[] {
+  let isInside = false
+  return added.filter(line => {
+    const begins = /^(?:export )?(?:async )?function \w+.*\{$/.test(line)
+    const isOfOne = isInside || begins
+    isInside = isOfOne && line !== "}"
+    return !isOfOne && line !== ""
+  })
+}
+
 /** Whether a change touches nothing but rows of a list. A row that goes counts only where one may take another's place. */
 function isOfRows(rows: Rows, path: string, change: LineChange | undefined): boolean {
   const row = rows.of[path]
   if (!row || !change) return false
-  return change.added.every(line => row.test(line) || IMPORT_ROW.test(line)) && change.taken.every(line => rows.mayChange === true && row.test(line))
+  return withoutNewFunctions(change.added).every(line => row.test(line) || IMPORT_ROW.test(line)) && change.taken.every(line => rows.mayChange === true && row.test(line))
 }
 
 /** Matches a path with `*`, `**`, `?` and `{a,b}`. Paths and patterns use forward slashes. */
@@ -103,6 +115,9 @@ const lintable = (path: string) => /\.(ts|tsx|js|mjs|cjs)$/.test(path)
 const LIVE_SITES = "tests/live/sites.spec.ts"
 const specPath = (project: Project, name: string) => `tests/${project}/${name}.spec.ts`
 
+/** What stands there for the type check alone, which every selection runs. No test does anything else after a change of it. */
+const TYPE_IMPORT = /^import type \{[^{}]*\} from "[^"]+"$/gm
+
 /**
  * Which test files use which other files: by import, or by naming a file of the tests in a string, such as a fixture
  * program that a helper starts. The tests' own helpers and fixtures are the only files read for it.
@@ -120,7 +135,7 @@ export class TestGraph {
     const named = new Map(tests.filter(file => !isSpec(file) && !isUnit(file)).map(file => [posix.basename(file), file] as const))
     for (const file of files.filter(isTestSide)) {
       if (!/\.(ts|mjs|js|ps1|sh)$/.test(file)) continue
-      const text = read(file)
+      const text = read(file).replaceAll(TYPE_IMPORT, "")
       const used = new Set<string>()
       for (const [, specifier] of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
         const target = posix.normalize(posix.join(posix.dirname(file), specifier ?? ""))

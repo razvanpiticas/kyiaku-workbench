@@ -7,42 +7,7 @@
  * a spec that belongs to no entry, and on a name here that matches no file.
  */
 
-export type Project = "e2e" | "native" | "live" | "video"
-
-export interface Entry {
-  /** What the files do, which says why these specs cover them. */
-  readonly why: string
-  /** Globs from the root of the checkout, with forward slashes. */
-  readonly sources: readonly string[]
-  readonly e2e?: Specs
-  readonly native?: Specs
-  readonly live?: Specs
-  readonly video?: Specs
-  /** Vitest files that read the sources without importing them. */
-  readonly unit?: readonly string[]
-  /** A file of the tests that uses the sources by a name it puts together: what uses it is selected too. */
-  readonly usedLike?: string
-  /** Checks of the whole checkout that a change here needs: ESLint on every file, every unit test, or Playwright listing every spec of every project. */
-  readonly whole?: readonly Whole[]
-  /** Sources that are lists whose rows don't know each other. */
-  readonly rows?: Rows
-}
-
-/** A change that only adds rows to these lists leaves all others as they were, so it selects other specs than its entry. */
-export interface Rows {
-  /** The form of a row in each list. An import on a line of its own counts too: one that doesn't load fails the type check. */
-  readonly of: Readonly<Record<string, RegExp>>
-  /** One row in another's place counts too. Left out where a row that goes takes something away from everybody. */
-  readonly mayChange?: true
-  /** What a row can break, besides what its feature's own files select. Left out for one that breaks nothing there. */
-  readonly e2e?: Specs
-  readonly native?: Specs
-}
-
-export type Whole = "lint" | "units" | "list"
-
-/** Spec names without folder and ending, or every spec of the project. */
-export type Specs = readonly string[] | "all"
+import type { Entry } from "./entry.ts"
 
 /**
  * What installs, compiles and bundles the program: a change here selects every test. How the tests run is not here: the
@@ -177,6 +142,10 @@ export const MAP: readonly Entry[] = [
         "apps/desktop/src/preload/index.ts": /^ {2}\w+: .* => ipcRenderer\.invoke\(CHANNEL\.\w+.*\),$/,
         // Hands the editor what the window made already. What it does with it belongs to the editor's wiring.
         "apps/desktop/src/composition/window.ts": /^ {2}editor\.follow\(\{ [\w, ]+ \}\)$/,
+        // Two modules with one name between them fail the type check.
+        "packages/contracts/src/index.ts": /^export \* from "\.\/[\w-]+\.ts"$/,
+        // Chromium takes the whole list or none of it, at the start.
+        "apps/desktop/src/infrastructure/schemes.ts": /^ {4}(?:\{ scheme: \w+, privileges: \{ [^{}]+ \} \},|\/\/ .+)$/,
       },
       e2e: ["start"],
     },
@@ -314,7 +283,7 @@ export const MAP: readonly Entry[] = [
     ],
     e2e: PAGE, native: ["agents", "tabs"], live: ["agents", "speed", "deletes", "console", "focus"],
     // A name with its words, or a name that no other site has an address for.
-    rows: { of: { "packages/products/src/member-only.ts": /^\s+\w+: (?:"[^"]+"|\[\]),$/ }, e2e: ["page"] },
+    rows: { of: { "packages/products/src/member-only.ts": /^\s+(?:\w+: (?:"[^"]+"|\[\]),|\/\/ .+)$/ }, e2e: ["page"] },
   },
   {
     why: "An agent's marks on a page",
@@ -342,8 +311,18 @@ export const MAP: readonly Entry[] = [
       "packages/products/src/lists.ts", "packages/products/src/*/{reads,projects}.ts", "packages/products/src/fuseki/reference-code.ts", "packages/agents/src/{product-bridge,host}.ts",
     ],
     e2e: TOOLS, native: ["agents", "tabs", "install.linux"], live: ["console", "deletes", "agents"],
-    // What a tool says of itself. No spec reads it, and its unit test runs in any case.
-    rows: { of: { "apps/desktop/src/presentation/bridge.ts": /^(?:const [A-Z_]+ = |\s+)"[^"]+",?$/ }, mayChange: true },
+    // What a tool of Workbench's own says of itself, and one more of them beside the others: its unit test runs in any case. A list
+    // that a session can't read is one for every tool, so one spec that uses some sees it. What the tool does belongs to its own files.
+    rows: {
+      of: {
+        "apps/desktop/src/presentation/bridge.ts": new RegExp([
+          /(?:const [A-Z_]+ = |\s+)"[^"]+",?/, / {2}(?:type \w+(?: as \w+)?(?:, |,$))+/, / {2}\w+\(input: \w+, signal: AbortSignal\): Promise<.+>/,
+          / {4}\[VIDEO_ACTION\.\w+, \w+\(videoInputSchema\[VIDEO_ACTION\.\w+\], true,/, / {6}async \(input, signal\) => \w+\(await videos\.\w+\(input, signal\)\).*\],/,
+        ].map(({ source }) => `^(?:${source})$`).join("|")),
+        "apps/desktop/src/composition/session-server.ts": /^ {4}\w+: \(.*signal\) => tools\.\w+\(.*signal\),$/,
+      },
+      mayChange: true, e2e: ["page"],
+    },
   },
   {
     why: "The products' routines, and which of them run on this computer",

@@ -47,7 +47,7 @@ export function memberOnly(product: ProductDescriptor, { method, url }: SiteRequ
     .find(([, patterns]) => patterns.some(pattern => fits(sent, pattern)))?.[0]
 }
 
-/** All three sites have the same organisation service and sign-in. What else stays the member's, each product says itself. */
+/** All three sites have the same organisation service and sign-in. */
 function common({ origin, identity, membership }: ProductDescriptor): Required<MemberOnlyAddresses> {
   const [site, service] = [new URL(origin).hostname, `${new URL(membership).hostname}/tenancy`]
   return {
@@ -55,6 +55,7 @@ function common({ origin, identity, membership }: ProductDescriptor): Required<M
     people: [`${service}/invitations/**`, `${service}/memberships/**`],
     platform: [`${service}/platform/**`],
     account: [`${site}/api/accounts/**`, `${site}/api/auth/**`, `${new URL(identity.origin).hostname}/**`],
+    // What else stays the member's, each product says itself.
     method: [],
     fonts: [],
     looks: [],
