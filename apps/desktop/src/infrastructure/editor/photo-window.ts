@@ -3,6 +3,7 @@ import { BrowserWindow, type Certificate, type Session, type WebContents } from 
 
 import type { PagePhoto, PagePhotos, WantedPhoto } from "../../application/editor/page-photos.ts"
 import { ownSession } from "../own-session.ts"
+import { endPage } from "./end-page.ts"
 import { PublicNet } from "./public-net.ts"
 
 /** As wide as a page is on a usual screen. */
@@ -54,7 +55,7 @@ export class PhotoWindow implements PagePhotos {
       answer()
     })
     const end = () => {
-      if (!contents.isDestroyed()) contents.forcefullyCrashRenderer()
+      endPage(contents)
       if (!window.isDestroyed()) window.destroy()
     }
     // A page that never comes to rest hears nothing, so its process ends.

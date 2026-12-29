@@ -97,6 +97,13 @@ async function hiddenSite({ products, start }: { products: Products, start: () =
 
 const windowsOf = (app: ElectronApplication) => app.evaluate(({ webContents }) => webContents.getAllWebContents().filter(contents => contents.getURL().startsWith("kyiaku-program:")).length)
 
+/** Ends the process of the first page there through the system. A crash by Electron waits on Linux until the system has written down the page's memory. */
+async function endPageAt(app: ElectronApplication, address: string): Promise<void> {
+  const program = await app.evaluate(({ webContents }, start) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith(start))?.getOSProcessId(), address)
+  if (!program) throw new Error(`No page at ${address}`)
+  process.kill(program, "SIGKILL")
+}
+
 const HTML = "<div style=\"position:absolute;inset:0;background:rgb(200 30 20)\"></div><div style=\"position:absolute;left:100px;top:50px;width:120px;height:80px;background:rgb(20 30 200)\"></div>"
 const CANVAS = "<canvas width=\"320\" height=\"180\"></canvas>"
 const ON_CANVAS = "(async () => { const paper = document.querySelector('#box canvas').getContext('2d'); paper.fillStyle = 'rgb(20 200 30)'; paper.fillRect(100, 50, 120, 80) })()"
@@ -115,7 +122,7 @@ test("a program draws the same picture twice in a window that nobody sees, while
   // A page that crashed closes nothing itself, and stays as it is until somebody loads it again.
   await site.evaluate(inPage.open, DOCUMENT)
   expect(await windowsOf(app)).toBe(1)
-  await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(contents => contents.getURL() === url)?.forcefullyCrashRenderer(), site.url())
+  await endPageAt(app, site.url())
   await expect.poll(() => windowsOf(app)).toBe(0)
 })
 
@@ -159,7 +166,7 @@ test("a program reaches nothing outside its window, and one that never ends is c
   await site.evaluate(inPage.close, stuck)
   await expect.poll(() => windowsOf(app)).toBe(7)
   // It ends without anybody closing it, and the page hears of it.
-  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find(contents => contents.getURL().startsWith("kyiaku-program:"))?.forcefullyCrashRenderer())
+  await endPageAt(app, "kyiaku-program:")
   await expect.poll(() => site.evaluate(() => (window as unknown as { programs: Programs }).programs.ended)).toEqual(["Crashed"])
   spy.close()
   listener.close()
