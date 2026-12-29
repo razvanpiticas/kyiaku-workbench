@@ -165,7 +165,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "The pages in which programs run",
-    sources: ["apps/desktop/src/application/editor/program-pages.ts", "apps/desktop/src/infrastructure/editor/{closed-window,end-page}.ts", "apps/desktop/src/preload/program.ts"],
+    sources: ["apps/desktop/src/application/editor/program-pages.ts", "apps/desktop/src/infrastructure/editor/closed-window.ts", "apps/desktop/src/preload/program.ts"],
     e2e: ["programs"],
   },
   {

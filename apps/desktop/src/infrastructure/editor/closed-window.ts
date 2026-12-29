@@ -6,7 +6,6 @@ import { app, BrowserWindow, MessageChannelMain, type Session } from "electron"
 
 import type { ClosedWindow, ClosedWindows, WhyEnded } from "../../application/editor/program-pages.ts"
 import { ownSession } from "../own-session.ts"
-import { endPage } from "./end-page.ts"
 
 /** Its addresses answer with the document of a window and with nothing else. WebGPU is only there on a page that counts as secure. */
 export const PROGRAM_SCHEME = "kyiaku-program"
@@ -68,8 +67,9 @@ export class ProgramWindows implements ClosedWindows {
     const close = () => {
       if (!this.#open.delete(open)) return
       if (this.#open.size === 0) clearInterval(this.#watch)
-      // A loop that never ends hears nothing, so its process ends.
-      endPage(contents)
+      // A loop that never ends hears nothing, so its process ends. Electron ends it, although Linux writes a crash report then: when
+      // the system ended it, the page of Benevox that held the other end of the port crashed with it.
+      if (!contents.isDestroyed()) contents.forcefullyCrashRenderer()
       window.destroy()
       place.document = ""
       void place.session.clearStorageData().finally(() => { place.isTaken = false })
