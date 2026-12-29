@@ -83,3 +83,25 @@ How long whole films take, before and after, stands in [Measured Times](../testi
 - One file takes the sets of 18 different encoders, of which 14 may be recordings. Pictures of more are drawn.
 - Newer video tools, another graphics driver, another Chromium or a change of the engine makes all parts worthless.
 - A recording with few whole pictures gains less from copying, because a copied run can begin only with one.
+
+## Added on 28 December 2026, with BEN-24
+The page still draws every film, and the engine still makes the file. One thing of a film is now drawn elsewhere: a background or a transition may be a program, HTML that an agent wrote, and its pictures are made in a hidden window. The page asks for them one moment after another and lays them into the film like a photo.
+
+- **Why a window of its own**: nobody here has read that code. It gets a sandboxed process with an empty session, no net, no link and no rights, and a port to the page is all it has. Closing the window ends the process, so code that never ends holds up nothing.
+- **Why a hidden one, and not a frame in the page**: a browser paints a frame only while somebody sees it, and an export goes on while Workbench shows another site or is minimised.
+- **How a picture is known to be the one of its moment**: Chromium paints the window's HTML into a canvas by itself (`CanvasDrawElement`, switched on in these windows alone).
+
+| Trial, before it was built | Measured | How sure |
+| --- | --- | --- |
+| One picture of HTML in a frame of the page | 17 ms while the page is seen, 340 to 1,000 ms once Workbench shows another site or is minimised, also with the page kept awake | One Windows computer, one run each |
+| The same in a hidden window, drawn off screen | 4 to 18 ms at any time | The same |
+
+**Turned down for it**
+- **A picture of the whole window** (`capturePage`): it doesn't say which moment it shows, and has no see-through parts.
+- **An SVG with `foreignObject`**: it shows neither a canvas nor a video.
+- **The program in the page itself**: the page has the member's sign-in and the link to this computer.
+
+**What it costs**
+- A hole in Chromium is the way out that is left, so Electron is raised after each of its security releases.
+- Up to eight processes more for each page. One that takes over 2 GB is closed, and a still picture stands in for it. A part of a film that holds such a still is used once and not kept.
+- It rests on a switch of Chromium that has no name for good yet. `tests/e2e/programs.spec.ts` fails with an Electron that paints no HTML.

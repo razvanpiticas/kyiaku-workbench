@@ -56,8 +56,14 @@
   },
   "activity": {
     "epic": "BEN-13",
-    "feature": "BEN-17",
+    "feature": "BEN-18",
     "recent": [
+      {
+        "atUtc": "2026-12-29T00:13:20.966Z",
+        "skill": "map-story",
+        "item": "BEN-24",
+        "note": "Mapped BEN-24: architecture, structure and testing updated, ADR-002 and ADR-003 extended"
+      },
       {
         "atUtc": "2026-12-28T06:47:36.599Z",
         "skill": "map-story",
@@ -69,18 +75,12 @@
         "skill": "map-story",
         "item": "BEN-22",
         "note": "Mapped BEN-22: architecture, structure and testing updated, ADR-003 extended by what the proofs settled"
-      },
-      {
-        "atUtc": "2026-12-25T11:50:44.907Z",
-        "skill": "map-story",
-        "item": "BEN-21",
-        "note": "Mapped BEN-21: architecture, structure, testing and notices updated, ADR-003 extended by what the proofs settled"
       }
     ],
     "implemented": [
+      "BEN-24",
       "BEN-23",
-      "BEN-22",
-      "BEN-21"
+      "BEN-22"
     ]
   },
   "uiTesting": {
