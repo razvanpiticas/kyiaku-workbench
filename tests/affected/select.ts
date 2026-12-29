@@ -176,12 +176,13 @@ export class TestGraph {
 /**
  * Selects the tests that a change of these paths can affect, for this platform. `fields` answers which top-level fields
  * of a changed manifest differ, or undefined when nobody knows: then the manifest selects everything. `change` answers
- * which lines of a changed file came and went, or undefined when nobody knows.
+ * which lines of a changed file came and went, or undefined when nobody knows. `isGone` answers whether a file was removed.
  */
 export function select(
   changed: readonly string[], graph: TestGraph, platform: NodeJS.Platform = process.platform,
   fields: (manifest: string) => readonly string[] | undefined = () => undefined,
   change: (path: string) => LineChange | undefined = () => undefined,
+  isGone: (path: string) => boolean = () => false,
 ): Selection {
   const all = graph.files
   const everything: string[] = []
@@ -203,6 +204,11 @@ export function select(
     for (const spec of names) add(spec, reason)
   }
   for (const path of changed) {
+    // Whoever imported a source file that is gone had to change too, or nothing compiles, and selects its own tests.
+    if (/^(apps|packages)\/.+\/src\/.+\.tsx?$/.test(path) && !anyOf(EVERYTHING, path) && isGone(path)) {
+      ignored.push(path)
+      continue
+    }
     if (lintable(path)) lint.add(path)
     if (anyOf(NOTHING, path)) {
       ignored.push(path)

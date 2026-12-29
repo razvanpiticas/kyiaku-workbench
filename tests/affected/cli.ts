@@ -54,6 +54,7 @@ const now = (path: string) => existsSync(join(ROOT, path)) ? readFileSync(join(R
 const selection = select(
   changed, TestGraph.load(ROOT, repositoryFiles()), linuxOnly ? "win32" : process.platform,
   path => changedFields(atBase(path), now(path)), path => changedLines(git("diff", "-U0", base, "--", path)),
+  path => now(path) === undefined,
 )
 
 if (linuxOnly) {

@@ -273,6 +273,13 @@ describe("a change selects", () => {
     expect(selection.why.size + selection.everything.length + selection.related.length).toBe(0)
   })
 
+  test("nothing for a source file that was removed, and everything for a script or a test's helper that was", () => {
+    const without = (path: string) => select([path], graph, "win32", undefined, undefined, gone => gone === path)
+    const source = without("apps/desktop/src/infrastructure/editor/was-here.ts")
+    expect(source.why.size + source.everything.length + source.related.length + source.lint.length).toBe(0)
+    for (const path of ["packaging/was-here.ts", "tests/fixtures/was-here.ts"]) expect(without(path).everything).toHaveLength(1)
+  })
+
   test("the specs of each platform on that platform only", () => {
     const changed = ["apps/desktop/src/infrastructure/login-registration.ts"]
     const windows = select(changed, graph, "win32")
