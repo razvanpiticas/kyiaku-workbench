@@ -13,6 +13,7 @@ import { spawn } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { LOCK, onlyEngineChanged } from "./engine-lock.ts"
 import { aloneSpecs, changedFields, changedLines, git, lines, PROJECTS, repositoryFiles, ROOT, select, TestGraph, untracked } from "./select.ts"
 
 const args = process.argv.slice(2)
@@ -55,6 +56,7 @@ const selection = select(
   changed, TestGraph.load(ROOT, repositoryFiles()), linuxOnly ? "win32" : process.platform,
   path => changedFields(atBase(path), now(path)), path => changedLines(git("diff", "-U0", base, "--", path)),
   path => now(path) === undefined,
+  changed.includes(LOCK) && onlyEngineChanged(atBase(LOCK), now(LOCK)),
 )
 
 if (linuxOnly) {

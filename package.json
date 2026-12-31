@@ -21,6 +21,7 @@
     "test:native": "playwright test --project=native",
     "package": "pnpm build && node packaging/package.ts",
     "video-tools": "node packaging/video-tools/build.ts",
+    "person-tools": "node packaging/person-tools/build.ts",
     "measure:words": "node packages/video-engine/measure/words.ts",
     "measure:edges": "node packages/video-engine/measure/edges.ts",
     "measure:exports": "node packages/video-engine/measure/exports.ts",

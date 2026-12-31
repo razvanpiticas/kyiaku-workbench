@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
 
+import { ENGINE_MANIFEST, LOCK } from "./engine-lock.ts"
 import type { Project, Rows, Specs, Whole } from "./entry.ts"
 import { ALONE, ALSO_ON_LINUX, EVERYTHING, IMPORT_ROW, MANIFESTS, MAP, NOTHING, QUIET_FIELDS, WINDOWS_ONLY } from "./map.ts"
 
@@ -183,6 +184,7 @@ export function select(
   fields: (manifest: string) => readonly string[] | undefined = () => undefined,
   change: (path: string) => LineChange | undefined = () => undefined,
   isGone: (path: string) => boolean = () => false,
+  engineOnly = false,
 ): Selection {
   const all = graph.files
   const everything: string[] = []
@@ -214,8 +216,17 @@ export function select(
       ignored.push(path)
       continue
     }
+    const privateLock = engineOnly && changed.includes(LOCK)
+    if (privateLock && path === LOCK) {
+      for (const entry of MAP) if (anyOf(entry.sources, ENGINE_MANIFEST)) {
+        for (const project of PROJECTS) addSpecs(project, entry[project], "Only dependencies of the video engine changed")
+      }
+      for (const file of all) if (file.startsWith("packages/video-engine/") && isUnit(file)) add(file, "The video engine's dependencies changed")
+      continue
+    }
     if (anyOf(MANIFESTS, path)) {
       const differ = fields(path)
+      if (privateLock && path === ENGINE_MANIFEST && differ?.every(field => [...QUIET_FIELDS, "dependencies", "devDependencies", "optionalDependencies"].includes(field))) continue
       if (differ !== undefined && differ.every(field => QUIET_FIELDS.includes(field))) ignored.push(path)
       else everything.push(`${path} changed ${differ === undefined ? "in a way nobody read" : differ.filter(field => !QUIET_FIELDS.includes(field)).join(", ")}, which installs or loads the program`)
       continue

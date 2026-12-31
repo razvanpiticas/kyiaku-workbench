@@ -7,6 +7,7 @@
  * a spec that belongs to no entry, and on a name here that matches no file.
  */
 
+import { EDITOR } from "./editor-map.ts"
 import type { Entry } from "./entry.ts"
 
 /**
@@ -150,83 +151,7 @@ export const MAP: readonly Entry[] = [
       e2e: ["start"],
     },
   },
-  {
-    why: "The video editor's wiring, which every start with a window goes through, and its answers to Benevox's page",
-    sources: ["apps/desktop/src/composition/{editor,editor-answers,editor-console}.ts"],
-    e2e: ["editor", "start"],
-  },
-  {
-    why: "The video editor's link between Benevox's page and this computer",
-    sources: [
-      "packages/contracts/src/{editor,editor-files,editor-values,editor-wire}.ts", "apps/desktop/src/preload/editor.ts", "apps/desktop/src/presentation/editor-link.ts",
-      "apps/desktop/src/infrastructure/editor/habits-file.ts",
-    ],
-    e2e: ["editor", "programs"],
-  },
-  {
-    why: "The pages in which programs run",
-    sources: ["apps/desktop/src/application/editor/program-pages.ts", "apps/desktop/src/infrastructure/editor/closed-window.ts", "apps/desktop/src/preload/program.ts"],
-    e2e: ["programs"],
-  },
-  {
-    why: "The files that the founder adds: the list of them, what is kept of each, and the address where the page reads them",
-    sources: [
-      "apps/desktop/src/application/editor/{local-files,file-kinds,line-ups,copies,or-aborted,sample,transcriptions,voice-cleaning}.ts",
-      "apps/desktop/src/infrastructure/editor/{file-list-store,file-names,pasted-files,look-files,local-disk,file-window,media-address,byte-range,project-pictures,recording-cache,cached-copies,heard-words-store,kept-sample}.ts", "tests/fixtures/file-window.mjs",
-    ],
-    e2e: ["editor"],
-  },
-  {
-    why: "The finished videos: the line of exports, their folders, and the pages that draw them",
-    sources: [
-      "apps/desktop/src/application/editor/{copied-recordings,exports,export-check,export-fault,export-folders,export-list,export-making,export-needs,export-pace,export-plan,export-ports,export-progress,export-run,export-size,export-sound,film-sound-parts,film-loudness,drawn-stretches,kept-parts,making-ahead,measured-work,or-aborted}.ts",
-      "apps/desktop/src/infrastructure/editor/{computer-folders,export-store,drawing-pages,part-store,parts-maker}.ts",
-    ],
-    e2e: ["editor"],
-  },
-  {
-    why: "What an agent does with the videos of this computer",
-    sources: ["packages/contracts/src/video-actions.ts", "apps/desktop/src/application/editor/{agent-tools,agent-looks,page-photos}.ts", "apps/desktop/src/infrastructure/editor/{member-projects,member-work,photo-window,project-pages,public-net}.ts", "packages/products/src/benevox/looks.ts"],
-    e2e: ["editor"],
-  },
-  {
-    why: "The founder's request to an agent in a tab: which one is free, handing it one line, which project or look it works on, and the comments written for it",
-    sources: ["apps/desktop/src/application/editor/{agent-tabs,agent-tabs-ports,agent-work,page-open,agent-failure,editor-comments,unsent-text}.ts"],
-    e2e: ["editor"], native: ["handing"],
-  },
-  {
-    why: "How the video engine writes, and what it says when nothing more fits",
-    sources: ["packages/video-engine/src/{full-disk,running-program,stretch-intake,sound-part,film-writer,serve-engine}.ts"],
-    native: ["full-disk.linux"],
-  },
-  {
-    why: "The video engine, a program of its own that works with the video tools",
-    sources: ["packages/video-engine/{src/**,package.json}", "apps/desktop/src/engine.ts", "apps/desktop/src/application/editor/video-engine.ts", "apps/desktop/src/infrastructure/editor/{engine-process,stretch-ports}.ts"],
-    e2e: ["editor"], video: "all",
-  },
-  {
-    why: "What somebody measures by hand with the video engine, and the recordings made for it, which no spec uses",
-    sources: ["packages/video-engine/measure/**"],
-  },
-  {
-    why: "A stretch of a video as the page encodes it on a video chip",
-    sources: ["tests/fixtures/chip-stretch.h264"],
-    video: ["exports"], unit: ["packages/video-engine/src/h264-sets.test.ts"],
-  },
-  {
-    why: "What the mixer must give for each case, the same in Benevox",
-    sources: ["tests/fixtures/sound-mix-v1.json"],
-    unit: ["packages/video-engine/src/sound-mix.test.ts"],
-  },
-  {
-    why: "The video tools: their download, their row in Settings, and what puts them together and signs their list",
-    sources: [
-      "packages/contracts/src/video-tools.ts", "apps/desktop/src/application/editor/{video-tools,video-tools-row,workbench-update}.ts",
-      "apps/desktop/src/infrastructure/editor/signed-video-tools.ts", "apps/desktop/src/renderer/{video-editing-row.tsx,finished-parts-row.tsx,file-size.ts}",
-      "packaging/video-tools/**", "tests/fixtures/video-tools.mjs",
-    ],
-    e2e: ["editor"], video: "all",
-  },
+  ...EDITOR,
   {
     why: "The size of the terminal text",
     sources: ["apps/desktop/src/renderer/text-sizes.tsx"],
@@ -316,8 +241,13 @@ export const MAP: readonly Entry[] = [
     rows: {
       of: {
         "apps/desktop/src/presentation/bridge.ts": new RegExp([
-          /(?:const [A-Z_]+ = |\s+)"[^"]+",?/, / {2}(?:type \w+(?: as \w+)?(?:, |,$))+/, / {2}\w+\(input: \w+, signal: AbortSignal\): Promise<.+>/,
-          / {4}\[VIDEO_ACTION\.\w+, \w+\(videoInputSchema\[VIDEO_ACTION\.\w+\], true,/, / {6}async \(input, signal\) => \w+\(await videos\.\w+\(input, signal\)\).*\],/,
+          /(?:const [A-Z_]+ = |\s+)"[^"]+",?/, / {2}(?:type \w+(?: as \w+)?(?:, |,$))+/,
+          // The optional notification fields feed only the video tools. Any change to the shared dispatch still runs every tools spec.
+          / {4}server\.setRequestHandler\("tools\/call", \(\{ params: \{ name, arguments: args = \{\} \} \}, \{ mcpReq: \{ signal(?:, _meta, notify)? \} \}\) =>/,
+          / {6}videoProgress\(this\.#videoTools\.get\(name\), args, signal, _meta\?\.progressToken, notify\) \?\?/,
+          / {2}\w+\((?:input|task|exportId): \w+(?: \| \w+)?, signal: AbortSignal\): Promise<.+>/,
+          / {4}\[VIDEO_ACTION\.\w+, \w+\(videoInputSchema\[VIDEO_ACTION\.\w+\], (?:true|false),/,
+          / {6}async \((?:input|\{ exportId \}), signal\) => \w+\(await videos\.\w+\(.+, signal\)\).*\],/,
         ].map(({ source }) => `^(?:${source})$`).join("|")),
         "apps/desktop/src/composition/session-server.ts": /^ {4}\w+: \(.*signal\) => tools\.\w+\(.*signal\),$/,
       },
@@ -401,6 +331,11 @@ export const MAP: readonly Entry[] = [
     why: "What the packages hold and how they are signed",
     sources: ["packaging/{package,signing,folder-size}.ts", "packaging/resources/*"],
     native: PACKAGED,
+    // Adding the list of an optional download changes the installed package. The list itself has its own tests.
+    rows: {
+      of: { "packaging/package.ts": /^ {2}await listPersonTools\(desktop, signing\.releaseKey, currentChannel\.released, os, arch\)$/ },
+      native: ["install", "install.linux"],
+    },
   },
   {
     why: "The licence texts that a package only carries along, and no program reads",
@@ -489,7 +424,7 @@ export const MAP: readonly Entry[] = [
   {
     why: "This selection. playwright.config.ts reads ALONE from it to form the projects",
     sources: ["tests/affected/**"],
-    unit: ["tests/affected/affected.test.ts"], whole: ["list"],
+    unit: ["tests/affected/affected.test.ts", "tests/affected/engine-lock.test.ts"], whole: ["list"],
   },
   {
     why: "The test tools that find and press native windows",

@@ -113,7 +113,7 @@ describe("a change selects", () => {
   test("a change of the video engine selects its own specs with the real tools, and the editor's", () => {
     const { everything, specs } = select(["packages/video-engine/src/read-recording.ts"], graph, "win32")
     expect(everything).toEqual([])
-    expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/exports.spec.ts", "tests/video/recordings.spec.ts", "tests/video/sounds.spec.ts"] })
+    expect(specs).toEqual({ e2e: ["tests/e2e/editor.spec.ts"], native: [], live: [], video: ["tests/video/exports.spec.ts", "tests/video/kinds.spec.ts", "tests/video/recordings.spec.ts", "tests/video/scene-files.spec.ts", "tests/video/sounds.spec.ts"] })
   })
 
   test("a change of what is measured by hand selects no spec", () => {
@@ -224,15 +224,28 @@ describe("a change selects", () => {
         added: [
           'const VIDEO_INSTRUCTION = "They take ids only: no tool adds a file."', "  type LookInput, type PageStep as ContractStep, type PhotographInput,", "  photograph(input: PhotographInput, signal: AbortSignal): Promise<Result<PagePhoto>>",
           "    [VIDEO_ACTION.photograph, checked(videoInputSchema[VIDEO_ACTION.photograph], true,", '      "Takes pictures of a public page.",', "      async (input, signal) => photographed(await videos.photograph(input, signal)))],",
+          "  sceneFiles(input: GetSceneFilesInput | CutOutInput, signal: AbortSignal): Promise<Result<object>>",
+          '    server.setRequestHandler("tools/call", ({ params: { name, arguments: args = {} } }, { mcpReq: { signal, _meta, notify } }) =>',
+          "      videoProgress(this.#videoTools.get(name), args, signal, _meta?.progressToken, notify) ??",
+          "    [VIDEO_ACTION.see, onVideos(videoInputSchema[VIDEO_ACTION.see], false,", "      async (input, signal) => inspected(await videos.inspect({ action: VIDEO_ACTION.see, input }, signal)))],",
           "function photographed(result: Result<PagePhoto>): CallToolResult {", "  if (!result.ok) return refused(result.error.reason)", "  return json(result.value)", "}", "",
         ], e2e: ["page"],
       },
       "apps/desktop/src/composition/session-server.ts": { added: ["    photograph: (input, signal) => tools.photograph(input, page, signal),"], e2e: ["page"] },
+      "packaging/package.ts": { added: ["  await listPersonTools(desktop, signing.releaseKey, currentChannel.released, os, arch)"], native: ["install"] },
       "packaging/remove.ts": { added: [" * play, the files of looks, and the sample.", 'const VIDEO_FOLDERS = ["tools", "looks"]'], native: ["remove"] },
     }
     const behind = ["apps/desktop/src/application/editor/video-tools-row.ts", "apps/desktop/src/renderer/video-editing-row.tsx", "apps/desktop/src/composition/editor.ts"]
     const selected = (changed: readonly string[], lines: Readonly<Record<string, LineChange>>) => select(changed, graph, "win32", undefined, path => lines[path])
     const addedTo = (path: string): Readonly<Record<string, LineChange>> => ({ [path]: { added: changes[path]?.added ?? [], taken: [] } })
+    test("progress for a video tool is local, a change to the shared dispatch still selects the other tools", () => {
+      const path = "apps/desktop/src/presentation/bridge.ts"
+      const taken = ['    server.setRequestHandler("tools/call", ({ params: { name, arguments: args = {} } }, { mcpReq: { signal } }) =>']
+      const added = changes[path]?.added ?? []
+      expect(selected([path], { [path]: { added, taken } }).specs.live).toEqual([])
+      const dispatch = [...added, "      this.#tools.get(name)?.run(args, signal)"]
+      expect(selected([path], { [path]: { added: dispatch, taken } }).specs.live).toContain("tests/live/agents.spec.ts")
+    })
     const specsNamed = (project: string, names: readonly string[] = []) => names.map(name => `tests/${project}/${name}.spec.ts`)
 
     test("is named here for every list of the map", () => {
