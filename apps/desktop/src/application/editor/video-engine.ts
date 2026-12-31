@@ -1,9 +1,14 @@
-import type { CleaningStrength, ExportOrder, HeardPart, LineUp, LinkInput, LocalFile, LocalRecording, Problem } from "@workbench/contracts"
+import type { CleaningStrength, Encoding, ExportOrder, HeardPart, LineUp, LinkInput, LocalFile, LocalRecording, MadeAs, Problem } from "@workbench/contracts"
 
 /** What a video file is, whatever it is called and wherever it lies. */
-export type RecordingFacts = Omit<LocalRecording, "id" | "fileName">
+export type RecordingFacts = Omit<LocalRecording, "id" | "fileName"> & { readonly videoCodec?: string | undefined, readonly isSeeThrough?: boolean | undefined }
 /** What a picture is, and what a song or a short sound is. */
-export type PictureFacts = Omit<Extract<LocalFile, { kind: "Picture" }>, "kind" | "id" | "fileName">
+export type PictureFacts = Omit<Extract<LocalFile, { kind: "Picture" }>, "kind" | "id" | "fileName"> & {
+  readonly isSeeThrough?: boolean | undefined
+  /** Older entries predate dimensions. An imported picture is always read again before it goes to Studio. */
+  readonly width?: number | undefined
+  readonly height?: number | undefined
+}
 export type SoundFacts = Omit<Extract<LocalFile, { kind: "Sound" }>, "kind" | "id" | "fileName">
 
 /** One sound of a file, and how the file is opened: as a video, or as a song. */
@@ -52,6 +57,7 @@ export interface CopyJob {
 
 /** A part of a video that was written: how large it is, and SHA-256 of its bytes. */
 export interface WrittenPart {
+  readonly light?: { readonly maxCll: number, readonly maxFall: number } | undefined
   readonly bytes: number
   readonly sha256: string
 }
@@ -61,7 +67,7 @@ export interface StretchJob {
   readonly file: string
   /** How many pictures it has. One with more or fewer is refused. */
   readonly frames: number
-  readonly pictures: Pick<ExportOrder, "width" | "height" | "frameRate">
+  readonly pictures: Pick<ExportOrder, "width" | "height" | "frameRate" | "kind" | "pictures" | "isHdr" | "isFullColour">
 }
 
 /** The end of a way into the engine that is handed to the page. */
@@ -86,13 +92,20 @@ export interface PictureTaker {
 }
 
 /** What is heard in one part of a film, by the part's own time: what comes before it has times below 0. */
-export interface SoundPartJob {
-  readonly sounds: (SoundPlace & {
+export interface SoundPartJob extends Pick<ExportOrder, "groups" | "effects"> {
+  readonly isPcm?: boolean
+  /** The part stays lossless on disk. Measure it with the codec used at the join. */
+  readonly forJoin?: "Aac" | "Opus"
+  readonly partFromMs?: number
+  readonly leadMs?: number
+  readonly edges?: { readonly fromMs: number, readonly toMs: number }
+  readonly sounds: (SoundPlace & Pick<ExportOrder["sound"][number], "effects" | "group" | "isOnlyWhereVoiceIs"> & {
     readonly fromMs: number
     readonly toMs: number
     /** What the file plays at `fromMs`, and how many parts in a million its clock runs faster than the film's. */
     readonly fileFromMs: number
     readonly clockPpm: number
+    readonly effectFromMs?: number
     /** How loud it is over the time. Every line counts, all multiplied. */
     readonly lines: NonNullable<ExportOrder["sound"][number]["lines"]>
   })[]
@@ -123,11 +136,11 @@ export interface CheckedPlace {
   /** A stretch that begins with it, or a recording. */
   readonly from: { readonly kind: "Stretch", readonly file: string } | { readonly kind: "Recording" } & Omit<CopiedPictures, "sets">
   /** The part of the sound that is heard with it, and when that begins in the film. */
-  readonly sound: { readonly file: string, readonly startsMs: number }
+  readonly sound?: { readonly file: string, readonly startsMs: number }
 }
 
 /** A finished file, and where it is compared with what it was made of. */
-export interface CheckJob extends Pick<FilmJob, "video" | "frames" | "frameRate"> {
+export interface CheckJob extends Pick<FilmJob, "video" | "frames" | "frameRate" | "encoding"> {
   readonly places: CheckedPlace[]
 }
 
@@ -136,6 +149,7 @@ export type FilmCheck = { readonly isRight: true } | { readonly isRight: false, 
 
 /** What makes the finished file out of its parts. */
 export interface FilmJob extends Pick<ExportOrder, "frames" | "frameRate" | "lines"> {
+  readonly encoding?: Encoding
   /** How many pictures each stretch holds once it is drawn, and how many of them the film shows. A copied one is drawn only when its recording doesn't give it, and then told as damaged. */
   readonly pictures: { readonly frames: number, readonly uses: number, readonly copied?: CopiedPictures }[]
   /** How many parts the sound has. */
@@ -157,15 +171,40 @@ export type FilmNews = { readonly kind: "Wrote", readonly bytes: number } | Film
 /** A film that is being written. */
 export interface FilmWriting {
   /** Says where a part lies, as soon as it is there. A damaged one is waited for anew. */
-  there(part: FilmPart & Pick<WrittenPart, "sha256"> & { readonly file: string }): void
+  there(part: FilmPart & Pick<WrittenPart, "sha256" | "light"> & { readonly file: string }): void
   /** Says that all parts of the sound come anew, also those that were there. Only while one of them is still missing. */
   soundAnew(): void
   /** Resolves when the file is whole. Rejects with `FullDisk` as every other way of writing. */
   readonly written: Promise<void>
 }
 
+/** A local still picture, or a moment in a video. */
+export interface ComparedPicture {
+  readonly path: string
+  readonly atMs?: number
+}
+
+export interface CompareJob {
+  readonly one: ComparedPicture
+  readonly other: ComparedPicture
+  readonly file: string
+}
+
+type HeardOrder = NonNullable<LinkInput<"sight.done">["hear"]>
+type AtSound = SoundPlace & Pick<ExportOrder["sound"][number], "startMs" | "atMs" | "endMs" | "lines" | "clockPpm" | "effects" | "group" | "isOnlyWhereVoiceIs">
+export type HearJob = { readonly fromMs?: number | undefined, readonly toMs?: number | undefined } & (
+  | { readonly file: string }
+  | Omit<HeardOrder, "sound"> & { readonly sounds: AtSound[] }
+)
+
 /** Reads and makes video files, apart from everything else that Workbench does. It opens a file of the founder for reading only. */
 export interface VideoEngine {
+  fits?(job: LinkInput<"exports.limits">): Promise<boolean>
+  bands(job: SoundPlace & { file: string, lengthMs: number }, onShare: (share: number) => void, signal: AbortSignal): Promise<void>
+  beats(job: { bands: string, file: string }, signal: AbortSignal): Promise<void>
+  makeSound(job: SoundPlace & { file: string, as: MadeAs }, onShare: (share: number) => void, signal: AbortSignal): Promise<void>
+  compare(jobs: CompareJob[], signal: AbortSignal): Promise<object[]>
+  hear(job: HearJob, signal: AbortSignal): Promise<object>
   /** Rejects with `UnusableRecording` when the file is the reason. */
   read(path: string): Promise<RecordingFacts>
   /** The same for a picture. How large it is seen is for the page to say. */
@@ -183,7 +222,7 @@ export interface VideoEngine {
   /** Writes a song that no page can decode as one that every page can. False when pages read the song itself, and nothing is written. */
   writeReadable(job: { readonly path: string, readonly file: string }): Promise<boolean>
   /** Writes one sound as the speech model wants it into a file, and how loud it is into another, unless that is there already. */
-  writeSound(job: { readonly path: string, readonly track: number, readonly heard: string, readonly levels: string | null }): Promise<void>
+  writeSound(job: SoundPlace & { readonly heard: string, readonly levels: string | null }): Promise<void>
   /** Writes down what is said, from the two files of `writeSound`, after the part `after`. Every part comes as soon as it is there. */
   listen(job: ListenJob, onPart: (part: HeardPart) => void, signal: AbortSignal): Promise<void>
   /** Finds where a camera's file stands beside a recording, by a sound that is in both. */
@@ -200,6 +239,8 @@ export interface VideoEngine {
   takePictures(job: StretchJob & Pick<ExportOrder, "bitsPerSecond"> & Pick<CopyJob, "givesWay">, signal: AbortSignal): PictureTaker
   /** Writes what is heard in one part of a film. Several can be asked for at once. */
   soundPart(job: SoundPartJob, signal: AbortSignal): Promise<SoundPartFacts>
+  /** How far back a sound part listens before it begins. */
+  effectMemoryMs?(effects: NonNullable<ExportOrder["effects"]>): number
   /** Makes the finished file with its subtitles, in the order of its parts, while the last ones are still made. */
   film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting
   /** Compares a finished file with what it was made of. */

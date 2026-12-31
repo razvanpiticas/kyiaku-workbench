@@ -9,24 +9,33 @@ import { MEDIA_SCHEME, cleaningStrengthSchema, lookFileSchema } from "@workbench
 import type { Session } from "electron"
 
 import type { AgentLooks } from "../../application/editor/agent-looks.ts"
+import type { AgentSight } from "../../application/editor/agent-sight.ts"
+import type { MadeSounds } from "../../application/editor/made-sounds.ts"
 import type { CopiedRecordings } from "../../application/editor/copied-recordings.ts"
 import type { Copies, CopyKind } from "../../application/editor/copies.ts"
 import type { Exports } from "../../application/editor/exports.ts"
 import type { FileEnding, HeardFile, LocalFile, RecordingFile } from "../../application/editor/file-kinds.ts"
 import type { LocalFiles } from "../../application/editor/local-files.ts"
+import type { MakingAhead } from "../../application/editor/making-ahead.ts"
 import { FullDisk } from "../../application/editor/video-engine.ts"
 import type { VoiceCleaning } from "../../application/editor/voice-cleaning.ts"
 import { safeCause } from "../safe-cause.ts"
 import { byteRange } from "./byte-range.ts"
 import type { ProjectPictures } from "./project-pictures.ts"
 import type { Measure, RecordingCache } from "./recording-cache.ts"
+import type { SavedPictures } from "./saved-pictures.ts"
 
 const JPEG = "image/jpeg"
 /** What the files of the founder are, by the endings of every kind. */
 const FILE_TYPES: Readonly<Record<FileEnding, string>> = {
   mp4: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska", webm: "video/webm",
   png: "image/png", jpg: JPEG, jpeg: JPEG, webp: "image/webp",
+  svg: "image/svg+xml", gif: "image/gif", apng: "image/apng", avif: "image/avif",
   mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg", flac: "audio/flac",
+  ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
+  glb: "model/gltf-binary", gltf: "model/gltf+json", obj: "model/obj", usdz: "model/vnd.usdz+zip", hdr: "image/vnd.radiance", exr: "image/x-exr", ktx2: "image/ktx2",
+  js: "text/javascript", mjs: "text/javascript", cjs: "text/javascript", wasm: "application/wasm",
+  json: "application/json", cube: "text/plain", csv: "text/csv", bin: "application/octet-stream",
 }
 const BYTES = "application/octet-stream"
 const KEY = /^[0-9a-f]{32}$/
@@ -54,6 +63,7 @@ const WAITING_BYTES = 4 * PIECE_BYTES
 type MediaRequest = Request & { readonly initiatorOrigin?: string }
 
 interface MediaAddressDependencies {
+  readonly stills: Pick<SavedPictures, "take" | "left">
   /** The only origin whose pages are answered. */
   readonly origin: string
   /** True while the product confirms the member. */
@@ -65,10 +75,13 @@ interface MediaAddressDependencies {
   readonly voices: Pick<VoiceCleaning, "read">
   readonly exports: Pick<Exports, "take">
   readonly looks: Pick<AgentLooks, "take">
+  readonly sight: Pick<AgentSight, "take">
+  readonly madeSounds: Pick<MadeSounds, "read">
   readonly pictures: ProjectPictures
+  readonly ahead: Pick<MakingAhead, "part">
 }
 
-type Answer = (parts: readonly string[], request: MediaRequest) => Promise<Response>
+type Answer = (parts: readonly string[], request: MediaRequest, view: object) => Promise<Response>
 
 /**
  * Where the product's page reads the files that the founder added: `kyiaku-media://<key>/<what>/…`. Each page gets a key of
@@ -106,6 +119,7 @@ export class MediaAddress {
 
   /** The view went on to another page, or is gone. */
   close(view: object): void {
+    this.#deps.stills.left(view)
     this.#keys.delete(view)
   }
 
@@ -115,9 +129,10 @@ export class MediaAddress {
     const { host, pathname } = new URL(request.url)
     const [, what = "", ...parts] = pathname.split("/")
     const run = Object.hasOwn(this.#answers, what) ? this.#answers[what] : undefined
-    if (!KEY.test(host) || ![...this.#keys.values()].includes(host) || !run) return nothing()
+    const view = [...this.#keys].find(([, key]) => key === host)?.[0]
+    if (!KEY.test(host) || !view || !run) return nothing()
     // A page asks whether it may send something before it does.
-    const response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await run(parts, request).catch((error: unknown) => {
+    const response = request.method === "OPTIONS" ? new Response(null, { status: 204 }) : await run(parts, request, view).catch((error: unknown) => {
       console.error(`the video editor's file "${what}" failed: ${safeCause(error)}`)
       return new Response(null, { status: error instanceof FullDisk ? NO_ROOM : FAULT })
     })
@@ -130,11 +145,34 @@ export class MediaAddress {
   }
 
   readonly #answers: Readonly<Partial<Record<string, Answer>>> = {
+    made: async ([key = "", ...rest], request) => {
+      if (request.method !== "GET" || rest.length || !/^[0-9a-f]{64}$/.test(key)) return nothing()
+      const file = this.#deps.madeSounds.read("made", key, 0)
+      return file ? stream(file, "audio/wav", request) : nothing()
+    },
+    bands: async ([id = "", track = "", cleaned, ...rest], request) => {
+      const strength = cleaningStrengthSchema.optional().safeParse(cleaned)
+      if (request.method !== "GET" || rest.length || !NUMBER.test(track) || !strength.success) return nothing()
+      const file = this.#deps.madeSounds.read("bands", id, Number(track), strength.data)
+      return file ? stream(file, BYTES, request) : nothing()
+    },
+    beats: async ([id = "", ...rest], request) => {
+      if (request.method !== "GET" || rest.length) return nothing()
+      const file = this.#deps.madeSounds.read("beats", id, 0)
+      return file ? stream(file, "application/json", request) : nothing()
+    },
+    part: async ([key = "", ...rest], request) => {
+      if (rest.length || request.method !== "GET" || !/^[0-9a-f]{64}$/.test(key)) return nothing()
+      const { host } = new URL(request.url)
+      const page = [...this.#keys].find(([, address]) => address === host)?.[0]
+      const path = page && this.#deps.ahead.part(page, key)
+      return path?.endsWith(".h264") ? stream(path, "video/h264", request) : nothing()
+    },
     recording: async ([id = "", ...rest], request) => {
       const file = rest.length === 0 && request.method === "GET" ? await this.#open(id) : undefined
       if (!file) return nothing()
       const path = file.kind === "Sound" ? await this.#deps.cache.readable(file) : file.path
-      return stream(path, typeOf(path), request)
+      return stream(path, typeOf(path === file.path ? file.name : path), request)
     },
     /** A picture without a place on the disk, from the page that it was pasted into. */
     pasted: async ({ length }, { method, url, body }) => {
@@ -183,6 +221,14 @@ export class MediaAddress {
       if (rest.length > 0 || method !== "POST" || !body || !ID.test(id) || !NUMBER.test(index) || at !== undefined && !NUMBER.test(at)) return nothing()
       return await this.#deps.exports.take(id, Number(index), body, at === undefined ? undefined : Number(at)) ? new Response(null, { status: 204 }) : nothing()
     },
+    picture: async ([request = "", ...rest], { method, body }, view) => {
+      if (rest.length || method !== "POST" || !body || !ID.test(request)) return nothing()
+      return await this.#deps.stills.take(view, request, body) ? new Response(null, { status: 204 }) : nothing()
+    },
+    sight: async ([request = "", place = "", ...rest], { method, body }) => {
+      if (rest.length || method !== "POST" || !body || !ID.test(request) || !NUMBER.test(place)) return nothing()
+      return await this.#deps.sight.take(request, Number(place), body) ? new Response(null, { status: 204 }) : nothing()
+    },
     look: async ([request = "", place = "", ...rest], { method, body }) => {
       if (rest.length > 0 || method !== "POST" || !body || !ID.test(request) || !NUMBER.test(place)) return nothing()
       const picture = await jpegUpTo(LOOK_LIMIT, body)
@@ -200,7 +246,7 @@ export class MediaAddress {
   async #measured(what: Measure, [id = "", track = "", asked, ...rest]: readonly string[], request: MediaRequest): Promise<Response> {
     const { files, cache } = this.#deps
     const file = rest.length === 0 && request.method === "GET" && ID.test(id) && NUMBER.test(track) ? await files.find(id) : undefined
-    if (!file || file.kind === "Picture" || !hasSound(file, Number(track))) return nothing()
+    if (!file || (file.kind !== "Recording" && file.kind !== "Sound") || !hasSound(file, Number(track))) return nothing()
     if (asked !== undefined) {
       const { success, data: strength } = cleaningStrengthSchema.safeParse(asked)
       const ofVoice = success ? await cache.measuredVoice(what, file, Number(track), strength) : undefined
@@ -227,7 +273,7 @@ export class MediaAddress {
   }
 }
 
-function typeOf(path: string): string {
+export function typeOf(path: string): string {
   const ending = extname(path).slice(1).toLowerCase()
   return isKnownEnding(ending) ? FILE_TYPES[ending] : BYTES
 }
@@ -241,7 +287,7 @@ function hasSound({ facts: { soundTracks } }: HeardFile, track: number): boolean
 }
 
 function isCopyKind(kind: string): kind is CopyKind {
-  return kind === "Play" || kind === "Full"
+  return kind === "Play" || kind === "Full" || kind === "Hdr"
 }
 
 function nothing(): Response {
@@ -249,7 +295,7 @@ function nothing(): Response {
 }
 
 /** The bytes of a file, or the part of it that the page asked for. */
-async function stream(path: string, type: string, request: Request): Promise<Response> {
+export async function stream(path: string, type: string, request: Request): Promise<Response> {
   const { size } = await stat(path)
   const range = byteRange(request.headers.get("range"), size)
   if (range === "Unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } })

@@ -117,6 +117,7 @@ export function registerIpc(deps: IpcDependencies): void {
   handle(CHANNEL.installVideoTools, nothing, () => offered(videoTools).install())
   handle(CHANNEL.stopVideoTools, nothing, () => offered(videoTools).stop())
   handle(CHANNEL.removeVideoTools, nothing, () => offered(videoTools).remove())
+  handle(CHANNEL.removePersonTools, nothing, () => offered(videoTools).removePersonTools())
   handle(CHANNEL.clearFinishedParts, nothing, () => offered(videoTools).clearFinishedParts())
   handle(CHANNEL.drawn, nothing, () => deps.drawn())
   handle(CHANNEL.ready, nothing, async () => {

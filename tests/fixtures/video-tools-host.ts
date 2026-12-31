@@ -5,12 +5,14 @@ import { link, mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/prom
 import { createServer, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
-import { RELEASE_TRUST_FILE, VIDEO_TOOLS_FILE, type BuiltVideoTools, type ReleaseTrust } from "@workbench/contracts"
+import { PERSON_TOOLS_FILE, RELEASE_TRUST_FILE, VIDEO_TOOLS_FILE, type BuiltPersonDownload, type BuiltVideoTools, type ReleaseTrust } from "@workbench/contracts"
 import { fileDigest } from "@workbench/programs"
 
 import { folderSize } from "../../packaging/folder-size.ts"
+import { PERSON_OUTPUT, readBuiltPersonTools } from "../../packaging/person-tools/built.ts"
+import { signPersonTools } from "../../packaging/person-tools/list.ts"
 import { makeArchive } from "../../packaging/video-tools/archive.ts"
 import { readBuiltVideoTools, TOOLS } from "../../packaging/video-tools/built.ts"
 import { signVideoTools } from "../../packaging/video-tools/list.ts"
@@ -29,6 +31,7 @@ export class VideoToolsHost {
   readonly #key: KeyObject
   readonly #trust: ReleaseTrust
   readonly #made: string | undefined
+  #person: BuiltPersonDownload | undefined
   /** Sends only this many bytes of the archive, and keeps the line open until `go`. */
   #held: { readonly bytes: number, readonly done: PromiseWithResolvers<undefined> } | undefined
 
@@ -46,7 +49,7 @@ export class VideoToolsHost {
   static async start(file: string, built: BuiltVideoTools, made?: string): Promise<VideoToolsHost> {
     const server = createServer()
     const host = new VideoToolsHost(server, file, built, made)
-    server.on("request", (_request, response) => { host.#answer(response).catch(() => response.destroy()) })
+    server.on("request", (request, response) => { host.#answer(request.url, response).catch(() => response.destroy()) })
     server.listen(0, "127.0.0.1")
     await once(server, "listening")
     return host
@@ -93,8 +96,18 @@ export class VideoToolsHost {
     const { port } = this.#server.address() as AddressInfo
     return { WORKBENCH_OFFERED_VIDEO_TOOLS: JSON.stringify({
       server: `http://127.0.0.1:${port}/`,
-      files: { [VIDEO_TOOLS_FILE]: signVideoTools(this.#built, this.#key), [RELEASE_TRUST_FILE]: this.#trust },
+      files: {
+        [VIDEO_TOOLS_FILE]: signVideoTools(this.#built, this.#key), [RELEASE_TRUST_FILE]: this.#trust,
+        // A list left by packaging belongs to a different signing key. An absent offer hides that list too.
+        [PERSON_TOOLS_FILE]: this.#person ? signPersonTools(this.#person, this.#key) : null,
+      },
     }) }
+  }
+
+  /** Offer only files built on this computer. The regular tests need no models or network. */
+  async offerPeople(): Promise<this> {
+    this.#person = await readBuiltPersonTools(this.#built.os, this.#built.arch)
+    return this
   }
 
   /** Stops every download in the middle, until the returned function runs. */
@@ -113,10 +126,12 @@ export class VideoToolsHost {
     if (this.#made !== undefined) await rm(this.#made, { recursive: true, force: true })
   }
 
-  async #answer(response: ServerResponse): Promise<void> {
-    response.writeHead(200, { "content-length": this.#built.size })
+  async #answer(path: string | undefined, response: ServerResponse): Promise<void> {
+    const person = this.#person && Object.values(this.#person).find(part => path === "/" + basename(part.url))
+    const file = person ? join(PERSON_OUTPUT, basename(person.url)) : this.#file
+    response.writeHead(200, { "content-length": person?.size ?? this.#built.size })
     let sent = 0
-    for await (const chunk of createReadStream(this.#file)) {
+    for await (const chunk of createReadStream(file)) {
       const bytes = chunk as Buffer
       if (this.#held && sent + bytes.length > this.#held.bytes) await this.#held.done.promise
       sent += bytes.length

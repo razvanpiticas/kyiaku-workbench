@@ -2,7 +2,7 @@ import { createPublicKey } from "node:crypto"
 import { mkdir, readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { RELEASE_TRUST_FILE, releaseTrustSchema, VIDEO_TOOLS_FILE, type SignedVideoTools } from "@workbench/contracts"
+import { RELEASE_TRUST_FILE, releaseTrustSchema, VIDEO_TOOLS_FILE, type SignedFile, type SignedVideoTools } from "@workbench/contracts"
 import { renameWhenFree } from "@workbench/helper/whole-file"
 import { folderSize } from "@workbench/packaging/folder-size"
 import { readVideoTools } from "@workbench/packaging/video-tools"
@@ -12,8 +12,8 @@ import { isNewer } from "../../domain/versions.ts"
 import { removeFolder } from "../folders.ts"
 import type { SignedDownload } from "../signed-download.ts"
 
-interface SignedVideoToolsDependencies {
-  readonly offered: SignedVideoTools
+interface SignedVideoToolsDependencies<Offer extends SignedFile> {
+  readonly offered: Offer
   /** Holds a folder for each version. */
   readonly folder: string
   readonly download: Pick<SignedDownload, "fetch">
@@ -40,13 +40,13 @@ export async function readOffered(program: string): Promise<SignedVideoTools | u
 }
 
 /** One folder for each version. A version gets its name only once it is whole, so whatever has one can be used. */
-export class SignedVideoToolsFolder implements ToolsSource {
-  readonly offered: SignedVideoTools
+export class SignedVideoToolsFolder<Offer extends SignedFile = SignedVideoTools> implements ToolsSource {
+  readonly offered: Offer
   readonly #folder: string
   readonly #download: Pick<SignedDownload, "fetch">
   readonly #release: () => Promise<void>
 
-  constructor({ offered, folder, download, release }: SignedVideoToolsDependencies) {
+  constructor({ offered, folder, download, release }: SignedVideoToolsDependencies<Offer>) {
     this.offered = offered
     this.#folder = folder
     this.#download = download
@@ -77,8 +77,8 @@ export class SignedVideoToolsFolder implements ToolsSource {
     const [part, whole] = [join(this.#folder, `${version}${PART}`), join(this.#folder, version)]
     await removeFolder(part)
     await mkdir(part, { recursive: true, mode: 0o700 })
-    await this.#download.fetch(this.offered, part, onBytes, signal)
     try {
+      await this.#download.fetch(this.offered, part, onBytes, signal)
       await renameWhenFree(part, whole, SCAN_WAIT_MS)
     } catch (error) {
       await removeFolder(part)

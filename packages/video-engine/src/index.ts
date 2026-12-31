@@ -3,3 +3,4 @@ export { ENGINE_JOBS, engineAnswerSchema, pictureFactsSchema, readNews, recordin
 export { pictureIndexIn } from "./picture-index.ts"
 export { PARTS_VERSION } from "./parts-version.ts"
 export { SOUND_PARTS_AT_ONCE } from "./sound-parts-at-once.ts"
+export { effectMemory } from "./sound-effects.ts"

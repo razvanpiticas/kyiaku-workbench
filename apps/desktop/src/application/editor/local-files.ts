@@ -1,6 +1,6 @@
 import type { Answer, FileUse, LinkValue, Problem } from "@workbench/contracts"
 
-import { FILE_KINDS, kindOf, type Answered, type FileReader, type LocalFile, type LocalFileKind, type ReadFile, type RecordingFile } from "./file-kinds.ts"
+import { FILE_KINDS, KINDS_FOR, kindOf, type Answered, type FileReader, type LocalFile, type LocalFileKind, type ReadFile, type ReadSceneFile, type RecordingFile } from "./file-kinds.ts"
 import { UnusableRecording } from "./video-engine.ts"
 
 /** The files as they were kept last. */
@@ -52,8 +52,6 @@ export interface UsedFile {
   readonly file: Answered<LocalFileKind>
   readonly use: FileUse
 }
-
-const ALL_KINDS: readonly LocalFileKind[] = Object.keys(FILE_KINDS) as LocalFileKind[]
 
 interface LocalFilesDependencies {
   readonly list: FileList
@@ -127,7 +125,7 @@ export class LocalFiles {
     let isTaken = false
     try {
       if (await disk.fingerprint(kept.path) !== file.fingerprint) return refuse({ code: "CantBeRead", fileName: file.name })
-      const added = await this.add(kept.path, ALL_KINDS)
+      const added = await this.add(kept.path, KINDS_FOR.Anything)
       isTaken = added.ok
       return added
     } finally {
@@ -165,7 +163,9 @@ export class LocalFiles {
   async here(fingerprints: readonly string[]): Promise<LinkValue<"recordings.here">> {
     const files = await this.#deps.list.read()
     const asked = files.filter(({ facts }) => fingerprints.includes(facts.fingerprint))
-    return Object.fromEntries(await Promise.all(asked.map(async file => [file.facts.fingerprint, await this.#standingOf(file)] as const)))
+    const standings = await Promise.all(asked.map(async file => [file.facts.fingerprint, await this.#standingOf(file)] as const))
+    // A copy in a project may still be here after its original moved, or the other way round.
+    return Object.fromEntries(standings.toSorted(([, a], [, b]) => Number(b.isMissing) - Number(a.isMissing)))
   }
 
   /** The file behind an id as it was last seen. It may be gone from there. */
@@ -185,6 +185,46 @@ export class LocalFiles {
     return file?.kind === "Recording" ? file : undefined
   }
 
+  /** Inspects a private copy. Registration waits for the whole folder, so one large scene writes one list. */
+  async inspect(path: string): Promise<Answer<ReadSceneFile>> {
+    const answer = await this.#read(path, KINDS_FOR.SceneFile)
+    // The kind and facts are a pair, chosen together by #read.
+    return answer.ok ? { ok: true, value: answer.value as ReadSceneFile } : answer
+  }
+
+  async made(projectId: string, added: readonly ReadSceneFile[]): Promise<void> {
+    if (added.length === 0) return
+    await this.#change(files => {
+      const byPrint = new Map(files.filter(file => file.madeFor).map(file => [file.facts.fingerprint, file]))
+      for (const file of added) {
+        const known = byPrint.get(file.facts.fingerprint)
+        const madeFor = [...new Set([...(known?.madeFor ?? []), projectId])]
+        byPrint.set(file.facts.fingerprint, { ...file, madeFor, id: known?.id ?? this.#deps.newId(), ...known?.usedAtMs && { usedAtMs: known.usedAtMs } })
+      }
+      return [[...files.filter(file => !file.madeFor), ...byPrint.values()], undefined]
+    })
+    this.#deps.changed()
+  }
+
+  /** A copy of the project gets the same local files, including those a taken-back step needs. */
+  async copied(projectId: string, copyId: string): Promise<void> {
+    await this.#change(files => [files.map(file => file.madeFor?.includes(projectId) && !file.madeFor.includes(copyId) ? { ...file, madeFor: [...file.madeFor, copyId] } : file), undefined])
+  }
+
+  /** Only paths to private copies with no other project left may be removed. */
+  async deleted(projectId: string): Promise<readonly string[]> {
+    return this.#change(files => {
+      const left: LocalFile[] = []
+      const paths: string[] = []
+      for (const file of files) {
+        if (!file.madeFor?.includes(projectId)) left.push(file)
+        else if (file.madeFor.length === 1) paths.push(file.path)
+        else left.push({ ...file, madeFor: file.madeFor.filter(id => id !== projectId) })
+      }
+      return [left, paths]
+    })
+  }
+
   async #read<Kind extends LocalFileKind>(path: string, kinds: readonly Kind[]): Promise<Answer<ReadFile<Kind>>> {
     const { disk, engine } = this.#deps
     const name = disk.nameOf(path)
@@ -194,7 +234,7 @@ export class LocalFiles {
     if (!found) return refuse({ code: "CantBeRead", fileName: name })
     try {
       // The table pairs each kind with its own facts, which TypeScript can't follow through a type parameter.
-      const facts = await FILE_KINDS[kind].read(engine, path) as ReadFile<Kind>["facts"]
+      const facts = await FILE_KINDS[kind].read(engine, path, async () => ({ fingerprint: await disk.fingerprint(path), sizeBytes: found.sizeBytes })) as ReadFile<Kind>["facts"]
       return { ok: true, value: { kind, name, path, changedAtMs: found.changedAtMs, facts } }
     } catch (error) {
       if (error instanceof UnusableRecording) return refuse({ code: error.problem, fileName: name })
@@ -212,9 +252,9 @@ export class LocalFiles {
    * The picture that lies now where this one lay, as a file of its own, so nobody is shown the old one from memory. Nothing
    * when no picture lies there. No page is told that a file was added: the one that asked hears it.
    */
-  async #becameOf({ kind, path, usedAtMs }: LocalFile): Promise<Answered<"Picture"> | undefined> {
+  async #becameOf({ kind, path, usedAtMs, madeFor }: LocalFile): Promise<Answered<"Picture"> | undefined> {
     // A file of a look is what Benevox says it is, so one that somebody changed comes again as it was.
-    if (!FILE_KINDS[kind].followsItsPlace || this.#deps.looks.holds(path)) return undefined
+    if (madeFor || !FILE_KINDS[kind].followsItsPlace || this.#deps.looks.holds(path)) return undefined
     // It is asked for again and again for as long as a project has the old one.
     const [found, files] = await Promise.all([this.#deps.disk.look(path), this.#deps.list.read()])
     const known = files.find(other => other.path === path && other.facts.sizeBytes === found?.sizeBytes && other.changedAtMs === found.changedAtMs)
@@ -236,7 +276,7 @@ export class LocalFiles {
    */
   async #keep<Kind extends LocalFileKind>(added: ReadFile<Kind>, usedAtMs?: LocalFile["usedAtMs"]): Promise<Answered<Kind>> {
     const file = await this.#change(files => {
-      const known = files.find(({ kind, facts }) => kind === added.kind && facts.fingerprint === added.facts.fingerprint)
+      const known = files.find(({ kind, facts, madeFor }) => !madeFor && kind === added.kind && facts.fingerprint === added.facts.fingerprint)
       const used = known?.usedAtMs ?? usedAtMs
       const kept = { ...added, id: known?.id ?? this.#deps.newId(), ...used && { usedAtMs: used } } as LocalFile
       return [[...files.filter(other => other !== known), kept], kept]
@@ -276,7 +316,7 @@ function refuse(problem: Problem): Answer<never> {
 }
 
 /** What a page hears of a file: everything but where it is, and when it was touched and used. */
-function answered(file: LocalFile): Answered<LocalFileKind> {
+export function answered(file: LocalFile): Answered<LocalFileKind> {
   const { id, name: fileName } = file
   switch (file.kind) {
     case "Recording":
@@ -285,5 +325,10 @@ function answered(file: LocalFile): Answered<LocalFileKind> {
       return { kind: "Picture", id, fileName, ...file.facts }
     case "Sound":
       return { kind: "Sound", id, fileName, ...file.facts }
+    case "Font":
+    case "Library":
+    case "Model":
+    case "Data":
+      return { kind: file.kind, id, fileName, ...file.facts }
   }
 }

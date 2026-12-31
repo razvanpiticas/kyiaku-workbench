@@ -136,7 +136,7 @@ test("a recording without a voice gives no words, only its pauses", async ({ rec
   // Beeps with silence between them, and music without any.
   for (const track of [0, 1]) {
     const [levels, heard] = [join(folder, `levels-${track}`), join(folder, `sound-${track}`)]
-    await engine.do("sound", { path: recordings["two-sounds.mkv"], track, heard, levels })
+    await engine.do("sound", { path: recordings["two-sounds.mkv"], kind: "Recording", track, heard, levels })
     const parts: HeardPart[] = []
     await engine.do("listen", { levels, heard, lengthMs: USUAL_LENGTH_MS, language: "auto", after: -1 }, part => parts.push(part))
     expect(parts).toEqual([expect.objectContaining({ part: 0, fromMs: 0, toMs: USUAL_LENGTH_MS, words: [], isLast: true })])

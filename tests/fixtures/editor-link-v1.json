@@ -1918,6 +1918,53 @@
             "changedSeconds": null,
             "isMadeAgain": true,
             "cameOutWrong": true
+          },
+          {
+            "id": "0199f0d0-0000-7000-8000-0000000000e1",
+            "projectId": "0199f0d0-0000-7000-8000-000000000011",
+            "fileName": "A week of videos in one sitting",
+            "folder": "Videos › Benevox",
+            "size": "AsRecorded",
+            "status": "Stopped",
+            "percentDone": 0,
+            "secondsLeft": null,
+            "tookSeconds": null,
+            "sizeBytes": 12968000,
+            "missingBytes": null,
+            "failure": null,
+            "startedAtUtc": "2026-12-23T10:40:00.000Z",
+            "filmVersion": 12,
+            "whoAsked": "Person",
+            "isReported": false,
+            "isSeen": false,
+            "kind": "Mov",
+            "rows": {
+              "name": "Rose",
+              "number": 3,
+              "of": 6,
+              "group": "0199f0d0-0000-7000-8000-0000000000e2",
+              "failed": [
+                {
+                  "number": 2,
+                  "name": "Blue",
+                  "file": "Seas.png",
+                  "why": "Missing picture"
+                }
+              ]
+            },
+            "atScene": {
+              "name": "Open",
+              "number": 1,
+              "of": 2
+            },
+            "reached": {
+              "name": "Open",
+              "number": 1,
+              "of": 2
+            },
+            "partInWords": "The first verse",
+            "wasClosed": true,
+            "partsWereCleared": true
           }
         ]
       }
@@ -2298,7 +2345,15 @@
             "0199f0d0-0000-7000-8000-000000000003",
             "0199f0d0-0000-7000-8000-000000000004"
           ],
-          "lastExport": null
+          "lastExport": null,
+          "scenes": [
+            {
+              "name": "The lamp",
+              "fromFrame": 0,
+              "toFrame": 1,
+              "msAPicture": 1500
+            }
+          ]
         }
       },
       "answer": {
@@ -2309,7 +2364,11 @@
           "neededBytes": 19000000,
           "freeBytes": 412000000000,
           "framesToDraw": 299,
-          "isLastKept": false
+          "isLastKept": false,
+          "slowestScene": {
+            "name": "The lamp",
+            "msAPicture": 1500
+          }
         }
       }
     },
@@ -2781,6 +2840,1176 @@
         "ok": true,
         "value": null
       }
+    },
+    {
+      "name": "hello, with scenes",
+      "ask": {
+        "v": 1,
+        "do": "hello",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "version": 1,
+          "abilities": [
+            "tools",
+            "update",
+            "recordings",
+            "words",
+            "exports",
+            "files",
+            "camera",
+            "voice",
+            "mix",
+            "moments",
+            "parts",
+            "agents",
+            "programs",
+            "scenes"
+          ],
+          "workbench": "0.2.0",
+          "place": "7d3b1f86-4d2e-4f0a-9c55-2f1f6f0f7a10",
+          "media": "kyiaku-media://9f86d081884c7d659a2feaa0c55ad015",
+          "tools": {
+            "status": "Installed",
+            "installed": "1.0.0",
+            "offered": "1.0.0",
+            "downloadBytes": 640000000,
+            "installedBytes": 912000000,
+            "downloadedBytes": 0,
+            "missingBytes": 0
+          },
+          "hasChip": true,
+          "freeBytes": 7890123456
+        }
+      }
+    },
+    {
+      "name": "page.knows",
+      "ask": {
+        "v": 1,
+        "do": "page.knows",
+        "with": {
+          "abilities": [
+            "scenes"
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "files.pick, of a voice",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "Voice"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Sound",
+              "id": "0199f0d0-0000-7000-8000-000000000005",
+              "fingerprint": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+              "fileName": "quiet-morning.mp3",
+              "sizeBytes": 4368000,
+              "lengthMs": 182000,
+              "soundTracks": [
+                {
+                  "index": 0,
+                  "name": null
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "files.pick, of files for a scene",
+      "ask": {
+        "v": 1,
+        "do": "files.pick",
+        "with": {
+          "for": "SceneFile"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "files": [
+            {
+              "kind": "Font",
+              "id": "0199f0d0-0000-7000-8000-0000000000e2",
+              "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+              "fileName": "letter.woff2",
+              "sizeBytes": 27183
+            },
+            {
+              "kind": "Model",
+              "id": "0199f0d0-0000-7000-8000-0000000000e3",
+              "fingerprint": "2222222222222222222222222222222222222222222222222222222222222222",
+              "fileName": "little.glb",
+              "sizeBytes": 27183
+            },
+            {
+              "kind": "Library",
+              "id": "0199f0d0-0000-7000-8000-0000000000e4",
+              "fingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
+              "fileName": "draw.js",
+              "sizeBytes": 27183
+            },
+            {
+              "kind": "Data",
+              "id": "0199f0d0-0000-7000-8000-0000000000e5",
+              "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+              "fileName": "numbers.json",
+              "sizeBytes": 27183
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "scenes.open",
+      "ask": {
+        "v": 1,
+        "do": "scenes.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "document": "<!doctype html><script></script>",
+          "files": {
+            "scenes/loop.html": {
+              "code": "7575757575757575757575757575757575757575757575757575757575757575"
+            },
+            "fonts/letter.woff2": {
+              "file": "0199f0d0-0000-7000-8000-0000000000e2"
+            }
+          }
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "missing": [
+            "fonts/letter.woff2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "scenes.where",
+      "ask": {
+        "v": 1,
+        "do": "scenes.where",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "path": "scenes/loop.html",
+          "line": 31
+        }
+      }
+    },
+    {
+      "name": "scenes.where, when no script is running",
+      "ask": {
+        "v": 1,
+        "do": "scenes.where",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "scenes.asked",
+      "ask": {
+        "v": 1,
+        "do": "scenes.asked",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": [
+          "scenes/loop.html",
+          "fonts/letter.woff2"
+        ]
+      }
+    },
+    {
+      "name": "scenes.seen",
+      "ask": {
+        "v": 1,
+        "do": "scenes.seen",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "seen": false
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "scenes.close",
+      "ask": {
+        "v": 1,
+        "do": "scenes.close",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "words.write, of a sound",
+      "ask": {
+        "v": 1,
+        "do": "words.write",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000005",
+          "track": 0,
+          "language": "auto"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d:0:auto",
+          "writtenMs": 60000,
+          "lengthMs": 182000,
+          "isWriting": true
+        }
+      }
+    },
+    {
+      "name": "words.stop, of a sound",
+      "ask": {
+        "v": 1,
+        "do": "words.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-000000000005",
+          "track": 0,
+          "language": "auto"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d:0:auto",
+          "writtenMs": 60000,
+          "lengthMs": 182000,
+          "isWriting": false
+        }
+      }
+    },
+    {
+      "name": "words.read, with the time when a word is said",
+      "ask": {
+        "v": 1,
+        "do": "words.read",
+        "with": {
+          "key": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d:0:auto",
+          "afterPart": -1
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": [
+          {
+            "part": 0,
+            "fromMs": 0,
+            "toMs": 60000,
+            "language": "en",
+            "words": [
+              {
+                "text": "Hi.",
+                "startMs": 120,
+                "endMs": 480,
+                "sentence": 0,
+                "saidMs": 160
+              },
+              {
+                "text": "Um,",
+                "startMs": 900,
+                "endMs": 1240,
+                "sentence": 1,
+                "saidMs": 940
+              }
+            ],
+            "pauses": [
+              {
+                "startMs": 2010,
+                "endMs": 5020
+              }
+            ],
+            "isLast": false
+          },
+          {
+            "part": 1,
+            "fromMs": 60000,
+            "toMs": 94000,
+            "language": "en",
+            "words": [],
+            "pauses": [
+              {
+                "startMs": 2010,
+                "endMs": 5020
+              }
+            ],
+            "isLast": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "ahead.begin, with news of the parts that can be played",
+      "ask": {
+        "v": 1,
+        "do": "ahead.begin",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e9",
+          "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299,
+              "key": "5b1c0e7f9a2d4c6381f0e2d4b6a8c09e7d5f3b1a29486071d2e4f6a8b0c2d4e6",
+              "frames": 300,
+              "copied": {
+                "recording": "0199f0d0-0000-7000-8000-000000000001",
+                "fromPicture": 120
+              }
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598,
+              "key": "a07f3c5e1b9d2846f0c2e4a6b8d0f1e3c5a7b9d1f3e5c7a9b0d2f4e6a8c0b1d3",
+              "frames": 299
+            }
+          ],
+          "tellsKept": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "sounds.measure",
+      "ask": {
+        "v": 1,
+        "do": "sounds.measure",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "what": "Bands",
+          "track": 0,
+          "cleaned": "Medium"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "share": 0.3
+        }
+      }
+    },
+    {
+      "name": "sounds.measure beats",
+      "ask": {
+        "v": 1,
+        "do": "sounds.measure",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "what": "Beats"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "share": 1
+        }
+      }
+    },
+    {
+      "name": "sounds.make",
+      "ask": {
+        "v": 1,
+        "do": "sounds.make",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "track": 0,
+          "as": {
+            "speed": [
+              {
+                "atMs": 0,
+                "percent": -100,
+                "bend": 0
+              }
+            ],
+            "semitones": 2,
+            "lengthMs": 1000,
+            "clipFromMs": 250,
+            "isLooped": true
+          }
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "abababababababababababababababababababababababababababababababab",
+          "share": 1
+        }
+      }
+    },
+    {
+      "name": "sight.done",
+      "ask": {
+        "v": 1,
+        "do": "sight.done",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000e1",
+          "moments": [
+            {
+              "atMs": 0,
+              "scene": "An opening",
+              "words": "yes",
+              "missing": [],
+              "picture": 0
+            }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "sight.done with findings",
+      "ask": {
+        "v": 1,
+        "do": "sight.done",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000e1",
+          "findings": [
+            {
+              "kind": "HardToRead",
+              "scene": "An opening",
+              "elementId": "0199f0d0-0000-7000-8000-0000000000e1",
+              "fromMs": 200,
+              "toMs": 450,
+              "place": {
+                "x": 0.25,
+                "y": 0.6,
+                "width": 0.5,
+                "height": 0.2
+              },
+              "words": "These letters are hard to read.",
+              "isMeant": false,
+              "picture": 0
+            }
+          ]
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "sight.done with sound",
+      "ask": {
+        "v": 1,
+        "do": "sight.done",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000e1",
+          "hear": {
+            "sound": [
+              {
+                "recording": "0199f0d0-0000-7000-8000-0000000000e1",
+                "track": 0,
+                "startMs": 0,
+                "endMs": 1000,
+                "atMs": 0,
+                "made": "abababababababababababababababababababababababababababababababab",
+                "group": "voice",
+                "effects": [
+                  {
+                    "kind": "Gain",
+                    "values": {
+                      "db": {
+                        "over": [
+                          {
+                            "atMs": -200.25,
+                            "value": -3,
+                            "bend": 0
+                          },
+                          {
+                            "atMs": 1000,
+                            "value": 0,
+                            "bend": -0.5
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ],
+                "lines": [
+                  [
+                    [
+                      0,
+                      0,
+                      0.5
+                    ],
+                    [
+                      1000,
+                      1
+                    ]
+                  ]
+                ],
+                "isOnlyWhereVoiceIs": [
+                  [
+                    0,
+                    1
+                  ],
+                  [
+                    500,
+                    0.2
+                  ]
+                ]
+              }
+            ],
+            "groups": {
+              "voice": {
+                "share": 0.8,
+                "effects": [
+                  {
+                    "kind": "Gain",
+                    "values": {
+                      "db": {
+                        "over": [
+                          {
+                            "atMs": 0,
+                            "value": -3,
+                            "bend": 0
+                          },
+                          {
+                            "atMs": 1000,
+                            "value": 0,
+                            "bend": -0.5
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "effects": [
+              {
+                "kind": "Gain",
+                "values": {
+                  "db": {
+                    "over": [
+                      {
+                        "atMs": 0,
+                        "value": -3,
+                        "bend": 0
+                      },
+                      {
+                        "atMs": 1000,
+                        "value": 0,
+                        "bend": -0.5
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "lengthMs": 1000,
+            "words": [
+              {
+                "text": "Yes",
+                "fromMs": 0,
+                "toMs": 120
+              }
+            ]
+          }
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "sight.failed",
+      "ask": {
+        "v": 1,
+        "do": "sight.failed",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000e1",
+          "why": "A picture is missing."
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "A transparent file for one row",
+      "ask": {
+        "v": 1,
+        "do": "exports.start",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "A week of videos in one sitting",
+          "folder": "videos-benevox",
+          "whenTaken": "KeepBoth",
+          "size": "AsRecorded",
+          "width": 1920,
+          "height": 1080,
+          "frameRate": 29.97,
+          "bitsPerSecond": 8000000,
+          "filmVersion": 12,
+          "frames": 598,
+          "stretches": [
+            {
+              "fromFrame": 0,
+              "toFrame": 299
+            },
+            {
+              "fromFrame": 299,
+              "toFrame": 598
+            }
+          ],
+          "sound": [
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 0,
+              "endMs": 12400,
+              "atMs": 0
+            },
+            {
+              "recording": "0199f0d0-0000-7000-8000-000000000001",
+              "track": 0,
+              "startMs": 15400,
+              "endMs": 22953,
+              "atMs": 12400
+            }
+          ],
+          "lines": [
+            {
+              "startMs": 120,
+              "endMs": 2600,
+              "text": "Hi. In the next two minutes"
+            }
+          ],
+          "kind": "Mov",
+          "pictures": {
+            "form": "Bgra",
+            "isSeeThrough": true
+          },
+          "isFullColour": false,
+          "isHdr": false,
+          "part": {
+            "fromFrame": 26,
+            "toFrame": 624
+          },
+          "partInWords": "The first verse",
+          "scenes": [
+            {
+              "name": "Open",
+              "fromFrame": 0,
+              "toFrame": 80,
+              "msAPicture": 44
+            }
+          ],
+          "row": {
+            "name": "Rose",
+            "number": 3,
+            "of": 6,
+            "group": "0199f0d0-0000-7000-8000-0000000000e2"
+          },
+          "goesOn": null,
+          "moreToCome": true,
+          "soundFromMs": 867.5333333333333
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Waiting",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false,
+          "kind": "Mov",
+          "rows": {
+            "name": "Rose",
+            "number": 3,
+            "of": 6,
+            "group": "0199f0d0-0000-7000-8000-0000000000e2",
+            "failed": [
+              {
+                "number": 2,
+                "name": "Blue",
+                "file": "Seas.png",
+                "why": "Missing picture"
+              }
+            ]
+          },
+          "atScene": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "reached": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "partInWords": "The first verse"
+        }
+      }
+    },
+    {
+      "name": "exports.add",
+      "ask": {
+        "v": 1,
+        "do": "exports.add",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "stretches": [],
+          "sound": []
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "exports.stop",
+      "ask": {
+        "v": 1,
+        "do": "exports.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Stopped",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false,
+          "kind": "Mov",
+          "rows": {
+            "name": "Rose",
+            "number": 3,
+            "of": 6,
+            "group": "0199f0d0-0000-7000-8000-0000000000e2",
+            "failed": [
+              {
+                "number": 2,
+                "name": "Blue",
+                "file": "Seas.png",
+                "why": "Missing picture"
+              }
+            ]
+          },
+          "atScene": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "reached": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "partInWords": "The first verse"
+        }
+      }
+    },
+    {
+      "name": "exports.goOn",
+      "ask": {
+        "v": 1,
+        "do": "exports.goOn",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Waiting",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false,
+          "kind": "Mov",
+          "rows": {
+            "name": "Rose",
+            "number": 3,
+            "of": 6,
+            "group": "0199f0d0-0000-7000-8000-0000000000e2",
+            "failed": [
+              {
+                "number": 2,
+                "name": "Blue",
+                "file": "Seas.png",
+                "why": "Missing picture"
+              }
+            ]
+          },
+          "atScene": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "reached": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "partInWords": "The first verse"
+        }
+      }
+    },
+    {
+      "name": "exports.drop",
+      "ask": {
+        "v": 1,
+        "do": "exports.drop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "A week of videos in one sitting",
+          "folder": "Videos › Benevox",
+          "size": "AsRecorded",
+          "status": "Cancelled",
+          "percentDone": 0,
+          "secondsLeft": null,
+          "tookSeconds": null,
+          "sizeBytes": 12968000,
+          "missingBytes": null,
+          "failure": null,
+          "startedAtUtc": "2026-12-23T10:40:00.000Z",
+          "filmVersion": 12,
+          "whoAsked": "Person",
+          "isReported": false,
+          "isSeen": false,
+          "kind": "Mov",
+          "rows": {
+            "name": "Rose",
+            "number": 3,
+            "of": 6,
+            "group": "0199f0d0-0000-7000-8000-0000000000e2",
+            "failed": [
+              {
+                "number": 2,
+                "name": "Blue",
+                "file": "Seas.png",
+                "why": "Missing picture"
+              }
+            ]
+          },
+          "atScene": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "reached": {
+            "name": "Open",
+            "number": 1,
+            "of": 2
+          },
+          "partInWords": "The first verse"
+        }
+      }
+    },
+    {
+      "name": "exports.rowFailed",
+      "ask": {
+        "v": 1,
+        "do": "exports.rowFailed",
+        "with": {
+          "group": "0199f0d0-0000-7000-8000-0000000000e2",
+          "number": 4,
+          "name": "Green",
+          "file": null,
+          "why": "A value is missing"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "exports.limits",
+      "ask": {
+        "v": 1,
+        "do": "exports.limits",
+        "with": {
+          "kind": "Mp4",
+          "width": 7680,
+          "height": 4320,
+          "frameRate": 240,
+          "isFullColour": false,
+          "isHdr": false
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "fits": false
+        }
+      }
+    },
+    {
+      "name": "pictures.save",
+      "ask": {
+        "v": 1,
+        "do": "pictures.save",
+        "with": {
+          "request": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileName": "One flower",
+          "folder": "videos-benevox"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "fileName": "One flower.png",
+          "folder": "Videos › Benevox",
+          "sizeBytes": 47900
+        }
+      }
+    },
+    {
+      "name": "A paused offer can still be watched",
+      "ask": {
+        "v": 1,
+        "do": "ahead.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "keepsPlaying": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": null
+      }
+    },
+    {
+      "name": "person.standing",
+      "ask": {
+        "v": 1,
+        "do": "person.standing",
+        "with": {}
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "clips": "Ready",
+          "photographs": "Missing",
+          "share": 1,
+          "neededBytes": null,
+          "clipBytes": 130000000,
+          "photographBytes": 489666272
+        }
+      }
+    },
+    {
+      "name": "person.install",
+      "ask": {
+        "v": 1,
+        "do": "person.install",
+        "with": {
+          "photographs": true
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "clips": "Ready",
+          "photographs": "Installing",
+          "share": 0,
+          "neededBytes": null,
+          "clipBytes": 130000000,
+          "photographBytes": 489666272
+        }
+      }
+    },
+    {
+      "name": "person.cutOut",
+      "ask": {
+        "v": 1,
+        "do": "person.cutOut",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "fileId": "0199f0d0-0000-7000-8000-0000000000e2",
+          "to": "people"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "share": 0.05,
+          "secondsLeft": 120,
+          "status": "Running",
+          "photograph": false,
+          "fileName": "anna.mp4"
+        }
+      }
+    },
+    {
+      "name": "person.stop",
+      "ask": {
+        "v": 1,
+        "do": "person.stop",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1"
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "share": 0.05,
+          "secondsLeft": null,
+          "status": "Stopped",
+          "photograph": false,
+          "fileName": "anna.mp4"
+        }
+      }
+    },
+    {
+      "name": "sounds.make, a bend that began before this run",
+      "ask": {
+        "v": 1,
+        "do": "sounds.make",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "track": 0,
+          "as": {
+            "speed": [
+              {
+                "atMs": 0,
+                "percent": -100,
+                "bend": 0
+              }
+            ],
+            "semitones": {
+              "over": [
+                {
+                  "atMs": -200.25,
+                  "value": 2,
+                  "bend": 0.6
+                },
+                {
+                  "atMs": 299.75,
+                  "value": -7,
+                  "bend": 0
+                }
+              ]
+            },
+            "lengthMs": 1000,
+            "clipFromMs": 250,
+            "isLooped": true
+          }
+        }
+      },
+      "answer": {
+        "ok": true,
+        "value": {
+          "key": "cfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcfcf",
+          "share": 0.25
+        }
+      }
     }
   ],
   "problems": [
@@ -3117,6 +4346,216 @@
         "kind": "programs.ended",
         "id": "0199f0d0-0000-7000-8000-0000000000d1",
         "why": "TookTooMuch"
+      }
+    },
+    {
+      "name": "scenes.ended, Crashed",
+      "value": {
+        "kind": "scenes.ended",
+        "id": "0199f0d0-0000-7000-8000-0000000000e1",
+        "why": "Crashed",
+        "freeBytes": 934822912
+      }
+    },
+    {
+      "name": "scenes.ended, TookTooMuch",
+      "value": {
+        "kind": "scenes.ended",
+        "id": "0199f0d0-0000-7000-8000-0000000000e1",
+        "why": "TookTooMuch",
+        "freeBytes": 934822912,
+        "wasSeen": false
+      }
+    },
+    {
+      "name": "words, with the time when a word is said",
+      "value": {
+        "kind": "words",
+        "key": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d:0:auto",
+        "writtenMs": 60000,
+        "part": {
+          "part": 0,
+          "fromMs": 0,
+          "toMs": 60000,
+          "language": "en",
+          "words": [
+            {
+              "text": "Hi.",
+              "startMs": 120,
+              "endMs": 480,
+              "sentence": 0,
+              "saidMs": 160
+            },
+            {
+              "text": "Um,",
+              "startMs": 900,
+              "endMs": 1240,
+              "sentence": 1,
+              "saidMs": 940
+            }
+          ],
+          "pauses": [
+            {
+              "startMs": 2010,
+              "endMs": 5020
+            }
+          ],
+          "isLast": false
+        }
+      }
+    },
+    {
+      "name": "ahead",
+      "value": {
+        "kind": "ahead",
+        "id": "0199f0d0-0000-7000-8000-0000000000e9",
+        "kept": [
+          0
+        ],
+        "share": 0.5,
+        "msAPicture": 42
+      }
+    },
+    {
+      "name": "agentSight",
+      "value": {
+        "kind": "agentSight",
+        "request": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "stretch": {
+          "fromMs": 0,
+          "toMs": 500,
+          "count": 5
+        },
+        "size": "Small",
+        "page": "example/scene.html",
+        "values": {
+          "title": "Hello"
+        },
+        "lengthMs": 500,
+        "asSheet": true
+      }
+    },
+    {
+      "name": "agentCheck",
+      "value": {
+        "kind": "agentCheck",
+        "request": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "elementIds": [
+          "0199f0d0-0000-7000-8000-0000000000e1"
+        ],
+        "fromMs": 100
+      }
+    },
+    {
+      "name": "agentCompare",
+      "value": {
+        "kind": "agentCompare",
+        "request": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "momentsMs": [
+          0,
+          100
+        ]
+      }
+    },
+    {
+      "name": "agentHear",
+      "value": {
+        "kind": "agentHear",
+        "request": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "elementId": "0199f0d0-0000-7000-8000-0000000000e1",
+        "toMs": 500
+      }
+    },
+    {
+      "name": "exportAgain",
+      "value": {
+        "kind": "exportAgain",
+        "id": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011"
+      }
+    },
+    {
+      "name": "Export by rows",
+      "value": {
+        "kind": "agentExport",
+        "request": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "fileKind": "Mov",
+        "size": "Hd720",
+        "fileName": null,
+        "isHdr": false,
+        "isFullColour": false,
+        "frameRate": 25,
+        "rows": [
+          {
+            "name": "Rose"
+          }
+        ],
+        "values": {
+          "Title": "name"
+        },
+        "nameBy": "name",
+        "part": {
+          "elementId": "0199f0d0-0000-7000-8000-0000000000e2"
+        }
+      }
+    },
+    {
+      "name": "person",
+      "value": {
+        "kind": "person",
+        "id": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "share": 0.05,
+        "secondsLeft": 120,
+        "status": "Running",
+        "photograph": false,
+        "fileName": "anna.mp4"
+      }
+    },
+    {
+      "name": "personTools",
+      "value": {
+        "kind": "personTools",
+        "clips": "Ready",
+        "photographs": "Ready",
+        "share": 1,
+        "neededBytes": null,
+        "clipBytes": 130000000,
+        "photographBytes": 489666272
+      }
+    },
+    {
+      "name": "a photograph for the page",
+      "value": {
+        "kind": "person",
+        "id": "0199f0d0-0000-7000-8000-0000000000e1",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "share": 1,
+        "secondsLeft": 0,
+        "status": "Completed",
+        "photograph": true,
+        "file": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e2",
+          "kind": "Picture",
+          "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "fileName": "anna, cut out.png",
+          "sizeBytes": 920011
+        },
+        "path": "people/anna, cut out.png",
+        "fileName": "anna.jpg"
+      }
+    },
+    {
+      "name": "agentWords",
+      "value": {
+        "kind": "agentWords",
+        "projectId": "0199f0d0-0000-7000-8000-000000000011",
+        "fileId": "0199f0d0-0000-7000-8000-0000000000e2"
       }
     }
   ],
@@ -3461,6 +4900,57 @@
           "projectId": "0199f0d0-0000-7000-8000-0000000000a1",
           "tabId": "0199f0d0-0000-7000-8000-0000000000c1",
           "words": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "a scene file outside the folder",
+      "ask": {
+        "v": 1,
+        "do": "scenes.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "document": "<!doctype html><script></script>",
+          "files": {
+            "../other.js": {
+              "file": "0199f0d0-0000-7000-8000-0000000000e2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a scene file by its path on the computer",
+      "ask": {
+        "v": 1,
+        "do": "scenes.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "document": "<!doctype html><script></script>",
+          "files": {
+            "letter.woff2": {
+              "file": "C:/fonts/letter.woff2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "code by its text",
+      "ask": {
+        "v": 1,
+        "do": "scenes.open",
+        "with": {
+          "id": "0199f0d0-0000-7000-8000-0000000000e1",
+          "projectId": "0199f0d0-0000-7000-8000-000000000011",
+          "document": "<!doctype html><script></script>",
+          "files": {
+            "scene.html": {
+              "code": "<script></script>"
+            }
+          }
         }
       }
     }

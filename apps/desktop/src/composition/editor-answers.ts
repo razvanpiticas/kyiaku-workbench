@@ -2,19 +2,24 @@ import { COPY_PART_MS, PROGRAM_PORT, STRETCH_PORT, type Answer, type DroppedFile
 import type { MessagePortMain } from "electron"
 
 import type { AgentLooks } from "../application/editor/agent-looks.ts"
+import type { AgentSight } from "../application/editor/agent-sight.ts"
 import type { AgentTabs } from "../application/editor/agent-tabs.ts"
 import type { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import type { Copies } from "../application/editor/copies.ts"
 import type { EditorComments } from "../application/editor/editor-comments.ts"
 import type { ExportFolders } from "../application/editor/export-folders.ts"
 import type { Exports } from "../application/editor/exports.ts"
-import { KINDS_FOR, type RecordingFile } from "../application/editor/file-kinds.ts"
+import type { SavedPictures } from "../infrastructure/editor/saved-pictures.ts"
+import { KINDS_FOR, type HeardFile, type RecordingFile } from "../application/editor/file-kinds.ts"
 import type { KeptParts } from "../application/editor/kept-parts.ts"
 import type { LineUps } from "../application/editor/line-ups.ts"
 import type { LocalFiles } from "../application/editor/local-files.ts"
 import type { MakingAhead } from "../application/editor/making-ahead.ts"
 import type { ProgramPages } from "../application/editor/program-pages.ts"
 import type { Sample } from "../application/editor/sample.ts"
+import type { SceneFolder } from "../application/editor/scene-folder.ts"
+import type { PersonCutting } from "../application/editor/person-cutting.ts"
+import type { SceneWindows } from "../application/editor/scene-windows.ts"
 import type { Transcriptions } from "../application/editor/transcriptions.ts"
 import type { VideoTools } from "../application/editor/video-tools.ts"
 import type { VideoToolsRow } from "../application/editor/video-tools-row.ts"
@@ -23,7 +28,7 @@ import type { AbilityAnswers, EditorLinkDesk } from "../presentation/editor-link
 
 const RECORDING = ["Recording"] as const
 /** What the computer's window says, for each thing a file is chosen for. */
-const PICK_TITLES: Readonly<Record<FileUse, string>> = { Camera: "Choose the camera's file", PictureOrClip: "Choose a picture or a clip", Music: "Choose a song", ShortSound: "Choose a sound" }
+const PICK_TITLES: Readonly<Record<FileUse, string>> = { Camera: "Choose the camera's file", PictureOrClip: "Choose a picture or a clip", Music: "Choose a song", ShortSound: "Choose a sound", Voice: "Choose a voice", SceneFile: "Choose a file for the scene" }
 
 /** Opens the computer's window for a file of one use. Nothing when it was closed. */
 type ChooseFile = (title: string, use: FileUse) => Promise<string | undefined>
@@ -135,9 +140,14 @@ export function answerAgents(tabs: AgentTabs, comments: EditorComments): Ability
 }
 
 export function answerWords(files: LocalFiles, transcriptions: Transcriptions): AbilityAnswers<"words"> {
+  const heard = async (id: string, action: (file: HeardFile) => Promise<Transcription>): Promise<Answer<Transcription>> => {
+    const file = await files.open(id)
+    if (file?.kind !== "Sound" && file?.kind !== "Recording") return { ok: false, problem: { code: "NotHere" } }
+    return { ok: true, value: await action(file) }
+  }
   return {
-    "words.write": ({ id, track, language }) => about(files, id, file => transcriptions.write(file, track, language)),
-    "words.stop": ({ id, track, language }) => about(files, id, file => transcriptions.stop(file, track, language)),
+    "words.write": ({ id, track, language }) => heard(id, file => transcriptions.write(file, track, language)),
+    "words.stop": ({ id, track, language }) => heard(id, file => transcriptions.stop(file, track, language)),
     "words.read": async ({ key, afterPart }) => ({ ok: true, value: await transcriptions.read(key, afterPart) }),
   }
 }
@@ -156,18 +166,32 @@ export function askedStretches(exports: Exports, ahead: MakingAhead): AskedStret
 /** Hands a port to the page that asked for it. */
 type Hand = (...handed: Parameters<EditorLinkDesk["hand"]>) => void
 
-export function answerExports(exports: Exports, stretches: AskedStretches, folders: ExportFolders, agents: VideoAgentTools, hand: Hand): AbilityAnswers<"exports"> {
+export function answerExports(exports: Exports, stretches: AskedStretches, folders: ExportFolders, agents: VideoAgentTools, hand: Hand, stills: SavedPictures): AbilityAnswers<"exports"> {
   const known = async (video: VideoExport | Promise<VideoExport>): Promise<Answer<VideoExport>> => ({ ok: true, value: await video })
   // The page may still work on a stretch of an export that was cancelled.
   const wanted = (isWanted: boolean): Answer<null> => isWanted ? { ok: true, value: null } : { ok: false, problem: { code: "NotHere" } }
   return {
     "folder.usual": async () => ({ ok: true, value: await folders.usual() }),
     "folder.choose": () => folders.choose(),
+    "pictures.save": (asked, { view }) => stills.save(view, asked),
+    "exports.limits": async input => ({ ok: true, value: { fits: await exports.fits(input) } }),
     "exports.start": async order => {
       const answer = await exports.start(order, agents.whoAsked(order.id))
-      agents.ordered(order.id, answer)
+      if (!order.moreToCome || !answer.ok) agents.ordered(order.id, answer)
       return answer
     },
+    "exports.add": async part => {
+      const answer = await exports.add(part)
+      if (!part.moreToCome || !answer.ok) agents.ordered(part.id, answer)
+      return answer.ok ? { ok: true, value: null } : answer
+    },
+    "exports.rowFailed": row => {
+      exports.rowFailed(row)
+      return Promise.resolve(wanted(true))
+    },
+    "exports.stop": ({ id }) => known(exports.stop(id)),
+    "exports.goOn": ({ id }) => known(exports.goOn(id)),
+    "exports.drop": ({ id }) => known(exports.drop(id)),
     "exports.cancel": ({ id }) => known(exports.cancel(id)),
     "exports.show": ({ id }) => known(exports.show(id)),
     "exports.play": ({ id }) => exports.play(id),
@@ -202,25 +226,65 @@ export function answerPrograms(programs: ProgramPages, hand: Hand): AbilityAnswe
   }
 }
 
+/** A scene receives the same private port as a piece, along with addresses for the files of its own project. */
+export function answerScenes(scenes: SceneWindows, hand: Hand, sight: AgentSight, people: PersonCutting): AbilityAnswers<"scenes"> {
+  const accepted = (ok: boolean): Promise<Answer<null>> => Promise.resolve(ok ? { ok: true, value: null } : { ok: false, problem: { code: "NotHere" } })
+  return {
+    "person.standing": () => Promise.resolve(people.standing()),
+    "person.install": ({ photographs }) => Promise.resolve(people.install(photographs)),
+    "person.cutOut": input => people.begin(input),
+    "person.stop": ({ id }) => people.stop(id),
+    "sight.done": drawn => accepted(sight.done(drawn)),
+    "sight.failed": failed => accepted(sight.failed(failed)),
+    "page.knows": ({ abilities }, { view }) => {
+      scenes.knows(view, abilities)
+      if (scenes.knowsScenes(view)) people.pageCame()
+      return Promise.resolve({ ok: true, value: null })
+    },
+    "scenes.open": async (input, asker) => {
+      const opened = await scenes.open(input, asker.view)
+      if (!opened) return { ok: false, problem: { code: "NoRoom" } }
+      try {
+        hand(asker, { kind: PROGRAM_PORT, id: input.id }, opened.port as MessagePortMain)
+      } catch (error) {
+        scenes.close(input.id, asker.view)
+        throw error
+      }
+      return { ok: true, value: { missing: opened.missing } }
+    },
+    "scenes.where": async ({ id }, { view }) => ({ ok: true, value: await scenes.where(id, view) }),
+    "scenes.asked": ({ id }, { view }) => Promise.resolve({ ok: true, value: scenes.asked(id, view) }),
+    "scenes.seen": ({ id, seen }, { view }) => {
+      scenes.seen(id, seen, view)
+      return Promise.resolve({ ok: true, value: null })
+    },
+    "scenes.close": ({ id }, { view }) => {
+      scenes.close(id, view)
+      return Promise.resolve({ ok: true, value: null })
+    },
+  }
+}
+
 /** What this Workbench keeps by keys, and what it makes of that before anybody asks for a file. */
-export function answerParts(kept: KeptParts, exports: Exports, ahead: MakingAhead): AbilityAnswers<"parts"> {
+export function answerParts(kept: KeptParts, exports: Exports, ahead: MakingAhead, folder: SceneFolder, people: PersonCutting): AbilityAnswers<"parts"> {
   return {
     "ahead.begin": (offer, { view }) => {
       ahead.begin(offer, view)
       return Promise.resolve({ ok: true, value: null })
     },
-    "ahead.stop": ({ id }) => {
-      ahead.stop(id)
+    "ahead.stop": ({ id, keepsPlaying }) => {
+      ahead.stop(id, keepsPlaying)
       return Promise.resolve({ ok: true, value: null })
     },
     "exports.estimate": asked => exports.estimate(asked),
     "projects.copied": async ({ projectId, copyId }) => {
-      await kept.copied(projectId, copyId)
+      await Promise.all([kept.copied(projectId, copyId), folder.copied(projectId, copyId)])
       return { ok: true, value: null }
     },
     "projects.deleted": async ({ projectId }) => {
+      await people.stopAll(projectId)
       exports.leave(projectId)
-      await kept.deleted(projectId)
+      await Promise.all([kept.deleted(projectId), folder.deleted(projectId)])
       return { ok: true, value: null }
     },
   }

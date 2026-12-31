@@ -1,9 +1,10 @@
 import type { HeardPart, LineUp } from "@workbench/contracts"
-import { ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobHears, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
+import { effectMemory, ENGINE_JOBS, engineAnswerSchema, readNews, type EngineOrder, type JobHears, type JobInput, type JobName, type JobNews, type JobValue } from "@workbench/video-engine"
 import { utilityProcess, type MessagePortMain, type UtilityProcess } from "electron"
 
 import { FullDisk, UnusableRecording, type CheckJob, type CleanJob, type FilmCheck, type FilmJob, type FilmNews, type FilmWriting, type LineUpJob, type PictureFacts, type PictureTaker, type RecordingFacts, type SoundFacts, type SoundPartFacts, type SoundPartJob, type SoundPlace, type StretchJob, type StretchTaker, type VideoEngine, type WrittenPart } from "../../application/editor/video-engine.ts"
 import { PlainError } from "../safe-cause.ts"
+import type { CompareJob, HearJob } from "../../application/editor/video-engine.ts"
 import { PieceSender, wayForPieces } from "./stretch-ports.ts"
 
 /** How long the engine may take to end its programs before it is ended itself. */
@@ -85,6 +86,26 @@ export class EngineProcess implements VideoEngine {
     return this.#ask("lufs", sound, { signal })
   }
 
+  compare(jobs: CompareJob[], signal: AbortSignal): Promise<object[]> {
+    return this.#ask("compare", jobs, { signal })
+  }
+
+  hear(job: HearJob, signal: AbortSignal): Promise<object> {
+    return this.#ask("hear", job, { signal })
+  }
+
+  async bands(job: JobInput<"bands">, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("bands", job, { signal, onNews: onShare })
+  }
+
+  async beats(job: JobInput<"beats">, signal: AbortSignal): Promise<void> {
+    await this.#ask("beats", job, { signal })
+  }
+
+  async makeSound(job: JobInput<"makeSound">, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
+    await this.#ask("makeSound", job, { signal, onNews: onShare })
+  }
+
   async cleanVoice(job: CleanJob, onShare: (share: number) => void, signal: AbortSignal): Promise<void> {
     await this.#ask("clean", job, { signal, onNews: onShare })
   }
@@ -133,13 +154,35 @@ export class EngineProcess implements VideoEngine {
     return this.#ask("soundPart", job, { signal })
   }
 
+  effectMemoryMs(effects: NonNullable<SoundPartJob["effects"]>): number {
+    return Math.ceil(effectMemory(effects) / 48)
+  }
+
   film(job: FilmJob, onNews: (news: FilmNews) => void, signal: AbortSignal): FilmWriting {
     const { promise: line, resolve } = Promise.withResolvers<(told: JobHears<"film">) => void>()
-    const written = this.#ask("film", job, { signal, onNews, onLine: resolve }).then(() => undefined)
+    const written = this.#ask(job.encoding && job.encoding !== "Mp4" ? "join" : "film", job, { signal, onNews, onLine: resolve }).then(() => undefined)
     // Whoever waits for the file hears of a fault, also when that comes before.
     written.catch(() => undefined)
     const say = (told: JobHears<"film">) => void line.then(tell => tell(told))
     return { there: part => say({ kind: "There", ...part }), soundAnew: () => say({ kind: "SoundAnew" }), written }
+  }
+
+  fits(job: JobInput<"fits">): Promise<boolean> {
+    return this.#ask("fits", job)
+  }
+
+  /** Run in a separate process. Aborting can then stop even an inference inside the native runtime. */
+  async person(job: JobInput<"person">, onNews: (news: JobNews<"person">) => void, signal: AbortSignal): Promise<void> {
+    const worker = new EngineProcess(this.#deps)
+    const stop = () => { void worker.stop() }
+    signal.throwIfAborted()
+    signal.addEventListener("abort", stop, { once: true })
+    try {
+      await worker.#ask("person", job, { signal, onNews })
+    } finally {
+      signal.removeEventListener("abort", stop)
+      await worker.stop()
+    }
   }
 
   check(job: CheckJob, signal: AbortSignal): Promise<FilmCheck> {

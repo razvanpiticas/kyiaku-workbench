@@ -1,6 +1,7 @@
 import type { Result, ToolsState, VideoToolsEvent } from "@workbench/contracts"
 
 import type { KeptParts } from "./kept-parts.ts"
+import type { PersonTools } from "./person-tools.ts"
 import { IN_USE, type VideoTools } from "./video-tools.ts"
 
 /** Remembers on this computer that a page of the product once asked for the video tools. */
@@ -11,6 +12,7 @@ export interface AskedForTools {
 
 interface VideoToolsRowDependencies {
   readonly tools: VideoTools
+  readonly people?: Pick<PersonTools, "installedBytes" | "remove"> | undefined
   readonly kept: Pick<KeptParts, "open" | "size" | "limitBytes" | "clear">
   readonly asked: AskedForTools
   /** True while the product that edits videos confirms the member. */
@@ -86,10 +88,18 @@ export class VideoToolsRow {
     return cleared.ok ? { ok: true, value: this.#tools } : cleared
   }
 
+  /** The video tools and all the founder's work stay. */
+  async removePersonTools(): Promise<Result<ToolsState>> {
+    this.#shown()
+    const result = await this.#deps.people?.remove()
+    return !result || result.ok ? { ok: true, value: this.#tools } : result
+  }
+
   get #tools(): ToolsState {
     const { tools: { state }, kept: { size, limitBytes } } = this.#deps
     const hasParts = size !== undefined && (size > 0 || state.installed !== null)
-    return { ...state, ...hasParts && { finishedParts: { bytes: size, limitBytes } } }
+    const personBytes = this.#deps.people?.installedBytes ?? 0
+    return { ...state, ...hasParts && { finishedParts: { bytes: size, limitBytes } }, ...personBytes > 0 && { personBytes } }
   }
 
   #shown(): VideoTools {

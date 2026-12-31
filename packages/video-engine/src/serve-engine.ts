@@ -2,7 +2,12 @@ import { availableParallelism } from "node:os"
 import type { Worker } from "node:worker_threads"
 
 import { cleanVoice } from "./clean-voice.ts"
+import { writeBands } from "./bands.ts"
+import { writeBeats } from "./beats.ts"
+import { comparePictures } from "./compare.ts"
+import { hearFile } from "./hear-file-job.ts"
 import { writeCopy } from "./copies.ts"
+import { tryEncoding } from "./export-kinds.ts"
 import { checkFilm } from "./film-check.ts"
 import { writeFilm } from "./film-writer.ts"
 import { isFullDisk } from "./full-disk.ts"
@@ -12,11 +17,13 @@ import { lineUpFiles } from "./line-up-files.ts"
 import { lufsOf } from "./loudness-check.ts"
 import { writeLoudness } from "./loudness-file.ts"
 import { writePictureIndex } from "./picture-index.ts"
+import { cutOutPerson } from "./person.ts"
 import { readPicture } from "./read-picture.ts"
 import { readRecording } from "./read-recording.ts"
 import { readSound } from "./read-sound.ts"
 import { writeReadable } from "./readable-sound.ts"
 import { writeLevels, writeSound } from "./sound-levels.ts"
+import { changeSound } from "./sound-speed.ts"
 import { serveSoundParts, SoundWorkers } from "./sound-workers.ts"
 import { writeStill } from "./stills.ts"
 import { writeStretch, type PiecePort } from "./stretch-intake.ts"
@@ -57,9 +64,24 @@ export async function serveEngine({ hear, say, startSoundThread }: EngineLine, t
   const stills = new Turns(STILLS_AT_ONCE)
   const sounds = new SoundWorkers(startSoundThread)
   const work: Work = {
+    person: async (job, programs, signal, { tell }) => {
+      await cutOutPerson(job, programs, signal, tell)
+      return null
+    },
     read: ({ path }, programs, signal) => readRecording(path, programs, signal),
     readPicture: ({ path }, programs, signal) => readPicture(path, programs, signal),
     readSound: ({ path }, programs, signal) => readSound(path, programs, signal),
+    compare: comparePictures,
+    hear: hearFile,
+    bands: async (job, programs, signal, { tell }) => {
+      await writeBands(job, programs, signal, tell)
+      return null
+    },
+    beats: (job, _programs, signal) => writeBeats(job, signal),
+    makeSound: async (job, programs, signal, { tell }) => {
+      await changeSound(job, programs, signal, tell)
+      return null
+    },
     levels: async (job, programs, signal) => {
       await writeLevels(job, programs, signal)
       return null
@@ -101,7 +123,12 @@ export async function serveEngine({ hear, say, startSoundThread }: EngineLine, t
       await writeFilm(job, hear, programs, signal, tell)
       return null
     },
+    join: async (job, programs, signal, { tell, hear }) => {
+      await writeFilm(job, hear, programs, signal, tell)
+      return null
+    },
     check: (job, programs, signal) => checkFilm(job, programs, signal),
+    fits: tryEncoding,
   }
   const leaving = new AbortController()
   const running = new Map<number, { readonly job: Promise<void>, readonly stop: AbortController, readonly told: Told }>()

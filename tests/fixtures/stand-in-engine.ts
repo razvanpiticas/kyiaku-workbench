@@ -71,7 +71,7 @@ export class StandInEngine implements Pick<VideoEngine, "takeEncoded" | "takePic
   async check(job: CheckJob): Promise<FilmCheck> {
     this.checks.push(job)
     // As the real one, it needs all that it compares.
-    for (const { from, sound } of job.places) await Promise.all([from.kind === "Stretch" ? readFile(from.file) : undefined, readFile(sound.file)])
+    for (const { from, sound } of job.places) await Promise.all([from.kind === "Stretch" ? readFile(from.file) : undefined, sound ? readFile(sound.file) : undefined])
     const places = this.wrong.shift()
     return places ? { isRight: false, places } : { isRight: true }
   }

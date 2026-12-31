@@ -48,6 +48,11 @@ export class RunningProgram {
     return this.#output
   }
 
+  /** The end of the program's diagnostics, including measurements it prints on completion. */
+  get report(): string {
+    return this.#log
+  }
+
   get #output(): Readable {
     if (!this.#child.stdout) throw new Error("This program has no output")
     return this.#child.stdout

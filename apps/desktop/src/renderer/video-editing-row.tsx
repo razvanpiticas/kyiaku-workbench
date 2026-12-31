@@ -3,6 +3,7 @@ import { useRef, useState } from "react"
 
 import { fileSize } from "./file-size.ts"
 import { FinishedPartsRow } from "./finished-parts-row.tsx"
+import { PersonToolsRow } from "./person-tools-row.tsx"
 import { Review } from "./review.tsx"
 
 /** The dot each state shares with the other rows. */
@@ -74,6 +75,7 @@ export function VideoEditingRow({ tools }: { tools: ToolsState }) {
       </Review>}
     </li>
     {finishedParts && <FinishedPartsRow parts={finishedParts} />}
+    {tools.personBytes !== undefined && <PersonToolsRow bytes={tools.personBytes} />}
   </>
 }
 

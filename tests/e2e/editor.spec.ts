@@ -365,6 +365,19 @@ test.describe("with the video tools installed", () => {
     // The page reads each of them to draw it, to play it and to say how loud it is.
     for (const id of [talk, filmed, shown, laid, music]) expect(await page.read(`recording/${id}`)).toBeGreaterThan(1000)
     for (const id of [talk, filmed, laid, music]) expect(await page.read(`loudness/${id}/0`)).toBeGreaterThan(0)
+    // Both ways of hearing a sound go through the mix group of the real editor link.
+    const measure = (what: "Bands" | "Beats", made?: string) => page.ask<{ share: number }>("sounds.measure", { id: music, what, track: 0, made })
+    await expect.poll(() => measure("Bands")).toMatchObject({ share: 1 })
+    expect(await page.read("bands/" + music + "/0")).toBeGreaterThan(0)
+    const make = () => page.ask<{ key: string, share: number }>("sounds.make", {
+      id: music, track: 0, as: { speed: [{ atMs: 0, percent: 200, bend: 0 }], lengthMs: 2_500, semitones: 0 },
+    })
+    await expect.poll(make).toMatchObject({ share: 1 })
+    const { key } = await make()
+    expect(await page.read("made/" + key)).toBeGreaterThan(10_000)
+    await expect.poll(() => measure("Beats", key)).toMatchObject({ share: 1 })
+    expect(await page.read("beats/" + key)).toBeGreaterThan(0)
+    expect(await page.read("bands/" + key + "/0")).toBe(250 * 68 * 4)
     expect(await page.ask("camera.lineUp", { recording: talk, track: 0, camera: filmed })).toMatchObject({ isLinedUp: true })
     await expect.poll(async () => (await page.ask<{ isDone: boolean }>("voice.clean", { id: talk, track: 0, strength: "Medium" })).isDone, { timeout: 30_000 }).toBe(true)
     expect(await page.read(`voice/${talk}/0/Medium`)).toBeGreaterThan(10_000)

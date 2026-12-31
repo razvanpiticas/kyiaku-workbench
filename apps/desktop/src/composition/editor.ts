@@ -11,6 +11,8 @@ import { COPIED_ENCODERS, SOUND_PARTS_AT_ONCE } from "@workbench/video-engine"
 import { app, powerMonitor, shell, type BrowserWindow } from "electron"
 
 import { AgentLooks } from "../application/editor/agent-looks.ts"
+import { AgentSight } from "../application/editor/agent-sight.ts"
+import { MadeSounds } from "../application/editor/made-sounds.ts"
 import { AgentTabs } from "../application/editor/agent-tabs.ts"
 import { VideoAgentTools } from "../application/editor/agent-tools.ts"
 import { AgentWork } from "../application/editor/agent-work.ts"
@@ -25,6 +27,8 @@ import { KeptParts } from "../application/editor/kept-parts.ts"
 import { LineUps } from "../application/editor/line-ups.ts"
 import { LocalFiles } from "../application/editor/local-files.ts"
 import { MakingAhead } from "../application/editor/making-ahead.ts"
+import { PersonCutting } from "../application/editor/person-cutting.ts"
+import type { PersonTools } from "../application/editor/person-tools.ts"
 import type { WantedPage } from "../application/editor/page-open.ts"
 import { ProgramPages } from "../application/editor/program-pages.ts"
 import { Sample } from "../application/editor/sample.ts"
@@ -33,6 +37,8 @@ import { VideoTools } from "../application/editor/video-tools.ts"
 import { VideoToolsRow } from "../application/editor/video-tools-row.ts"
 import { VoiceCleaning } from "../application/editor/voice-cleaning.ts"
 import { WorkbenchUpdate } from "../application/editor/workbench-update.ts"
+import { SceneFolder } from "../application/editor/scene-folder.ts"
+import { SceneWindows } from "../application/editor/scene-windows.ts"
 import type { Updates } from "../application/updates.ts"
 import { CachedCopies } from "../infrastructure/editor/cached-copies.ts"
 import { ProgramWindows } from "../infrastructure/editor/closed-window.ts"
@@ -49,8 +55,18 @@ import { bringSample } from "../infrastructure/editor/kept-sample.ts"
 import { localDisk } from "../infrastructure/editor/local-disk.ts"
 import { LookFiles } from "../infrastructure/editor/look-files.ts"
 import { MediaAddress } from "../infrastructure/editor/media-address.ts"
+import { ExportRows } from "../infrastructure/editor/export-rows.ts"
+import { SavedPictures } from "../infrastructure/editor/saved-pictures.ts"
+import { LocalSightFiles } from "../infrastructure/editor/sight-files.ts"
 import { ProductProjects } from "../infrastructure/editor/member-projects.ts"
 import { MemberWork } from "../infrastructure/editor/member-work.ts"
+import { MadeFiles } from "../infrastructure/editor/made-files.ts"
+import { MemberScenes } from "../infrastructure/editor/member-scenes.ts"
+import { SceneCodeStore } from "../infrastructure/editor/scene-code-store.ts"
+import { PersonFiles } from "../infrastructure/editor/person-place.ts"
+import { SceneCopies } from "../infrastructure/editor/scene-copies.ts"
+import { personTools } from "../infrastructure/editor/signed-person-tools.ts"
+import { hasGraphicsChip, SceneScreens } from "../infrastructure/editor/scene-window.ts"
 import { SqlitePartStore } from "../infrastructure/editor/part-store.ts"
 import { partsMaker } from "../infrastructure/editor/parts-maker.ts"
 import { PastedPictures } from "../infrastructure/editor/pasted-files.ts"
@@ -64,7 +80,7 @@ import { SignedDownload } from "../infrastructure/signed-download.ts"
 import type { SignedInSite } from "../infrastructure/views/realm-memberships.ts"
 import type { RealmViews, SiteLink } from "../infrastructure/views/realm-view.ts"
 import { EditorLinkDesk } from "../presentation/editor-link.ts"
-import { addDropped, addDroppedFor, answerAgents, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerPrograms, answerRecordings, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
+import { addDropped, addDroppedFor, answerAgents, answerCamera, answerExports, answerFiles, answerMoments, answerParts, answerPrograms, answerRecordings, answerScenes, answerTools, answerVoice, answerWords, askedStretches } from "./editor-answers.ts"
 import { EditorConsole, type ConsoleParts } from "./editor-console.ts"
 
 /** What the video editor keeps, in the app data folder. The packages' removal hooks name both. */
@@ -156,7 +172,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   })
   const voices = new VoiceCleaning({ voices: cache, tell, changed: () => ahead.look(), failed: error => console.error(`cleaning a voice failed: ${safeCause(error)}`) })
   const release = async () => {
-    await Promise.all([ahead.stopAll(), copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll()])
+    await Promise.all([ahead.stopAll(), copies.stop(), transcriptions.stopAll(), voices.stopAll(), lineUps.stopAll(), madeSounds.stopAll()])
     await engine.stop()
   }
   const lookFiles = new LookFiles({ folder, now: () => Date.now() })
@@ -164,6 +180,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   void lookFiles.trim().catch(untrimmed)
   const files = new LocalFiles({ list: new FileListStore(folder), disk: localDisk, pasted: new PastedPictures(folder), looks: lookFiles, engine, newId: randomUUID, now: () => Date.now(), changed: () => tell({ kind: "files" }), untrimmed })
   const lineUps = new LineUps({ files, engine, changed: () => ahead.look() })
+  const madeSounds = new MadeSounds({ files, engine, voices, store: cache, failed: error => console.error("Making or measuring a sound failed: " + safeCause(error)) })
   const sample = new Sample({
     files, words,
     bring: async () => {
@@ -196,6 +213,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
     isNeeded: () => exports.isRunning,
     now: () => Date.now(),
     cleared: () => ahead.stop(),
+    partsCleared: keys => exports.partsCleared(keys),
     changed: () => row?.changed(),
   })
   const copied = new CopiedRecordings({ recordings: files, indexes: cache, kept, encodersAtMost: COPIED_ENCODERS })
@@ -203,15 +221,19 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   // Whatever somebody waits for goes first.
   const ahead = new MakingAhead({
     engine, kept, copied,
-    isBusy: () => exports.isRunning || transcriptions.isWriting || voices.isCleaning || lineUps.isListening || looks.isLooking || work.isGoing || copies.isForWatching,
+    isBusy: () => exports.isRunning || transcriptions.isWriting || voices.isCleaning || lineUps.isListening || looks.isLooking || sight.isLooking || work.isGoing || copies.isForWatching,
     freeBytes: () => store.freeBytes(),
     tell: (page, event) => desk.tell(event, page),
     // The copy in full size was made for its pictures alone, unless an export or an agent needs it now.
-    rested: () => { if (!exports.isRunning && !looks.isLooking) copies.leave("Full") },
+    rested: () => {
+      if (exports.isRunning || looks.isLooking || sight.isLooking) return
+      copies.leave("Full")
+      copies.leave("Hdr")
+    },
     failed: error => console.error(`making parts of a video ahead failed: ${safeCause(error)}`),
   })
   const exports: Exports = await Exports.open({
-    engine, tell, voices, kept, copied,
+    engine, tell, voices, kept, copied, madeSounds,
     pace: new ExportPace({ habits, soundPartsAtOnce: SOUND_PARTS_AT_ONCE }),
     store,
     files: computer,
@@ -223,6 +245,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         restAfterExports?.()
         restAfterExports = undefined
         copies.leave("Full")
+        copies.leave("Hdr")
       }
       ahead.look()
     },
@@ -247,25 +270,58 @@ export async function openEditor({ data, admits, publish, updates, window, sites
   pages.watch(() => work.pagesMoved())
   const agentTabs: AgentTabs = new AgentTabs({ console: consoleTabs, work, changed: () => tell({ kind: "agents" }) })
   const looks = new AgentLooks({ tell, newId: randomUUID, changed: () => ahead.look() })
+  const disk = new LocalSightFiles(folder)
+  const stills = new SavedPictures(disk, folders, computer)
+  const sight = new AgentSight({
+    tell, newId: randomUUID, changed: () => ahead.look(), disk, recordings: files, engine, voices, madeSounds,
+    failed: error => console.error("Inspecting the video failed: " + safeCause(error)),
+  })
+  const memberScenes = new MemberScenes(site)
+  const code = new SceneCodeStore(folder, memberScenes)
+  void code.trim().catch((error: unknown) => console.error("Making room for code failed: " + safeCause(error)))
+  const sceneFolder = new SceneFolder({ disk: new MadeFiles(folder), studio: memberScenes, files, isOpen: projectId => pages.isOpen({ projectId }), failed: error => console.error("Following up on the folder failed: " + safeCause(error)) })
+  // Opening the tools checks for a running cut before its controller can exist.
+  const active: { cutting?: PersonCutting } = {}
+  const { tools, row, toolsFolder, models } = await openTools({ folder, habits, kept, isMember, isNeeded: () => exports.isRunning || active.cutting?.inUse === true, publish, tell, release, cutting: () => active.cutting })
+  const place = new PersonFiles(folder, disk)
+  const failedCut = (error: unknown) => console.error("Cutting a person out failed: " + safeCause(error))
+  await place.trim().catch(failedCut)
+  const people = new PersonCutting({ tools: models, files, folder: sceneFolder, place, engine, newId: randomUUID, tell, failed: failedCut })
+  active.cutting = people
   const agentTools = new VideoAgentTools({
-    files, transcriptions, exports, looks, pages, work, tell, photos: new PhotoWindow(),
+    take: new SceneCopies(files, code), people,
+    rows: new ExportRows(files),
+    folder: sceneFolder,
+    files, transcriptions, exports, looks, sight, pages, work, tell, photos: new PhotoWindow(),
     keepAwake: () => drawing.need(),
     projects: new ProductProjects(site),
     plans: videos.plans,
     newId: randomUUID,
     failed: error => console.error(`an agent's work on a video failed: ${safeCause(error)}`),
   })
-  const { tools, row, toolsFolder } = await openTools({ folder, habits, kept, isMember, isNeeded: () => exports.isRunning, publish, tell, release })
   const stretches = askedStretches(exports, ahead)
-  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, exports: stretches, looks, pictures: new ProjectPictures(folder) })
+  const media = new MediaAddress({ origin: product.origin, admits: isMember, files, cache, copies, copied, voices, madeSounds, exports: stretches, looks, sight, stills, ahead, pictures: new ProjectPictures(folder) })
   const update = updates && new WorkbenchUpdate({ updates, restart: () => publish({ type: "restartWanted" }) })
   const programs = new ProgramPages({ windows: new ProgramWindows(PRELOAD_FOLDER), tell: (page, event) => desk.tell(event, page) })
+  const screens = new SceneScreens(PRELOAD_FOLDER)
+  const scenes = new SceneWindows({ host: screens, files, code, tell: (page, event) => desk.tell(event, page) })
+  let account = memberScenes.account
+  const stopWatching = site.access.watch(() => {
+    scenes.dispose()
+    if (memberScenes.account !== account) {
+      account = memberScenes.account
+      void people.stopAll()
+    }
+  })
   const hand = (...handed: Parameters<EditorLinkDesk["hand"]>) => desk.hand(...handed)
   const choose = (...asked: [title: string, use: FileUse]) => chooseFile(window, ...asked)
   const desk = new EditorLinkDesk({
+    knowsScenes: view => scenes.knowsScenes(view),
     origin: product.origin,
     admits: isMember,
     workbench: app.getVersion(),
+    hasChip: hasGraphicsChip,
+    freeBytes: () => screens.room().freeBytes,
     place: () => habits.place(),
     isFoundersTurn: view => {
       const guard = guardOf(view)
@@ -278,6 +334,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
           exports.pageCame()
           agentTools.pageCame()
           looks.pageCame()
+          sight.pageCame()
         })
         return media.open(view)
       },
@@ -285,6 +342,7 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         media.close(view)
         ahead.left(view)
         programs.left(view)
+        scenes.left(view)
         // The project that was watched is gone with its page.
         copies.leave("Play")
         lineUps.stop()
@@ -297,19 +355,19 @@ export async function openEditor({ data, admits, publish, updates, window, sites
         tools: answerTools(tools, row),
         recordings: answerRecordings(files, copies, sample, choose),
         words: answerWords(files, transcriptions),
-        exports: answerExports(exports, stretches, folders, agentTools, hand),
+        exports: answerExports(exports, stretches, folders, agentTools, hand, stills),
         files: answerFiles(files, choose),
         camera: answerCamera(lineUps),
         voice: answerVoice(files, voices),
         moments: answerMoments(looks),
-        // Nothing is asked for it: "exports.start" takes how loud everything is, and the page reads how loud a file is.
-        mix: {},
-        parts: answerParts(kept, exports, ahead),
+        mix: { "sounds.make": order => madeSounds.make(order), "sounds.measure": order => madeSounds.measure(order) },
+        parts: answerParts(kept, exports, ahead, sceneFolder, people),
         // Nothing is asked for it: the page hands a file of a look to the media address.
         looks: {},
       },
       agents: answerAgents(agentTabs, new EditorComments()),
       programs: answerPrograms(programs, hand),
+      scenes: answerScenes(scenes, hand, sight, people),
       ...update && { update: { "workbench.update": async () => ({ ok: true, value: { isUpdating: await update.begin() } }) } },
     },
     ...tools && { takeDropped: dropped => addDropped(files, dropped), takeDroppedFor: (dropped, use) => addDroppedFor(files, dropped, use) },
@@ -346,6 +404,10 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       consoleTabs.follow(parts)
     },
     memberChanged: () => {
+      if (!isMember()) {
+        scenes.dispose()
+        void people.stopAll()
+      }
       desk.memberChanged()
       row?.changed()
     },
@@ -358,8 +420,10 @@ export async function openEditor({ data, admits, publish, updates, window, sites
       reports.stop()
       consoleTabs.dispose()
       media.stop()
+      stopWatching()
+      scenes.dispose()
       await programs.dispose()
-      await Promise.all([tools?.dispose(), exports.dispose()])
+      await Promise.all([tools?.dispose(), models?.dispose(), people.stopAll(), exports.dispose()])
       await release()
       await kept.dispose()
     },
@@ -376,6 +440,7 @@ function videosFolder(): string {
 }
 
 interface ToolsParts {
+  readonly cutting: () => PersonCutting | undefined
   readonly folder: string
   readonly habits: HabitsFile
   readonly kept: KeptParts
@@ -387,15 +452,13 @@ interface ToolsParts {
   readonly release: () => Promise<void>
 }
 
-async function openTools({ folder, habits, kept, isMember, isNeeded, publish, tell, release }: ToolsParts): Promise<{ readonly tools?: VideoTools, readonly row?: VideoToolsRow, readonly toolsFolder?: SignedVideoToolsFolder }> {
+async function openTools({ folder, habits, kept, isMember, isNeeded, publish, tell, release, cutting }: ToolsParts): Promise<{ readonly tools?: VideoTools, readonly row?: VideoToolsRow, readonly toolsFolder?: SignedVideoToolsFolder, readonly models?: PersonTools | undefined }> {
   // Packaging puts the list into the program, where its integrity check covers it.
   const offered = await readOffered(import.meta.dirname)
   if (!offered) return {}
-  const download = new SignedDownload({
-    layout: currentLayout(currentChannel),
-    // Its browser storage is made with the first download, and never for a member who edits no videos.
-    fetch: (url, { signal }) => ownSession(TOOLS_PARTITION).fetch(url, { signal, credentials: "omit", cache: "no-store" }),
-  })
+  // Its browser storage is made with the first download, and never for a member who edits no videos.
+  const host = { fetch: (url: string, { signal }: { signal: AbortSignal }) => ownSession(TOOLS_PARTITION).fetch(url, { signal, credentials: "omit", cache: "no-store" }) }
+  const download = new SignedDownload({ layout: currentLayout(currentChannel), ...host })
   const toolsFolder = new SignedVideoToolsFolder({ offered, folder: join(folder, TOOLS_FOLDER), download, release })
   const tools = await VideoTools.open({
     source: toolsFolder,
@@ -406,11 +469,23 @@ async function openTools({ folder, habits, kept, isMember, isNeeded, publish, te
     },
     failed: (step, error) => console.error(`video tools ${step} failed: ${safeCause(error)}`),
   })
+  const models = await personTools({
+    program: import.meta.dirname, folder, download, host,
+    isNeeded: () => cutting()?.inUse === true,
+    release: async () => cutting()?.stopAll(),
+    changed: state => {
+      tell({ kind: "personTools", ...state })
+      row.changed()
+      cutting()?.toolsChanged(state)
+    },
+    failed: (step, error) => console.error("person tools " + step + " failed: " + safeCause(error)),
+  })
   const row = await VideoToolsRow.open({
+    people: models,
     tools, kept, publish,
     asked: habits,
     admits: isMember,
     failed: error => console.error(`the video editor's rows in Settings failed: ${safeCause(error)}`),
   })
-  return { tools, row, toolsFolder }
+  return { tools, row, toolsFolder, models }
 }

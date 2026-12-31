@@ -8,6 +8,7 @@ import { pictureIndexIn } from "@workbench/video-engine"
 import type { RecordingIndexes, RecordingPictures } from "../../application/editor/copied-recordings.ts"
 import type { SoundPlace, VideoEngine } from "../../application/editor/video-engine.ts"
 import type { HeardFile, RecordingFile, SoundFile } from "../../application/editor/file-kinds.ts"
+import type { SoundStorage } from "../../application/editor/made-sounds.ts"
 import type { Sounds } from "../../application/editor/transcriptions.ts"
 import type { CleanedVoices } from "../../application/editor/voice-cleaning.ts"
 import { removeFolder } from "../folders.ts"
@@ -42,8 +43,9 @@ interface Known {
  * What was worked out from the founder's files, in a folder for each fingerprint. All of it can be made again, so the longest
  * unused goes first when it takes more than 20 GB.
  */
-export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
+export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes, SoundStorage {
   readonly #folder: string
+  readonly #changed: string
   readonly #engine: VideoEngine
   /** What is being made, so that asking twice makes it once. */
   readonly #making = new Map<string, Promise<void>>()
@@ -53,6 +55,7 @@ export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
 
   constructor(folder: string, engine: VideoEngine) {
     this.#folder = join(folder, CACHE_FOLDER)
+    this.#changed = join(folder, "made-sounds")
     this.#engine = engine
   }
 
@@ -113,7 +116,7 @@ export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
   }
 
   /** The files that writing down one sound needs: how loud it is, and the sound itself, which is large. */
-  async sound(recording: RecordingFile, track: number): Promise<{ readonly levels: string, readonly heard: string }> {
+  async sound(recording: HeardFile, track: number): Promise<{ readonly levels: string, readonly heard: string }> {
     const levels = this.#place(recording, `levels-${track}`)
     const heard = this.#place(recording, `sound-${track}`)
     const beside = this.#making.get(levels)
@@ -123,13 +126,13 @@ export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
       const hasLevels = await isThere(levels)
       if (hasLevels && await isThere(heard)) return
       await this.#prepare(recording, heard)
-      await this.#engine.writeSound({ path: recording.path, track, heard, levels: hasLevels ? null : levels })
+      await this.#engine.writeSound({ path: recording.path, kind: recording.kind, track, heard, levels: hasLevels ? null : levels })
     })
     return { levels, heard }
   }
 
   /** Lets go of the sound itself, once all of it is written down. */
-  async dropSound(recording: RecordingFile, track: number): Promise<void> {
+  async dropSound(recording: HeardFile, track: number): Promise<void> {
     await rm(this.#place(recording, `sound-${track}`), { force: true })
   }
 
@@ -157,20 +160,33 @@ export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
     return folder
   }
 
-  /** Makes room again. What is used in this Workbench stays. */
-  async trim(): Promise<void> {
-    const names = await readdir(this.#folder).catch((error: unknown) => {
+  async soundFile(key: string, kind: "made" | "bands" | "beats"): Promise<{ path: string, exists: boolean }> {
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("A sound has no key.")
+    const folder = join(this.#changed, key)
+    await mkdir(folder, { recursive: true })
+    await this.#use(folder)
+    const path = join(folder, { made: "sound.wav", bands: "bands.f32", beats: "beats.json" }[kind])
+    return { path, exists: await isThere(path) }
+  }
+
+  async #entries(root: string) {
+    const names = await readdir(root).catch((error: unknown) => {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return []
       throw error
     })
-    const folders = await Promise.all(names.map(async name => {
-      const folder = join(this.#folder, name)
-      return { name, folder, bytes: await folderSize(folder), usedAtMs: (await stat(folder)).mtimeMs }
+    return Promise.all(names.map(async name => {
+      const folder = join(root, name)
+      return { folder, bytes: await folderSize(folder), usedAtMs: (await stat(folder)).mtimeMs }
     }))
+  }
+
+  /** Copies and made sounds share 20 GB. What is used in this Workbench stays. */
+  async trim(): Promise<void> {
+    const folders = [...await this.#entries(this.#folder), ...await this.#entries(this.#changed)]
     let bytes = folders.reduce((sum, folder) => sum + folder.bytes, 0)
-    for (const { name, folder, bytes: freed } of folders.toSorted((one, other) => one.usedAtMs - other.usedAtMs)) {
+    for (const { folder, bytes: freed } of folders.toSorted((one, other) => one.usedAtMs - other.usedAtMs)) {
       if (bytes <= LIMIT_BYTES) return
-      if (this.#used.has(name)) continue
+      if (this.#used.has(folder)) continue
       await removeFolder(folder)
       bytes -= freed
     }
@@ -206,9 +222,8 @@ export class RecordingCache implements Sounds, CleanedVoices, RecordingIndexes {
 
   /** The folder's own time says when it was used last. */
   async #use(folder: string): Promise<void> {
-    const name = folder.slice(this.#folder.length + 1)
-    if (this.#used.has(name)) return
-    this.#used.add(name)
+    if (this.#used.has(folder)) return
+    this.#used.add(folder)
     const now = new Date()
     await utimes(folder, now, now)
   }

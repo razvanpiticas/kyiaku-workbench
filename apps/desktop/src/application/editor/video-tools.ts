@@ -1,4 +1,4 @@
-import { UPDATE_PROBLEM, type Failure, type PageTools, type Result, type SignedVideoTools } from "@workbench/contracts"
+import { UPDATE_PROBLEM, type Failure, type PageTools, type Result, type SignedFile } from "@workbench/contracts"
 
 import { isNewer } from "../../domain/versions.ts"
 import { UpdateFailure } from "../updates.ts"
@@ -12,7 +12,7 @@ export interface InstalledTools {
 /** Where the video tools come from, and the folder they stand in. */
 export interface ToolsSource {
   /** What this Workbench downloads. Its signature was checked. */
-  readonly offered: SignedVideoTools
+  readonly offered: Pick<SignedFile, "size" | "version">
   /** The newest version that is whole. */
   installed(): Promise<InstalledTools | undefined>
   /** Removes older versions, and whatever an earlier try left. */

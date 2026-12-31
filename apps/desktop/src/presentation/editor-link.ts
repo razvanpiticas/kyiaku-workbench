@@ -1,12 +1,18 @@
 import {
   EDITOR_CHANNEL, EDITOR_LINK_VERSION, EDITOR_QUESTIONS, LINK_LIMIT, fileUseSchema, linkEventSchema, questionSchema,
-  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type PageTools, type PortNote,
+  type Ability, type Answer, type DroppedFile, type FileUse, type Hello, type LinkEvent, type LinkInput, type QuestionName, type LinkValue, type PageTools, type PortNote, type VideoExport,
 } from "@workbench/contracts"
 import type { IpcMainInvokeEvent, MessagePortMain, WebContents } from "electron"
 import { z } from "zod"
 
 /** How long a page waits for the product's answer about its member. */
 const MEMBER_WAIT_MS = 15_000
+
+/** Before page.knows, another kind or a stopped state would invalidate the whole list for a released page. */
+function releasedList(videos: readonly VideoExport[]): VideoExport[] {
+  return videos.filter(video => (!video.kind || video.kind === "Mp4") && video.size !== "Hd720" && video.size !== "Uhd8k")
+    .map(video => video.status === "Stopped" ? { ...video, status: "Cancelled" } : video)
+}
 
 const droppedSchema: z.ZodType<readonly DroppedFile[]> = z.array(z.object({ name: z.string().min(1), path: z.string() })).min(1)
 /** Nothing from a page that knows of recordings only. */
@@ -31,6 +37,7 @@ type TakeDropped = (files: readonly DroppedFile[]) => Promise<Answer<LinkValue<"
 type TakeDroppedFor = (files: readonly DroppedFile[], use: FileUse | "Anything") => Promise<Answer<LinkValue<"files.pick">>>
 
 interface EditorLinkDependencies {
+  readonly knowsScenes?: (view: object) => boolean
   /** The only origin whose pages are answered. */
   readonly origin: string
   /** True while the product confirms the member. */
@@ -43,6 +50,9 @@ interface EditorLinkDependencies {
   readonly media: { open(view: object): string, close(view: object): void }
   /** Nothing when this Workbench offers no video tools. */
   readonly tools: () => PageTools | undefined
+  /** Whether Chromium can use the computer's graphics processor. */
+  readonly hasChip?: () => boolean | undefined
+  readonly freeBytes?: () => number | undefined
   /** What this Workbench can do. The page hears of exactly these. */
   readonly abilities: { readonly [Kind in Ability]?: AbilityAnswers<Kind> }
   /** Takes files that were dropped on the page. Comes with the ability "recordings". */
@@ -90,7 +100,16 @@ export class EditorLinkDesk {
     for (const contents of this.#views) {
       if (view !== undefined && contents !== view) continue
       // A page that crashed has no origin to ask for until it is loaded again.
-      if (!contents.mainFrame.isDestroyed() && contents.mainFrame.origin === this.#deps.origin) contents.send(EDITOR_CHANNEL.event, message)
+      if (contents.mainFrame.isDestroyed() || contents.mainFrame.origin !== this.#deps.origin) continue
+      if (this.#deps.knowsScenes?.(contents) === false) {
+        if (event.kind === "person" || event.kind === "personTools" || event.kind === "agentWords" || event.kind === "ahead" || event.kind === "scenes.ended") continue
+        if (event.kind === "exportAgain" || event.kind === "copy" && event.copy === "Hdr") continue
+        if (event.kind === "exports") {
+          contents.send(EDITOR_CHANNEL.event, JSON.stringify({ ...event, exports: releasedList(event.exports) }))
+          continue
+        }
+      }
+      contents.send(EDITOR_CHANNEL.event, message)
     }
   }
 
@@ -161,17 +180,24 @@ export class EditorLinkDesk {
     if (!run) return UNSUPPORTED
     // The table pairs each name with its own schema, which TypeScript can't follow through a variable name.
     const answer = await (run as (input: unknown, asker: Asker) => Promise<Answer<unknown>>)(expected.parse(input), asker)
-    return answer.ok ? { ok: true, value: value.parse(answer.value) } : answer
+    if (!answer.ok) return answer
+    const checked: unknown = value.parse(answer.value)
+    if (name === "exports.list" && this.#deps.knowsScenes?.(asker.view) === false) {
+      return { ok: true, value: releasedList(EDITOR_QUESTIONS["exports.list"].value.parse(checked)) }
+    }
+    return { ok: true, value: checked }
   }
 
   get #answers(): { readonly [Name in QuestionName]?: Run<Name> } {
-    const { abilities } = this.#deps
-    return { ...abilities.tools, ...abilities.update, ...abilities.recordings, ...abilities.words, ...abilities.exports, ...abilities.files, ...abilities.camera, ...abilities.voice, ...abilities.moments, ...abilities.parts, ...abilities.agents, ...abilities.programs }
+    // The groups offered in hello are exactly the groups the page can ask.
+    const answers: { [Name in QuestionName]?: Run<Name> } = {}
+    for (const group of Object.values(this.#deps.abilities)) Object.assign(answers, group)
+    return answers
   }
 
   async #hello({ view }: Asker): Promise<Answer<Hello>> {
     const { abilities, workbench, place, media, tools } = this.#deps
-    return { ok: true, value: { version: EDITOR_LINK_VERSION, abilities: Object.keys(abilities), workbench, place: await place(), media: media.open(view), tools: tools() ?? null } }
+    return { ok: true, value: { version: EDITOR_LINK_VERSION, abilities: Object.keys(abilities), workbench, place: await place(), media: media.open(view), tools: tools() ?? null, hasChip: this.#deps.hasChip?.(), freeBytes: this.#deps.freeBytes?.() } }
   }
 
   async #confirmed(): Promise<void> {

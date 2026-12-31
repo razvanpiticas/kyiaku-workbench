@@ -28,3 +28,29 @@ test("the list of an older Workbench is read, and stays one that it can read", a
   expect(await readFile(join(folder, "files.json"), "utf8")).toBe(before)
   expect(await new FileListStore(folder).read()).toEqual(now)
 })
+
+test("a private clip, a font and a voice use leave both lists of the released Workbench readable", async () => {
+  const projectId = "0199f0d0-0000-7000-8000-000000000022"
+  const font = { ...PICTURE, kind: "Font", id: "0199f0d0-0000-7000-8000-000000000005", usedAtMs: { SceneFile: 7 }, name: "letters.woff2" } as const
+  const copy = { ...RECORDING, id: "0199f0d0-0000-7000-8000-000000000006", madeFor: [projectId], usedAtMs: { PictureOrClip: 8 } } as const
+  const voice = { ...PICTURE, kind: "Sound", name: "talk.wav", facts: { ...PICTURE.facts, lengthMs: 1800, soundTracks: [] } } satisfies LocalFile
+  const added = join(folder, "added-files.json")
+  const store = new FileListStore(folder)
+  await store.write([RECORDING, { ...voice, usedAtMs: { Music: 1 } }])
+  const old = await readFile(added, "utf8")
+  const current = [RECORDING, { ...voice, usedAtMs: { Music: 1, Voice: 2 } }, font, copy]
+  await store.write(current)
+  expect(await readFile(added, "utf8")).toEqual(old)
+  expect(JSON.parse(await readFile(join(folder, "files.json"), "utf8"))).toEqual([RECORDING])
+  expect(await new FileListStore(folder).read()).toEqual(current)
+})
+
+test("a later kind of file and a later use survive a change made here", async () => {
+  const list = join(folder, "scene-files.json")
+  const later = { files: [{ kind: "Another", note: "keep me" }], used: [{ for: "SomeOtherUse", id: RECORDING.id, atMs: 42 }] }
+  await writeFile(list, JSON.stringify(later))
+  const store = new FileListStore(folder)
+  expect(await store.read()).toEqual([])
+  await store.write([RECORDING])
+  expect(JSON.parse(await readFile(list, "utf8"))).toEqual(later)
+})

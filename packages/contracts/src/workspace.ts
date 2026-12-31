@@ -219,6 +219,7 @@ export const CHANNEL = {
   installVideoTools: "workbench:install-video-tools",
   stopVideoTools: "workbench:stop-video-tools",
   removeVideoTools: "workbench:remove-video-tools",
+  removePersonTools: "workbench:remove-person-tools",
   clearFinishedParts: "workbench:clear-finished-parts",
   ready: "workbench:ready",
   drawn: "workbench:drawn",
@@ -288,6 +289,7 @@ export interface WorkbenchBridge {
   /** Resolves once nothing of the download is left. */
   stopVideoTools(): Promise<void>
   removeVideoTools(): Promise<Result<ToolsState>>
+  removePersonTools(): Promise<Result<ToolsState>>
   /** Removes the parts of finished videos that are kept for the next export. */
   clearFinishedParts(): Promise<Result<ToolsState>>
   /** Replays the current state, then streams changes until the returned function runs. */

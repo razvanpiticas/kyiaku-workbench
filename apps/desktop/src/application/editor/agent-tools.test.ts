@@ -51,7 +51,12 @@ const videoRefusalFor = vi.fn((): string | undefined => undefined)
 const soFar = () => Promise.resolve({ key: "words", lengthMs: 94_000, ...words })
 const write = vi.fn(soFar)
 const read = vi.fn(() => Promise.resolve(project))
+const put = vi.fn(() => Promise.resolve({ files: [], refused: [], gone: ["old.html"] }))
+const change = { projectId: PROJECT, runId: EXPORT, gone: ["old.html"] }
 const tell = vi.fn()
+const get = vi.fn(() => Promise.resolve({ files: ["clock.html"], missing: [], refused: [] }))
+const agent = vi.fn(() => Promise.resolve({ status: "NeedsDownload" }))
+const voice = { id: "voice", kind: "Sound", facts: { fingerprint: "e".repeat(64), soundTracks: [{ index: 0 }] } }
 const take = vi.fn((_wanted: object) => Promise.resolve({ ok: true, value: { title: "Shop", url: "https://shop.example/", widthPx: 1440, heightPx: 900, nextPx: null, jpegs: [Uint8Array.of(1)] } }))
 
 const video = (change: Partial<VideoExport> = {}): VideoExport => ({
@@ -75,8 +80,9 @@ beforeEach(() => {
   looks = new AgentLooks({ tell, newId: () => EXPORT, changed: () => undefined })
   tools = new VideoAgentTools({
     projects: { mayWrite: () => Promise.resolve(hasPlan), read },
-    looks, photos: { take }, files: { usedFor, here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
-    transcriptions: { write, soFar }, exports: { list: () => exports },
+    sight: { inspect: vi.fn() }, take: { get }, people: { agent },
+    looks, photos: { take }, files: { usedFor, open: (id: string) => Promise.resolve(id === "voice" ? voice : undefined), here: () => Promise.resolve(here), openRecording: (id: string) => Promise.resolve(id === "file-1" ? FILE : undefined) },
+    transcriptions: { write, soFar }, rows: { read: vi.fn() }, exports: { find: (id: string) => exports.find(one => one.id === id), stop: vi.fn(), goOn: vi.fn() },
     pages: {
       isOpen: () => isOpen,
       wasLeftSince: () => false,
@@ -93,7 +99,7 @@ beforeEach(() => {
         return isOpen
       },
     },
-    work: { mayOpen: () => mayOpen, waitsForPage, videoRefusalFor }, keepAwake: () => rested,
+    work: { mayOpen: () => mayOpen, waitsForPage, videoRefusalFor, workOf: () => ({ projectId: PROJECT, runId: EXPORT }) }, folder: { put }, keepAwake: () => rested,
     plans: "https://benevox.dev/dashboard/billing", tell, newId: () => EXPORT, failed: vi.fn(),
   } as unknown as ConstructorParameters<typeof VideoAgentTools>[0])
 })
@@ -109,11 +115,26 @@ const nothingHappened = () => {
 test("without a plan nothing begins, and the agent hears where the plans are", async () => {
   hasPlan = false
   exports = [video()]
-  const reasons = [...await both(), reasonOf(await tools.follow(EXPORT, signal)), reasonOf(await look([0])), reasonOf(await tools.listFiles({ projectId: PROJECT }, signal))]
+  expect(reasonOf(await tools.put(change, page, signal))).toMatch(/active plan or trial/)
+  expect(put).not.toHaveBeenCalled()
+  const reasons = [...await both(), reasonOf(await tools.follow({ exportId: EXPORT }, signal)), reasonOf(await look([0])), reasonOf(await tools.listFiles({ projectId: PROJECT }, signal))]
   for (const reason of reasons) expect(reason).toMatch(/active plan or trial.*https:\/\/benevox\.dev\/dashboard\/billing/)
   expect(read).not.toHaveBeenCalled()
   expect(page.open).not.toHaveBeenCalled()
   nothingHappened()
+})
+
+test("only the tab's own run can change the folder, even when the project is closed and has no recording", async () => {
+  for (const mismatch of [{ projectId: RECORDING }, { runId: RECORDING }]) {
+    expect(reasonOf(await tools.put({ ...change, ...mismatch }, page, signal))).toMatch(/start_run/)
+  }
+  videoRefusalFor.mockReturnValueOnce("The founder stopped this work.")
+  expect(reasonOf(await tools.put(change, page, signal))).toMatch(/stopped/)
+  expect(put).not.toHaveBeenCalled()
+  expect(reasonOf(await tools.put(change, page, signal))).toBe("done")
+  expect(put).toHaveBeenCalledWith(change, signal)
+  expect(page.open).not.toHaveBeenCalled()
+  expect(read).not.toHaveBeenCalled()
 })
 
 test("a path gets nowhere, in whatever place it stands", () => {
@@ -251,7 +272,7 @@ test("the open page orders the agent's export once, and a page that came meanwhi
   expect(await asked).toMatchObject({ ok: true, value: { exportId: EXPORT, status: "Running", folder: "Videos", tookSeconds: null, secondsMadeAgain: null } })
   expect(tools.whoAsked(EXPORT)).toBe("Person")
 
-  const followed = tools.follow(EXPORT, signal)
+  const followed = tools.follow({ exportId: EXPORT }, signal)
   await vi.waitFor(() => { exports = [video({ status: "Completed", percentDone: 100, tookSeconds: 9, madeSeconds: 172 / 30 })]; tools.exportsChanged() })
   expect(await followed).toMatchObject({ ok: true, value: { status: "Completed", percentDone: 100, tookSeconds: 9, secondsMadeAgain: 5.7 } })
 })
@@ -339,4 +360,30 @@ test("an agent hears of the files that the founder used by their names, and neve
     { file: "c".repeat(64), name: "phone.mp4", kind: "Clip", lengthMs: 3_000 },
     { file: "d".repeat(64), name: "logo.png", kind: "Picture", lengthMs: null },
   ] } })
+})
+
+test("a project sound is written under its fingerprint and asks the page for the file transcript", async () => {
+  if (!project) throw new Error("Missing test project")
+  const file = voice.facts.fingerprint
+  project = { ...project, files: [{ id: EXPORT, fileName: "voice.ogg", fingerprint: file, kind: "Sound", lengthMs: 2000 }], folder: { "voice.ogg": { fileId: EXPORT, isVoice: true } } }
+  here[file] = { id: voice.id, isMissing: false }
+  expect(await tools.listFiles({ projectId: PROJECT }, signal)).toMatchObject({ ok: true, value: { files: expect.arrayContaining([{ file, fileId: EXPORT, name: "voice.ogg", kind: "Voice", lengthMs: 2000 }]) as unknown } })
+  expect(await tools.transcribe({ projectId: PROJECT, file }, page, signal)).toMatchObject({ ok: true, value: { writtenMs: 12000 } })
+  expect(tell).toHaveBeenCalledWith({ kind: "agentWords", projectId: PROJECT, fileId: EXPORT })
+  expect(write).toHaveBeenCalledWith(voice, 0, "auto")
+  expect(await tools.transcribe({ projectId: PROJECT, file: "gone" }, page, signal)).toMatchObject({ ok: false })
+  expect(write).toHaveBeenCalledOnce()
+})
+
+test("folder reads and person cuts require a project and plan but do not open the project", async () => {
+  expect(await tools.sceneFiles({ projectId: PROJECT, into: "/mine" }, page, signal)).toMatchObject({ ok: true, value: { files: ["clock.html"] } })
+  const input = { projectId: PROJECT, path: "/mine/model.png" }
+  expect(await tools.sceneFiles(input, page, signal)).toMatchObject({ ok: true, value: { status: "NeedsDownload" } })
+  expect(agent).toHaveBeenCalledWith(input, project, EXPORT, signal)
+  expect(await tools.sceneFiles({ ...input, projectId: EXPORT }, page, signal)).toMatchObject({ ok: false })
+  hasPlan = false
+  expect(await tools.sceneFiles({ projectId: PROJECT, into: "/mine" }, page, signal)).toMatchObject({ ok: false })
+  expect(agent).toHaveBeenCalledOnce()
+  expect(get).toHaveBeenCalledOnce()
+  expect(page.open).not.toHaveBeenCalled()
 })

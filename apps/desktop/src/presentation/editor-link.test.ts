@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 import { EditorLinkDesk, type AbilityAnswers, type Asker } from "./editor-link.ts"
 
 /** The same in Benevox's web client, which keeps the file too. Whoever changes the contract changes both. */
-const SHA_256 = "926393cbb2e451844b3eb12b7f19a3e3e5478ac4b62a798ee9fb87054c260e7c"
+const SHA_256 = "b6e422ed6aefa8f646cb623ac556a6eef438dade207649472bb6359e5d476a65"
 
 interface Exchange {
   readonly name: string
@@ -43,7 +43,13 @@ const everyAbility = helloSchema.parse(EVERY?.answer.value)
 function deskWith({ isMember = () => true, isFoundersTurn = () => true, said = hello, answers = {}, failed = () => undefined }: { isMember?: () => boolean, isFoundersTurn?: (view: object) => boolean, said?: Hello, answers?: Partial<Record<string, unknown>>, failed?: (error: unknown) => void } = {}): EditorLinkDesk {
   return new EditorLinkDesk({
     origin: PAGE.origin, admits: isMember, workbench: said.workbench, place: () => Promise.resolve(said.place), isFoundersTurn, media: { open: () => said.media, close: () => undefined }, tools: () => said.tools ?? undefined, failed,
-    abilities: Object.fromEntries(ABILITIES.filter(ability => said.abilities.includes(ability)).map(ability => [ability, answers as unknown as AbilityAnswers<typeof ability>])),
+    hasChip: () => said.hasChip,
+    freeBytes: () => said.freeBytes,
+    abilities: Object.fromEntries(ABILITIES.filter(ability => said.abilities.includes(ability)).map(ability => {
+      // Only this group's handlers belong here. Registering them for every ability hides a missing dispatch group.
+      const offered = Object.entries(EDITOR_QUESTIONS).filter(([name, entry]) => entry.ability === ability && Object.hasOwn(answers, name))
+      return [ability, Object.fromEntries(offered.map(([name]) => [name, answers[name]])) as AbilityAnswers<typeof ability>]
+    })),
   })
 }
 const read = (answer: string) => JSON.parse(answer) as Answer<unknown>
@@ -84,9 +90,16 @@ describe("the contract file", () => {
 
   test.each(contract.refused.map(({ name, ask }) => [name, ask] as const))("%s: is refused before anybody works on it", async (_name, ask) => {
     const work = vi.fn()
-    await expect(deskWith({ said: everyAbility, answers: { "exports.start": work, "copies.prepare": work, "words.read": work, "agents.send": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
+    await expect(deskWith({ said: everyAbility, answers: { "exports.start": work, "copies.prepare": work, "words.read": work, "agents.send": work, "scenes.open": work } }).answer(JSON.stringify(ask), PAGE)).rejects.toThrow()
     expect(work).not.toHaveBeenCalled()
   })
+})
+
+test("the list of requested scene files may be empty and can never include a machine path", async () => {
+  const ask = JSON.stringify(contract.questions.find(({ ask }) => ask.do === "scenes.asked")?.ask)
+  const answer = (value: string[]) => deskWith({ said: everyAbility, answers: { "scenes.asked": () => Promise.resolve({ ok: true, value }) } }).answer(ask, PAGE)
+  expect(read(await answer([]))).toEqual({ ok: true, value: [] })
+  for (const path of ["C:/private/one.png", "/private/two.png", "../three.png"]) await expect(answer([path])).rejects.toThrow()
 })
 
 describe("who may ask", () => {
@@ -135,7 +148,7 @@ test("a page never hears what broke, which may name a folder of the member", asy
   const failed = vi.fn()
   const mainFrame = { origin: PAGE.origin }
   const contents = { ipc: { handle: vi.fn<(channel: string, listener: (event: unknown, asked: unknown) => Promise<string>) => void>() }, on: vi.fn(), once: vi.fn(), mainFrame }
-  deskWith({ answers: { "recordings.sample": () => Promise.reject(broken) }, failed }).attach(contents as unknown as WebContents)
+  deskWith({ said: everyAbility, answers: { "recordings.sample": () => Promise.reject(broken) }, failed }).attach(contents as unknown as WebContents)
   const ask = contents.ipc.handle.mock.calls.find(([channel]) => channel === "editor:ask")?.[1]
   await expect(ask?.({ senderFrame: mainFrame }, JSON.stringify({ v: 1, do: "recordings.sample", with: {} }))).rejects.toThrow(/^Workbench could not answer\. Its log names the cause\.$/)
   expect(failed.mock.calls).toEqual([[broken]])

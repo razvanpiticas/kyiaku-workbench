@@ -9,7 +9,7 @@ import { serveEngine, type PiecePort } from "@workbench/video-engine/serve"
 
 import type { ExportOrder } from "@workbench/contracts"
 import type { ExportSound } from "../../apps/desktop/src/application/editor/export-sound.ts"
-import { FilmSoundParts, soundPartCount } from "../../apps/desktop/src/application/editor/film-sound-parts.ts"
+import { FilmSoundParts, soundFormatOf, soundPartCount } from "../../apps/desktop/src/application/editor/film-sound-parts.ts"
 import type { KeptPart, PlacedPart } from "../../apps/desktop/src/application/editor/kept-parts.ts"
 import { VIDEO_TOOLS_OUTPUT } from "../../packaging/video-tools/built.ts"
 import { makeCameraPair, makeFilmFiles, makeRecordings, type FilmFileName, type RecordingName } from "./make-recordings.ts"
@@ -87,7 +87,7 @@ export class Engine {
   }
 
   /** Makes the parts of a film's sound as Workbench does, and keeps them for the next call with the same beginning of their names. */
-  async sound(name: string, { sound, loudness, lengthMs }: Pick<DrawnFilm, "sound" | "loudness" | "lengthMs">): Promise<readonly (WrittenPart & { readonly file: string })[]> {
+  async sound(name: string, { sound, loudness, lengthMs, encoding }: Pick<DrawnFilm, "sound" | "loudness" | "lengthMs" | "encoding">): Promise<readonly (WrittenPart & { readonly file: string })[]> {
     const here = this.#sounds.get(name) ?? new Map<string, KeptPart>()
     this.#sounds.set(name, here)
     const parts = new FilmSoundParts({
@@ -106,7 +106,7 @@ export class Engine {
       files: { sound: index => `${name}-${index}`, move: rename },
     })
     const made: PlacedPart[] = []
-    await parts.make({ sounds: sound.map(one => ({ ...one, name: `${one.path} ${one.track}` })), lengthMs, loudness }, new AbortController().signal, {
+    await parts.make({ sounds: sound.map(one => ({ ...one, name: `${one.path} ${one.track}` })), lengthMs, loudness, ...soundFormatOf(encoding ?? "Mp4") }, new AbortController().signal, {
       more: () => undefined, did: () => undefined, there: (index, part) => { made[index] = part }, anew: () => made.splice(0),
     })
     return made

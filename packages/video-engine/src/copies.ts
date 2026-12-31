@@ -6,6 +6,7 @@ import { COPY_PART_MS } from "@workbench/contracts"
 import { run } from "@workbench/programs"
 import { z } from "zod"
 
+import { HDR, PQ } from "./export-kinds.ts"
 import { requireRoom } from "./full-disk.ts"
 import type { JobInput } from "./jobs.ts"
 import { HDR_TO_NORMAL } from "./normal-colour.ts"
@@ -29,6 +30,7 @@ const PLAY_ROWS = 1080
 const KINDS = {
   Play: { rows: `min(${PLAY_ROWS},ih)`, encoder: ["-preset", "superfast", "-crf", "20"] },
   Full: { rows: "ih", encoder: ["-preset", "veryfast", "-crf", "12"] },
+  Hdr: { rows: "ih", encoder: ["-preset", "8", "-crf", "12", "-svtav1-params", "lp=2"] },
 } as const
 const NORMAL = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 
@@ -109,7 +111,9 @@ async function encode(job: CopyJob, files: string, tools: Tools, signal: AbortSi
 async function argumentsFor({ path, kind, isHdr, fromPart, untilPart }: CopyJob, files: string, tools: Tools, signal: AbortSignal): Promise<string[]> {
   const { rows, encoder } = KINDS[kind]
   const fromS = fromPart * PART_S
-  const colour = isHdr ? HDR_TO_NORMAL : "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
+  const colour = kind === "Hdr"
+    ? "zscale=t=smpte2084:p=bt2020:m=bt2020nc:r=tv,format=yuv420p10le," + PQ
+    : isHdr ? HDR_TO_NORMAL : "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
   // Pixels that aren't square are drawn out, and an encoder takes even numbers only. Small pictures get their colours faster.
   const filters = [`scale=w='trunc(iw*if(sar,sar,1)*${rows}/ih/2)*2':h='trunc(${rows}/2)*2'`, colour, "setsar=1"]
   // Whole pictures are counted from the first one that is copied, everything else in the recording's own time.
@@ -117,7 +121,8 @@ async function argumentsFor({ path, kind, isHdr, fromPart, untilPart }: CopyJob,
   return [
     "-v", "error", "-y", "-copyts", ...seekTo(fromS), "-t", String((untilPart - fromPart) * PART_S), ...opened(path),
     "-map", "0:V:0", "-fps_mode", "passthrough", "-vf", filters.join(","),
-    "-c:v", "libx264", ...encoder, "-bf", "0", "-force_key_frames", `expr:gte(t,n_forced*${WHOLE_PICTURE_S})`, ...NORMAL,
+    "-c:v", kind === "Hdr" ? "libsvtav1" : "libx264", ...encoder, "-bf", "0",
+    "-force_key_frames", `expr:gte(t,n_forced*${WHOLE_PICTURE_S})`, ...kind === "Hdr" ? HDR : NORMAL,
     ...kind === "Play" ? await soundsOf(path, tools, signal) : [],
     "-f", "segment", "-segment_format", "matroska", "-segment_time", String(PART_S), "-segment_start_number", String(fromPart),
     "-segment_list", "pipe:1", "-segment_list_type", "csv", files,

@@ -28,8 +28,13 @@ export const localPictureSchema = z.object({ kind: z.literal("Picture"), ...fact
 /** A song or a short sound. */
 export const localSoundSchema = z.object({ kind: z.literal("Sound"), ...facts, lengthMs: milliseconds, soundTracks: localRecordingSchema.shape.soundTracks })
 
+/** Files that only the document of a scene reads. No media reader should guess what is in one. */
+export const sceneFileKindSchema = z.enum(["Font", "Model", "Library", "Data"])
+export type SceneFileKind = z.infer<typeof sceneFileKindSchema>
+const sceneFileSchema = z.object({ kind: sceneFileKindSchema, ...facts })
+
 /** A file of any kind that the founder added. */
-export const localFileSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("Video"), ...localRecordingSchema.shape }), localPictureSchema, localSoundSchema])
+export const localFileSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("Video"), ...localRecordingSchema.shape }), localPictureSchema, localSoundSchema, sceneFileSchema])
 export type LocalFile = z.infer<typeof localFileSchema>
 
 /** The largest file that a look holds. */
@@ -42,7 +47,7 @@ export const LOOK_FILE_MOST_BYTES = 50_000_000
 export const lookFileSchema = z.object({ name: z.string().min(1), fingerprint, bytes: z.coerce.number().int().positive().max(LOOK_FILE_MOST_BYTES) })
 
 /** What the founder adds a file for. It decides which kinds are taken, and which files are offered again. */
-export const fileUseSchema = z.enum(["Camera", "PictureOrClip", "Music", "ShortSound"])
+export const fileUseSchema = z.enum(["Camera", "PictureOrClip", "Music", "ShortSound", "Voice", "SceneFile"])
 export type FileUse = z.infer<typeof fileUseSchema>
 
 /** Where a camera's file stands beside a recording. Its moment is `(t - startsLaterMs) * (1 + clockPpm / 1,000,000)`. */

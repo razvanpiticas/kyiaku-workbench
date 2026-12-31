@@ -1,44 +1,24 @@
 import {
-  ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type FileUse, type LinkEvent, type ListVideoFilesInput, type LookInput, type PhotographInput, type Problem, type Result,
-  type TranscribeInput, type Transcription, type VideoExport,
+  ONLY_THE_FOUNDER_ADDS, type Answer, type ExportVideoInput, type Failure, type FollowExportInput, type CutOutInput, type GetSceneFilesInput, type LinkEvent, type ListVideoFilesInput, type LookInput, type PhotographInput, type Problem, type Result,
+  type PutSceneFilesInput, type SightInput, type TranscribeInput, type Transcription, type VideoExport,
 } from "@workbench/contracts"
 
+import { exportEvent, isUnderWay, reportOf, type AgentExport, type ExportReport, type RowSource } from "./agent-exports.ts"
+import { spokenFile, videoFiles, type GotFolder, type MemberProject, type MemberProjects, type NamedVideoFile, type TakeFolder } from "./agent-files.ts"
 import type { AgentLooks, LookedAt, SeenMoment } from "./agent-looks.ts"
+import { needsPage, type AgentSight, type SightAnswer } from "./agent-sight.ts"
 import type { AgentWork } from "./agent-work.ts"
-import type { RecordingFile } from "./file-kinds.ts"
-import type { LocalFiles, UsedFile } from "./local-files.ts"
+import type { Exports } from "./exports.ts"
+import type { HeardFile } from "./file-kinds.ts"
+import type { LocalFiles } from "./local-files.ts"
 import { ANY_PAGE, type PageOpen, type WantedPage } from "./page-open.ts"
 import type { PagePhoto, PagePhotos } from "./page-photos.ts"
+import type { CutReport, PersonCutting } from "./person-cutting.ts"
+import { FolderRefusal } from "./scene-files.ts"
+import type { PutResult, SceneFolder } from "./scene-folder.ts"
 import type { Transcriptions } from "./transcriptions.ts"
 
-interface ProjectRecording {
-  readonly id: string
-  readonly fileName: string
-  readonly fingerprint: string
-  /** It is the intro or the outro of a look: the page brings its file to this computer, and nobody writes its words down. */
-  readonly isOfLook: boolean
-}
-
-/** A project as its product answers it for the member. */
-export interface MemberProject {
-  readonly name: string
-  readonly recordings: readonly ProjectRecording[]
-  /** The recordings that are in its film, with the sound whose words are written down. */
-  readonly used: readonly { readonly id: string, readonly spokenTrack: number, readonly language: string, readonly hasSound: boolean }[]
-  /** Whether nothing is left in the video. */
-  readonly isEmpty: boolean
-}
-
-/** The member's own projects, asked for with the member's own sign-in. */
-export interface MemberProjects {
-  /**
-   * Whether the organisation has an active plan or trial. Nothing comes back while the member isn't signed in. It rejects when
-   * nobody answers: an unanswered question is no yes.
-   */
-  mayWrite(signal: AbortSignal): Promise<boolean | undefined>
-  /** Nothing comes back for a project that the member doesn't have. */
-  read(projectId: string, signal: AbortSignal): Promise<MemberProject | undefined>
-}
+export type { MemberProject, MemberProjects, NamedVideoFile } from "./agent-files.ts"
 
 /** The tab of one session, and what it can do with the page beside it. */
 export interface ProjectPage {
@@ -57,47 +37,32 @@ export interface ProjectClosed {
 
 interface VideoAgentDependencies {
   readonly projects: MemberProjects
-  readonly files: Pick<LocalFiles, "here" | "openRecording" | "usedFor">
+  readonly files: Pick<LocalFiles, "here" | "openRecording" | "open" | "usedFor">
   readonly transcriptions: Pick<Transcriptions, "write" | "soFar">
-  readonly exports: { list(): readonly VideoExport[] }
+  readonly rows: RowSource
+  readonly exports: Pick<Exports, "find" | "stop" | "goOn">
   readonly looks: Pick<AgentLooks, "look">
+  readonly sight: Pick<AgentSight, "inspect">
   readonly photos: PagePhotos
   readonly pages: PageOpen
-  readonly work: Pick<AgentWork, "mayOpen" | "waitsForPage" | "videoRefusalFor">
+  readonly work: Pick<AgentWork, "mayOpen" | "waitsForPage" | "videoRefusalFor" | "workOf">
+  readonly folder: Pick<SceneFolder, "put">
+  readonly take: TakeFolder
+  readonly people: Pick<PersonCutting, "agent">
   /** Keeps the open page drawing while nobody sees it, until the returned function runs. */
   readonly keepAwake: () => () => void
   /** Where the plans are. */
   readonly plans: string
-  readonly tell: (event: Extract<LinkEvent, { kind: "agentExport" }>) => void
+  readonly tell: (event: Extract<LinkEvent, { kind: "agentExport" | "agentWords" }>) => void
   readonly newId: () => string
   readonly failed: (error: unknown) => void
 }
 
 /** How far the words of a recording are written down. */
 export type WordsReport = Pick<Transcription, "writtenMs" | "lengthMs" | "isWriting">
-/** An export as an agent hears of it. */
-export type ExportReport = Pick<VideoExport, "status" | "fileName" | "folder" | "percentDone" | "secondsLeft" | "tookSeconds" | "failure" | "missingBytes"> & {
-  readonly exportId: string
-  /** How much of the video was drawn for it. Null until the file is there, as the time it took. */
-  readonly secondsMadeAgain: number | null
-}
+export type { ExportReport } from "./agent-exports.ts"
 
-/** A file that the founder used, as an agent may name it to Benevox. It holds no path. */
-export interface NamedVideoFile {
-  /** Its fingerprint. */
-  readonly file: string
-  readonly name: string
-  readonly kind: "Picture" | "Clip" | "Music" | "ShortSound"
-  /** Null for a picture. */
-  readonly lengthMs: number | null
-}
-
-/** What an agent may lay over a video or play under it. A camera's file belongs to its recording. */
-const NAMED_USES: readonly FileUse[] = ["PictureOrClip", "Music", "ShortSound"]
-const MOST_NAMED = 200
-
-type AgentExport = Extract<LinkEvent, { kind: "agentExport" }>
-type SpokenSound = MemberProject["used"][number]
+type SpokenSound = Pick<MemberProject["used"][number], "spokenTrack" | "language">
 interface Ready {
   readonly project: MemberProject
   /** This computer's id of the file behind each recording. */
@@ -116,9 +81,8 @@ const NO_PAGE: ProjectClosed = { status: "ProjectClosed", next: "Call this again
 const CLOSED: ProjectClosed = { status: "ProjectClosed", next: "Call this again, and don't end your work for it: it goes on by itself when the founder opens the project. Never open it yourself: they left it, and read in their list of projects that you wait." }
 
 /**
- * What an agent does with the videos of this computer. It names projects and recordings by their ids and nothing else, so it
- * reaches no file that the founder didn't add. The plan is asked for before everything; the page and the product's own
- * services ask once more, so nothing is won by taking this check out.
+ * What an agent does with the videos of this computer. Recordings go by id. Only an agent assigned to the project can
+ * give it files of its own. Both this computer and the product check the plan.
  */
 export class VideoAgentTools {
   readonly #deps: VideoAgentDependencies
@@ -133,8 +97,39 @@ export class VideoAgentTools {
     this.#deps = deps
   }
 
+  /** Adding the agent's own files needs no page or recording. Only the run in this very tab may change its project's folder. */
+  async put(input: PutSceneFilesInput, { tab }: ProjectPage, signal: AbortSignal): Promise<Result<PutResult>> {
+    const { work, folder } = this.#deps
+    const reason = work.videoRefusalFor(tab, false)
+    if (reason) return refusal("denied", reason)
+    const allowed = await this.#allowed(signal)
+    if (!allowed.ok) return allowed
+    const run = work.workOf(tab)
+    if (!run || !("projectId" in run) || run.projectId !== input.projectId || run.runId !== input.runId) {
+      return refusal("denied", "Start work on this project in this tab first. Use the runId that start_run answered.")
+    }
+    try {
+      return { ok: true, value: await folder.put(input, signal) }
+    } catch (error) {
+      if (signal.aborted) return CANCELLED
+      if (error instanceof FolderRefusal) return refusal("invalid", error.message)
+      this.#deps.failed(error)
+      return refusal("offline", "Couldn't finish adding these files. Check the project's folder and send what is missing again.", "retry")
+    }
+  }
+
   /** Writes a recording's words down, or goes on, and waits a while for the end. The open page keeps them. */
-  async transcribe({ projectId, recordingId }: TranscribeInput, page: ProjectPage, signal: AbortSignal): Promise<Result<WordsReport | ProjectClosed>> {
+  async transcribe({ projectId, recordingId, file: voice }: TranscribeInput, page: ProjectPage, signal: AbortSignal): Promise<Result<WordsReport | ProjectClosed>> {
+    if (voice) {
+      const reason = this.#deps.work.videoRefusalFor(page.tab, false)
+      if (reason) return refusal("denied", reason)
+      const known = await this.#project(projectId, signal)
+      if (!known.ok) return known
+      const found = await spokenFile(known.value, voice, this.#deps.files)
+      if (!found) return refusal("invalid", "Name a sound of this project that is on this computer.")
+      return this.#write(page, projectId, found.sound, { spokenTrack: 0, language: "auto" }, signal, found.id)
+    }
+    if (!recordingId) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
     const ready = await this.#readyFor(page, projectId, signal)
     if (!ready.ok) return ready
     const { project, fileOf } = ready.value
@@ -142,12 +137,20 @@ export class VideoAgentTools {
     if (!used) return refusal("invalid", project.recordings.some(({ id }) => id === recordingId) ? "This recording was taken out of the video, so nobody needs its words." : ONLY_THE_FOUNDER_ADDS)
     if (project.recordings.some(({ id, isOfLook }) => id === recordingId && isOfLook)) return refusal("invalid", "This is the intro or outro of the look. Nobody needs its words.")
     if (!used.hasSound) return refusal("invalid", "This recording has no sound, so there are no words to write down.")
-    const { files, transcriptions, pages } = this.#deps
+    const { files } = this.#deps
     const file = await files.openRecording(fileOf.get(recordingId) ?? "")
     if (!file) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
+    return this.#write(page, projectId, file, used, signal)
+  }
+
+  async #write(page: ProjectPage, projectId: string, file: HeardFile, used: SpokenSound, signal: AbortSignal, fileId?: string): Promise<Result<WordsReport | ProjectClosed>> {
+    const { transcriptions, pages, tell } = this.#deps
     const untilMs = Date.now() + WAITS_MS
     for (;;) {
-      const begun = await this.#inPage({ projectId }, page, signal, untilMs, async () => ({ ok: true, value: await transcriptions.write(file, used.spokenTrack, used.language) }))
+      const begun = await this.#inPage({ projectId }, page, signal, untilMs, async () => {
+        if (fileId) tell({ kind: "agentWords", projectId, fileId })
+        return { ok: true, value: await transcriptions.write(file, used.spokenTrack, used.language) }
+      })
       if (!begun.ok || "status" in begun.value) return begun
       await this.#listened(projectId, file, used, untilMs, signal)
       if (signal.aborted) return CANCELLED
@@ -156,13 +159,13 @@ export class VideoAgentTools {
     }
   }
 
-  async #wordsOf(file: RecordingFile, { spokenTrack, language }: SpokenSound): Promise<WordsReport> {
+  async #wordsOf(file: HeardFile, { spokenTrack, language }: SpokenSound): Promise<WordsReport> {
     const { writtenMs, lengthMs, isWriting } = await this.#deps.transcriptions.soFar(file, spokenTrack, language)
     return { writtenMs, lengthMs, isWriting }
   }
 
   /** Waits until everything is written down, nothing more comes, the project is closed, or time is up. */
-  async #listened(projectId: string, file: RecordingFile, used: SpokenSound, untilMs: number, signal: AbortSignal): Promise<void> {
+  async #listened(projectId: string, file: HeardFile, used: SpokenSound, untilMs: number, signal: AbortSignal): Promise<void> {
     const { pages, failed } = this.#deps
     const { promise: ended, resolve } = Promise.withResolvers<undefined>()
     const done = () => resolve(undefined)
@@ -190,12 +193,20 @@ export class VideoAgentTools {
   }
 
   /** Has the open page order the export, into the folder that was used last. */
-  async export({ projectId, fileName, size }: ExportVideoInput, page: ProjectPage, signal: AbortSignal): Promise<Result<ExportReport | ProjectClosed>> {
+  async export(input: ExportVideoInput, page: ProjectPage, signal: AbortSignal): Promise<Result<ExportReport | ProjectClosed>> {
+    const { projectId } = input
     const ready = await this.#readyFor(page, projectId, signal, true)
     if (!ready.ok) return ready
     if (ready.value.project.isEmpty) return refusal("invalid", "Nothing is left to export in this project. Bring something back first.")
     const { project } = ready.value
-    return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, async () => await this.#lateFile(project) ?? this.#order({ kind: "agentExport", projectId, fileName: fileName ?? null, size: size ?? null, request: this.#deps.newId() }, signal))
+    try {
+      const event = await exportEvent(input, this.#deps.newId(), this.#deps.rows, signal)
+      return this.#inPage({ projectId }, page, signal, Date.now() + WAITS_MS, async () => await this.#lateFile(project) ?? this.#order(event, signal))
+    } catch (error) {
+      if (signal.aborted) return CANCELLED
+      if (error instanceof FolderRefusal) return refusal("invalid", error.message)
+      throw error
+    }
   }
 
   /** What keeps an export back while an intro or an outro isn't here. The open page brings it. */
@@ -227,13 +238,22 @@ export class VideoAgentTools {
   }
 
   /** Waits a while for the end of an export, and says how far it is. */
-  async follow(exportId: string, signal: AbortSignal): Promise<Result<ExportReport>> {
+  async follow({ exportId, stop, goOn }: FollowExportInput, signal: AbortSignal): Promise<Result<ExportReport>> {
     const allowed = await this.#allowed(signal)
     if (!allowed.ok) return allowed
-    const find = () => this.#deps.exports.list().find(({ id }) => id === exportId)
-    if (!find()) return refusal("invalid", "There is no export with this id. export_video answers it.")
+    const find = () => this.#deps.exports.find(exportId)
+    const asked = find()
+    if (!asked) return refusal("invalid", "There is no export with this id. export_video answers it.")
+    if (stop) return { ok: true, value: reportOf(await this.#deps.exports.stop(asked.id)) }
+    if (goOn && asked.status === "Stopped") {
+      if (!this.#deps.pages.isOpen({ projectId: asked.projectId })) return refusal("invalid", "Ask the founder to open this project to continue its export.")
+      this.#deps.exports.goOn(asked.id)
+    }
     const { promise: ended, resolve } = Promise.withResolvers<undefined>()
-    const look = () => { if (!isUnderWay(find())) resolve(undefined) }
+    const look = () => {
+      const now = find()
+      if (!isUnderWay(now) && !(goOn && now?.status === "Stopped" && now.id === asked.id)) resolve(undefined)
+    }
     const late = setTimeout(() => resolve(undefined), FOLLOW_MS)
     const gaveUp = () => resolve(undefined)
     this.#following.add(look)
@@ -268,6 +288,16 @@ export class VideoAgentTools {
     return this.#inPage(ANY_PAGE, page, signal, Date.now() + WAITS_MS, () => this.#deps.looks.look(at, momentsMs, signal))
   }
 
+  /** Any page of Benevox can draw a project. Comparing or hearing the agent's own files needs no page. */
+  async inspect(task: SightInput, page: ProjectPage, signal: AbortSignal): Promise<Result<SightAnswer | ProjectClosed>> {
+    const allowed = await this.#allowed(signal)
+    if (!allowed.ok) return allowed
+    const reason = this.#deps.work.videoRefusalFor(page.tab, false)
+    if (reason !== undefined) return refusal("denied", reason)
+    const inspect = () => this.#deps.sight.inspect(task, signal)
+    return needsPage(task) ? this.#inPage(ANY_PAGE, page, signal, Date.now() + WAITS_MS, inspect) : inspect()
+  }
+
   /** A public page as people see it, for an agent whose own shell can't start a browser: a brand is made from it. */
   async photograph({ url, isDark, fromPx }: PhotographInput, { tab }: ProjectPage, signal: AbortSignal): Promise<Result<PagePhoto>> {
     const allowed = await this.#allowed(signal)
@@ -280,7 +310,27 @@ export class VideoAgentTools {
   async listFiles({ projectId }: ListVideoFilesInput, signal: AbortSignal): Promise<Result<{ readonly files: readonly NamedVideoFile[] }>> {
     const known = await this.#project(projectId, signal)
     if (!known.ok) return known
-    return { ok: true, value: { files: (await this.#deps.files.usedFor(NAMED_USES, MOST_NAMED)).map(named) } }
+    return { ok: true, value: { files: await videoFiles(known.value, this.#deps.files) } }
+  }
+
+  /** Reading a folder and cutting a person out use the project behind the page, even while it is closed. */
+  async sceneFiles(input: GetSceneFilesInput | CutOutInput, { tab }: ProjectPage, signal: AbortSignal): Promise<Result<GotFolder | CutReport>> {
+    const { people, take, work } = this.#deps
+    const reason = work.videoRefusalFor(tab, false)
+    if (reason) return refusal("denied", reason)
+    const project = await this.#project(input.projectId, signal)
+    if (!project.ok) return project
+    try {
+      if ("into" in input) return { ok: true, value: await take.get(input, project.value, signal) }
+      const run = work.workOf(tab)
+      if (!run || !("projectId" in run) || run.projectId !== input.projectId) return refusal("denied", "Start work on this project in this tab first.")
+      return { ok: true, value: await people.agent(input, project.value, run.runId, signal) }
+    } catch (error) {
+      if (signal.aborted) return CANCELLED
+      if (error instanceof FolderRefusal) return refusal("invalid", error.message)
+      this.#deps.failed(error)
+      return refusal("offline", "Couldn\u0027t read the files of this project. Try again.", "retry")
+    }
   }
 
   /** Something changed in the list of exports. */
@@ -385,7 +435,7 @@ export class VideoAgentTools {
     if (!project.ok) return project
     const { recordings, used } = project.value
     const inFilm = recordings.filter(({ id, isOfLook }) => !isOfLook && used.some(recording => recording.id === id))
-    if (inFilm.length === 0) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
+    if (inFilm.length === 0 && !used.some(recording => recording.isClock)) return refusal("invalid", ONLY_THE_FOUNDER_ADDS)
     const here = await this.#deps.files.here(inFilm.map(({ fingerprint }) => fingerprint))
     for (const { fingerprint, fileName } of inFilm) {
       const file = here[fingerprint]
@@ -422,23 +472,6 @@ const REFUSED: Readonly<Partial<Record<Problem["code"], string>>> = {
   NoRoom: "The disk has no room for this video. The founder can make room, or choose another folder under Export.",
   FolderRefused: "This computer lets nobody save in the folder that was used last. The founder can choose another one under Export.",
   NotHere: "A recording of this project isn't where it was. Ask the founder to open the project and press Find it.",
-}
-
-function isUnderWay(video: VideoExport | undefined): boolean {
-  return video?.status === "Waiting" || video?.status === "Running"
-}
-
-function reportOf({ id, status, fileName, folder, percentDone, secondsLeft, tookSeconds, madeSeconds, failure, missingBytes }: VideoExport): ExportReport {
-  // A tenth of a second says enough: a picture more or less isn't worth a word.
-  const secondsMadeAgain = madeSeconds === undefined ? null : Math.round(madeSeconds * 10) / 10
-  return { exportId: id, status, fileName, folder, percentDone, secondsLeft, tookSeconds, secondsMadeAgain, failure, missingBytes }
-}
-
-function named({ file, use }: UsedFile): NamedVideoFile {
-  const { fingerprint, fileName } = file
-  const lengthMs = file.kind === "Picture" ? null : file.lengthMs
-  if (use === "Music" || use === "ShortSound") return { file: fingerprint, name: fileName, kind: use, lengthMs }
-  return { file: fingerprint, name: fileName, kind: file.kind === "Picture" ? "Picture" : "Clip", lengthMs }
 }
 
 function refusal(code: Failure["code"], reason: string, recovery: Failure["recovery"] = "review"): { readonly ok: false, readonly error: Failure } {

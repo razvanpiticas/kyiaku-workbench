@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { fileUseSchema, type FileUse } from "@workbench/contracts"
+import { fileUseSchema, sceneFileKindSchema, type FileUse } from "@workbench/contracts"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { pictureFactsSchema, recordingFactsSchema, soundFactsSchema } from "@workbench/video-engine"
 import { z } from "zod"
@@ -12,6 +12,7 @@ import type { FileList } from "../../application/editor/local-files.ts"
 /** Their names in the folder of the video editor. */
 const RECORDINGS_FILE = "files.json"
 const ADDED_FILE = "added-files.json"
+const SCENE_FILE = "scene-files.json"
 
 const place = { id: z.uuid(), name: z.string().min(1), path: z.string().min(1), changedAtMs: z.number().nonnegative() }
 
@@ -19,12 +20,27 @@ const place = { id: z.uuid(), name: z.string().min(1), path: z.string().min(1), 
 const recordingsSchema = z.array(z.object({ ...place, kind: z.literal("Recording"), facts: recordingFactsSchema }))
 
 /** The files of the other kinds, and what every file was last used for, the recordings among them. */
+const oldUse = fileUseSchema.exclude(["Voice", "SceneFile"])
+const usedSchema = z.object({ id: z.uuid(), for: oldUse, atMs: z.number().positive() })
 const addedSchema = z.object({
   files: z.array(z.discriminatedUnion("kind", [
     z.object({ ...place, kind: z.literal("Picture"), facts: pictureFactsSchema }),
     z.object({ ...place, kind: z.literal("Sound"), facts: soundFactsSchema }),
   ])),
-  used: z.array(z.object({ id: z.uuid(), for: fileUseSchema, atMs: z.number().positive() })),
+  used: z.array(usedSchema),
+})
+
+const scenePlace = { ...place, madeFor: z.array(z.uuid()).min(1).optional() }
+const sceneFile = z.discriminatedUnion("kind", [
+  z.object({ ...scenePlace, kind: z.literal("Recording"), facts: recordingFactsSchema }),
+  z.object({ ...scenePlace, kind: z.literal("Picture"), facts: pictureFactsSchema }),
+  z.object({ ...scenePlace, kind: z.literal("Sound"), facts: soundFactsSchema }),
+  z.object({ ...scenePlace, kind: sceneFileKindSchema, facts: pictureFactsSchema }),
+])
+const sceneUse = usedSchema.extend({ for: fileUseSchema })
+const sceneList = z.object({
+  files: z.array(z.looseObject({ kind: z.string().min(1) })),
+  used: z.array(z.looseObject({ for: z.string().min(1) })),
 })
 
 /** Which files of this computer belong to the video editor. The only place that holds their paths. */
@@ -34,6 +50,8 @@ export class FileListStore implements FileList {
   #files: Promise<readonly LocalFile[]> | undefined
   /** What stands in each file since it was written here. */
   readonly #written = new Map<string, string>()
+  /** Entries of a newer Workbench are left alone, even when a file is added here. */
+  #later: z.infer<typeof sceneList> = { files: [], used: [] }
 
   constructor(folder: string) {
     this.#folder = folder
@@ -50,14 +68,28 @@ export class FileListStore implements FileList {
   async write(files: readonly LocalFile[]): Promise<void> {
     const plain = files.map(({ usedAtMs: _used, ...file }) => file)
     const used = files.flatMap(({ id, usedAtMs = {} }) => (Object.entries(usedAtMs) as [FileUse, number][]).map(([use, atMs]) => ({ id, for: use, atMs })))
-    await this.#save(RECORDINGS_FILE, plain.filter(({ kind }) => kind === "Recording"))
-    await this.#save(ADDED_FILE, { files: plain.filter(({ kind }) => kind !== "Recording"), used })
+    const old = plain.filter(file => !file.madeFor && !sceneFileKindSchema.safeParse(file.kind).success)
+    const oldIds = new Set(old.map(file => file.id))
+    const isOld = (use: (typeof used)[number]) => oldIds.has(use.id) && oldUse.safeParse(use.for).success
+    await this.#save(RECORDINGS_FILE, old.filter(({ kind }) => kind === "Recording"))
+    await this.#save(ADDED_FILE, { files: old.filter(({ kind }) => kind !== "Recording"), used: used.filter(isOld) })
+    await this.#save(SCENE_FILE, { files: [...plain.filter(file => !oldIds.has(file.id)), ...this.#later.files], used: [...used.filter(use => !isOld(use)), ...this.#later.used] })
     this.#files = Promise.resolve(files)
   }
 
   async #load(): Promise<readonly LocalFile[]> {
-    const [recordings, { files, used }] = await Promise.all([this.#open(RECORDINGS_FILE, recordingsSchema, []), this.#open(ADDED_FILE, addedSchema, { files: [], used: [] })])
-    return [...recordings, ...files].map(file => {
+    const [recordings, added, scenes] = await Promise.all([this.#open(RECORDINGS_FILE, recordingsSchema, []), this.#open(ADDED_FILE, addedSchema, { files: [], used: [] }), this.#open(SCENE_FILE, sceneList, { files: [], used: [] })])
+    const files: LocalFile[] = [...recordings, ...added.files]
+    const used: z.infer<typeof sceneUse>[] = [...added.used]
+    for (const file of scenes.files) {
+      if (sceneFile.options.some(({ shape }) => shape.kind.safeParse(file.kind).success)) files.push(sceneFile.parse(file))
+      else this.#later.files.push(file)
+    }
+    for (const use of scenes.used) {
+      if (fileUseSchema.safeParse(use.for).success) used.push(sceneUse.parse(use))
+      else this.#later.used.push(use)
+    }
+    return files.map(file => {
       const uses = used.filter(({ id }) => id === file.id)
       return uses.length === 0 ? file : { ...file, usedAtMs: Object.fromEntries(uses.map(use => [use.for, use.atMs])) }
     })
