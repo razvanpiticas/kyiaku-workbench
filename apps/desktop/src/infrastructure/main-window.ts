@@ -1,12 +1,12 @@
-import { BrowserWindow } from "electron"
+import { BrowserWindow, screen } from "electron"
 
 import { LOCAL_ORIGIN } from "./local-page.ts"
+import { openingSize } from "./opening-size.ts"
 
 /** The trusted window. It shows only Workbench's own page, and stays hidden until the caller shows it. */
 export function createMainWindow(preload: string): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1440,
-    height: 900,
+    ...openingSize(screen.getPrimaryDisplay().workAreaSize),
     minWidth: 390,
     minHeight: 480,
     show: false,

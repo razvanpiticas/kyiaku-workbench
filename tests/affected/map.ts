@@ -131,7 +131,7 @@ export const MAP: readonly Entry[] = [
     why: "The program's start, window, settings and bridge",
     sources: [
       "apps/desktop/src/main.ts", "apps/desktop/src/bootstrap.ts", "apps/desktop/src/infrastructure/schemes.ts", "apps/desktop/src/{domain/open-link,application/link-visits,infrastructure/link-registration}.ts", "apps/desktop/src/composition/{core,product-lines,run-server,window}.ts", "apps/desktop/src/presentation/{ipc,host-events}.ts",
-      "apps/desktop/src/preload/index.ts", "apps/desktop/src/infrastructure/{main-window,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
+      "apps/desktop/src/preload/index.ts", "apps/desktop/src/infrastructure/{main-window,opening-size,lifetime,own-session,local-page,input-check,processes,safe-cause,expected-problems,settings-store,application-menu}.ts",
       "packages/contracts/src/{index,workspace}.ts", "apps/desktop/src/application/preferences.ts",
     ],
     e2e: "all", native: STARTS_WORKBENCH, live: LIVE_SITES,
