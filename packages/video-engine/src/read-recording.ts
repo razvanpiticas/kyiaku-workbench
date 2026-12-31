@@ -28,6 +28,7 @@ const seconds = z.coerce.number().nonnegative()
 const streamSchema = z.object({
   codec_type: z.string().optional(),
   codec_name: z.string().optional(),
+  pix_fmt: z.string().optional(),
   width: z.int().optional(),
   height: z.int().optional(),
   sample_aspect_ratio: share.optional(),
@@ -35,14 +36,14 @@ const streamSchema = z.object({
   r_frame_rate: share.optional(),
   color_transfer: z.string().optional(),
   disposition: z.object({ attached_pic: z.int().optional() }).optional(),
-  tags: z.object({ title: z.string().optional() }).optional(),
+  tags: z.object({ title: z.string().optional(), alpha_mode: z.string().optional(), ALPHA_MODE: z.string().optional() }).optional(),
   side_data_list: z.array(z.object({ rotation: z.number().optional() })).optional(),
 })
 type Stream = z.infer<typeof streamSchema>
 const probeSchema = z.object({ streams: z.array(streamSchema), format: z.object({ start_time: z.coerce.number().optional(), duration: seconds.optional() }) })
 
 const SHOWN = "format=start_time,duration:stream=codec_type,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,color_transfer"
-  + ":stream_disposition=attached_pic:stream_tags=title:stream_side_data=rotation"
+  + ",pix_fmt:stream_disposition=attached_pic:stream_tags=title,alpha_mode,ALPHA_MODE:stream_side_data=rotation"
 
 /** Reads what a recording is, without changing it. Throws `UnusableFile` for one that can't be edited. */
 export async function readRecording(path: string, tools: Tools, signal: AbortSignal): Promise<RecordingFacts> {
@@ -58,6 +59,8 @@ export async function readRecording(path: string, tools: Tools, signal: AbortSig
   return {
     fingerprint, sizeBytes: size, lengthMs, ...shapeOf(picture), frameRate: Number(frameRate.toFixed(3)), isCutOff,
     isHdr: HDR_TRANSFERS.has(picture.color_transfer ?? ""),
+    videoCodec: picture.codec_name,
+    isSeeThrough: picture.tags?.alpha_mode === "1" || picture.tags?.ALPHA_MODE === "1" || /^(yuva|rgba|argb|bgra|abgr|gbrap)/.test(picture.pix_fmt ?? ""),
     soundTracks: sounds.map(({ tags }, index) => ({ index, name: tags?.title?.trim() || null })),
   }
 }
