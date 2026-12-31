@@ -1,6 +1,6 @@
 import { TRANSCRIPTION_KEY, type HeardPart, type LinkEvent, type Transcription } from "@workbench/contracts"
 
-import type { RecordingFile } from "./file-kinds.ts"
+import type { HeardFile } from "./file-kinds.ts"
 import type { VideoEngine } from "./video-engine.ts"
 
 /** One sound of a recording in one language. Its text is the transcription's name on both sides of the link. */
@@ -19,8 +19,8 @@ export interface HeardWords {
 
 /** The sound of a recording, taken out of its file for as long as it is needed. */
 export interface Sounds {
-  sound(recording: RecordingFile, track: number): Promise<{ readonly heard: string, readonly levels: string }>
-  dropSound(recording: RecordingFile, track: number): Promise<void>
+  sound(recording: HeardFile, track: number): Promise<{ readonly heard: string, readonly levels: string }>
+  dropSound(recording: HeardFile, track: number): Promise<void>
 }
 
 interface TranscriptionsDependencies {
@@ -56,7 +56,7 @@ export class Transcriptions {
   }
 
   /** Begins or goes on. One that is done stays as it is. */
-  async write(recording: RecordingFile, track: number, language: string): Promise<Transcription> {
+  async write(recording: HeardFile, track: number, language: string): Promise<Transcription> {
     const spoken = spokenIn(recording, track, language)
     const key = keyOf(spoken)
     const state = await this.#stateOf(recording, spoken)
@@ -76,12 +76,12 @@ export class Transcriptions {
   }
 
   /** How far it is, without beginning anything. */
-  soFar(recording: RecordingFile, track: number, language: string): Promise<Transcription> {
+  soFar(recording: HeardFile, track: number, language: string): Promise<Transcription> {
     return this.#stateOf(recording, spokenIn(recording, track, language))
   }
 
   /** What is written stays. */
-  async stop(recording: RecordingFile, track: number, language: string): Promise<Transcription> {
+  async stop(recording: HeardFile, track: number, language: string): Promise<Transcription> {
     const spoken = spokenIn(recording, track, language)
     const key = keyOf(spoken)
     this.#writing.get(key)?.abort()
@@ -102,7 +102,7 @@ export class Transcriptions {
     for (const [key] of stopped) this.#deps.tell({ kind: "words", key, writtenMs: await this.#writtenMs(spokenOf(key)), part: null })
   }
 
-  async #stateOf(recording: RecordingFile, spoken: Spoken): Promise<Transcription> {
+  async #stateOf(recording: HeardFile, spoken: Spoken): Promise<Transcription> {
     const key = keyOf(spoken)
     return { key, writtenMs: await this.#writtenMs(spoken), lengthMs: recording.facts.lengthMs, isWriting: this.#writing.has(key) }
   }
@@ -111,7 +111,7 @@ export class Transcriptions {
     return (await this.#deps.words.read(spoken)).at(-1)?.toMs ?? 0
   }
 
-  async #write(recording: RecordingFile, spoken: Spoken, signal: AbortSignal): Promise<void> {
+  async #write(recording: HeardFile, spoken: Spoken, signal: AbortSignal): Promise<void> {
     if (signal.aborted) return
     const { engine, sounds, words, tell, failed } = this.#deps
     const key = keyOf(spoken)
@@ -149,7 +149,7 @@ function languageOf({ language }: Spoken, parts: readonly HeardPart[]): string {
   return language === ANY_LANGUAGE ? parts.find(({ words }) => words.length > 0)?.language ?? ANY_LANGUAGE : language
 }
 
-function spokenIn({ facts }: RecordingFile, track: number, language: string): Spoken {
+function spokenIn({ facts }: HeardFile, track: number, language: string): Spoken {
   if (!facts.soundTracks.some(({ index }) => index === track)) throw new Error("This recording has no such sound")
   return spokenOf(keyOf({ fingerprint: facts.fingerprint, track, language }))
 }

@@ -1,7 +1,7 @@
 import type { HeardPart } from "@workbench/contracts"
 import { beforeEach, expect, test, vi } from "vitest"
 
-import type { RecordingFile } from "./file-kinds.ts"
+import type { RecordingFile, SoundFile } from "./file-kinds.ts"
 import { Transcriptions } from "./transcriptions.ts"
 import type { ListenJob } from "./video-engine.ts"
 
@@ -56,6 +56,24 @@ beforeEach(() => {
   tell.mockClear()
   failed.mockClear()
   rested.mockClear()
+})
+
+test("a voice on its own keeps the time when a word is said as well as where a cut can begin", async () => {
+  const sound: SoundFile = {
+    id: "voice", kind: "Sound", name: "voice.wav", path: "/video/voice.wav", changedAtMs: 1,
+    facts: { fingerprint: "b".repeat(64), lengthMs: 60000, sizeBytes: 120, soundTracks: [{ index: 0, name: null }] },
+  }
+  const words = open()
+  const { key } = await words.write(sound, 0, "auto")
+  expect(key).toBe(sound.facts.fingerprint + ":0:auto")
+  const heard = await theListening(0)
+  expect(heard.job.lengthMs).toBe(sound.facts.lengthMs)
+  const first = { ...part(0), words: [{ text: "One", startMs: 100, saidMs: 200, endMs: 450, sentence: 0 }], isLast: true }
+  heard.hear(first)
+  heard.end()
+  await vi.waitFor(() => expect(rested).toHaveBeenCalledOnce())
+  expect(await words.read(key, -1)).toEqual([first])
+  expect(await words.stop(sound, 0, "auto")).toMatchObject({ isWriting: false, writtenMs: 60000 })
 })
 
 test("every part is kept and told as it comes, and what stopped goes on after the last one in the language that was heard", async () => {

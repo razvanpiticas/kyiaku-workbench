@@ -26,6 +26,8 @@ const OTHER_LENGTH = 4
 const DRAWN_OUT = 0.5
 /** How far from its edge a point may move for a quieter moment: where two words touch, and in the silence beside a word. */
 const MOVES = { touching: 2, silence: 12 } as const
+/** A sustained rise above the room, separated from its neighbours by a dip of at least six decibels. */
+const PULSE = { steps: 2, apart: 2, above: 10 * STEPS_FOR_A_DECIBEL, dip: 6 * STEPS_FOR_A_DECIBEL } as const
 
 const LETTERS = /[\p{L}\p{N}]/gu
 
@@ -38,6 +40,8 @@ interface Edge {
   readonly isSilence: boolean
   readonly cost: number
 }
+
+type CutPoint = Pick<Edge, "start" | "end">
 
 interface Silence {
   readonly from: number
@@ -58,18 +62,24 @@ export function atQuietPoints(words: readonly RoughWord[], levels: Levels, part:
   if (words.length === 0) return []
   const firstStep = Math.ceil(part.fromMs / LEVEL_MS)
   const sound = levels.subarray(firstStep, Math.floor(part.toMs / LEVEL_MS))
-  const points = chosenEdges(words, sound, firstStep * LEVEL_MS).map((edge, at, edges) => pointsOf(edge, edges[at - 1], edges[at + 1], sound))
+  const calm = calmLevel(sound)
+  const edges = chosenEdges(words, sound, firstStep * LEVEL_MS, calm)
+  const points = edges.map((edge, at) => pointsOf(edge, edges[at - 1], edges[at + 1], sound))
+  recoverShortWords(words, edges, points, sound, firstStep, calm)
   const timeOf = (step: number): number => (firstStep + step) * LEVEL_MS + LEVEL_MS / 2
   return words.map(({ text, sentence }, at) => {
     const [before, after] = [points[at], points[at + 1]]
     if (!before || !after) throw new Error("A word has no edges")
-    return { text, startMs: timeOf(before.start), endMs: timeOf(after.end), sentence }
+    const edge = edges[at]
+    const startMs = timeOf(before.start)
+    const endMs = timeOf(after.end)
+    const saidMs = edge?.isSilence ? Math.min(endMs - 1, (firstStep + edge.start) * LEVEL_MS) : startMs
+    return { text, startMs, saidMs, endMs, sentence }
   })
 }
 
 /** The cheapest row of edges: one before each word, and one after the last. */
-function chosenEdges(words: readonly RoughWord[], sound: Levels, firstMs: number): Edge[] {
-  const calm = calmLevel(sound)
+function chosenEdges(words: readonly RoughWord[], sound: Levels, firstMs: number, calm: number): Edge[] {
   const silences = silencesIn(sound, calm)
   const costOf = wordCosts(words, sound, calm)
   // Many words at one time need more room than usual.
@@ -190,7 +200,7 @@ function cheapestRow(edges: readonly (readonly Edge[])[], costOf: (word: number,
 }
 
 /** The steps in which the word before ends and the word after begins: the quietest ones beside the edge, never past the middle of a word or silence. */
-function pointsOf({ end, start, isSilence }: Edge, before: Edge | undefined, after: Edge | undefined, sound: Levels): { readonly end: number, readonly start: number } {
+function pointsOf({ end, start, isSilence }: Edge, before: Edge | undefined, after: Edge | undefined, sound: Levels): CutPoint {
   if (isSilence) {
     const middle = Math.floor((end + start) / 2)
     return {
@@ -202,6 +212,70 @@ function pointsOf({ end, start, isSilence }: Edge, before: Edge | undefined, aft
   const to = Math.min(end + MOVES.touching, after ? Math.floor((start + after.end - 1) / 2) : sound.length - 1)
   const shared = quietest(sound, end, Math.min(from, end), Math.max(to, end))
   return { end: shared, start: shared }
+}
+
+interface Pulse {
+  readonly from: number
+  readonly to: number
+  readonly peak: number
+}
+
+/** A single loud step might be a click. Count runs that last at least two steps. */
+function pulsesIn(sound: Levels, from: number, to: number, calm: number): Pulse[] {
+  const pulses: Pulse[] = []
+  let began = from
+  let peak = 0
+  for (let at = from; at <= to; at += 1) {
+    const level = sound[at] ?? 0
+    if (at < to && level > calm + PULSE.above) {
+      peak = Math.max(peak, level)
+      continue
+    }
+    if (at - began >= PULSE.steps) pulses.push({ from: began, to: at, peak })
+    began = at + 1
+    peak = 0
+  }
+  return pulses
+}
+
+/** Use a distinct dip between two rises, within the usual reach of a cut between touching words. */
+function cutBetween(sound: Levels, left: Pulse, right: Pulse, current: number): number | undefined {
+  if (right.from - left.to < PULSE.apart) return undefined
+  const nearest = Math.max(left.to, Math.min(current, right.from - 1))
+  const at = quietest(sound, nearest, left.to, right.from - 1)
+  if (Math.abs(at - current) > REACH.touching || (sound[at] ?? 0) + PULSE.dip > Math.min(left.peak, right.peak)) return undefined
+  return at
+}
+
+/**
+ * Two cuts can land in the same quiet stretch after a short word. Give it its sound back only when the
+ * recogniser placed that pulse in the word, both neighbours retain a pulse and both new cuts have a clear dip.
+ * A detected silence stays put. Each pass looks only at this word and its two neighbours.
+ */
+function recoverShortWords(words: readonly RoughWord[], edges: readonly Edge[], points: CutPoint[], sound: Levels, firstStep: number, calm: number): void {
+  for (let at = 1; at < words.length - 1; at += 1) {
+    const word = words[at]
+    const before = points[at - 1]
+    const start = points[at]?.start
+    const end = points[at + 1]?.end
+    const after = points[at + 2]
+    if (!word || !before || start === undefined || end === undefined || !after) throw new Error("A word has no edges")
+    if (edges[at]?.isSilence || edges[at + 1]?.isSilence || end - start > SHORTEST_GAP) continue
+
+    const pulses = pulsesIn(sound, before.start, after.end, calm)
+    const next = pulses.findIndex(pulse => pulse.to > start)
+    const left = pulses[next - 2]
+    const middle = pulses[next - 1]
+    const right = pulses[next]
+    if (!left || !middle || !right || right.from < end) continue
+    if ((firstStep + middle.from) * LEVEL_MS < word.startMs || (firstStep + middle.to) * LEVEL_MS > word.lastLetterMs) continue
+
+    const from = cutBetween(sound, left, middle, start)
+    const to = cutBetween(sound, middle, right, end)
+    if (from === undefined || to === undefined) continue
+    points[at] = { start: from, end: from }
+    points[at + 1] = { start: to, end: to }
+  }
 }
 
 /** Of several the nearest one to the edge counts. */

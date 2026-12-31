@@ -73,7 +73,7 @@ async function measure(recording: Recording): Promise<Measured> {
   const work = await mkdtemp(join(tmpdir(), "measure-words-"))
   try {
     const sound = { heard: join(work, "heard"), levels: join(work, "levels") }
-    await writeSound({ path: recording.path, track: 0, ...sound }, tools, never)
+    await writeSound({ path: recording.path, kind: "Recording", track: 0, ...sound }, tools, never)
     const samples = await readSamples(sound.heard)
     const lengthMs = Math.floor(samples.length / HEARD_RATE * 1000)
     const right = plainWords([await yardstickOf(recording, samples)])
