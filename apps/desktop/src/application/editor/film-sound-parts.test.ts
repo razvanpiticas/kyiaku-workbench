@@ -53,6 +53,38 @@ test("a part gets each sound by its own time, cut off beside it, and as loud as 
   expect(first?.job.sounds[0]?.lines).toEqual([[[0, 0], [10, 1], [4_990, 1], [5_000, 0]]])
 })
 
+test("a bend keeps its endpoints across parts and an echo can reach from the previous part", async () => {
+  const music: ExportSound = {
+    ...heard("music", 0, LENGTH_MS, 0, [[[0, 0.1, 0.4], [150_000, 1]]]),
+    effects: [{ kind: "Gain", values: { db: 6 } }], group: "music", isOnlyWhereVoiceIs: [[0, 1], [70_000, 0.2]],
+  }
+  const click: ExportSound = { ...heard("click", 0, 500, 55_000), effects: [{ kind: "Echo", values: { delayMs: 1_000, again: 0.5 } }] }
+  const groups = { music: { effects: [], share: 0.75 } }
+  const [, next] = await orderedParts([music, click], LENGTH_MS, LOUDNESS, { groups }, { effectMemoryMs: effects => effects[0]?.kind === "Echo" ? 10_000 : 0 })
+  expect(next?.job).toMatchObject({ groups, partFromMs: 60_800, leadMs: 12_000 })
+  expect(next?.job.sounds[0]).toMatchObject({
+    group: "music", lines: [[[-60_800, 0.1, 0.4], [89_200, 1]]], effectFromMs: -60_800, effects: music.effects,
+  })
+  expect(next?.job.sounds[1]).toMatchObject({ fromMs: -5_800, toMs: -5_300 })
+  const [, other] = await orderedParts([music, click], LENGTH_MS, LOUDNESS, { groups: { music: { effects: [], share: 1 } } }, { effectMemoryMs: () => 10_000 })
+  expect(other?.key).not.toBe(next?.key)
+})
+
+test("a selection hears what led up to it, and its edges alone fade even across an internal join", async () => {
+  const before = heard("click", 0, 100, 8_000)
+  const groups = { music: { share: 1, effects: [{ kind: "Echo" as const, values: { delayMs: 1_000 } }] } }
+  const settings = { soundFromMs: 10_000.25, groups }
+  const [first, middle, last] = await orderedParts([before], LENGTH_MS, null, settings, { effectMemoryMs: () => 10_000 })
+  expect(first?.job).toMatchObject({ partFromMs: 10_000.25, leadMs: 12_000, edges: { toMs: LENGTH_MS } })
+  expect(first?.job.sounds[0]).toMatchObject({ fromMs: -2_000.25, toMs: -1_900.25, fileFromMs: 0 })
+  expect(middle?.job.partFromMs).toBe(70_800.25)
+  expect(middle?.job.edges).toBeUndefined()
+  expect(last?.job.edges).toEqual({ fromMs: -121_600, toMs: 28_400 })
+  const [plain] = await orderedParts([], 1_000, null)
+  const [part] = await orderedParts([], 1_000, null, { soundFromMs: 0 })
+  expect(plain?.key).not.toBe(part?.key)
+})
+
 test("a film that is too quiet or has too high a peak is made again, twice at most, and every try is kept", async () => {
   const here = new Map<string, KeptPart>()
   let made: SoundPartJob[] = []
@@ -108,6 +140,18 @@ test("a film that is too quiet or has too high a peak is made again, twice at mo
   expect([await toMake(voice), await toMake(otherWord)]).toEqual([0, 1])
   expect(await makes(film(...results), voice, wanted)).toEqual([])
   expect(await makes(film(...results), otherWord, wanted)).toEqual(["6/0", "8/0.5"])
+
+  // With the limiter busy a 1 dB lift gained only 0.156 LUFS. The last try needs another 5 dB.
+  here.clear()
+  const limited = [{ quieterDb: 0.946, peakDb: -1.1 }, { quieterDb: 1.79, peakDb: -1.1 }, { quieterDb: 6.17, peakDb: -1.1 }]
+  expect(new Set(await makes(film(...limited), voice, wanted))).toEqual(new Set(["6/0", "7/0", "12/0"]))
+  expect(await toMake(voice)).toBe(0)
+  expect(await makes(film(), voice, wanted)).toEqual([])
+
+  // Lowering a peak after the limiter must not hide the gain measured across it.
+  here.clear()
+  const high = [{ quieterDb: 0.5, peakDb: -0.7 }, { quieterDb: 1.3, peakDb: -1.2 }, { quieterDb: 4.5, peakDb: -1.2 }]
+  expect(new Set(await makes(film(...high), voice, wanted))).toEqual(new Set(["6/0", "7/0.5", "11/0.5"]))
 
   // One that never gets there is left as it is after the third time.
   here.clear()

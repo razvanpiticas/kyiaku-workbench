@@ -5,6 +5,7 @@ import { run } from "@workbench/programs"
 import type { ExportOrder } from "@workbench/contracts"
 import { fingerprintOf } from "@workbench/video-engine/fingerprint"
 
+import { factsOf } from "../../apps/desktop/src/application/editor/scene-files.ts"
 import type { Tools } from "../../packages/video-engine/src/tools.ts"
 import { expect, test, type Engine, type HeardSound } from "./engine.ts"
 import { CAMERA } from "./make-recordings.ts"
@@ -70,7 +71,16 @@ test("a picture is read whole or refused, whatever its name looks like", async (
   const longer = join(folder, "longer.png")
   await writeFile(longer, Buffer.concat([await readFile(filmFiles["see-through.png"]), Buffer.from("written behind the picture's end")]))
   for (const path of [filmFiles["see-through.png"], filmFiles["large.jpg"], filmFiles["turned.jpg"], filmFiles["picture.webp"], patterned, misnamed, longer]) {
-    expect(await engine.do("readPicture", { path })).toEqual({ fingerprint: await fingerprintOf(path), sizeBytes: (await stat(path)).size })
+    const facts = await engine.do("readPicture", { path })
+    expect(facts).toMatchObject({ fingerprint: await fingerprintOf(path), sizeBytes: (await stat(path)).size })
+    const size = path === patterned || path === filmFiles["turned.jpg"] ? [600, 800]
+      : path === misnamed || path === filmFiles["picture.webp"] ? [1200, 800]
+        : path === filmFiles["large.jpg"] ? [8000, 6000] : [800, 600]
+    expect([facts.width, facts.height], path).toEqual(size)
+    const sent = factsOf({ kind: "Picture", name: "poster", path, changedAtMs: 1, facts })
+    expect([sent.width, sent.height], path).toEqual(size)
+    if (path === longer || path === filmFiles["see-through.png"]) expect(facts.isSeeThrough).toBe(true)
+    if (path === patterned || path === filmFiles["large.jpg"]) expect(facts.isSeeThrough).toBe(false)
   }
   const list = join(folder, "list.png")
   await writeFile(list, `#EXTM3U\n#EXTINF:12,\n${filmFiles["song.mp3"]}\n#EXT-X-ENDLIST\n`)
@@ -81,6 +91,31 @@ test("a picture is read whole or refused, whatever its name looks like", async (
   }
   // Neither does a list or a picture pass for a song.
   for (const path of [list, filmFiles["large.jpg"]]) await expect(engine.do("readSound", { path }), path).rejects.toThrow("CantBeRead")
+})
+
+test("the project gets the displayed canvas size of animated and vector pictures", async ({ tools, engine, folder }) => {
+  for (const suffix of ["gif", "webp", "apng", "avif", "svg"]) {
+    const name = "poster." + suffix
+    const path = join(folder, name)
+    if (suffix === "svg") {
+      await writeFile(path, '<svg xmlns="http://www.w3.org/2000/svg" width="92" height="48"><rect width="8" height="8" fill="red"/></svg>')
+    } else {
+      const codec = suffix === "avif" ? ["-frames:v", "1", "-c:v", "libaom-av1", "-cpu-used", "8", "-still-picture", "1"]
+        : suffix === "webp" ? ["-c:v", "libwebp_anim"] : []
+      const args = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=s=92x48:r=2:d=1", ...codec, path]
+      expect((await run({ file: tools.ffmpeg, args, env: process.env, cwd: folder }, new AbortController().signal)).code).toBe(0)
+    }
+    const facts = await engine.do("readPicture", { path })
+    expect(factsOf({ kind: "Picture", name, path, changedAtMs: 1, facts }), name).toMatchObject({ kind: "Picture", width: 92, height: 48 })
+  }
+})
+
+test("the sound of a voice file reaches the listener at its own rate with a level every ten milliseconds", async ({ filmFiles, engine, folder }) => {
+  const heard = join(folder, "voice")
+  const levels = join(folder, "voice-levels")
+  await engine.do("sound", { path: filmFiles["song.wav"], kind: "Sound", track: 0, heard, levels })
+  expect((await stat(heard)).size).toBeCloseTo(SONG_MS * 16 * 2, -2)
+  expect((await stat(levels)).size).toBeCloseTo(SONG_MS / 10, 0)
 })
 
 test("a camera's file shows the same picture as a recording of half an hour at its start, in its middle and at its end", async ({ cameraPair, engine }) => {
@@ -174,6 +209,31 @@ test("a song is heard from the moment it is asked for, whatever its encoder put 
     const apart = heard.subarray(1_000, song.length).reduce((most, value, at) => Math.max(most, Math.abs(value - (song[at + 1_000] ?? 0))), 0)
     expect(apart, name).toBeLessThan(0.05)
   }
+})
+
+test("the finished AAC reaches the chosen loudness even when encoding removes some of what was heard", async ({ tools, engine, folder }) => {
+  const path = join(folder, "noise.wav")
+  // This mix is within half a decibel before encoding. AAC drops enough of its upper spectrum to miss the target.
+  await ffmpegDoes(tools, folder, "-f", "lavfi", "-i", "anoisesrc=seed=17:color=white:r=48000:amplitude=0.25:d=10", "-ac", "2", "-c:a", "pcm_f32le", path)
+  const sound: HeardSound[] = [{ path, kind: "Sound", track: 0, startMs: 0, endMs: 10_000, atMs: 0, lines: [] }]
+  for (const lufs of [-14, -23, -18]) {
+    const loudness = { liftDb: lufs + 14, lufs, peakDb: -1 }
+    const made = await measured(tools.ffmpeg, await film(engine, folder, "noise" + lufs, { sound, loudness }))
+    expect(Math.abs(made.lufs - lufs), JSON.stringify(made)).toBeLessThanOrEqual(0.5)
+    expect(made.peakDb).toBeLessThanOrEqual(loudness.peakDb)
+  }
+})
+
+test("the finished film reaches its loudness even when the limiter absorbs most of a lift", async ({ tools, engine, folder }) => {
+  const path = join(folder, "pulses.wav")
+  // The peak of each pulse reaches the limiter. Lifting the mix by 1 dB gains only 0.07 LUFS.
+  const pulses = "aevalsrc=0.25*sin(2*PI*1000*t)*exp(-30*mod(t\\,0.5)):s=48000:d=10"
+  await ffmpegDoes(tools, folder, "-f", "lavfi", "-i", pulses, "-c:a", "pcm_f32le", path)
+  const sound: HeardSound[] = [{ path, kind: "Sound", track: 0, startMs: 0, endMs: 10_000, atMs: 0, lines: [] }]
+  const loudness = { liftDb: 16, lufs: -14, peakDb: -1 }
+  const made = await measured(tools.ffmpeg, await film(engine, folder, "pulses", { sound, loudness }))
+  expect(Math.abs(made.lufs - loudness.lufs), JSON.stringify(made)).toBeLessThanOrEqual(0.5)
+  expect(made.peakDb).toBeLessThanOrEqual(loudness.peakDb)
 })
 
 test("a quiet film with music is as loud as it should be and has no peak over its limit, and one without sound is silent", async ({ filmFiles, tools, engine, folder }) => {

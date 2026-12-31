@@ -2,8 +2,9 @@
  * How the sounds of a film become one. The page plays a film with this file and Workbench writes the finished video with it, so
  * both sound alike. It stands byte for byte the same in `benevox/src/clients/web/lib/editor/player/sound-mix.ts` and in
  * `kyiaku-workbench/packages/video-engine/src/sound-mix.ts`, with `sound-mix-v1.json` beside the test of each: whoever changes
- * one changes both. So it imports nothing.
+ * one changes both. Its only dependency is the shared file of sound effects.
  */
+import { bendAt, effectDelay, effectMemory, SoundEffects, SpeechBand, type SoundEffect } from "./sound-effects.ts"
 
 /** What is played and written: two channels, this many values a second. */
 const RATE = 48_000
@@ -26,8 +27,8 @@ const STEEPNESS = 9
 /** What each value counts is worked out for this many places between two of them. */
 const PLACES = 512
 
-/** How loud a sound is over the film's time: straight between two points, level before the first and after the last. Two at one moment are a jump. */
-export type LoudnessLine = readonly (readonly [atMs: number, share: number])[]
+/** How loud a sound is over the film's time. A bend leads to the next point. Two at one moment are a jump. */
+export type LoudnessLine = readonly (readonly [atMs: number, share: number, bend?: number])[]
 
 /** Where a sound is heard in the film, and what of its file. */
 export interface PlacedSound {
@@ -39,6 +40,12 @@ export interface PlacedSound {
   readonly clockPpm: number
   /** Every line counts, all multiplied. */
   readonly lines: readonly LoudnessLine[]
+  readonly effects?: readonly SoundEffect[] | undefined
+  readonly group?: string | undefined
+  /** A long sound may be cut for a part. Its effects still begin at its own beginning. */
+  readonly effectFromMs?: number | undefined
+  /** This line turns down the middle notes alone. */
+  readonly isOnlyWhereVoiceIs?: LoudnessLine | undefined
 }
 
 /** One row of values for each side. */
@@ -87,6 +94,148 @@ export const addSound = (mix: Sides, at: number, sound: PlacedSound, heard: File
     const share = shares[value] ?? 0
     mix.left[place] = (mix.left[place] ?? 0) + share * left
     mix.right[place] = (mix.right[place] ?? 0) + share * right
+  }
+}
+
+/** What the group and the whole film do after each sound has been heard. */
+export interface MixOrder {
+  readonly groups?: Readonly<Record<string, { readonly share: number, readonly effects: readonly SoundEffect[] }>> | undefined
+  readonly effects?: readonly SoundEffect[] | undefined
+}
+
+const silence = (length: number): Sides => ({ left: new Float32Array(length), right: new Float32Array(length) })
+
+/** A chain which looks ahead must hear the other sounds beside it at that same time. */
+class Together {
+  readonly #past: Sides
+  #at = 0
+
+  constructor(length: number) {
+    this.#past = silence(length)
+  }
+
+  add(mix: Sides, part: Sides, shares?: Float64Array, volume = 1): void {
+    const length = this.#past.left.length
+    for (let i = 0; i < mix.left.length; i += 1) {
+      const share = (shares?.[i] ?? 1) * volume
+      let left = (part.left[i] ?? 0) * share
+      let right = (part.right[i] ?? 0) * share
+      if (length) {
+        const one = this.#past.left[this.#at] ?? 0
+        const two = this.#past.right[this.#at] ?? 0
+        this.#past.left[this.#at] = left
+        this.#past.right[this.#at] = right
+        this.#at = (this.#at + 1) % length
+        left = one
+        right = two
+      }
+      mix.left[i] = (mix.left[i] ?? 0) + left
+      mix.right[i] = (mix.right[i] ?? 0) + right
+    }
+  }
+}
+
+interface Playing {
+  effects: SoundEffects
+  together: Together
+  band: SpeechBand | null
+  heard: FileValues | null
+}
+
+interface Group {
+  share: number
+  effects: SoundEffects
+  together: Together
+  values: Sides
+}
+
+/**
+ * One mix, from wherever the listener began. Each lane calls add once per sound heard in the current piece. finish then
+ * hears even the last echo of sounds the lanes have let go. All positions, delay and memory count pairs of values.
+ */
+export class SoundMix {
+  readonly memory: number
+  readonly delay: number
+  readonly #videoFrom: number
+  readonly #order: MixOrder
+  readonly #soundDelay: number
+  readonly #groupDelay: number
+  readonly #playing = new Map<PlacedSound, Playing>()
+  readonly #groups = new Map<string, Group>()
+  #whole: SoundEffects | undefined
+
+  constructor(sounds: readonly PlacedSound[], order: MixOrder = {}, videoFromValue = 0) {
+    this.#order = order
+    this.#videoFrom = videoFromValue
+    const groups = Object.values(order.groups ?? {})
+    this.#soundDelay = sounds.reduce((most, sound) => Math.max(most, effectDelay(sound.effects ?? [])), 0)
+    this.#groupDelay = groups.reduce((most, group) => Math.max(most, effectDelay(group.effects)), 0)
+    this.delay = this.#soundDelay + this.#groupDelay + effectDelay(order.effects ?? [])
+    this.memory = effectMemory(order.effects ?? [])
+      + groups.reduce((most, group) => Math.max(most, effectMemory(group.effects)), 0)
+      + sounds.reduce((most, sound) => Math.max(most, effectMemory(sound.effects ?? []) + (sound.isOnlyWhereVoiceIs ? RATE / 2 : 0)), 0)
+  }
+
+  add(mix: Sides, at: number, sound: PlacedSound, heard: FileValues): void {
+    if (!sound.effects?.length && !sound.group && !sound.isOnlyWhereVoiceIs && !this.#soundDelay && !this.#groupDelay) {
+      addSound(mix, at, sound, heard)
+      return
+    }
+    const playing = this.#playing.get(sound)
+    if (playing) playing.heard = heard
+    else {
+      const effects = new SoundEffects(sound.effects ?? [], at - valueAtMs(sound.effectFromMs ?? sound.fromMs), this.#videoFrom + at)
+      const groupDelay = this.#group(sound) ? 0 : this.#groupDelay
+      this.#playing.set(sound, {
+        effects, heard, together: new Together(this.#soundDelay - effects.delay + groupDelay),
+        band: sound.isOnlyWhereVoiceIs ? new SpeechBand() : null,
+      })
+    }
+  }
+
+  finish(mix: Sides, at: number): void {
+    const length = mix.left.length
+    const groupAt = this.#videoFrom + at - this.#soundDelay
+    for (const [sound, playing] of this.#playing) {
+      const part = silence(length)
+      if (playing.heard) addSound(part, at, { ...sound, lines: [] }, playing.heard)
+      playing.heard = null
+      playing.effects.process(part.left, part.right)
+      const first = at - playing.effects.delay
+      if (sound.isOnlyWhereVoiceIs) playing.band?.process(part.left, part.right, sharesOf([sound.isOnlyWhereVoiceIs], first, length))
+      const target = this.#target(sound, groupAt, length)
+      playing.together.add(target ?? mix, part, sharesOf(sound.lines, first, length))
+      if (at + length >= valueAtMs(sound.toMs) + playing.effects.memory + this.#soundDelay + this.#groupDelay) this.#playing.delete(sound)
+    }
+    for (const group of this.#groups.values()) {
+      if (group.values.left.length !== length) group.values = silence(length)
+      const { left, right } = group.values
+      group.effects.process(left, right)
+      group.together.add(mix, group.values, undefined, group.share)
+      left.fill(0)
+      right.fill(0)
+    }
+    if (this.#order.effects?.length) {
+      this.#whole ??= new SoundEffects(this.#order.effects, groupAt - this.#groupDelay)
+      this.#whole.process(mix.left, mix.right)
+    }
+  }
+
+  #group({ group }: PlacedSound) {
+    const groups = this.#order.groups
+    return group && groups && Object.hasOwn(groups, group) ? groups[group] : undefined
+  }
+
+  #target(sound: PlacedSound, at: number, length: number): Sides | undefined {
+    const order = this.#group(sound)
+    if (!order || !sound.group) return
+    let group = this.#groups.get(sound.group)
+    if (!group) {
+      const effects = new SoundEffects(order.effects, at)
+      group = { share: order.share, effects, values: silence(length), together: new Together(this.#groupDelay - effects.delay) }
+      this.#groups.set(sound.group, group)
+    } else if (group.values.left.length !== length) group.values = silence(length)
+    return group.values
   }
 }
 
@@ -171,7 +320,16 @@ const sharesOf = (lines: readonly LoudnessLine[], from: number, count: number): 
       const until = after ? Math.min(count, Math.ceil(after[0] * VALUES_PER_MS) - from) : count
       const rise = before && after ? (after[1] - before[1]) / ((after[0] - before[0]) * VALUES_PER_MS) : 0
       const share = before ? before[1] + rise * (from + value - before[0] * VALUES_PER_MS) : after?.[1] ?? 0
-      for (let place = value; place < until; place += 1) shares[place] = (shares[place] ?? 0) * (share + rise * (place - value))
+      if (before?.[2] && after) {
+        const start = before[0] * VALUES_PER_MS
+        const width = (after[0] - before[0]) * VALUES_PER_MS
+        for (let place = value; place < until; place += 1) {
+          const fraction = bendAt((from + place - start) / width, before[2])
+          shares[place] = (shares[place] ?? 0) * (before[1] + (after[1] - before[1]) * fraction)
+        }
+      } else {
+        for (let place = value; place < until; place += 1) shares[place] = (shares[place] ?? 0) * (share + rise * (place - value))
+      }
       value = until
     }
   }

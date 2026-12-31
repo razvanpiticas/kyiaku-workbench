@@ -1,0 +1,21 @@
+{
+  "contract": 1,
+  "answers": [
+    {"kind":"LowPass","values":{"hz":12000,"sharpness":0.5},"heard":[[0,0.25],[1,0.5],[2,0.25],[3,0]]},
+    {"kind":"HighPass","values":{"hz":12000,"sharpness":0.5},"heard":[[0,0.25],[1,-0.5],[2,0.25],[3,0]]},
+    {"kind":"BandPass","values":{"hz":12000,"sharpness":0.5},"heard":[[0,0.5],[1,0],[2,-0.5],[3,0]]},
+    {"kind":"LowShelf","values":{"hz":12000,"db":6.020599913},"heard":[[0,1.414214],[1,0.572056]]},
+    {"kind":"HighShelf","values":{"hz":12000,"db":6.020599913},"heard":[[0,1.414214],[1,-0.572056]]},
+    {"kind":"Gain","values":{"db":6.020599913},"heard":[[0,2],[1,0]]},
+    {"kind":"Compressor","values":{"fromDb":-12.041199826,"ratio":2,"kneeDb":0,"attackMs":0,"releaseMs":10,"liftDb":0},"heard":[[0,0.5],[1,0]]},
+    {"kind":"SoftLimiter","values":{"ceilingDb":0,"releaseMs":25},"heard":[[0,0.761594],[1,0]]},
+    {"kind":"HardLimiter","values":{"ceilingDb":-6.020599913,"releaseMs":20},"heard":[[0,0],[239,0],[240,0.5],[241,0]]},
+    {"kind":"Gate","values":{"underDb":-24,"attackMs":0,"holdMs":5,"releaseMs":10,"downToDb":-60},"heard":[[0,1],[1,0]]},
+    {"kind":"Saturation","values":{"driveDb":0,"mix":1},"heard":[[0,0.761594],[1,0]]},
+    {"kind":"CoarseSound","values":{"bits":2,"keepsEvery":3},"heard":[[0,1],[1,1],[2,1],[3,0]]},
+    {"kind":"Echo","values":{"delayMs":1,"again":0.5,"mix":1},"heard":[[0,0],[47,0],[48,1],[96,0.5],[144,0.25]]},
+    {"kind":"Room","values":{"seconds":1.5,"damping":0.3,"beforeMs":1,"mix":1},"heard":[[0,0],[1164,0],[1165,0.25],[1325,0.25],[1471,0.25],[1661,0.25]]},
+    {"kind":"Chorus","values":{"turnsASecond":2,"depth":0,"mix":1},"heard":[[0,0],[479,0],[480,1],[481,0]]},
+    {"kind":"Phaser","values":{"turnsASecond":0,"depth":0,"stages":2,"again":0,"mix":1},"heard":[[0,0.769088],[1,-0.405009]]}
+  ]
+}

@@ -20,12 +20,8 @@ export async function writeLoudness({ file, ...sound }: JobInput<"loudness">, to
   const energy = new SoundEnergy()
   const reading = await readingOf(sound, tools, signal)
   if (reading) {
-    let rest: Buffer = Buffer.alloc(0)
     await decode(sound, ["-map", `0:a:${sound.track}`, "-af", `${reading.stereo},aresample=${RATE}:${atItsTime(sound.kind)}`, "-f", "f32le", "pipe:1"], bytes => {
-      const all = Buffer.concat([rest, bytes])
-      const pairs = all.length - all.length % PAIR_BYTES
-      energy.hear(new Float32Array(Uint8Array.from(all.subarray(0, pairs)).buffer))
-      rest = all.subarray(pairs)
+      energy.hearBytes(bytes)
     }, tools, signal)
   }
   await whole([file], ([part]) => writeFile(part, new Uint8Array(energy.values().buffer)))
@@ -75,8 +71,17 @@ export class SoundEnergy {
   readonly #left = new Ear()
   readonly #right = new Ear()
   readonly #values: number[] = []
+  #rest: Buffer = Buffer.alloc(0)
   #sum = 0
   #heard = 0
+
+  /** A pipe can split a pair at any byte, even in the middle of one channel's value. */
+  hearBytes(bytes: Buffer): void {
+    const all = this.#rest.length ? Buffer.concat([this.#rest, bytes]) : bytes
+    const pairs = all.length - all.length % PAIR_BYTES
+    this.hear(new Float32Array(Uint8Array.from(all.subarray(0, pairs)).buffer))
+    this.#rest = all.subarray(pairs)
+  }
 
   /** @param sound The channels' values in turn. A piece ends with a whole pair. */
   hear(sound: Float32Array): void {

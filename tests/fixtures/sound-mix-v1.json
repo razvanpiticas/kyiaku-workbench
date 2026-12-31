@@ -14,6 +14,20 @@
   ],
   "mixes": [
     {
+      "name": "a bend leads to the next point and a jump stays at its moment",
+      "fromMs": 0,
+      "lengthMs": 40,
+      "sounds": [{"file": {"rate": 48000, "hz": 0, "left": 0.5, "right": -0.25}, "fromMs": 0, "toMs": 40, "fileFromMs": 0, "clockPpm": 0, "lines": [[[0, 0, 0.3333333333333333], [16, 1, -0.3333333333333333], [32, 0], [32, 0.8]]]}],
+      "heard": [
+        [0, 0, 0],
+        [192, 0.25, -0.125],
+        [384, 0.353553, -0.176777],
+        [768, 0.5, -0.25],
+        [1344, 0.25, -0.125],
+        [1536, 0.4, -0.2]
+      ]
+    },
+    {
       "name": "a sound comes in and goes out over 10 ms, and nothing is heard before and after it",
       "fromMs": 0,
       "lengthMs": 60,

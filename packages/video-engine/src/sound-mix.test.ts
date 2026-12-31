@@ -7,8 +7,8 @@ import { expect, test } from "vitest"
 import { addSound, lanesOf, Limiter, LIMITER_DELAY, neededOf, type FileValues, type PlacedSound, type Sides } from "./sound-mix.ts"
 
 /** The same in Benevox, which keeps both files too. Whoever changes one changes both. */
-const MIXER_SHA_256 = "38662ac9fb5535b4fb0230fae30830c78ac20d17b92fbdb800d4c50934fd669b"
-const CASES_SHA_256 = "d79b0cdd87109d3da79c42efb9b76714d8eca926938ae2245a97d7d6a2774b1f"
+const MIXER_SHA_256 = "ac6426d6f262c9d6ed637ff6443b9d18797efa4668a480bb3676f6d69a1c0a39"
+const CASES_SHA_256 = "72dafa8ebf1b2ef4a848536d6e981c97b7dd6ba95ba530a5f729248b5ffb3b6f"
 
 type Heard = readonly [value: number, left: number, right: number]
 interface MadeFile {

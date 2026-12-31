@@ -1,6 +1,6 @@
 import { opened, seekTo } from "./open-recording.ts"
 import { RunningProgram } from "./running-program.ts"
-import { addSound, neededOf, type FileValues, type Sides } from "./sound-mix.ts"
+import { addSound, neededOf, type FileValues, type Sides, type SoundMix } from "./sound-mix.ts"
 import { fileEndMs, soundPasses, type FilmSound, type SoundPass } from "./sound-passes.ts"
 import { atItsTime } from "./sound-reading.ts"
 import type { Tools } from "./tools.ts"
@@ -38,11 +38,13 @@ export class SoundLane {
   }
 
   /** Adds what is heard of it to the piece that begins at the film's value `at`. */
-  async addTo(mix: Sides, at: number): Promise<void> {
+  async addTo(mix: Sides, at: number, effects?: SoundMix): Promise<void> {
     const end = at + mix.left.length
     for (let next = this.#left[0]; next && next.sound.fromMs * VALUES_PER_MS < end; next = this.#left[0]) {
       const { pass, sound } = next
-      addSound(mix, at, sound, await this.#reader(pass).read(...neededOf(sound, at, mix.left.length, RATE)))
+      const heard = await this.#reader(pass).read(...neededOf(sound, at, mix.left.length, RATE))
+      if (effects) effects.add(mix, at, sound, heard)
+      else addSound(mix, at, sound, heard)
       if (sound.toMs * VALUES_PER_MS > end) break
       this.#left.shift()
     }

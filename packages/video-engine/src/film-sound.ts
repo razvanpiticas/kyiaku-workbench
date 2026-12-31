@@ -1,6 +1,6 @@
 import type { JobInput } from "./jobs.ts"
-import { CHANNELS, RATE, SoundLane } from "./sound-lanes.ts"
-import { lanesOf, lift, Limiter, LIMITER_DELAY, type Sides } from "./sound-mix.ts"
+import { CHANNELS, RATE, SoundLane, VALUES_PER_MS } from "./sound-lanes.ts"
+import { lanesOf, lift, Limiter, LIMITER_DELAY, SoundMix, type MixOrder, type Sides } from "./sound-mix.ts"
 import type { FilmSound } from "./sound-passes.ts"
 import type { Tools } from "./tools.ts"
 
@@ -8,10 +8,11 @@ import type { Tools } from "./tools.ts"
 const PIECE_VALUES = RATE
 
 /** A piece of a film's time, in values: from the first one up to the second one. */
-interface FilmWindow {
+interface FilmWindow extends MixOrder {
   readonly sounds: readonly FilmSound[]
   readonly from: number
   readonly until: number
+  readonly partFromMs?: number | undefined
 }
 
 /**
@@ -21,11 +22,12 @@ interface FilmWindow {
  * @param loudness Null when the sounds are only put together, as for a page from before they were made equally loud.
  * @param take Gets the next values, once it has taken those before.
  */
-export async function makeSound({ sounds, from, until }: FilmWindow, loudness: JobInput<"soundPart">["loudness"], tools: Tools, signal: AbortSignal, take: (values: Float32Array) => Promise<void>): Promise<void> {
+export async function makeSound({ sounds, from, until, partFromMs = 0, ...order }: FilmWindow, loudness: JobInput<"soundPart">["loudness"], tools: Tools, signal: AbortSignal, take: (values: Float32Array) => Promise<void>): Promise<void> {
   const lanes = lanesOf(sounds).map(lane => new SoundLane(lane, tools, signal))
   const limiter = loudness && { ...loudness, holds: new Limiter() }
   // What the limiter gives is later than what it took, so it is asked for that much more and its beginning is left out.
-  const late = limiter ? LIMITER_DELAY : 0
+  const effects = new SoundMix(sounds, order, Math.round(partFromMs * VALUES_PER_MS))
+  const late = effects.delay + (limiter ? LIMITER_DELAY : 0)
   let taken: Promise<void> = Promise.resolve()
   try {
     // All of them read at once, so nobody waits for one after the other.
@@ -33,7 +35,8 @@ export async function makeSound({ sounds, from, until }: FilmWindow, loudness: J
     for (let at = from; at < until + late; at += PIECE_VALUES) {
       const length = Math.min(PIECE_VALUES, until + late - at)
       const mix: Sides = { left: new Float32Array(length), right: new Float32Array(length) }
-      for (const lane of lanes) await lane.addTo(mix, at)
+      for (const lane of lanes) await lane.addTo(mix, at, effects)
+      effects.finish(mix, at)
       if (limiter) {
         lift(mix, limiter.liftDb)
         limiter.holds.take(mix.left, mix.right)
@@ -41,7 +44,9 @@ export async function makeSound({ sounds, from, until }: FilmWindow, loudness: J
       }
       await taken
       // The next ones are mixed while these are taken.
-      taken = take(inTurn(mix, at === from ? late : 0))
+      const without = Math.max(0, from + late - at)
+      if (without >= length) continue
+      taken = take(inTurn(mix, without))
       taken.catch(() => undefined)
     }
     await taken

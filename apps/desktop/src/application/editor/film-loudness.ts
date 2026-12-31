@@ -23,6 +23,14 @@ const STEP_DB = 0.5
 const PEAK_MARGIN_DB = 0.1
 /** What needs more than this is no speech, but the noise of a quiet room. */
 const MOST_LIFT_DB = 30
+/** A nearly flat response can be encoder noise. Limit the estimate to eight times the missing loudness. */
+const MOST_COMPENSATION = 8
+
+/** Loudness at the limiter's output, before the separate adjustment for true peak. */
+export interface HeardLift {
+  readonly liftDb: number
+  readonly lufs: number
+}
 
 /** How loud a film is in LUFS, by the energy of its parts in their order. Null for one in which nothing is heard. */
 export function lufsOf(energy: readonly number[]): number | null {
@@ -37,14 +45,23 @@ export function lufsOf(energy: readonly number[]): number | null {
  * What the next try does differently, or nothing when this one is right. A peak that is too high is turned down behind the
  * limiter: more or less before it leaves the peak where it is. What that takes away is made up for in the same go.
  */
-export function corrected({ liftDb, turnedDownDb }: Loudness, parts: readonly Pick<SoundPartFacts, "energy" | "peakDb">[], wanted: WantedLoudness): Loudness | undefined {
+export function corrected({ liftDb, turnedDownDb }: Loudness, parts: readonly Pick<SoundPartFacts, "energy" | "peakDb">[], wanted: WantedLoudness, previous?: HeardLift): { readonly loudness: Loudness, readonly heard: HeardLift } | undefined {
   const lufs = lufsOf(parts.flatMap(({ energy }) => energy))
   if (lufs === null) return undefined
   const peakDb = Math.max(...parts.map(part => part.peakDb ?? -Infinity))
   const down = peakDb > wanted.peakDb ? inSteps(turnedDownDb + peakDb - wanted.peakDb + PEAK_MARGIN_DB, Math.ceil) : turnedDownDb
-  const missingDb = wanted.lufs - lufs + down - turnedDownDb
-  const lift = Math.abs(missingDb) > CLOSE_ENOUGH_DB ? Math.min(Math.max(MOST_LIFT_DB, liftDb), inSteps(liftDb + missingDb, Math.round)) : liftDb
-  return lift === liftDb && down === turnedDownDb ? undefined : { liftDb: lift, turnedDownDb: down }
+  const heard = { liftDb, lufs: lufs + turnedDownDb }
+  const missingDb = wanted.lufs - heard.lufs + down
+  const extraDb = missingDb * compensation(heard, previous)
+  const lift = Math.abs(missingDb) > CLOSE_ENOUGH_DB ? Math.min(Math.max(MOST_LIFT_DB, liftDb), inSteps(liftDb + extraDb, Math.round)) : liftDb
+  return lift === liftDb && down === turnedDownDb ? undefined : { loudness: { liftDb: lift, turnedDownDb: down }, heard }
+}
+
+/** If a 1 dB lift gained only 0.2 LUFS under the limiter, the next 0.6 LUFS needs about 3 dB. */
+function compensation(now: HeardLift, previous?: HeardLift): number {
+  if (!previous || now.lufs === previous.lufs) return 1
+  const liftPerDb = (now.liftDb - previous.liftDb) / (now.lufs - previous.lufs)
+  return Math.min(MOST_COMPENSATION, Math.max(1, liftPerDb))
 }
 
 function inSteps(decibels: number, round: (steps: number) => number): number {

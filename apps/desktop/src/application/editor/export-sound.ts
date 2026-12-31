@@ -2,20 +2,22 @@ import type { ExportOrder } from "@workbench/contracts"
 
 import type { HeardFile } from "./file-kinds.ts"
 import type { LocalFiles } from "./local-files.ts"
+import type { MadeSounds } from "./made-sounds.ts"
 import type { SoundPlace, VideoEngine } from "./video-engine.ts"
 import type { Asked as AskedVoice, VoiceCleaning } from "./voice-cleaning.ts"
 
 export interface ExportSoundParts {
+  readonly madeSounds?: Pick<MadeSounds, "whenDone">
   readonly recordings: Pick<LocalFiles, "open">
   readonly voices: Pick<VoiceCleaning, "nameOf" | "whenDone">
-  readonly engine: Pick<VideoEngine, "lufs">
+  readonly engine: Pick<VideoEngine, "lufs" | "effectMemoryMs">
 }
 
 type OrderedSound = ExportOrder["sound"][number]
 type Lines = NonNullable<OrderedSound["lines"]>
 
 /** One sound of the film, by the file it is in now. */
-export interface ExportSound extends SoundPlace, Pick<OrderedSound, "startMs" | "endMs" | "atMs" | "clockPpm" | "lines"> {
+export interface ExportSound extends SoundPlace, Pick<OrderedSound, "startMs" | "endMs" | "atMs" | "clockPpm" | "lines" | "effects" | "group" | "isOnlyWhereVoiceIs"> {
   /** What is heard in the file, wherever that lies: a part of the film's sound is known by it. */
   readonly name: string
 }
@@ -28,11 +30,17 @@ export async function soundOf(sounds: readonly OrderedSound[], parts: ExportSoun
   const files = new Map<string, HeardFile>()
   const loudness = new Map<string, number | null>()
   const heard: ExportSound[] = []
-  for (const { recording, track, startMs, endMs, atMs, cleaned, recordedLufs, clockPpm, lines } of sounds) {
+  for (const { recording, track, startMs, endMs, atMs, cleaned, recordedLufs, clockPpm, lines, effects, group, isOnlyWhereVoiceIs, made } of sounds) {
     const file = files.get(recording) ?? await heardFile(recording, parts)
     files.set(recording, file)
     const nameOf = (sound: string) => `${file.facts.fingerprint} ${sound}`
-    const placed = { startMs, endMs, atMs, clockPpm }
+    const placed = { startMs, endMs, atMs, clockPpm, effects, group, isOnlyWhereVoiceIs }
+    if (made) {
+      if (!parts.madeSounds) throw new Error("This Workbench cannot make a sound at another speed.")
+      const path = await parts.madeSounds.whenDone(made, file, track, signal)
+      heard.push({ ...placed, lines, kind: "Sound", name: nameOf("made " + made), path, track: 0 })
+      continue
+    }
     if (cleaned === undefined) {
       heard.push({ name: nameOf(String(track)), path: file.path, kind: file.kind, track, ...placed, lines })
       continue
@@ -65,6 +73,6 @@ function setRight(lines: Lines, recordedLufs: number, lufs: number, atMs: number
 async function heardFile(id: string, { recordings }: ExportSoundParts): Promise<HeardFile> {
   const file = await recordings.open(id)
   if (!file) throw new Error("A file of the film was moved while it was exported")
-  if (file.kind === "Picture") throw new Error("A picture was ordered as a sound")
+  if (file.kind !== "Recording" && file.kind !== "Sound") throw new Error("The file ordered as a sound has no sound")
   return file
 }

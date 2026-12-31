@@ -18,8 +18,7 @@ export async function writeLevels({ file, ...sound }: JobInput<"levels">, tools:
 }
 
 /** Writes the sound itself as the speech model wants it, one channel at its own rate without a header, and in the same go how loud it is. */
-export async function writeSound({ path, track, heard, levels }: JobInput<"sound">, tools: Tools, signal: AbortSignal): Promise<void> {
-  const sound = { path, kind: "Recording", track } as const
+export async function writeSound({ heard, levels, ...sound }: JobInput<"sound">, tools: Tools, signal: AbortSignal): Promise<void> {
   if (levels === null) {
     await whole([heard], ([part]) => decode(sound, soundOutput(sound, HEARD_RATE, ["-y", part]), () => undefined, tools, signal))
     return
