@@ -1,9 +1,9 @@
-import type { ExportOrder } from "@workbench/contracts"
+import { encodingOf, type ExportOrder } from "@workbench/contracts"
 
 import { FullDisk, type PagePort, type VideoEngine, type WrittenPart } from "./video-engine.ts"
 
 interface DrawnStretchesParts {
-  readonly pictures: Pick<ExportOrder, "width" | "height" | "frameRate" | "bitsPerSecond">
+  readonly pictures: Pick<ExportOrder, "width" | "height" | "frameRate" | "bitsPerSecond" | "kind" | "isHdr" | "isFullColour" | "pictures">
   readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures">
   /** How many pictures a stretch has, by its number. */
   readonly framesOf: (index: number) => number
@@ -37,6 +37,7 @@ export interface DrawnPart extends WrittenPart {
 /** A stretch that the page is asked for. */
 interface Wanted {
   readonly drawn: PromiseWithResolvers<DrawnPart>
+  readonly kept: Promise<void>
   intake: Intake | undefined
 }
 
@@ -53,23 +54,34 @@ export class DrawnStretches {
 
   constructor(parts: DrawnStretchesParts) {
     this.#parts = parts
+    this.#needsPictures = encodingOf(parts.pictures) !== "Mp4"
   }
 
   /** Has the page draw stretches, beside those that it draws already. Tells each as soon as it is written, and resolves with the last one. */
   async draw(indexes: readonly number[], signal: AbortSignal, onDrawn: (index: number, drawn: DrawnPart) => Promise<void>): Promise<void> {
     signal.throwIfAborted()
     if (indexes.length === 0) return
-    const wanted = indexes.map(index => [index, { drawn: Promise.withResolvers<DrawnPart>(), intake: undefined } satisfies Wanted] as const)
+    const wanted = indexes.map(index => {
+      const drawn = Promise.withResolvers<DrawnPart>()
+      const kept = drawn.promise.then(part => onDrawn(index, part))
+      return [index, { drawn, kept, intake: undefined } satisfies Wanted] as const
+    })
     for (const [index, one] of wanted) this.#wanted.set(index, one)
     const abort = () => { for (const [, { drawn }] of wanted) drawn.reject(signal.reason) }
     signal.addEventListener("abort", abort, { once: true })
     this.#ask()
     try {
-      await Promise.all(wanted.map(async ([index, { drawn }]) => onDrawn(index, await drawn.promise)))
+      await Promise.all(wanted.map(([, { kept }]) => kept))
     } finally {
       signal.removeEventListener("abort", abort)
       await this.#letGo(indexes)
     }
+  }
+
+  /** Give a stretch that the page has begun time to reach the store before the film rests. */
+  async finishStarted(): Promise<void> {
+    const started = [...this.#wanted.values()].filter(one => one.intake !== undefined)
+    await Promise.allSettled(started.map(one => one.kept))
   }
 
   /** The page was loaded again, so whatever it had begun is gone. */
@@ -166,7 +178,9 @@ export class DrawnStretches {
     // Two programs can't write one file.
     await this.#leaving
     if (this.#wanted.get(index) !== wanted || wanted.intake) return undefined
-    const intake = begin({ file, pictures, frames: framesOf(index) }, new AbortController())
+    const { width, height, frameRate, kind, isHdr, isFullColour } = pictures
+    const format = { width, height, frameRate, kind, isHdr, isFullColour, pictures: pictures.pictures }
+    const intake = begin({ file, pictures: format, frames: framesOf(index) }, new AbortController())
     wanted.intake = intake
     intake.written.catch((error: unknown) => { if (wanted.intake === intake) this.#fallBack(error) })
     return intake
@@ -177,7 +191,7 @@ export class DrawnStretches {
     for (const [index, wanted] of this.#wanted) {
       this.#drop(wanted)
       // Whoever still waits to go on with the old try finds another one here.
-      this.#wanted.set(index, { drawn: wanted.drawn, intake: undefined })
+      this.#wanted.set(index, { drawn: wanted.drawn, kept: wanted.kept, intake: undefined })
     }
   }
 

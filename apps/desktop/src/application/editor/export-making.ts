@@ -8,18 +8,19 @@ import { keysOf } from "./export-plan.ts"
 import type { ExportStore, FinishedFiles } from "./export-ports.ts"
 import { ExportProgress } from "./export-progress.ts"
 import { ExportRun } from "./export-run.ts"
-import { soundOf } from "./export-sound.ts"
+import { ExportScenes } from "./export-scenes.ts"
+import { soundOf, type ExportSoundParts } from "./export-sound.ts"
 import type { KeptParts } from "./kept-parts.ts"
 import type { LocalFiles } from "./local-files.ts"
 import { FullDisk, type VideoEngine } from "./video-engine.ts"
 import type { Asked as AskedVoice, VoiceCleaning } from "./voice-cleaning.ts"
 
 /** What every export is made with. */
-export interface ExportMakingDependencies {
+export interface ExportMakingDependencies extends Pick<ExportSoundParts, "madeSounds"> {
   readonly store: ExportStore
   readonly files: FinishedFiles
   readonly recordings: Pick<LocalFiles, "open">
-  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "check" | "lufs">
+  readonly engine: Pick<VideoEngine, "takeEncoded" | "takePictures" | "soundPart" | "film" | "check" | "lufs" | "fits">
   readonly kept: Pick<KeptParts, "find" | "unfinished" | "keep" | "forget" | "hold" | "use" | "madeOf" | "giveWay" | "copying" | "rememberCopying">
   readonly voices: Pick<VoiceCleaning, "isDone" | "nameOf" | "whenDone">
   readonly pace: Pick<ExportPace, "secondsFor" | "secondsOf" | "secondsToDraw" | "paceOf" | "learn">
@@ -55,18 +56,31 @@ export class ExportMaking {
   readonly #deps: ExportMakingDependencies
   readonly #export: MadeExport
   readonly #progress: ExportProgress
+  readonly #scenes: ExportScenes
+  #atScene: VideoExport["atScene"]
   /** The making that is at work. */
   #run: ExportRun | undefined
 
   constructor(deps: ExportMakingDependencies, made: MadeExport) {
     this.#deps = deps
     this.#export = made
-    this.#progress = new ExportProgress({ pace: deps.pace, expected: made.need.work, ...!keysOf(made.order) && { shares: SHARES_WITHOUT_KEYS }, tell: made.progress })
+    this.#scenes = new ExportScenes(made.order, made.need.draw)
+    this.#progress = new ExportProgress({
+      pace: deps.pace, expected: made.need.work, ...!keysOf(made.order) && { shares: SHARES_WITHOUT_KEYS }, tell: made.progress,
+      ...made.order.scenes?.length && {
+        sceneSeconds: paces => this.#scenes.extraSeconds(deps.pace.secondsOf("Pictures", made.order.width * made.order.height, paces)),
+      },
+    })
   }
 
   /** What the page draws for it. */
   get drawn(): DrawnStretches | undefined {
     return this.#run?.drawn
+  }
+
+  /** Includes sound parts that were made for a stopped export as well as its pictures. */
+  get keys(): readonly string[] {
+    return this.#run?.keys ?? this.#export.need.keys
   }
 
   /** How long it has taken, without what it waited for. */
@@ -124,7 +138,7 @@ export class ExportMaking {
     change({ isMadeAgain: true })
     this.#run?.letGo()
     // Its room is the new one's.
-    await files.removeParts(path, fileName).catch(failed)
+    await files.removeParts(path, order.kind === "Pictures" ? order.id : fileName, order.kind).catch(failed)
     const need = await needs.of(order, false)
     await this.#makeRoom(need)
     const run = this.#begin(folder, need)
@@ -143,13 +157,16 @@ export class ExportMaking {
   #begin(folder: string, { sources }: ExportNeed): ExportRun {
     const { order, order: { id }, path, fileName } = this.#export
     const { store, files, engine, kept, tell, failed } = this.#deps
-    const { video, ...subtitles } = files.parts(path, fileName)
+    const { video, ...subtitles } = files.parts(path, order.kind === "Pictures" ? order.id : fileName, order.kind)
     const run = new ExportRun({
       order, sources, engine, kept, failed,
       files: { stretch: index => store.stretchFile(folder, index), sound: index => store.soundFile(folder, index), move: (from, to) => store.move(from, to) },
       target: { video, subtitles: order.lines.length === 0 ? null : subtitles },
       sound: stopped => soundOf(order.sound, this.#deps, stopped),
+      began: index => this.#at(index),
+      drew: index => this.#scenes.drew(index),
       ask: (indexes, needsPictures) => {
+        this.#at(indexes[0])
         if (needsPictures) this.#progress.drawsWithoutChip()
         if (keysOf(order)) tell({ kind: "stretches", exportId: id, indexes: [...indexes], needsPictures })
         else if (indexes[0] !== undefined) tell({ kind: "stretch", exportId: id, index: indexes[0], needsPictures })
@@ -159,6 +176,14 @@ export class ExportMaking {
     })
     this.#run = run
     return run
+  }
+
+  #at(index?: number): void {
+    if (!this.#export.order.scenes?.length) return
+    const atScene = index === undefined ? null : this.#scenes.at(index)
+    if (atScene?.number === this.#atScene?.number) return
+    this.#atScene = atScene
+    this.#export.change({ atScene, ...atScene && { reached: atScene } })
   }
 
   /** Every picture is made. Only when a voice of the film isn't clean yet, that is what the export waits for. */

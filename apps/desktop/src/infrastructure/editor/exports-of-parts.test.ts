@@ -56,7 +56,7 @@ const recordingOf = (id: string) => [RECORDING, SECOND, HEVC].includes(id) ? { k
 /** Workbench as it starts, with what it kept before. */
 async function start(): Promise<void> {
   const pace = new ExportPace({ habits: { exportPaces: () => Promise.resolve(undefined), rememberExportPaces: () => Promise.resolve() }, soundPartsAtOnce: 6 })
-  kept = new KeptParts({ store: new SqlitePartStore(folder), maker: () => Promise.resolve("this computer"), isNeeded: () => false, now: () => Date.now(), cleared: () => undefined, changed: () => undefined })
+  kept = new KeptParts({ store: new SqlitePartStore(folder), maker: () => Promise.resolve("this computer"), isNeeded: () => false, now: () => Date.now(), cleared: () => undefined, partsCleared: keys => exports.partsCleared(keys), changed: () => undefined })
   const store: ExportStore = {
     read: () => Promise.resolve(saved), write: exports => Promise.resolve(void (saved = exports)), folder: () => Promise.resolve(folder), removeFolder: () => Promise.resolve(), stretchFile: (at, index) => join(at, `${index}`), soundFile: (_, index) => `${index}`,
     move: rename, freeBytes: () => Promise.resolve(1_000_000_000), isOnDiskOf: () => Promise.resolve(isSameDisk),
@@ -283,13 +283,41 @@ test("a sleep, and the end of Workbench in the middle of an export, cost no stre
 
   await close()
   await start()
-  expect(video(1)).toMatchObject({ status: "Cancelled", failure: null })
+  expect(video(1)).toMatchObject({ status: "Stopped", wasClosed: true, failure: null })
   expect(await estimate(filmOf("abcd"))).toMatchObject({ framesToDraw: 120 })
   await make(orderOf(2, "abcd"), "cd", 1)
   expect(lastList()).toMatchObject({ exportId: idOf(2), indexes: [2, 3] })
   expect(await fileOf(2)).toBe("a|b|\u0002|\u0003")
   expect(video(2)).toMatchObject({ madeSeconds: 4 })
   expect(faults).toEqual([])
+})
+
+test("clearing the finished parts changes what the person sees, even after another restart", async () => {
+  await exports.start(orderOf(1, "ab"), "Person")
+  await seen(() => expect(lastList()).toMatchObject({ indexes: [0, 1] }))
+  expect(await give(1, 0, "a", 0)).toBe(true)
+  expect(await exports.drawn(idOf(1), 0, true)).toBe(true)
+  await close()
+  await start()
+  expect(video(1)?.partsWereCleared).toBeUndefined()
+  expect((await kept.clear()).ok).toBe(true)
+  expect(video(1)).toMatchObject({ status: "Stopped", partsWereCleared: true, wasClosed: true })
+  await close()
+  await start()
+  expect(video(1)?.partsWereCleared).toBe(true)
+  expect(await estimate(filmOf("ab"))).toMatchObject({ framesToDraw: 120 })
+})
+
+test("the estimate names only an expensive scene that still needs pictures", async () => {
+  const film = filmOf("ab", { scenes: [
+    { name: "Glass", fromFrame: 0, toFrame: 60, msAPicture: 20000 },
+    { name: "Copper", fromFrame: 60, toFrame: 120, msAPicture: 1400 },
+  ] })
+  expect((await estimate(film)).slowestScene).toEqual({ name: "Glass", msAPicture: 20000 })
+  await make(orderOf(1, "a"), "a", 100)
+  expect((await estimate(film)).slowestScene).toEqual({ name: "Copper", msAPicture: 1400 })
+  await make(orderOf(2, "ab"), "b", 100)
+  expect((await estimate(film)).slowestScene).toBeUndefined()
 })
 
 test("a damaged part of the sound and a loudness that has to be corrected go together: nothing of the old try is told or made any more", async () => {

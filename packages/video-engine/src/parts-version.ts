@@ -3,4 +3,4 @@
  * that those import. Every part that another version made is made again. `parts-version.test.ts` fails when a file changed, and
  * says the new one.
  */
-export const PARTS_VERSION = "e7a995ee3a64fef29c124dbf5a7cbd4b212936b89b0ecf9900168eafa07f2471"
+export const PARTS_VERSION = "de7b87efc60679fa1bef6111bce828cf3d8a0a10c014910ebe77dfd50f1f628c"

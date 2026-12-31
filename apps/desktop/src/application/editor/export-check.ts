@@ -13,7 +13,7 @@ export interface MadeFilm {
   /** Where a drawn or kept stretch lies. Nothing for one that was copied. */
   readonly stretch: (index: number) => Pick<PlacedPart, "file"> | undefined
   /** The part of the sound that is heard with a picture, by the picture's number. */
-  readonly sound: (picture: number) => CheckedPlace["sound"] & { readonly index: number }
+  readonly sound: (picture: number) => (CheckedPlace["sound"] & { readonly index: number }) | undefined
 }
 
 /** Pictures of the film that lie side by side where they come from. */
@@ -56,12 +56,13 @@ export class ExportCheck {
     return this.#checked.map(({ picture, count, stretches }) => {
       const [first] = stretches
       if (!first) throw new Error("A run of a film has no stretch")
-      const { file, startsMs } = this.#film.sound(picture)
+      const heard = this.#film.sound(picture)
+      const sound = heard ? { sound: { file: heard.file, startsMs: heard.startsMs } } : {}
       const drawn = this.#film.stretch(first.index)
-      if (drawn) return { picture, count, from: { kind: "Stretch", file: drawn.file }, sound: { file, startsMs } }
+      if (drawn) return { picture, count, from: { kind: "Stretch", file: drawn.file }, ...sound }
       if (!first.copied) throw new Error(`Stretch ${first.index} of a film was never there`)
       const { source: { path, index }, fromPicture } = first.copied
-      return { picture, count, from: { kind: "Recording", path, index, fromPicture }, sound: { file, startsMs } }
+      return { picture, count, from: { kind: "Recording", path, index, fromPicture }, ...sound }
     })
   }
 
@@ -90,7 +91,7 @@ export class ExportCheck {
     return {
       recordings: [...new Set(runs.flatMap(run => this.#recordingOf(run) ?? []))],
       stretches: runs.filter(run => !isCopied(run)).flatMap(({ stretches }) => stretches.map(({ index }) => index)),
-      sounds: [...new Set(heard.map(({ picture }) => this.#film.sound(picture).index))],
+      sounds: [...new Set(heard.flatMap(({ picture }) => this.#film.sound(picture)?.index ?? []))],
     }
   }
 

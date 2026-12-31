@@ -233,7 +233,7 @@ test("one that is cancelled leaves nothing, whether it waited, was drawn or was 
   expect(faults).toEqual([])
 })
 
-test("closing Workbench cancels every export, and so does the next start after a crash", async () => {
+test("closing Workbench stops every export, and so does the next start after a crash", async () => {
   engine.finishes = Promise.withResolvers()
   await exports.start(orderOf(1), "Person")
   await exports.start(orderOf(2), "Person")
@@ -245,13 +245,12 @@ test("closing Workbench cancels every export, and so does the next start after a
     return text
   })
   await exports.dispose()
-  expect(exports.list().map(({ status }) => status)).toEqual(["Cancelled", "Cancelled"])
+  expect(exports.list().map(({ status }) => status)).toEqual(["Stopped", "Stopped"])
   expect(await exports.start(orderOf(3), "Person").then(() => video(3)?.status)).toBe("Waiting")
-  // Its list is written before the test writes its own.
   await exports.dispose()
   await kept.dispose()
-
   await writeFile(join(own, "exports.json"), list)
+  await rm(join(own, "stopped-exports.json"))
   await mkdir(join(own, "exports", idOf(1)), { recursive: true })
   await writeFile(join(own, "exports", idOf(1), "0.mp4"), "0")
   await writeFile(target(".My video.part.mp4"), "half")
@@ -259,7 +258,8 @@ test("closing Workbench cancels every export, and so does the next start after a
   await start()
   // No page and nothing that hears of exports is there yet.
   expect(events).toEqual([])
-  expect(exports.list().map(({ status }) => status)).toEqual(["Cancelled", "Cancelled"])
+  expect(exports.list().map(({ status, wasClosed }) => [status, wasClosed])).toEqual([["Stopped", true], ["Stopped", true]])
+  expect(exports.drop(idOf(2))).toMatchObject({ status: "Cancelled" })
   expect(await readdir(target())).toEqual([])
   expect(await readdir(join(own, "exports"))).toEqual([])
 })

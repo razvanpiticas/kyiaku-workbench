@@ -4,7 +4,7 @@ import type { WrittenPart } from "./video-engine.ts"
 import { NEEDED } from "./video-tools.ts"
 
 /** Pictures of one stretch, or a part of the sound. */
-export type PartEnding = "h264" | "aac"
+export type PartEnding = "h264" | "aac" | "mkv" | "wav"
 
 /** A part where it lies. */
 export interface PlacedPart extends WrittenPart {
@@ -73,6 +73,8 @@ interface KeptPartsDependencies {
   readonly now: () => number
   /** Somebody wants the room, so nobody makes them anew by himself. */
   readonly cleared: () => void
+  /** After the parts have gone, the stopped orders can say which ones they lost. */
+  readonly partsCleared?: (keys: ReadonlySet<string>) => void
   /** They take more or less than before. */
   readonly changed: () => void
   readonly limitBytes?: number
@@ -227,7 +229,10 @@ export class KeptParts {
       if (this.#deps.isNeeded()) return { ok: false, error: NEEDED }
       this.#deps.cleared()
       await this.#open()
+      const removed = new Set(this.#deps.store.byUse().map(part => part.key))
       const areGone = await this.#deps.store.clear()
+      if (!areGone) for (const { key } of this.#deps.store.byUse()) removed.delete(key)
+      if (removed.size) this.#deps.partsCleared?.(removed)
       // Whoever pressed for it sees it at once.
       this.#endWait()
       return areGone ? { ok: true, value: undefined } : { ok: false, error: IN_USE }
@@ -296,5 +301,5 @@ export async function placeOf(part: NewPart, kept: Pick<KeptParts, "unfinished" 
 /** Moves a part to where it goes with its export, and keeps nothing of it. */
 export async function placeElsewhere(part: NewPart, kept: Pick<KeptParts, "unfinished">, elsewhere: string, move: (from: string, to: string) => Promise<void>): Promise<PlacedPart> {
   await move(await kept.unfinished(part.key, part.ending), elsewhere)
-  return { bytes: part.bytes, sha256: part.sha256, file: elsewhere }
+  return { bytes: part.bytes, sha256: part.sha256, file: elsewhere, ...part.light && { light: part.light } }
 }

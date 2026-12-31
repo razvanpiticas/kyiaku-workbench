@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { access, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
+import { access, lstat, mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises"
 import { basename, dirname, extname, join, parse } from "node:path"
 
+import { FILE_ENCODINGS, type ExportKind } from "@workbench/contracts"
 import { renameWhenFree } from "@workbench/helper/whole-file"
 
 import type { ComputerFolders } from "../../application/editor/export-folders.ts"
@@ -10,9 +11,9 @@ import { freeBytes, nearestFolder } from "../folders.ts"
 
 /** The product's own folder in the one for videos. */
 const FIRST_FOLDER = "Benevox"
-const VIDEO = ".mp4"
+const PICTURE = /^\d{6,}\.png$/
 const [SRT, VTT] = [".srt", ".vtt"]
-const ENDINGS = [VIDEO, SRT, VTT]
+const ENDINGS = new Set([SRT, VTT, ".png", ...Object.values(FILE_ENCODINGS).map(({ ending }) => ending).filter(Boolean)])
 /** Stands before an ending until the file is whole. */
 const PART = ".part"
 /** What Windows says of a file that another program holds. */
@@ -74,8 +75,13 @@ export class FoundersFolders implements ComputerFolders, FinishedFiles {
   }
 
   async takenNames(path: string): Promise<readonly string[]> {
-    const names = await readdir(path).catch(() => [])
-    const taken = names.filter(name => ENDINGS.includes(extname(name).toLowerCase())).map(name => name.slice(0, -extname(name).length))
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
+    const taken = entries.flatMap(entry => {
+      const { name } = entry
+      if (entry.isDirectory()) return [name]
+      const ending = extname(name)
+      return ENDINGS.has(ending.toLowerCase()) ? [name.slice(0, -ending.length)] : []
+    })
     return [...new Set(taken.filter(name => !name.endsWith(PART)))]
   }
 
@@ -83,15 +89,16 @@ export class FoundersFolders implements ComputerFolders, FinishedFiles {
     await mkdir(path, { recursive: true })
   }
 
-  parts(path: string, name: string): { readonly video: string, readonly srt: string, readonly vtt: string } {
+  parts(path: string, name: string, kind: ExportKind = "Mp4"): { readonly video: string, readonly srt: string, readonly vtt: string } {
     const partOf = (ending: string) => join(path, `.${name}${PART}${ending}`)
-    return { video: partOf(VIDEO), srt: partOf(SRT), vtt: partOf(VTT) }
+    return { video: partOf(FILE_ENCODINGS[kind].ending), srt: partOf(SRT), vtt: partOf(VTT) }
   }
 
-  async keep(path: string, partName: string, name: string): Promise<number> {
-    const { video, srt, vtt } = this.parts(path, partName)
-    const finished = join(path, name + VIDEO)
-    const { size } = await stat(video)
+  async keep(path: string, partName: string, name: string, kind: ExportKind = "Mp4"): Promise<number> {
+    const { video, srt, vtt } = this.parts(path, partName, kind)
+    const finished = join(path, name + FILE_ENCODINGS[kind].ending)
+    if (kind === "Pictures" && await isThere(finished)) throw new FileInUse("A folder of this name is here already")
+    const size = kind === "Pictures" ? await sizeOfSequence(video) : (await stat(video)).size
     await renameWhenFree(video, finished, SCAN_WAIT_MS).catch(async (error: unknown) => {
       const isHeld = error instanceof Error && "code" in error && HELD.has(error.code) && await isThere(finished)
       throw isHeld ? new FileInUse(`"${name}" is open in another program`) : error
@@ -100,17 +107,20 @@ export class FoundersFolders implements ComputerFolders, FinishedFiles {
       const beside = join(path, name + ending)
       // Subtitles of the video that was replaced would show the wrong words.
       if (await isThere(part)) await renameWhenFree(part, beside, SCAN_WAIT_MS)
-      else await rm(beside, { force: true })
+      else if (kind === "Mp4") await rm(beside, { force: true })
     }
     return size
   }
 
-  async removeParts(path: string, name: string): Promise<void> {
-    await Promise.all(Object.values(this.parts(path, name)).map(part => rm(part, { force: true })))
+  async removeParts(path: string, name: string, kind: ExportKind = "Mp4"): Promise<void> {
+    const { video, srt, vtt } = this.parts(path, name, kind)
+    await Promise.all([srt, vtt].map(part => rm(part, { force: true })))
+    if (kind !== "Pictures") await rm(video, { force: true })
+    else if (await isThere(video)) await removeSequence(video)
   }
 
-  async show(path: string, name: string): Promise<void> {
-    const file = join(path, name + VIDEO)
+  async show(path: string, name: string, kind: ExportKind = "Mp4"): Promise<void> {
+    const file = join(path, name + FILE_ENCODINGS[kind].ending)
     if (await isThere(file)) {
       this.#system.reveal(file)
       return
@@ -120,8 +130,8 @@ export class FoundersFolders implements ComputerFolders, FinishedFiles {
     if (problem !== "") throw new Error("The folder of an export couldn't be opened")
   }
 
-  async play(path: string, name: string): Promise<boolean> {
-    const file = join(path, name + VIDEO)
+  async play(path: string, name: string, kind: ExportKind = "Mp4"): Promise<boolean> {
+    const file = join(path, name + FILE_ENCODINGS[kind].ending)
     if (!await isThere(file)) return false
     const problem = await this.#system.open(file)
     if (problem !== "") throw new Error("No program of this computer plays a finished video")
@@ -131,4 +141,21 @@ export class FoundersFolders implements ComputerFolders, FinishedFiles {
 
 function isThere(file: string): Promise<boolean> {
   return access(file).then(() => true, () => false)
+}
+
+/** A sequence is only the numbered pictures Workbench made. Never follow a link or remove other files. */
+async function sequence(folder: string): Promise<string[]> {
+  if (!(await lstat(folder)).isDirectory()) throw new Error("Cannot write pictures here")
+  return (await readdir(folder, { withFileTypes: true })).flatMap(file => file.isFile() && PICTURE.test(file.name) ? [join(folder, file.name)] : [])
+}
+
+async function sizeOfSequence(folder: string): Promise<number> {
+  let bytes = 0
+  for (const file of await sequence(folder)) bytes += (await stat(file)).size
+  return bytes
+}
+
+async function removeSequence(folder: string): Promise<void> {
+  for (const file of await sequence(folder)) await rm(file, { force: true })
+  await rmdir(folder)
 }

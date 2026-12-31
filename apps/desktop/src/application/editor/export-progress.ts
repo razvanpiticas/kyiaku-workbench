@@ -27,6 +27,7 @@ interface ExportProgressParts {
   readonly pace: Pick<ExportPace, "secondsOf" | "secondsToDraw" | "paceOf">
   /** How much is to be made, until the export says it. */
   readonly expected: Work
+  readonly sceneSeconds?: (paces: Partial<Paces>) => number
   /** How much of 100 each kind is. Without it they count by how long they take. */
   readonly shares?: Work
   readonly tell: (percentDone: number, secondsLeft: number | null) => void
@@ -121,13 +122,16 @@ export class ExportProgress {
   /** So much was done. */
   did(kind: WorkKind, amount: number): void {
     const lane = this.#lanes[kind]
-    if (this.#standsStill) this.#stoodMs += this.#clockMs - this.#lanes.Pictures.lastAtMs - this.#usualMs
+    // A scene can legitimately need tens of seconds for a single frame, even when its preview was fast.
+    // Count that time as drawing. Explicit waits and sleep still stop the clock.
+    if (!this.#parts.sceneSeconds && this.#standsStill) this.#stoodMs += this.#clockMs - this.#lanes.Pictures.lastAtMs - this.#usualMs
     const fromMs = lane.lastAtMs
     lane.done += amount
     lane.lastAtMs = this.#clockMs
     if (kind === "Pictures") {
       this.#measuredFromMs ??= lane.lastAtMs + BEGINS_MS
-      if (lane.lastAtMs >= this.#measuredFromMs) this.#measurePictures(fromMs, amount)
+      const longScene = this.#parts.sceneSeconds && lane.lastAtMs - fromMs >= BEGINS_MS
+      if (longScene || lane.lastAtMs >= this.#measuredFromMs) this.#measurePictures(fromMs, amount)
     } else if (kind === "Sound") this.#sound.add(this.#clockMs - fromMs, amount)
     else if (this.#writing) this.#writing.add(this.#clockMs - fromMs, amount)
     // The file is written at its own pace only once nothing else is missing.
@@ -251,7 +255,8 @@ export class ExportProgress {
     const toWrite = pace.secondsOf("Writing", leftOf(Writing), paces)
     const writing = isHeldUp ? toWrite : this.#secondsLeftOf(Writing, toWrite, Math.max(Pictures.lastAtMs, Sound.lastAtMs))
     const sound = this.#secondsLeftOf(Sound, pace.secondsOf("Sound", leftOf(Sound), paces))
-    const making = Math.max(this.#secondsLeftOf(Pictures, pace.secondsToDraw(leftOf(Pictures), sound, paces, this.#besideSound(paces))), sound, writing)
+    const sceneSeconds = this.#parts.sceneSeconds?.(paces) ?? 0
+    const making = Math.max(this.#secondsLeftOf(Pictures, pace.secondsToDraw(leftOf(Pictures), sound, paces, this.#besideSound(paces)) + sceneSeconds), sound, writing)
     const isMade = leftOf(Pictures) + leftOf(Sound) + leftOf(Writing) === 0
     const checkedFor = isMade ? (this.#clockMs - Math.max(Pictures.lastAtMs, Sound.lastAtMs, Writing.lastAtMs)) / MS_PER_SECOND : 0
     return making + Math.max(0, CHECK_SECONDS - checkedFor)
@@ -265,7 +270,12 @@ export class ExportProgress {
       const weight = this.#parts.shares?.[kind] ?? this.#parts.pace.secondsOf(kind, total, paces)
       return [done + weight * (total === 0 ? 1 : Math.min(1, made / total)), whole + weight]
     }, [0, 0])
-    this.#share = Math.max(this.#share, all === 0 ? 0 : Math.min(NEARLY, sum / all * WHOLE))
+    // Preview timings can greatly underestimate a scene in the finished file. Sound alone cannot
+    // bring it near completion while almost all the pictures are still to come.
+    const { Pictures } = this.#lanes
+    const limit = this.#parts.sceneSeconds && leftOf(Pictures) > 0 ? Pictures.done / Pictures.total : 1
+    const share = all === 0 ? 0 : Math.min(limit, sum / all)
+    this.#share = Math.max(this.#share, Math.min(NEARLY, share * WHOLE))
     if (Math.round(this.#share) !== before) this.#say()
   }
 

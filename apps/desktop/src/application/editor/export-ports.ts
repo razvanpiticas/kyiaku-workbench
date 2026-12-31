@@ -1,4 +1,4 @@
-import type { VideoExport } from "@workbench/contracts"
+import type { ExportKind, ExportOrder, VideoExport } from "@workbench/contracts"
 
 import type { ComputerFolders } from "./export-folders.ts"
 
@@ -7,6 +7,9 @@ export interface KeptExport {
   readonly video: VideoExport
   /** The folder that the file goes to. It never leaves Workbench. */
   readonly path: string
+  /** A stopped file is planned anew, with its parts held for it meanwhile. */
+  readonly order?: ExportOrder
+  readonly heldKeys?: readonly string[]
 }
 
 export interface ExportStore {
@@ -28,14 +31,14 @@ export interface FinishedFiles extends Pick<ComputerFolders, "nameOf" | "canSave
   /** Makes the folder when it isn't there yet. */
   makeFolder(path: string): Promise<void>
   /** What the files are called until they are whole. */
-  parts(path: string, name: string): { readonly video: string, readonly srt: string, readonly vtt: string }
+  parts(path: string, name: string, kind?: ExportKind): { readonly video: string, readonly srt: string, readonly vtt: string }
   /** Gives the whole files their names, over older ones of that name, and answers how large the video is. Rejects with `FileInUse`. */
-  keep(path: string, partName: string, name: string): Promise<number>
-  removeParts(path: string, name: string): Promise<void>
+  keep(path: string, partName: string, name: string, kind?: ExportKind): Promise<number>
+  removeParts(path: string, name: string, kind?: ExportKind): Promise<void>
   /** Opens the folder with the file picked. */
-  show(path: string, name: string): Promise<void>
+  show(path: string, name: string, kind?: ExportKind): Promise<void>
   /** Opens the file in the computer's own player. False when it isn't there. */
-  play(path: string, name: string): Promise<boolean>
+  play(path: string, name: string, kind?: ExportKind): Promise<boolean>
 }
 
 /** The older file is open in another program, so nothing can take its place. */

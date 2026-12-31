@@ -1,3 +1,5 @@
+import type { Encoding } from "@workbench/contracts"
+
 import type { ExportHabits } from "./export-folders.ts"
 
 /** What an export is made of, each kind with a pace of its own. */
@@ -36,15 +38,24 @@ interface ExportPaceParts {
 /** How long exports take on this computer, by what the ones before took. */
 export class ExportPace {
   readonly #parts: ExportPaceParts
+  readonly #encoding: Encoding
+  readonly #first: Paces
   #paces: Paces = FIRST_PACES
 
-  constructor(parts: ExportPaceParts) {
+  constructor(parts: ExportPaceParts, encoding: Encoding = "Mp4", points = POINTS_AT_1080) {
     this.#parts = parts
+    this.#encoding = encoding
+    this.#first = encoding === "Mp4" ? FIRST_PACES : { ...FIRST_PACES, Pictures: points * 1000 / 25 }
+  }
+
+  /** An estimate for another file never changes the pace of the running one. */
+  forEncoding(encoding: Encoding, points: number): ExportPace {
+    return new ExportPace(this.#parts, encoding, points)
   }
 
   /** Reads what is remembered. Comes before everything else. */
   async open(): Promise<void> {
-    this.#remember(await this.#parts.habits.exportPaces() ?? {})
+    this.#remember(await this.#parts.habits.exportPaces(this.#encoding) ?? {})
   }
 
   /** @param measured What the export at hand does itself, as far as that is known. It counts more than what is remembered. */
@@ -74,13 +85,13 @@ export class ExportPace {
   async learn(measured: Partial<Paces>): Promise<void> {
     if (Object.keys(measured).length === 0) return
     const { habits } = this.#parts
-    const paces = { ...await habits.exportPaces(), ...measured }
+    const paces = { ...await habits.exportPaces(this.#encoding), ...measured }
     this.#remember(paces)
-    await habits.rememberExportPaces(paces)
+    await habits.rememberExportPaces(paces, this.#encoding)
   }
 
   #remember(paces: Partial<Paces>): void {
-    this.#paces = { ...FIRST_PACES, ...paces }
+    this.#paces = { ...this.#first, ...paces }
   }
 
   /** Of a sound it is rounds. The first part of one is there when the whole round nearly is. */

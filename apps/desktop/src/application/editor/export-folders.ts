@@ -1,4 +1,4 @@
-import type { Answer, ExportFolder } from "@workbench/contracts"
+import type { Answer, Encoding, ExportFolder } from "@workbench/contracts"
 
 import { filmSpeedOf, type Paces } from "./export-pace.ts"
 
@@ -23,8 +23,8 @@ export interface ExportHabits {
   exportFolder(): Promise<ChosenFolder | undefined>
   rememberExportFolder(folder: ChosenFolder): Promise<void>
   /** How fast this computer makes each part of an export, as far as one had enough of it. */
-  exportPaces(): Promise<Partial<Paces> | undefined>
-  rememberExportPaces(paces: Partial<Paces>): Promise<void>
+  exportPaces(encoding?: Encoding): Promise<Partial<Paces> | undefined>
+  rememberExportPaces(paces: Partial<Paces>, encoding?: Encoding): Promise<void>
 }
 
 export interface ChosenFolder {

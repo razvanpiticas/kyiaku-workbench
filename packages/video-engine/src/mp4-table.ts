@@ -38,6 +38,43 @@ async function headOf(file: FileHandle): Promise<Buffer> {
   throw new Error("A film has no head")
 }
 
+/** Adds Content Light Level Information to the AV1 sample entry. The join writes the head last, so no media offsets move. */
+export async function writeLight(path: string, light: { maxCll: number, maxFall: number }): Promise<void> {
+  const file = await open(path, "r+")
+  try {
+    const head = await headOf(file)
+    const { size } = await file.stat()
+    const at = size - head.length - BOX_HEAD
+    const { buffer } = await file.read(Buffer.alloc(BOX_HEAD), 0, BOX_HEAD, at)
+    if (nameAt(buffer, 0) !== "moov" || buffer.readUInt32BE() !== head.length + BOX_HEAD) throw new Error("The film was not written with its head last")
+    const boxes: Buffer[] = []
+    let parent = head
+    for (const name of ["trak", "mdia", "minf", "stbl", "stsd", "av01"]) {
+      // stsd starts with a version, flags and a count before its entries.
+      const [child] = within(name === "av01" ? parent.subarray(8) : parent, name)
+      if (!child) throw new Error("The HDR film lacks its picture description")
+      boxes.push(child)
+      parent = child
+    }
+    const clli = Buffer.alloc(12)
+    clli.writeUInt32BE(clli.length)
+    clli.write("clli", 4, "latin1")
+    clli.writeUInt16BE(light.maxCll, 8)
+    clli.writeUInt16BE(light.maxFall, 10)
+    for (const box of boxes) head.writeUInt32BE(box.length + BOX_HEAD + clli.length, box.byteOffset - head.byteOffset - BOX_HEAD)
+    buffer.writeUInt32BE(head.length + BOX_HEAD + clli.length)
+    const after = parent.byteOffset - head.byteOffset + parent.length
+    const bytes = Buffer.concat([buffer, head.subarray(0, after), clli, head.subarray(after)])
+    for (let sent = 0; sent < bytes.length;) {
+      const { bytesWritten } = await file.write(bytes, sent, bytes.length - sent, at + sent)
+      if (!bytesWritten) throw new Error("The film's head couldn't be written")
+      sent += bytesWritten
+    }
+  } finally {
+    await file.close()
+  }
+}
+
 function timesOf(track: Buffer): TrackTimes | undefined {
   const [media] = within(track, "mdia")
   const [handler] = media ? within(media, "hdlr") : []

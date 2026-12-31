@@ -6,6 +6,7 @@ import { BeginAnew, FilmPictures } from "./film-pictures.ts"
 import { describedIn, FLV_BEGIN, FLV_STARTS_AT_MS, flvTimeOf, pictureTag, soundHead, soundTag, videoHead } from "./flv.ts"
 import { exactRate, type ExactRate } from "./frame-rate.ts"
 import type { JobHears, JobInput, JobNews } from "./jobs.ts"
+import { joinFilm } from "./join-film.ts"
 import { inOneColour } from "./one-colour.ts"
 import { RunningProgram } from "./running-program.ts"
 import { RATE } from "./sound-lanes.ts"
@@ -40,7 +41,8 @@ export async function writeFilm(job: FilmJob, hear: (listener: (told: JobHears<"
   try {
     const parts = new FilmParts(tell, stopped.promise)
     hear(told => parts.hear(told))
-    await new FilmWriter(job, parts, tools, signal, tell).write()
+    if (job.encoding && job.encoding !== "Mp4") await joinFilm(job.encoding, job, parts, tools, signal, tell)
+    else await new FilmWriter(job, parts, tools, signal, tell).write()
   } finally {
     signal.removeEventListener("abort", stop)
   }
@@ -151,7 +153,10 @@ class FilmWriter {
   #arguments(): string[] {
     const { frames, video } = this.#job
     const { pictures, seconds } = this.#rate
-    const soundFrames = Math.ceil(frames * seconds / pictures * RATE / AAC_VALUES) + 1
+    const samples = Math.round(frames * seconds * RATE / pictures)
+    const soundFrames = Math.ceil(samples / AAC_VALUES) + 1
+    // Keep every encoded byte but stop at the last sample of the film, even within an AAC packet.
+    const duration = `min(${AAC_VALUES}\\,${samples}-(N-1)*${AAC_VALUES})`
     return [
       "-hide_banner", "-loglevel", "error", "-y", "-copyts", "-f", "flv", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy",
       // However much later its sound comes, it stands beside the pictures.
@@ -159,7 +164,8 @@ class FilmWriter {
       // Every picture on its exact place, which whole milliseconds can't say.
       "-bsf:v", `setts=time_base=${seconds}/${pictures}:pts=PTS-${FLV_STARTS_AT_MS}:dts=DTS-${FLV_STARTS_AT_MS}:duration=${MS_PER_SECOND * seconds / pictures}`,
       // The first piece of sound only leads in, so it stands before the film.
-      "-bsf:a", `setts=time_base=1/${RATE},setts=pts=(N-1)*${AAC_VALUES}:dts=(N-1)*${AAC_VALUES}:duration=${AAC_VALUES}`,
+      "-bsf:a", `setts=time_base=1/${RATE},setts=pts=(N-1)*${AAC_VALUES}:dts=(N-1)*${AAC_VALUES}:duration=${duration}`,
+      "-movie_timescale", String(RATE),
       // Without an edit list for the pictures, over which VLC loses the first two.
       "-moov_size", String(HEAD_BYTES + HEAD_BYTES_EACH * (frames + soundFrames)), "-movflags", "negative_cts_offsets", "-f", "mp4", video,
     ]

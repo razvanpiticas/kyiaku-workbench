@@ -1,9 +1,13 @@
 import { createHash } from "node:crypto"
 import { open, rm, type FileHandle } from "node:fs/promises"
 
+import { encodingOf } from "@workbench/contracts"
+
+import { joinedEncoder, pictureBytes } from "./export-kinds.ts"
 import { exactRate } from "./frame-rate.ts"
 import { saysFullRange } from "./h264-sps.ts"
 import { beginsPicture, kindOf, looksAhead, UNIT, UnitReader } from "./h264-units.ts"
+import { HdrLight } from "./hdr-light.ts"
 import type { JobInput, WrittenPart } from "./jobs.ts"
 import { RunningProgram } from "./running-program.ts"
 import type { Tools } from "./tools.ts"
@@ -17,8 +21,6 @@ const PEAK_SHARE = 1.5
 const BUFFER_SECONDS = 2
 /** A player can start only at a whole picture, so there is one this often. */
 const WHOLE_PICTURE_SECONDS = 2
-/** NV12 holds a byte for the brightness of each point, and half as much for its colours. */
-const BYTES_PER_POINT = 1.5
 /** Far more than a page sends at once when it encodes itself. */
 const LARGEST_ENCODED_PIECE = 64_000_000
 
@@ -31,7 +33,7 @@ export interface PiecePort {
   close(): void
 }
 
-/** Writes one stretch of an export as H.264, from the pieces that come through its port, until that is closed. One that breaks off leaves no file. */
+/** Writes one stretch from the pieces that come through its port. One that breaks off leaves no file. */
 export async function writeStretch(job: StretchJob, port: PiecePort, tools: Tools, signal: AbortSignal): Promise<WrittenPart> {
   const file = await StretchFile.open(job)
   try {
@@ -49,26 +51,35 @@ export async function writeStretch(job: StretchJob, port: PiecePort, tools: Tool
   }
 }
 
-/** A stretch as it lies on the disk: the H.264 as it came, looked through while it is written. */
+/** Checks a stretch while it is written. For H.264 the count is of whole pictures found among the units. */
 class StretchFile {
   readonly #file: FileHandle
   readonly #expected: number
-  readonly #units = new UnitReader()
+  readonly #units: UnitReader | undefined
+  readonly #light: HdrLight | undefined
   readonly #hash = createHash("sha256")
   #bytes = 0
   #pictures = 0
 
-  private constructor(file: FileHandle, expected: number) {
+  private constructor(file: FileHandle, { frames, pictures }: StretchJob) {
     this.#file = file
-    this.#expected = expected
+    this.#expected = frames
+    this.#units = encodingOf(pictures) === "Mp4" ? new UnitReader() : undefined
+    this.#light = pictures.isHdr ? new HdrLight() : undefined
   }
 
-  static async open({ file, frames }: StretchJob): Promise<StretchFile> {
-    return new StretchFile(await open(file, "w"), frames)
+  static async open(job: StretchJob): Promise<StretchFile> {
+    if (job.comesAs.kind === "Encoded" && encodingOf(job.pictures) !== "Mp4") throw new Error("This file needs whole pictures")
+    return new StretchFile(await open(job.file, "w"), job)
+  }
+
+  picture(piece: Uint8Array, { width, height }: StretchJob["pictures"]): void {
+    if (!this.#units) this.#pictures += 1
+    this.#light?.see(piece, width, height)
   }
 
   async take(piece: Uint8Array): Promise<void> {
-    for (const unit of this.#units.take(piece)) this.#look(unit)
+    if (this.#units) for (const unit of this.#units.take(piece)) this.#look(unit)
     this.#hash.update(piece)
     this.#bytes += piece.length
     await this.#file.writeFile(piece)
@@ -76,9 +87,9 @@ class StretchFile {
 
   /** Rejects when it isn't what a film can take. */
   async finish(): Promise<WrittenPart> {
-    for (const unit of this.#units.end()) this.#look(unit)
+    if (this.#units) for (const unit of this.#units.end()) this.#look(unit)
     if (this.#pictures !== this.#expected) throw new Error(`A stretch has ${this.#pictures} pictures in place of ${this.#expected}`)
-    return { bytes: this.#bytes, sha256: this.#hash.digest("hex") }
+    return { bytes: this.#bytes, sha256: this.#hash.digest("hex"), ...this.#light && { light: this.#light.values } }
   }
 
   async close(): Promise<void> {
@@ -96,14 +107,17 @@ class StretchFile {
   }
 }
 
-/** Has x264 make the stretch out of whole pictures. */
+/** Has the encoder make the stretch out of whole pictures. */
 async function encode(job: StretchJob, port: PiecePort, file: StretchFile, tools: Tools, signal: AbortSignal): Promise<void> {
   const program = new RunningProgram({ file: tools.ffmpeg, args: argumentsOf(job), folder: tools.folder, givesWay: job.comesAs.kind === "Pictures" && job.comesAs.givesWay === true }, signal)
   try {
     const written = (async () => { for await (const piece of program.outputInPieces()) await file.take(piece) })()
     // Whoever waits for the program hears of a fault first.
     written.catch(() => undefined)
-    await Promise.race([hearAll(port, job, piece => program.give(piece), signal), written.then(() => program.ended).then(() => { throw new Error("ffmpeg ended before the stretch did") })])
+    await Promise.race([hearAll(port, job, piece => {
+      file.picture(piece, job.pictures)
+      return program.give(piece)
+    }, signal), written.then(() => program.ended).then(() => { throw new Error("ffmpeg ended before the stretch did") })])
     await program.finish()
     await written
   } finally {
@@ -133,16 +147,19 @@ async function hearAll(port: PiecePort, job: StretchJob, take: (piece: Uint8Arra
   }
 }
 
-function checked(piece: unknown, { pictures: { width, height }, comesAs }: StretchJob): Uint8Array {
+function checked(piece: unknown, { pictures, comesAs }: StretchJob): Uint8Array {
   if (!(piece instanceof Uint8Array)) throw new Error("A piece of a stretch is no bytes")
-  const isFit = comesAs.kind === "Encoded" ? piece.length <= LARGEST_ENCODED_PIECE : piece.length === width * height * BYTES_PER_POINT
+  const isFit = comesAs.kind === "Encoded" ? piece.length <= LARGEST_ENCODED_PIECE : piece.length === pictureBytes(pictures)
   if (!isFit) throw new Error(`A piece of a stretch has ${piece.length} bytes`)
   return piece
 }
 
 /** The encoder for every computer: it needs no video chip. No picture waits for a later one (`-bf 0`), so a film can leave out the last ones. */
-function argumentsOf({ pictures: { width, height, frameRate }, comesAs }: StretchJob): string[] {
+function argumentsOf({ pictures, comesAs }: StretchJob): string[] {
   if (comesAs.kind !== "Pictures") throw new Error("Only whole pictures have to be encoded")
+  const kind = encodingOf(pictures)
+  if (kind !== "Mp4") return joinedEncoder(kind, pictures)
+  const { width, height, frameRate } = pictures
   const { bitsPerSecond } = comesAs
   const rate = exactRate(frameRate)
   return [

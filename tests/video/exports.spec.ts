@@ -295,7 +295,7 @@ test("copied pictures are the recordings' own, whatever stands beside them, and 
   expect(await check()).toEqual({ isRight: true })
   expect(await check({ frames: frames - 1 })).toEqual({ isRight: false, places: [] })
   const [first, second, ...others] = places
-  if (!first || !second) throw new Error("The film has no places")
+  if (!first?.sound || !second) throw new Error("The film has no places")
   // A picture that isn't the one that was meant, and sound that stands 40 ms too late.
   expect(await check({ places: [first, { ...second, picture: second.picture + 1 }, { ...first, sound: { ...first.sound, startsMs: 40 } }, ...others] })).toEqual({ isRight: false, places: [1, 2] })
   // Bytes in the middle of the first copied picture behind the drawn ones.

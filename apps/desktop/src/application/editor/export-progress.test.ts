@@ -151,6 +151,30 @@ test("the sound of a film that is drawn for long begins once its pictures come e
   expect(mayBegin).toBe(true)
 })
 
+test("a slow scene counts its first finished picture and the sound cannot run ahead of those pictures", () => {
+  const part = 640 * 360 * 4
+  const expected = { Pictures: 4 * part, Sound: 1, Writing: 1_000_000 }
+  progress = new ExportProgress({
+    pace, expected,
+    // At preview quality the same page took only a few milliseconds.
+    sceneSeconds: () => 0,
+    tell: (percentDone, secondsLeft) => told.push({ percentDone, secondsLeft }),
+  })
+  progress.more("Pictures", expected.Pictures)
+  progress.more("Sound", expected.Sound)
+  vi.advanceTimersByTime(1_500)
+  progress.did("Sound", 1)
+  vi.advanceTimersByTime(20_000)
+  progress.did("Pictures", part)
+  expect(last()).toEqual({ percentDone: 25, secondsLeft: 60 + CHECK_SECONDS })
+  vi.advanceTimersByTime(20_000)
+  progress.did("Pictures", part)
+  expect(last()).toEqual({ percentDone: 50, secondsLeft: 40 + CHECK_SECONDS })
+  // The next whole-second update here is 9.5 seconds after the last stretch.
+  vi.advanceTimersByTime(9_500)
+  expect(last()?.secondsLeft).toBe(31 + CHECK_SECONDS)
+})
+
 test("what is made again keeps the share where it was, and a sleep, a wait and a page that is away count for nothing", async () => {
   const stretch = () => progress.did("Pictures", FRAMES * FRAME)
   progress = begin({ Pictures: 100 * FRAMES * FRAME, Sound: 0, Writing: 0 })

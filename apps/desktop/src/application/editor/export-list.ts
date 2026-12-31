@@ -35,9 +35,9 @@ export class ExportList {
   }
 
   /** Workbench has just started, so nothing is made. Nobody is told: no page is there yet. */
-  async cancelUnfinished(): Promise<void> {
+  async stopUnfinished(): Promise<void> {
     if (!this.videos.some(isActive)) return
-    this.#all = this.#all.map(kept => isActive(kept.video) ? { ...kept, video: { ...kept.video, status: "Cancelled", secondsLeft: null } } : kept)
+    this.#all = this.#all.map(kept => isActive(kept.video) ? { ...kept, video: { ...kept.video, status: "Stopped", wasClosed: true, secondsLeft: null } } : kept)
     this.#save()
     await this.#saving
   }
@@ -72,10 +72,12 @@ export class ExportList {
   /** Puts a new one at the end. Those of the same project that say nothing any more leave the list. */
   add(added: KeptExport): void {
     const { projectId } = added.video
-    // By the last one of each size the page finds out what changed since.
-    const last = new Map(this.#all.filter(({ video }) => video.projectId === projectId && video.status === "Completed").map(kept => [kept.video.size, kept]))
-    const isWorthKeeping = (kept: KeptExport) => last.get(kept.video.size) === kept || isActive(kept.video) || kept.video.status === "Completed" && !kept.video.isReported
-    this.#all = [...this.#all.filter(kept => kept.video.projectId !== projectId || isWorthKeeping(kept)), added]
+    // By the last one of each kind and size the page finds out what changed since.
+    const format = (video: VideoExport) => [video.kind ?? "Mp4", video.size].join("/")
+    const last = new Map(this.#all.filter(({ video }) => video.projectId === projectId && video.status === "Completed").map(kept => [format(kept.video), kept]))
+    const isWorthKeeping = (kept: KeptExport) => last.get(format(kept.video)) === kept || isActive(kept.video) || kept.video.status === "Stopped"
+      || kept.video.status === "Completed" && !kept.video.isReported || added.video.rows && added.video.rows.group === kept.video.rows?.group
+    this.#all = [...this.#all.filter(kept => kept.video.id !== added.order?.goesOn && (kept.video.projectId !== projectId || isWorthKeeping(kept))), added]
     this.#keep()
   }
 
@@ -89,6 +91,37 @@ export class ExportList {
     this.#put(id, change)
     this.#keep()
     return this.video(id)
+  }
+
+  /** Clearing the parts in Settings can affect several stopped orders at once. */
+  partsCleared(keys: ReadonlySet<string>): void {
+    let changed = false
+    this.#all = this.#all.map(kept => {
+      if (kept.video.status !== "Stopped" || kept.video.partsWereCleared || !kept.heldKeys?.some(key => keys.has(key))) return kept
+      changed = true
+      return { ...kept, video: { ...kept.video, partsWereCleared: true } }
+    })
+    if (changed) this.#keep()
+  }
+
+  rows(group: string, update: (rows: NonNullable<VideoExport["rows"]>) => VideoExport["rows"]): void {
+    let changed = false
+    this.#all = this.#all.map(kept => {
+      if (kept.video.rows?.group !== group) return kept
+      changed = true
+      return { ...kept, video: { ...kept.video, rows: update(kept.video.rows) } }
+    })
+    if (changed) this.#keep()
+  }
+
+  /** Keep the order and keys only while the export can still be continued. */
+  end(id: string, change: Partial<VideoExport>, keys?: readonly string[]): VideoExport {
+    const kept = this.get(id)
+    const video = { ...kept.video, ...change, secondsLeft: null }
+    const next = video.status === "Stopped" ? { ...kept, video, ...keys && { heldKeys: keys } } : { path: kept.path, video }
+    this.#all = this.#all.map(one => one === kept ? next : one)
+    this.#keep()
+    return video
   }
 
   /** How far one is. That is worth nothing after Workbench was closed, so it isn't kept. */

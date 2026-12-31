@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { createReadStream } from "node:fs"
 import { readFile } from "node:fs/promises"
 
 import type { JobHears, JobNews } from "./jobs.ts"
@@ -73,6 +74,31 @@ export class FilmParts {
       if (bytes && createHash("sha256").update(bytes).digest("hex") === sha256) {
         if (place.what === "Sound") this.#isSoundRead = true
         return bytes
+      }
+      this.damaged(place, bytes ? "Its bytes are others than were written" : "Its file can't be read")
+    }
+  }
+
+  /** Verifies a whole stretch for the join without keeping its bytes in memory. */
+  async file(place: Place, signal: AbortSignal): Promise<There & { bytes: number }> {
+    for (;;) {
+      const there = this.#place(place)
+      const part = await Promise.race([there.promise, this.#stopped])
+      const hash = createHash("sha256")
+      let bytes = 0
+      try {
+        for await (const piece of createReadStream(part.file, { signal })) {
+          hash.update(piece)
+          bytes += piece.length
+        }
+      } catch {
+        signal.throwIfAborted()
+        bytes = 0
+      }
+      if (this.#there.get(nameOf(place)) !== there) continue
+      if (bytes && hash.digest("hex") === part.sha256) {
+        if (place.what === "Sound") this.#isSoundRead = true
+        return { ...part, bytes }
       }
       this.damaged(place, bytes ? "Its bytes are others than were written" : "Its file can't be read")
     }

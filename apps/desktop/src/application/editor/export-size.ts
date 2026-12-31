@@ -1,7 +1,7 @@
-import type { ExportOrder } from "@workbench/contracts"
+import { encodingOf, FILE_ENCODINGS, type ExportOrder } from "@workbench/contracts"
 
 /** What a second of 1080p at 30 pictures takes, with its sound. Benevox's page names the sizes that aren't chosen by the same rule. */
-const BYTES_PER_SECOND_AT_1080 = 650_000
+const BYTES_PER_SECOND_AT_1080 = FILE_ENCODINGS.Mp4.bytesPerSecond
 const HEIGHT_OF_THAT = 1080
 const FRAME_RATE_OF_THAT = 30
 const BITS_PER_BYTE = 8
@@ -12,7 +12,7 @@ const CHIPS_SHARE = 1.1
 /** The size of what is still to be made is known only once it is made. */
 const SPARE_SHARE = 1.05
 
-type Format = Pick<ExportOrder, "width" | "height" | "frameRate" | "frames" | "bitsPerSecond">
+type Format = Pick<ExportOrder, "width" | "height" | "frameRate" | "frames" | "bitsPerSecond" | "isHdr" | "isFullColour" | "kind">
 
 /** What of a film is here from before, and what isn't. */
 export interface Making {
@@ -34,12 +34,24 @@ export interface ExportSizes {
 
 /** About how large everything gets that an export writes. */
 export function expectedSizes(format: Format, making: Making): ExportSizes {
+  if (encodingOf(format) !== "Mp4") return joinedSizes(format, making)
   return sizesOf(format, making, expectedBytesEach(format))
 }
 
 /** How large it can get when every new picture is full of movement: as much as the encoder gives it at most. */
 export function largestSizes(format: Format, making: Making): ExportSizes {
+  if (encodingOf(format) !== "Mp4") return joinedSizes(format, making)
   return sizesOf(format, making, Math.max(expectedBytesEach(format), format.bitsPerSecond * CHIPS_SHARE / BITS_PER_BYTE / format.frameRate))
+}
+
+/** When the pictures are joined, both their stretches and the finished movie need room. */
+function joinedSizes(format: Format, { framesToDraw, keptBytes, missingFrames, soundShare }: Making): ExportSizes {
+  const { bytesPerSecond, sound } = FILE_ENCODINGS[encodingOf(format)]
+  const each = bytesPerSecond / FRAME_RATE_OF_THAT * format.width * format.height / (1920 * HEIGHT_OF_THAT)
+  const soundBytes = sound ? 48_000 * 3 * 2 * soundShare * format.frames / format.frameRate : 0
+  const fileBytes = Math.round(keptBytes + each * missingFrames)
+  const partsBytes = Math.round(Math.max(each * framesToDraw, soundBytes))
+  return { fileBytes, partsBytes }
 }
 
 /** What one picture takes. A tall one counts by its width. */

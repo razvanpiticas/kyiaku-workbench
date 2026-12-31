@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
+import { encodingSchema, type Encoding } from "@workbench/contracts"
 import { writeWhole } from "@workbench/helper/whole-file"
 import { z } from "zod"
 
@@ -13,6 +14,7 @@ import type { AskedForTools } from "../../application/editor/video-tools-row.ts"
 const HABITS_FILE = "habits.json"
 
 const pace = z.number().positive().exactOptional()
+const paces = z.object({ Pictures: pace, Sound: pace, Writing: pace })
 const habitsSchema = z.object({
   place: z.uuid(),
   /** A page once asked for the video tools, so Workbench's own Settings name them. */
@@ -20,7 +22,8 @@ const habitsSchema = z.object({
   /** Where the last video went that the founder chose a folder for. */
   exportFolder: z.object({ id: z.uuid(), path: z.string().min(1) }).optional(),
   /** How much of each kind of work a second of the last export made that had enough of it. An older Workbench doesn't say how much slower pictures are drawn beside the sound. */
-  exportPace: z.object({ Pictures: pace, Sound: pace, Writing: pace }).optional(),
+  exportPace: paces.optional(),
+  byEncoding: z.partialRecord(encodingSchema, paces).optional(),
 })
 type Habits = z.infer<typeof habitsSchema>
 
@@ -57,12 +60,14 @@ export class HabitsFile implements AskedForTools, ExportHabits {
     await this.#remember({ exportFolder })
   }
 
-  async exportPaces(): Promise<Partial<Paces> | undefined> {
-    return (await this.#kept()).exportPace
+  async exportPaces(encoding: Encoding = "Mp4"): Promise<Partial<Paces> | undefined> {
+    const habits = await this.#kept()
+    return encoding === "Mp4" ? habits.exportPace : habits.byEncoding?.[encoding]
   }
 
-  async rememberExportPaces(exportPace: Partial<Paces>): Promise<void> {
-    await this.#remember({ exportPace })
+  async rememberExportPaces(exportPace: Partial<Paces>, encoding: Encoding = "Mp4"): Promise<void> {
+    if (encoding === "Mp4") await this.#remember({ exportPace })
+    else await this.#remember({ byEncoding: { ...(await this.#kept()).byEncoding, [encoding]: exportPace } })
   }
 
   /** One after the other: two at once would each write what they know, and the first one's habit would be lost. */
