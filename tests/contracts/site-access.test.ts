@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 
-import { SignInUnread, SiteAccess, type Cookies, type SessionAnswer, type SiteRealm } from "../../apps/desktop/src/infrastructure/access/site-access.ts"
+import { SignInUnread, SiteAccess, type Cookies, type Loan, type SessionAnswer, type SiteRealm } from "../../apps/desktop/src/infrastructure/access/site-access.ts"
 import { MEMBER, OTHER_MEMBER, tokenOf, type FakeAccount } from "../fixtures/product-realm.ts"
 
 const signal = new AbortController().signal
@@ -41,6 +41,22 @@ class FakeRealm implements SiteRealm {
     if (this.jar !== sent) return { cookies: undefined, accessToken, at }
     this.jar = new Map([...sent, ...account ? [["site.session", `${account.id}.${this.#issued += 1}`] as const] : []])
     return { cookies: this.jar, accessToken, at }
+  }
+
+  /** Accounts that the site keeps beside the one it works as. */
+  parked: FakeAccount[] = []
+  borrowed = 0
+  /** How many are being borrowed at this moment, and the most there ever were. */
+  readonly borrowing = { now: 0, most: 0 }
+
+  async borrow(id: string): Promise<Loan | undefined> {
+    this.borrowed += 1
+    this.borrowing.most = Math.max(this.borrowing.most, this.borrowing.now += 1)
+    await Promise.resolve()
+    this.borrowing.now -= 1
+    if (this.broken) throw new TypeError("offline")
+    const account = this.parked.find(candidate => candidate.id === id)
+    return account && { accessToken: tokenOf(account, this.lasts, Date.now()), at: Date.now(), isKept: () => Promise.resolve(this.parked.includes(account)) }
   }
 
   onCookies(listener: () => void): void {
@@ -187,6 +203,36 @@ test("a token that the product refused isn't used again", async () => {
   access.refused(pass?.accessToken ?? "")
   expect(await access.pass(signal)).not.toBe(pass)
   expect(realm.asked).toBe(2)
+})
+
+test("a routine's account goes on while the site works as another one, until the member signs it out", async () => {
+  realm.signIn(MEMBER)
+  expect((await access.pass(signal, MEMBER.id))?.account).toEqual(MEMBER)
+  expect(realm.borrowed).toBe(0)
+  realm.parked = [MEMBER]
+  realm.signIn(OTHER_MEMBER)
+  const [first, same] = await Promise.all([access.pass(signal, MEMBER.id), access.pass(signal, MEMBER.id)])
+  expect(first?.account).toEqual(MEMBER)
+  expect(same).toBe(first)
+  expect([realm.borrowed, realm.borrowing.most]).toEqual([1, 1])
+  // Everybody else is still served as the account on the tab.
+  expect([await name(), access.account?.name]).toEqual([OTHER_MEMBER.name, OTHER_MEMBER.name])
+
+  vi.advanceTimersByTime(275_000)
+  const renewed = await access.pass(signal, MEMBER.id)
+  expect(renewed?.accessToken).not.toBe(first?.accessToken)
+  access.refused(renewed?.accessToken ?? "")
+  await access.pass(signal, MEMBER.id)
+  expect(realm.borrowed).toBe(3)
+
+  vi.advanceTimersByTime(275_000)
+  await name()
+  realm.broken = true
+  await expect(access.pass(signal, MEMBER.id)).rejects.toThrow(SignInUnread)
+  realm.broken = false
+  expect((await access.pass(signal, MEMBER.id))?.account).toEqual(MEMBER)
+  realm.parked = []
+  expect((await access.pass(signal, MEMBER.id))?.account).toEqual(OTHER_MEMBER)
 })
 
 test("whoever watches hears of a switch on the site by itself, once, and not of a renewal", async () => {

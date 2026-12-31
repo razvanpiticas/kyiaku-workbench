@@ -50,6 +50,8 @@ export class ProductLine {
   /** For what nobody waits for. */
   readonly #always = new AbortController().signal
   #kept: KeptCatalogue | undefined
+  /** What the product offers other accounts than the one on its tab, for the runs of their routines. */
+  readonly #others = new Map<string, KeptCatalogue>()
   #stored: Promise<void> | undefined
   #reading: { readonly account: string, readonly done: Promise<void> } | undefined
   #projects: { readonly account: string, readonly list: readonly ProductProject[] } | undefined
@@ -74,16 +76,17 @@ export class ProductLine {
 
   /**
    * Works as the account of this moment from the first request to the last. The work gets a signal that also ends it when
-   * the product takes too long. It rejects only when whoever asked gave up. With `as` nothing is sent as another account.
+   * the product takes too long. It rejects only when whoever asked gave up. With `as` it is that account, also while the
+   * site works as another one, and nothing is sent as any other.
    */
   async visit<T>(signal: AbortSignal, work: (visit: Visit, limit: AbortSignal) => Promise<T>, as?: string): Promise<Result<T>> {
     const { access, failed, product: { id, label } } = this.#deps
     const limit = AbortSignal.any([signal, AbortSignal.timeout(WORK_TIMEOUT_MS)])
     try {
-      const pass = await access.pass(limit)
+      const pass = await access.pass(limit, as)
       if (!pass) return { ok: false, error: signedOut(label) }
       if (as !== undefined && pass.account.id !== as) throw new AccountChanged()
-      return { ok: true, value: await work(this.#visitAs(pass.account, limit), limit) }
+      return { ok: true, value: await work(this.#visitAs(pass.account, limit, as), limit) }
     } catch (error) {
       const expected = expectedFailure(error, label)
       if (expected) return { ok: false, error: expected }
@@ -95,35 +98,42 @@ export class ProductLine {
   }
 
   /**
-   * What the product offers the account that is signed in. It answers at once when that is known, and asks the product
-   * beside that now and then. Out of time, or without an account, the latest list there is has to do.
+   * What the product offers the account that is signed in, or the one of `as`. It answers at once when that is known, and
+   * asks the product beside that now and then. Out of time, or without an account, the latest list there is has to do.
    */
-  async catalogue(signal: AbortSignal): Promise<Catalogue | undefined> {
+  async catalogue(signal: AbortSignal, as?: string): Promise<Catalogue | undefined> {
     const { access, store, failed, product: { id } } = this.#deps
     // Read once: a second one could end after the product answered, and must not undo that.
     this.#stored ??= store.read(id).then(stored => { this.#kept ??= stored })
     await this.#stored
-    const pass = await access.pass(signal).catch((error: unknown) => {
+    const pass = await access.pass(signal, as).catch((error: unknown) => {
       if (!signal.aborted) failed(id, error)
     })
     if (pass) {
-      const reading = this.#refresh(pass.account.id)
-      if (this.#kept?.account !== pass.account.id) await Promise.race([reading, new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }))])
+      const { account: { id: account } } = pass
+      const reading = this.#refresh(account, account === as ? as : undefined)
+      if (this.#keptOf(as)?.account !== account) await Promise.race([reading, new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }))])
     }
-    return this.#kept?.catalogue
+    return this.#keptOf(as)?.catalogue
   }
 
-  /** The tool as the product described it last. */
-  tool(name: string): ProductTool | undefined {
-    return this.#kept?.catalogue.tools.find(tool => tool.name === name)
+  /** The tool as the product described it last, to the account of `as` if there is one. */
+  tool(name: string, as?: string): ProductTool | undefined {
+    return this.#keptOf(as)?.catalogue.tools.find(tool => tool.name === name)
   }
 
-  #visitAs(account: Account, limit: AbortSignal): Visit {
+  /** The latest list for the account, or the latest there is. */
+  #keptOf(account: string | undefined): KeptCatalogue | undefined {
+    if (account === undefined || this.#kept?.account === account) return this.#kept
+    return this.#others.get(account) ?? this.#kept
+  }
+
+  #visitAs(account: Account, limit: AbortSignal, as?: string): Visit {
     const { access, fetch, fetchList, version } = this.#deps
     const open = (how: Fetch) => new ToolServer({
       endpoint: this.product.toolServer, version, fetch: how,
       token: async () => {
-        const pass = await access.pass(limit)
+        const pass = await access.pass(limit, as)
         if (!pass) throw new SignedOut()
         if (pass.account.id !== account.id) throw new AccountChanged()
         return pass.accessToken
@@ -149,17 +159,26 @@ export class ProductLine {
   }
 
   /** One question at a time. Nothing happens while the latest answer still counts. */
-  #refresh(account: string): Promise<void> {
+  #refresh(account: string, as: string | undefined): Promise<void> {
     if (this.#reading?.account === account) return this.#reading.done
-    if (this.#kept?.account === account && Date.now() < this.#kept.at + FRESH_MS) return Promise.resolve()
+    const kept = this.#keptOf(as)
+    if (kept?.account === account && Date.now() < kept.at + FRESH_MS) return Promise.resolve()
     const done = this.visit(this.#always, async ({ account: { id }, list }, limit) => {
       const catalogue = await list.catalogue(limit)
-      if (id !== this.account?.id) return
-      const isNew = this.#kept?.account !== id || JSON.stringify(this.#kept.catalogue) !== JSON.stringify(catalogue)
-      this.#kept = { account: id, at: Date.now(), catalogue }
+      const isOnTab = id === this.account?.id
+      if (!isOnTab && as === undefined) return
+      const before = isOnTab ? this.#kept : this.#keptOf(id)
+      const isNew = before?.account !== id || JSON.stringify(before.catalogue) !== JSON.stringify(catalogue)
+      const latest = { account: id, at: Date.now(), catalogue }
+      if (isOnTab) {
+        // A run may still go on as the account before.
+        if (this.#kept && this.#kept.account !== id) this.#others.set(this.#kept.account, this.#kept)
+        this.#kept = latest
+      } else this.#others.set(id, latest)
       if (isNew) for (const watcher of this.#watchers) watcher()
-      await this.#deps.store.write(this.product.id, this.#kept).catch((error: unknown) => this.#deps.failed(this.product.id, error))
-    }).then(() => { if (this.#reading?.done === done) this.#reading = undefined })
+      if (!isOnTab) return
+      await this.#deps.store.write(this.product.id, latest).catch((error: unknown) => this.#deps.failed(this.product.id, error))
+    }, as).then(() => { if (this.#reading?.done === done) this.#reading = undefined })
     this.#reading = { account, done }
     return done
   }

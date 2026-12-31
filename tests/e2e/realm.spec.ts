@@ -212,7 +212,7 @@ test("#14 a restart keeps valid sign-ins, and an expired or revoked one leaves t
   await tab("Fuseki").click()
   await expect.poll(onScreen).toBe("https://fuseki.dev/")
   await tab("Benevox").click()
-  await expect(window.getByText("Access denied. Your account no longer has access to Benevox.")).toBeVisible()
+  await expect(window.getByText("Access denied. This account doesn’t belong to an organisation in Benevox.")).toBeVisible()
   // The fake keeps no cookies, so whoever forgot them is signed out.
   products.benevox.member = "signedOut"
   await expect.poll(onScreen).toBe("https://benevox.dev/")
@@ -231,7 +231,7 @@ test("#14 a removed account's old session shows nothing, and the next sign-in st
   await products.serve(app, "mentat", "fuseki")
   const kept = async () => (await computer.settings() as { products: string[] }).products
   const tab = window.getByRole("button", { name: "Mentat", exact: true })
-  const denied = window.getByText("Access denied. Your account no longer has access to Mentat.")
+  const denied = window.getByText("Access denied. This account doesn’t belong to an organisation in Mentat.")
   const shown = async () => (await views(app)).filter(({ visible }) => visible).map(({ url }) => url)
   await window.getByRole("button", { name: "Set up later" }).click()
   await openSite(products, app, window, "mentat")

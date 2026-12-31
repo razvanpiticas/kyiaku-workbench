@@ -238,7 +238,7 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
   await test.step("#14 a removed account loses its page and session, and the next sign-in starts with the form", async () => {
     const membership = await removeMember(app, MENTAT)
     await tab("Mentat").click()
-    await expect(window.getByText("Access denied. Your account no longer has access to Mentat.")).toBeVisible({ timeout: 30_000 })
+    await expect(window.getByText("Access denied. This account doesn’t belong to an organisation in Mentat.")).toBeVisible({ timeout: 30_000 })
     await connected(2)
     await expect.poll(async () => (await views(app)).find(({ visible }) => visible)?.url, { timeout: 30_000 }).toBe(MENTAT.landing)
     await picture(browser, app, window, await siteOf(app, MENTAT), "14-access-denied")
@@ -249,7 +249,7 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await signInWith(MENTAT, site)
     await expect.poll(() => site.url(), { timeout: 45_000 }).toContain(MENTAT.origin)
     if (site.url() === MENTAT.landing) await site.evaluate(home => { location.href = home }, MENTAT.home)
-    await expect(window.getByText("Access denied. Your account no longer has access to Mentat.")).toBeVisible({ timeout: 45_000 })
+    await expect(window.getByText("Access denied. This account doesn’t belong to an organisation in Mentat.")).toBeVisible({ timeout: 45_000 })
     await connected(2)
     membership.close()
   })

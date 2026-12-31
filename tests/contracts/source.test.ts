@@ -148,6 +148,19 @@ test("a list that couldn't be read is asked for again the next time", async () =
   expect((await site.line.catalogue(signal))?.tools.length).toBeGreaterThan(5)
 })
 
+test("each account has its own tools, on the tab and in a routine's run beside it", async () => {
+  const offers = async (as?: string) => (await site.line.catalogue(signal, as))?.tools.some(({ name }) => name === "delete_work_item")
+  expect(await offers()).toBe(true)
+  site.parked = [OTHER_MEMBER]
+  site.product.mayDelete = false
+  expect(await offers(OTHER_MEMBER.id)).toBe(false)
+  expect(await offers()).toBe(true)
+  site.parked = [MEMBER]
+  site.signIn(OTHER_MEMBER)
+  expect(await offers()).toBe(false)
+  expect(await offers(MEMBER.id)).toBe(true)
+})
+
 test("a change that began as one account is never finished as another", async () => {
   // The switch comes after the project was read, and before the read that the same work goes on with.
   await site.line.catalogue(signal)

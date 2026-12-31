@@ -46,7 +46,10 @@ class Refused extends Error {
   }
 }
 
-/** The line to one product's routines, over its own web interface, as the account that is signed in on its site. */
+/**
+ * The line to one product's routines, over its own web interface, as the account that is signed in on its site. A request
+ * for one account goes out as that one, also while the site works as another, as long as it keeps both signed in.
+ */
 export class RunnerLine implements RunnerSource, StartSource {
   readonly id: string
   readonly product: string
@@ -62,9 +65,9 @@ export class RunnerLine implements RunnerSource, StartSource {
     this.#deps = deps
   }
 
-  list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>> {
+  list(signal: AbortSignal, account?: string): Promise<ProductAnswer<RoutineReading>> {
     return this.#settle(signal, async limit => {
-      const { pass, response } = await this.#send("routines", limit)
+      const { pass, response } = await this.#send("routines", limit, undefined, account)
       if (response.status === MISSING) throw this.#older()
       const answer: unknown = await (await this.#accepted(response, pass)).json()
       if (runnerContractSchema.parse(answer).contract !== RUNNER_CONTRACT) throw this.#older()
@@ -119,7 +122,7 @@ export class RunnerLine implements RunnerSource, StartSource {
   async #send(path: string, signal: AbortSignal, change?: ProductChange, account?: string): Promise<{ pass: Pass, response: Response }> {
     const { access, ask, runner } = this.#deps
     for (let isLast = false; ; isLast = true) {
-      const pass = await access.pass(signal)
+      const pass = await access.pass(signal, account)
       if (!pass) throw new Refused("invalid", `Sign in to ${this.label} to see its routines.`, "signIn")
       if (account !== undefined && pass.account.id !== account) throw new Refused("stale", `Another account is signed in to ${this.label} now.`, "signIn")
       const response = await ask(pass, `${runner.url}/${path}`, signal, change).catch((error: unknown) => {

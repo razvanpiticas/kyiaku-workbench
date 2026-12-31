@@ -44,7 +44,7 @@ export interface StartClaim {
   readonly agent: Agent
 }
 
-/** The starts of one service of a product. Nothing is sent once another account than the given one is signed in there. */
+/** The starts of one service of a product. Nothing is sent once the given account isn't signed in there any more. */
 export interface StartSource extends StartHolder {
   /** Only the product's administrators have it, so an account that it refuses is none any more. */
   readonly adminOnly: boolean

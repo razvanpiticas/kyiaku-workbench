@@ -55,6 +55,7 @@ export class RealmMemberships implements Memberships {
     if (response.status === CONFLICT) return { standing: "signedIn", account }
     if (!response.ok) throw new Error(`${product.id} answered ${response.status} about the membership`)
     const { hasTenant } = membershipSchema.parse(await response.json())
-    return hasTenant ? { standing: "signedIn", account } : { standing: "refused" }
+    // The product's own administrators work on all of it, and needn't belong to an organisation.
+    return hasTenant || pass.isAdministrator ? { standing: "signedIn", account } : { standing: "refused" }
   }
 }

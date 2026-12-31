@@ -73,8 +73,8 @@ export const MEMBER: FakeAccount = { id: "f3c5a2f0-2f5d-4d1c-9a6e-0d6c8f5b7a21",
 /** Another account that the member keeps on the same site. */
 export const OTHER_MEMBER: FakeAccount = { id: "0b8e7d52-6a1f-4c43-8f0a-3f1d2c9b4e75", name: "other@example.test" }
 /** Only the middle part says something. Nothing here checks a signature. */
-export const tokenOf = ({ id, name }: FakeAccount, seconds = 300, issued = Date.now()): string =>
-  `header.${Buffer.from(JSON.stringify({ sub: id, preferred_username: name, iat: Math.floor(issued / 1000), exp: Math.floor(issued / 1000) + seconds })).toString("base64url")}.signature`
+export const tokenOf = ({ id, name }: FakeAccount, seconds = 300, issued = Date.now(), isAdministrator = false): string =>
+  `header.${Buffer.from(JSON.stringify({ sub: id, preferred_username: name, ...(isAdministrator && { realm_access: { roles: ["platform-admin"] } }), iat: Math.floor(issued / 1000), exp: Math.floor(issued / 1000) + seconds })).toString("base64url")}.signature`
 /** Nobody for a request without a token that still counts. */
 const accountOf = (authorization: string): FakeAccount | undefined => {
   try {
@@ -216,7 +216,7 @@ export class ProductRealm {
     if (runner) return this.#runs(runner, method, address.slice(runner.url.length + 1), body, authorization)
     this.calls.push({ method, url: `${url.origin}${url.pathname}` })
     if (this.broken?.test(address)) return { ...html(`<h1>Error ${this.brokenStatus}</h1>`), status: this.brokenStatus }
-    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.account, this.expiresIn) })
+    if (address === session) return json(this.member === "signedOut" ? null : { user: {}, accessToken: tokenOf(this.account, this.expiresIn, Date.now(), this.isAdministrator) })
     if (address === membership) return this.#membership()
     if (url.pathname.endsWith("/me/selection")) return json({ projectId: this.#project ?? null })
     if (url.origin === identity.origin && url.pathname.startsWith(identity.path)) return this.#identity(url)
@@ -231,8 +231,8 @@ export class ProductRealm {
     const person = accountOf(authorization)
     this.calls.push({ method, url: `${url}/${path}`, ...(person && { account: person.id }) })
     if (!person || this.member === "signedOut") return { status: 401 }
-    if (this.agent === "noOrganisation") return { status: 403 }
-    if (adminOnly && !this.isAdministrator) return { status: 403 }
+    // Its administrators need no organisation for what only they have.
+    if (adminOnly ? !this.isAdministrator : this.agent === "noOrganisation" || this.member === "noOrganisation") return { status: 403 }
     const answer = (adminOnly ? this.adminRunner : this.runner).answer(method, path, body, person)
     if (!answer) return { status: 502 }
     return answer.body === null ? { status: answer.status } : json(answer.body, answer.status)
@@ -334,6 +334,8 @@ export class ProductRealm {
       case "/dashboard/export": return { headers: { "content-type": "text/csv", "content-disposition": "attachment; filename=export.csv" }, body: "a,b" }
       default:
         if (this.member === "signedOut") return redirect(`${origin}/login`)
+        // Its administrators have pages of their own, which need no organisation.
+        if (this.member === "noOrganisation" && this.isAdministrator) return url.pathname.startsWith("/dashboard/platform") ? html("<h1>Platform</h1>") : redirect(`${origin}/dashboard/platform`)
         if (this.member === "noOrganisation") return redirect(`${origin}/onboarding`)
         // An address with a project makes it the one that the site remembers.
         this.#chosen = url.searchParams.get("project") ?? this.#chosen

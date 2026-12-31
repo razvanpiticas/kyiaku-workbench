@@ -124,7 +124,8 @@ test("a server that fails or can't be reached is a lost connection, and giving u
 
 test("a token names its account and its end, and one that can't be read is refused", () => {
   const issued = Date.parse("2026-12-20T12:00:00Z")
-  expect(readToken(tokenOf(MEMBER, 300, issued))).toEqual({ account: MEMBER, endsAt: issued + 300_000 })
+  expect(readToken(tokenOf(MEMBER, 300, issued))).toEqual({ account: MEMBER, endsAt: issued + 300_000, isAdministrator: false })
+  expect(readToken(tokenOf(MEMBER, 300, issued, true)).isAdministrator).toBe(true)
   for (const token of ["", "opaque", "header.%%%.signature", `header.${btoa("{}")}.signature`]) expect(() => readToken(token)).toThrow()
 })
 

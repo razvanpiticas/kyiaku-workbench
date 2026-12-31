@@ -8,7 +8,7 @@ import { CatalogueStore } from "../../apps/desktop/src/infrastructure/access/cat
 import { ProductLine } from "../../apps/desktop/src/infrastructure/access/product-line.ts"
 import { RunnerLine } from "../../apps/desktop/src/infrastructure/access/runner-line.ts"
 import { SiteAccess, type SiteRealm } from "../../apps/desktop/src/infrastructure/access/site-access.ts"
-import { ProductRealm, type FakeAccount } from "./product-realm.ts"
+import { ProductRealm, tokenOf, type FakeAccount } from "./product-realm.ts"
 
 /** Workbench's line to one fake product, with the sign-in of the product's site behind it. */
 export class TestSite {
@@ -19,6 +19,8 @@ export class TestSite {
   readonly access: SiteAccess
   readonly failed = vi.fn()
   online = true
+  /** Accounts that the site keeps signed in beside the one it works as. */
+  parked: readonly FakeAccount[] = []
   /** Runs as soon as a request reached the product, before its answer is on the way back. */
   meanwhile: (() => unknown) | undefined
   readonly #folder: string
@@ -33,6 +35,10 @@ export class TestSite {
       ask: async () => {
         const answer = await this.#fetch(this.product.product.session)
         return { cookies: await realm.cookies(), accessToken: (await answer.json() as { accessToken?: string } | null)?.accessToken, at: Date.now() }
+      },
+      borrow: id => {
+        const account = this.parked.find(candidate => candidate.id === id)
+        return Promise.resolve(account && { accessToken: tokenOf(account), at: Date.now(), isKept: () => Promise.resolve(this.parked.includes(account)) })
       },
       onCookies: listener => { this.#changed = listener },
       keep: () => Promise.resolve(),

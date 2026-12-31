@@ -13,6 +13,15 @@ export interface SessionAnswer {
   readonly at: number
 }
 
+/** The access of an account that the site keeps signed in while it works as another one. */
+export interface Loan {
+  readonly accessToken: string
+  /** The product's clock at the answer. */
+  readonly at: number
+  /** False once the member signed that account out of the site. */
+  isKept(): Promise<boolean>
+}
+
 /** The storage of one product's site, as its tab uses it. */
 export interface SiteRealm {
   cookies(): Promise<Cookies>
@@ -21,22 +30,35 @@ export interface SiteRealm {
    * cookies. Those are kept only where the old ones still are: they would undo a change of the account made meanwhile.
    */
   ask(signal: AbortSignal): Promise<SessionAnswer>
+  /**
+   * Asks the site for the access of another account that it keeps, by the account's id. The account that the site works as
+   * stays the same, and so does every page. Nothing comes back when the site doesn't keep that account, or can't renew it.
+   */
+  borrow(account: string, signal: AbortSignal): Promise<Loan | undefined>
   /** Reports that some cookie of the site changed. */
   onCookies(listener: () => void): void
   /** Resolves once every cookie of the site is on the disk. */
   keep(): Promise<void>
 }
 
-/** The right to act as the account that is signed in on a product's site, for one request. */
+/** The right to act as an account that is signed in on a product's site, for one request. */
 export interface Pass {
   readonly account: Account
   readonly accessToken: string
+  /** One of the product's own administrators, who needs no organisation. */
+  readonly isAdministrator: boolean
 }
 
 interface Kept {
   readonly cookies: Cookies
   readonly until: number
   readonly pass: Pass | undefined
+}
+
+interface Lent {
+  readonly until: number
+  readonly pass: Pass
+  readonly loan: Loan
 }
 
 interface SiteAccessDependencies {
@@ -65,7 +87,8 @@ export class SignInUnread extends Error {
 /**
  * The access of the account that is signed in on one product's site. It comes from the site's own session address, which
  * the site itself uses, with the cookies of its tab. So it needs no page, no open or visible tab and no sign-in of its
- * own, and it follows the member when they switch the account there. It stays in this object and is never written down.
+ * own, and it follows the member when they switch the account there. A routine goes on as its own account all the same,
+ * as long as the site keeps that one signed in. All of it stays in this object and is never written down.
  */
 export class SiteAccess {
   readonly #deps: SiteAccessDependencies
@@ -74,8 +97,12 @@ export class SiteAccess {
   #kept: Kept | undefined
   #asking: Promise<boolean> | undefined
   /** The site's answer to the question that is under way. */
-  #answer: Promise<SessionAnswer> | undefined
+  #answer: Promise<unknown> | undefined
   #account: Account | undefined
+  /** The access of accounts that the site keeps beside the one it works as, by their ids. */
+  readonly #lent = new Map<string, Lent>()
+  /** One at a time: each renews what the site keeps, and two at once would undo each other. */
+  #lending: Promise<unknown> = Promise.resolve()
   #calm: NodeJS.Timeout | undefined
 
   constructor(deps: SiteAccessDependencies) {
@@ -103,8 +130,39 @@ export class SiteAccess {
     return () => this.#watchers.delete(watcher)
   }
 
-  /** The pass of this moment. Nothing comes back when nobody is signed in. */
-  async pass(signal: AbortSignal): Promise<Pass | undefined> {
+  /**
+   * The pass of this moment. Nothing comes back when nobody is signed in. With `as` it is that account's, also while the
+   * site works as another one. When the site doesn't keep it any more, the pass is of whoever is signed in.
+   */
+  async pass(signal: AbortSignal, as?: string): Promise<Pass | undefined> {
+    const pass = await this.#passOfTab(signal)
+    if (as === undefined || !pass || pass.account.id === as) return pass
+    const borrowed = this.#lending.then(() => this.#borrow(as))
+    this.#lending = borrowed.catch(() => undefined)
+    return await unlessAborted(borrowed, signal) ?? pass
+  }
+
+  async #borrow(account: string): Promise<Pass | undefined> {
+    const lent = this.#lent.get(account)
+    if (lent && Date.now() < lent.until && await lent.loan.isKept()) return lent.pass
+    this.#lent.delete(account)
+    if (!this.#isOpen) throw new SignInUnread(CLOSING)
+    const answer = this.#deps.realm.borrow(account, AbortSignal.timeout(CHECK_TIMEOUT_MS))
+    // What the site renewed has to be kept before the program ends.
+    this.#answer = answer
+    const loan = await answer.catch((error: unknown) => {
+      throw new SignInUnread("The site gave no answer about another account", { cause: error })
+    })
+    if (!loan) return undefined
+    const { endsAt, ...facts } = readToken(loan.accessToken)
+    const until = untilOf(endsAt - loan.at)
+    if (facts.account.id !== account || until === undefined) return undefined
+    const pass = { ...facts, accessToken: loan.accessToken }
+    this.#lent.set(account, { until, pass, loan })
+    return pass
+  }
+
+  async #passOfTab(signal: AbortSignal): Promise<Pass | undefined> {
     if (!this.#isOpen) return undefined
     const until = Date.now() + CHECK_TIMEOUT_MS
     for (;;) {
@@ -120,6 +178,7 @@ export class SiteAccess {
   /** The product didn't accept this token. The site is asked for another one before the next request. */
   refused(accessToken: string): void {
     if (this.#kept?.pass?.accessToken === accessToken) this.#kept = undefined
+    for (const [account, { pass }] of this.#lent) if (pass.accessToken === accessToken) this.#lent.delete(account)
   }
 
   /** Asks the site again, which also keeps its sign-in from ending while its tab is closed. */
@@ -160,8 +219,9 @@ export class SiteAccess {
       return true
     }
     if (!this.#isOpen) throw new SignInUnread(CLOSING)
-    this.#answer = this.#deps.realm.ask(AbortSignal.timeout(CHECK_TIMEOUT_MS))
-    const { cookies, accessToken, at } = await this.#answer.catch((error: unknown) => {
+    const answer = this.#deps.realm.ask(AbortSignal.timeout(CHECK_TIMEOUT_MS))
+    this.#answer = answer
+    const { cookies, accessToken, at } = await answer.catch((error: unknown) => {
       throw new SignInUnread("The site gave no answer", { cause: error })
     })
     if (!cookies) return false
@@ -169,10 +229,10 @@ export class SiteAccess {
       this.#keep({ cookies, until: Date.now() + SHORT_MS, pass: undefined })
       return true
     }
-    const { account, endsAt } = readToken(accessToken)
-    const left = endsAt - at
-    if (left <= 0) throw new SignInUnread("The site couldn't renew the sign-in")
-    this.#keep({ cookies, until: Date.now() + Math.max(left - MARGIN_MS, Math.min(left, SHORT_MS)), pass: { account, accessToken } })
+    const { endsAt, ...facts } = readToken(accessToken)
+    const until = untilOf(endsAt - at)
+    if (until === undefined) throw new SignInUnread("The site couldn't renew the sign-in")
+    this.#keep({ cookies, until, pass: { ...facts, accessToken } })
     return true
   }
 
@@ -183,6 +243,11 @@ export class SiteAccess {
     if (before?.id === this.#account?.id) return
     for (const watcher of this.#watchers) watcher(this.#account)
   }
+}
+
+/** Until when a token counts by this computer's clock, with so many milliseconds left. Nothing for one that ended. */
+function untilOf(left: number): number | undefined {
+  return left <= 0 ? undefined : Date.now() + Math.max(left - MARGIN_MS, Math.min(left, SHORT_MS))
 }
 
 export function isSame(one: Cookies, other: Cookies): boolean {

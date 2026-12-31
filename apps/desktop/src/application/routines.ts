@@ -58,7 +58,7 @@ export class Routines {
   get state(): RoutinesEvent {
     const { computer, isPaused, book, runner } = this.#deps
     const booked = book.read()
-    // One that runs here as an administrator stays in the book while somebody else is signed in, and is shown to nobody else.
+    // One that runs here as an administrator stays in the book while that account is signed out, and is shown to nobody else.
     const shown = this.#lists.all.filter(({ source, problem }) => !source.adminOnly || (problem?.recovery !== "review" && (booked.get(source.id)?.routines.length ?? 0) > 0))
     return {
       type: "routines",

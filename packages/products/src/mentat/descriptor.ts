@@ -10,6 +10,7 @@ export const mentat: ProductDescriptor = {
   landing: "https://mentat.business/",
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/mentat/" },
   session: "https://mentat.business/api/auth/session",
+  accounts: "https://mentat.business/api/accounts",
   membership: "https://gateway.mentat.business/tenancy/me",
   toolServer: "https://mcp.mentat.business/mcp",
   runners: [

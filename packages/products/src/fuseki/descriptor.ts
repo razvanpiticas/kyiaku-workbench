@@ -10,6 +10,7 @@ export const fuseki: ProductDescriptor = {
   landing: "https://fuseki.dev/",
   identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/fuseki/" },
   session: "https://fuseki.dev/api/auth/session",
+  accounts: "https://fuseki.dev/api/accounts",
   membership: "https://gateway.fuseki.dev/tenancy/me",
   toolServer: "https://mcp.fuseki.dev/mcp",
   runners: [{ id: "fuseki", url: "https://gateway.fuseki.dev/projectmanagement/routine-runner" }],

@@ -2,7 +2,7 @@ import type { Agent, Failure } from "@workbench/contracts"
 
 import type { ProductAnswer } from "./product-answer.ts"
 import { relisted, type BookedRoutines, type RoutineBook, type RoutineReading } from "./routine-book.ts"
-import type { ProductRoutine, ThisComputer } from "./routine-rows.ts"
+import { runsHere, type ProductRoutine, type ThisComputer } from "./routine-rows.ts"
 
 export interface RunnerChoice {
   readonly computerId: string
@@ -12,14 +12,15 @@ export interface RunnerChoice {
   readonly replaces: string | null
 }
 
-/** One service of a product that has routines. A change is refused once another account than the given one is signed in there. */
+/** One service of a product that has routines. A change is refused once the given account isn't signed in there any more. */
 export interface RunnerSource {
   readonly id: string
   readonly product: string
   readonly label: string
   /** Only the product's administrators have it. Whoever isn't one reads nothing about it, not even that it was refused. */
   readonly adminOnly: boolean
-  list(signal: AbortSignal): Promise<ProductAnswer<RoutineReading>>
+  /** Without an account it is the one that the product's site works as. */
+  list(signal: AbortSignal, account?: string): Promise<ProductAnswer<RoutineReading>>
   /** Turns the routine on, on the computer of the choice. */
   setRunner(routine: string, choice: RunnerChoice, account: string, signal: AbortSignal): Promise<ProductAnswer<ProductRoutine>>
   /** Turns the routine off and takes it off its computer. */
@@ -106,7 +107,7 @@ export class RoutineLists {
     const { source } = known
     for (;;) {
       const { changes } = known
-      const list = await source.list(this.#deps.signal)
+      const list = await this.#ask(source)
       if (changes !== known.changes) continue
       known.problem = list.ok ? undefined : list.error
       const kept = this.#deps.book.read().get(source.id)
@@ -115,6 +116,23 @@ export class RoutineLists {
       else if (kept && list.error.recovery === "review") await this.#keep(source, relisted(kept, { account: list.denied ?? kept.account, routines: [] }, this.#deps.computer))
       return
     }
+  }
+
+  /**
+   * The list as the account on the product's site. When the product has none for that one, it is the list of an account
+   * whose routines run here and that the site still keeps signed in, so the member sees what goes on and can stop it.
+   */
+  async #ask(source: RunnerSource): Promise<ProductAnswer<RoutineReading>> {
+    const { book, computer, signal } = this.#deps
+    const own = await source.list(signal)
+    if (own.ok || own.denied === undefined) return own
+    const accounts = new Set(book.read().get(source.id)?.routines.flatMap(routine => runsHere(routine, computer) && routine.runner ? [routine.runner.account.id] : []))
+    accounts.delete(own.denied.id)
+    for (const account of accounts) {
+      const list = await source.list(signal, account)
+      if (list.ok) return list
+    }
+    return own
   }
 
   /** Asks the product for a change of the routine, and keeps the row that it answers. */

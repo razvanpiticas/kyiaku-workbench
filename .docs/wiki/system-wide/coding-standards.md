@@ -159,7 +159,7 @@ The injected parts check the current account and address on every call. The use 
 
 | Concern | Required behavior | Reject in review |
 | --- | --- | --- |
-| Product access | Act as the account on the product's own tab, read it anew when the site's cookies changed, and tell the agent of a switch | A second sign-in, a token outside the main process, or finishing a request as another account than it began |
+| Product access | Act as the account on the product's own tab, read it anew when the site's cookies changed, and tell the agent of a switch. A routine acts as the account that turned it on, as long as the site keeps that one signed in | A second sign-in, a token outside the main process, or finishing a request as another account than it began |
 | Several sessions | Give each tab of the console its own terminal, secrets, tools and messages, and let only the one on screen move the sites | A value that counts for "the session", or a page tool without the check that its tab is in front |
 | Cross-project reads | Label each result with its product and project, and surface partial access | Merging same-named records or silently changing account |
 | Console messages | Take an agent's lists and questions as data: plain text of bounded length, rows only for a record's own page of the three sites, and set them as text in a strip that covers no line of the terminal | HTML or a link from an agent, a decoration over the agent's own output, or a question without a time limit |

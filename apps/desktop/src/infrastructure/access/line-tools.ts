@@ -38,12 +38,14 @@ export class LineTools implements ProductTools {
     this.#deps = deps
   }
 
+  /** Tools for one account have nothing to tell about another one on the tab. */
   get account(): SignedIn | undefined {
-    return this.#deps.line.account
+    const { line: { account }, account: only } = this.#deps
+    return only === undefined || account?.id === only ? account : undefined
   }
 
   offer(signal: AbortSignal): Promise<Offer | undefined> {
-    return this.#deps.line.catalogue(signal)
+    return this.#deps.line.catalogue(signal, this.#deps.account)
   }
 
   request(method: string, params: Fields, signal: AbortSignal): Promise<Result<ProductAnswer>> {
@@ -55,7 +57,7 @@ export class LineTools implements ProductTools {
     const { line, account: only } = this.#deps
     const reason = this.#deps.refusal?.({ tool: name, request: requestIn(args) })
     if (reason !== undefined) return { ok: false, error: { code: "denied", reason, recovery: "review" } }
-    const reads = line.tool(name)?.annotations?.readOnlyHint === true
+    const reads = line.tool(name, only)?.annotations?.readOnlyHint === true
     let sent = false
     const answer = await line.visit(signal, async (visit, limit) => {
       sent = true

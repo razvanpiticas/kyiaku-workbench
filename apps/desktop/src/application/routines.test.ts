@@ -30,8 +30,12 @@ class FakeSource implements RunnerSource {
   /** Holds the next list back. */
   held: Promise<unknown> | undefined
 
-  async list(): Promise<ProductAnswer<RoutineReading>> {
+  /** Another account that is still signed in, and may see the routine. */
+  other: typeof ACCOUNT | undefined
+
+  async list(_signal: AbortSignal, as?: string): Promise<ProductAnswer<RoutineReading>> {
     this.asked.push("list")
+    if (as !== undefined && as === this.other?.id) return { ok: true, value: { account: this.other, routines: [this.routine] } }
     const { routine, refusal, account } = this
     await this.held
     return refusal ?? { ok: true, value: { account, routines: [routine] } }
@@ -410,6 +414,19 @@ test("what only administrators have is told to nobody else, and says no more tha
   await routines.refresh()
   expect(routines.state.sources).toHaveLength(1)
   expect(row()).toMatchObject({ label: "Mentat · World scanner", isTicked: true, state: { kind: "heldElsewhere" } })
+
+  // The member switched to an account without the role. The one that the scanner runs as is still signed in.
+  const denied = { ...refused("Access denied.", "review"), denied: { id: "other", name: "other@example.test" } }
+  source.refusal = denied
+  source.other = ACCOUNT
+  await routines.refresh()
+  expect(row()).toMatchObject({ label: "Mentat · World scanner", isTicked: true })
+  expect(routines.state.sources[0]).not.toHaveProperty("problem")
+
+  // That one was signed out, or lost the role.
+  source.other = undefined
+  await routines.refresh()
+  expect(routines.state).toMatchObject({ rows: [], sources: [] })
 
   // The role was taken away since.
   source.refusal = refused("Access denied.", "review")

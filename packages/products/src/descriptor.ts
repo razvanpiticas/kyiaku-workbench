@@ -46,6 +46,8 @@ export interface ProductDescriptor {
   readonly identity: { readonly origin: string, readonly path: string }
   /** Tells who is signed in. The answer holds an access token, so it never leaves the host. */
   readonly session: string
+  /** The accounts that the site keeps signed in beside the one it works as, each in a numbered place under this address. */
+  readonly accounts: string
   /** Tells whether the account still belongs to an organisation, even before its token is renewed. */
   readonly membership: string
   /** Address of the product's own tool server. An agent may have another connection to it in its profile. */

@@ -417,7 +417,7 @@ test("#24 nothing of a page comes out while the member looks at something else o
   expect((await ask("current_view")).isError).toBeFalsy()
   products.benevox.member = "revoked"
   await window.getByRole("button", { name: "Reload website" }).click()
-  await expect(window.getByText("Access denied. Your account no longer has access to Benevox.")).toBeVisible()
+  await expect(window.getByText("Access denied. This account doesn’t belong to an organisation in Benevox.")).toBeVisible()
   await refusedEverywhere()
 })
 

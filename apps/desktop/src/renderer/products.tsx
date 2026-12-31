@@ -59,7 +59,7 @@ function SitePane({ site, label, unsaved, pane }: SitePaneProps) {
   return <div className="site">
     <div className="notices">
       {unsaved !== undefined && <div className="notice"><p role="alert">{unsaved}</p></div>}
-      {site.access === "denied" && <div className="notice"><p role="status">Access denied. Your account no longer has access to {label}.</p></div>}
+      {site.access === "denied" && <div className="notice"><p role="status">Access denied. This account doesn’t belong to an organisation in {label}.</p></div>}
       {site.refused && <div className="notice">
         <p role="status">{refusalText(site.refused, label)}</p>
         {site.refused.signingIn && site.refused.name !== undefined &&

@@ -25,6 +25,7 @@ export function benevoxAt({ site, gateway, toolServer }: BenevoxAddresses): Prod
     landing: `${site}/`,
     identity: { origin: "https://keycloak.quantarcane.io", path: "/realms/benevox/" },
     session: `${site}/api/auth/session`,
+    accounts: `${site}/api/accounts`,
     membership: `${gateway}/tenancy/me`,
     toolServer,
     runners: [{ id: "benevox", url: `${gateway}/studio/routine-runner` }],

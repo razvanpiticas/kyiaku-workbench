@@ -6,7 +6,7 @@ import { DESKTOP_2, placeId } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite, signInOnItsPage } from "./agent-session.ts"
 import { consent, helper, LINKER, LINKER_LABEL, openRoutines, panelOf, PluginEntry, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
-import { expect, expectToFit, resize, row, shorten, type Products, type Workbench } from "./workbench.ts"
+import { expect, expectToFit, resize, row, shorten, siteOf, type Products, type Workbench } from "./workbench.ts"
 
 /** The state that a row says beside its dot. */
 const stateOf = (window: Page, label: string) => rowOf(window, label).locator(".state")
@@ -400,6 +400,30 @@ test("the last run is said under its routine, and its report opens on the produc
   release()
   await expect(window.getByRole("button", { name: "Mentat", exact: true })).toHaveAttribute("aria-pressed", "true")
   await expect.poll(() => products.mentat.calls.map(call => call.url)).toContain(url.split("?")[0])
+})
+
+test("Offer it to administrators: one without an organisation signs in, stays signed in and has the World scanner", async ({ computer, products, start }) => {
+  await computer.install("claude", { version: CLAUDE_VERSION, signedIn: true })
+  const { mentat } = products
+  mentat.routines = [LINKER]
+  mentat.adminRoutines = [{ name: "World scanner", schedule: "0 6 * * *", timeZone: "Europe/Bucharest", isEnabled: false }]
+  mentat.isAdministrator = true
+  mentat.member = "noOrganisation"
+  const { app, window } = await start()
+  await products.serveTools(app)
+  await products.serve(app, "mentat")
+  await window.getByRole("button", { name: "Set up later" }).click()
+  const tab = window.getByRole("button", { name: "Mentat", exact: true })
+  await tab.click()
+  await expect.poll(() => siteOf(app, mentat)?.url()).toBe(`${mentat.product.origin}/dashboard/platform`)
+  await expect(tab).not.toHaveClass("out")
+  await openRoutines(window)
+  await expect(rowOf(window, "Mentat · World scanner").getByRole("button", { name: "Run now" })).toBeVisible()
+  // Every look at the tab asks the product again.
+  await window.getByRole("button", { name: "Workspace" }).click()
+  await tab.click()
+  await expect.poll(() => siteOf(app, mentat)?.getByRole("heading").textContent()).toBe("Platform")
+  await expect(window.getByText("Access denied.")).toHaveCount(0)
 })
 
 test("Offer it to administrators: the World scanner stands under Mentat for them alone, and goes with the role", async ({ computer, products, start }) => {
