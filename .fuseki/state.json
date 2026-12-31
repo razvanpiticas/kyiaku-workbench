@@ -44,7 +44,25 @@
         ".docs/wiki/wiki-readme.md"
       ]
     },
-    "subsystems": {}
+    "subsystems": {
+      "video-editor": {
+        "root": ".docs/wiki/subsystems/video-editor",
+        "architecture": ".docs/wiki/subsystems/video-editor/architecture.md",
+        "structure": ".docs/wiki/subsystems/video-editor/structure.md",
+        "systems": [
+          ".docs/wiki/subsystems/video-editor/systems/person-cutting.md",
+          ".docs/wiki/subsystems/video-editor/systems/scenes.md",
+          ".docs/wiki/subsystems/video-editor/systems/sound-and-exports.md"
+        ],
+        "crossCutting": [],
+        "guides": [],
+        "patterns": [],
+        "walkthroughs": [],
+        "decisions": [
+          ".docs/wiki/subsystems/video-editor/decisions/ADR-001-scenes-have-a-private-origin.md"
+        ]
+      }
+    }
   },
   "discovery": {
     "ignored": []
@@ -56,8 +74,14 @@
   },
   "activity": {
     "epic": "BEN-13",
-    "feature": "BEN-18",
+    "feature": "BEN-19",
     "recent": [
+      {
+        "atUtc": "2026-12-30T20:55:51.313Z",
+        "skill": "map-story",
+        "item": "BEN-26",
+        "note": "Mapped BEN-26 in Workbench with six video editor documents and three updated guides."
+      },
       {
         "atUtc": "2026-12-29T00:13:20.966Z",
         "skill": "map-story",
@@ -69,18 +93,12 @@
         "skill": "map-story",
         "item": "BEN-23",
         "note": "Mapped BEN-23: architecture, structure and testing updated, ADR-004 added"
-      },
-      {
-        "atUtc": "2026-12-26T21:45:52.894Z",
-        "skill": "map-story",
-        "item": "BEN-22",
-        "note": "Mapped BEN-22: architecture, structure and testing updated, ADR-003 extended by what the proofs settled"
       }
     ],
     "implemented": [
+      "BEN-26",
       "BEN-24",
-      "BEN-23",
-      "BEN-22"
+      "BEN-23"
     ]
   },
   "uiTesting": {
