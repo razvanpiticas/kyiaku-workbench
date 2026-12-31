@@ -25,7 +25,7 @@ export async function hearFile(path: string, toolsFolder: string, { work, thread
   const { lengthMs, soundTracks: [first] } = await readRecording(path, tools, signal)
   if (!first) throw new Error("Nothing can be heard in a video without sound")
   const files = { heard: join(work, "heard"), levels: join(work, "levels") }
-  await writeSound({ path, track: first.index, ...files }, tools, signal)
+  await writeSound({ path, kind: "Recording", track: first.index, ...files }, tools, signal)
   const heard: HeardPart[] = []
   await hearRecording({ ...files, lengthMs, language: "auto", after: -1 }, new WhisperListener({ ...tools.speech, folder: tools.folder, threads }), signal, part => { heard.push(part) })
   return { heard, levels: await readFile(files.levels) }

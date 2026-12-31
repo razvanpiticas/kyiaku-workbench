@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises"
 import { AAC_VALUES, framesOf } from "./adts.ts"
 import { exactRate, type ExactRate } from "./frame-rate.ts"
 import type { JobInput, JobValue } from "./jobs.ts"
+import { checkJoined } from "./join-check.ts"
 import { tableOf } from "./mp4-table.ts"
 import { opened, seekTo } from "./open-recording.ts"
 import { readPictureIndex } from "./picture-index.ts"
@@ -26,7 +27,9 @@ const PROGRAMS_AT_ONCE = 4
 const OFF = 0.1
 
 /** Compares a finished file with what it was made of. See `ENGINE_JOBS`. */
-export async function checkFilm({ video, frames, frameRate, places }: CheckJob, tools: Tools, signal: AbortSignal): Promise<JobValue<"check">> {
+export async function checkFilm(job: CheckJob, tools: Tools, signal: AbortSignal): Promise<JobValue<"check">> {
+  const { video, frames, frameRate, places, encoding } = job
+  if (encoding && encoding !== "Mp4") return checkJoined(encoding, job, tools, signal)
   const rate = exactRate(frameRate)
   if (!await isTableRight(video, frames, rate)) return { isRight: false, places: [] }
   const turns = new Turns(PROGRAMS_AT_ONCE)
@@ -94,7 +97,9 @@ async function soundIn(video: string, atS: readonly number[], tools: Tools, sign
 }
 
 /** The encoded sound is the same as in the part that it came from, piece by piece, so it also stands where it was put. */
-async function isSoundRight(heard: ReadonlyMap<number, string>, { picture, sound: { file, startsMs } }: Place, rate: ExactRate): Promise<boolean> {
+async function isSoundRight(heard: ReadonlyMap<number, string>, { picture, sound }: Place, rate: ExactRate): Promise<boolean> {
+  if (!sound) return false
+  const { file, startsMs } = sound
   const valuesPerMs = RATE / MS_PER_SECOND
   // Its first piece only leads in, and stands before the part.
   const pieces = framesOf(await readFile(file)).slice(1)

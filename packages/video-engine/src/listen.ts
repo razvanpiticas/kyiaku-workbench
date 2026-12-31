@@ -12,6 +12,8 @@ export interface HeardWord {
   readonly text: string
   /** Times stand on the recording. */
   readonly startMs: number
+  /** The sound begins here. A cut can start earlier in the silence. */
+  readonly saidMs?: number | undefined
   readonly endMs: number
   /** Counted from 0 in every part. */
   readonly sentence: number
