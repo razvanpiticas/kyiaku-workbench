@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test"
 import { DESKTOP_2, placeId } from "../fixtures/product-runner.ts"
 import { CLAUDE_VERSION } from "../fixtures/publishers.ts"
 import { openSite, signInOnItsPage } from "./agent-session.ts"
-import { consent, helper, LINKER, LINKER_LABEL, openRoutines, panelOf, PluginEntry, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
+import { consent, helper, LINKER, LINKER_LABEL, openProduct, openRoutines, panelOf, PluginEntry, routineList, rowOf, shown, test, tickOf, turnOn } from "./routines.ts"
 import { expect, expectToFit, resize, row, shorten, siteOf, type Products, type Workbench } from "./workbench.ts"
 
 /** The state that a row says beside its dot. */
@@ -23,26 +23,26 @@ async function signedIn(products: Products, start: () => Promise<Workbench>, ope
   return workbench
 }
 
-test("See every routine: each product's own, with their schedule, zone and next time on this computer's clock", async ({ products, start }) => {
+test("See every routine: each product on a tab of its own, with its projects, their schedules and zones", async ({ products, start }) => {
   products.mentat.routines = [LINKER, { ...LINKER, project: "Club", name: "Heartbeat", schedule: "0 8,16 * * *" }]
   products.fuseki.routines = [{ ...LINKER, project: "Launch", name: "Weekly linker", schedule: "0 9 * * 1", timeZone: "UTC" }]
   products.benevox.routines = [{ ...LINKER, project: "Builders", name: "Nightly distiller", timeZone: "UTC" }]
   const { app, window } = await signedIn(products, start)
 
-  const groups = routineList(window).getByRole("group")
-  await expect(groups).toHaveCount(3)
-  for (const [index, product, label, schedule, next] of [
-    [0, "Mentat", "Mentat · Shop · Nightly linker", "Every day at 01:00, Europe/Bucharest", "2026-12-22T23:00:00Z"],
-    [0, "Mentat", "Mentat · Club · Heartbeat", "Every day at 08:00 and 16:00, Europe/Bucharest", "2026-12-22T14:00:00Z"],
-    [1, "Fuseki", "Fuseki · Launch · Weekly linker", "Mondays at 09:00, UTC", "2026-12-28T09:00:00Z"],
-    [2, "Benevox", "Benevox · Builders · Nightly distiller", "Every day at 01:00, UTC", "2026-12-23T01:00:00Z"],
+  await expect(routineList(window).getByRole("tab")).toHaveText(["MentatNone on here", "BenevoxNone on here", "FusekiNone on here"])
+  for (const [product, project, label, name, schedule] of [
+    ["Fuseki", "Launch Fuseki project", "Fuseki · Launch · Weekly linker", "Weekly linker", "Mondays at 09:00, UTC"],
+    ["Benevox", "Builders Benevox channel", "Benevox · Builders · Nightly distiller", "Nightly distiller", "Every day at 01:00, UTC"],
+    ["Mentat", "Shop Mentat project", "Mentat · Shop · Nightly linker", "Nightly linker", "Every day at 01:00, Europe/Bucharest"],
+    ["Mentat", "Club Mentat project", "Mentat · Club · Heartbeat", "Heartbeat", "Every day at 08:00 and 16:00, Europe/Bucharest"],
   ] as const) {
-    await expect(groups.nth(index).getByRole("heading", { name: product })).toBeVisible()
-    const row = groups.nth(index).getByRole("listitem", { name: label })
-    await expect(row).toContainText(schedule)
-    await expect(row).toContainText(`Next ${shown(next)}`)
-    await expect(row.locator(".state")).toHaveText("Off")
-    await expect(row.getByText("Run automatically on this computer")).toBeVisible()
+    await openProduct(window, product)
+    const rows = routineList(window).getByRole("group", { name: project }).getByRole("listitem")
+    await expect(rows).toHaveCount(1)
+    const row = rowOf(window, label)
+    await expect(row.locator("strong")).toHaveText(name)
+    // The time is said once it is on, and in the panel before.
+    await expect(rows).toHaveText(`${name}Off${schedule}Run now`)
     await expect(tickOf(window, label)).not.toBeChecked()
     await expect(tickOf(window, label)).toBeEnabled()
   }
@@ -338,8 +338,10 @@ test("On, but no computer; No permission; Switched off in the product; Backgroun
   const { window } = await signedIn(products, start, turnOn)
   const { runner } = products.mentat
   await expect(stateOf(window, "Mentat · Shop · Price watch")).toHaveText("No computer runs this yet")
+  await openProduct(window, "Fuseki")
   await expect(tickOf(window, "Fuseki · Launch · Weekly linker")).toBeDisabled()
   await expect(tickOf(window, "Fuseki · Launch · Weekly linker")).toHaveAccessibleDescription("You need permission to manage this project’s routines.")
+  await openProduct(window, "Mentat")
   for (const name of ["Nightly linker", "Heartbeat"]) {
     await tickOf(window, `Mentat · Shop · ${name}`).click()
     await panelOf(window, name).getByRole("button", { name: "Turn on" }).click()
@@ -444,18 +446,18 @@ test("Offer it to administrators: the World scanner stands under Mentat for them
 
   mentat.isAdministrator = true
   await window.evaluate(() => self.workbench.routines({ action: "refresh" }))
-  const mentatGroup = routineList(window).getByRole("group", { name: "Mentat" })
-  await expect(mentatGroup).toHaveCount(1)
-  await expect(mentatGroup.getByRole("listitem")).toHaveCount(2)
+  await expect(routineList(window).getByRole("tab")).toHaveCount(3)
+  await expect(routineList(window).getByRole("group", { name: "General Not for one project" }).getByRole("listitem")).toHaveCount(1)
   const row = rowOf(window, label)
   await expect(row).toContainText("Every day at 06:00, Europe/Bucharest")
-  await expect(row).toContainText(`Next ${shown("2026-12-23T04:00:00Z")}`)
+  await expect(row).toContainText("Only administrators see this one")
   await expect(row).toContainText(`Completed ${shown("2026-12-21T04:20:00Z")}`)
   await tickOf(window, label).click()
   await expect(panelOf(window, "World scanner")).toContainText("Scans in Mentat's platform area")
   await window.screenshot({ path: "artifacts/screens/routine-admin.png" })
   await panelOf(window, "World scanner").getByRole("button", { name: "Turn on" }).click()
   await expect(row.locator(".state")).toHaveText("On")
+  await expect(row).toContainText(`Next ${shown("2026-12-23T04:00:00Z")}`)
   await expect(row.getByRole("button", { name: "Run now" })).toBeVisible()
 
   mentat.isAdministrator = false

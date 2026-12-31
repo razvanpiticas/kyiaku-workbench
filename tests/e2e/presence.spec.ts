@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { DeviceEvent, RoutinesEvent } from "@workbench/contracts"
 
 import { Startup } from "../fixtures/startup.ts"
-import { CHECK_IN, consent, helper, openRoutines, turnOn } from "./routines.ts"
+import { CHECK_IN, consent, helper, openProduct, openRoutines, turnOn } from "./routines.ts"
 import { DECLARED_VERSION, expect, expectToFit, leave, resize, row, test as base } from "./workbench.ts"
 
 const shot = (name: string) => `artifacts/screens/routines-${name}.png`
@@ -307,13 +307,13 @@ test("Routines works from the keyboard at every width, and shows what a product 
     type: "device", action: "status", working: false,
     device: { id: crypto.randomUUID(), name: hostname(), protocol: 1, version: "0.1.0", enabled: true, available: true, lastSeenUtc: new Date().toISOString() },
   }
-  const row = { schedule: "0 2 * * *", timeZone: "UTC", nextUtc: "2030-01-02T02:00:00.000Z", canManage: true }
+  const row = { schedule: "0 2 * * *", timeZone: "UTC", nextUtc: "2030-01-02T02:00:00.000Z", adminOnly: false, canManage: true }
   const routines: RoutinesEvent = {
     type: "routines", unsaved: false,
-    sources: [{ id: "mentat", product: "mentat", label: "Mentat", reading: false }, { id: "fuseki", product: "fuseki", label: "Fuseki", reading: false }],
+    sources: [{ id: "mentat", product: "mentat", label: "Mentat", routinesPer: "project", reading: false }, { id: "fuseki", product: "fuseki", label: "Fuseki", routinesPer: "project", reading: false }],
     rows: [
-      { ...row, id: "mentat/1", source: "mentat", label: "Mentat · Shop · Nightly distiller", name: "Nightly distiller", isTicked: true, state: { kind: "on" } },
-      { ...row, id: "fuseki/1", source: "fuseki", label: "Fuseki · Launch · Weekly linker", name: "Weekly linker", isTicked: false, state: { kind: "off" } },
+      { ...row, id: "mentat/1", source: "mentat", label: "Mentat · Shop · Nightly distiller", name: "Nightly distiller", isOn: true, isTicked: true, state: { kind: "on" } },
+      { ...row, id: "fuseki/1", source: "fuseki", label: "Fuseki · Launch · Weekly linker", name: "Weekly linker", isOn: false, isTicked: false, state: { kind: "off" } },
     ],
   }
   const send = (event: DeviceEvent | RoutinesEvent) => app.evaluate(({ BrowserWindow }, message) => BrowserWindow.getAllWindows()[0]?.webContents.send("workbench:event", message), event)
@@ -324,8 +324,10 @@ test("Routines works from the keyboard at every width, and shows what a product 
   await send(routines)
   await expect(helper(window)).toContainText("Stop keeps 1 routine on this computer from starting. It starts again once you enable this.")
   const list = window.getByRole("region", { name: "Routines", exact: true })
-  await expect(list.getByRole("listitem").nth(0)).toContainText(/Mentat · Shop · Nightly distiller\s*On.*Next .*2030/)
-  await expect(list.getByRole("listitem").nth(1)).toContainText(/Fuseki · Launch · Weekly linker\s*Off/)
+  await openProduct(window, "Fuseki")
+  await expect(list.getByRole("listitem")).toContainText(/Weekly linker\s*Off/)
+  await openProduct(window, "Mentat")
+  await expect(list.getByRole("listitem")).toContainText(/Nightly distiller\s*On.*Next .*2030/)
   for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
     await resize(app, window, width, height)
     await expectToFit(window)

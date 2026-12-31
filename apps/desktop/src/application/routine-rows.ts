@@ -66,16 +66,18 @@ export interface OwnStanding {
 }
 
 /** The row of one routine on this computer. */
-export function rowOf(source: { readonly id: string, readonly label: string }, routine: ProductRoutine, own: OwnStanding): RoutineRow {
-  const { id, scope, name, schedule, timeZone, nextUtc, canManage, last } = routine
+export function rowOf(source: { readonly id: string, readonly label: string, readonly adminOnly: boolean }, routine: ProductRoutine, own: OwnStanding): RoutineRow {
+  const { id, projectId, scope, name, schedule, timeZone, nextUtc, isOn, canManage, last } = routine
   const state = stateOf(source.label, routine, own)
-  const isTicked = routine.isOn && runsHere(routine, own.computer)
+  const isTicked = isOn && runsHere(routine, own.computer)
   const projects = routine.hasNoProjects ? [] : routine.projects?.map(project => project.name)
   return {
     id: `${source.id}/${id}`,
     source: source.id,
+    adminOnly: source.adminOnly,
     label: [source.label, ...scope === null ? [] : [scope], name].join(" · "),
-    name, schedule, timeZone, canManage,
+    name, schedule, timeZone, isOn, canManage,
+    ...(projectId !== null && scope !== null && { project: { id: projectId, name: scope } }),
     ...(projects && { projects }),
     // What was next came while nobody could ask for the time after it.
     ...(nextUtc !== null && state.kind !== "signedOut" && { nextUtc: utc(nextUtc) }),

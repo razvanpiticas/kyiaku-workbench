@@ -62,8 +62,8 @@ export class Routines {
     const shown = this.#lists.all.filter(({ source, problem }) => !source.adminOnly || (problem?.recovery !== "review" && (booked.get(source.id)?.routines.length ?? 0) > 0))
     return {
       type: "routines",
-      sources: shown.map(({ source: { id, product, label }, reading, problem }) =>
-        ({ id, product, label, reading: reading !== undefined && (!booked.has(id) || problem !== undefined), ...(problem && { problem }) })),
+      sources: shown.map(({ source: { id, product, label, routinesPer }, reading, problem }) =>
+        ({ id, product, label, routinesPer, reading: reading !== undefined && (!booked.has(id) || problem !== undefined), ...(problem && { problem }) })),
       rows: shown.flatMap(({ source, problem }) => {
         const kept = booked.get(source.id)
         const signedIn = problem?.recovery === "signIn" ? undefined : kept?.account.id

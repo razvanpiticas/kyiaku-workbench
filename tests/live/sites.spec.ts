@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net"
 
 import { chromium, type ElectronApplication } from "@playwright/test"
 
+import { openProduct } from "../e2e/routines.ts"
 import { expect, openSettings, productRow, slotOf, test, views } from "../e2e/workbench.ts"
 import { accountOf, hideAccount, LIVE_PRODUCTS, refuseWrites, signInWith, type LiveProduct } from "./accounts.ts"
 import { openSignIn, picture, refuseCookies, SCREENS, siteOf } from "./steps.ts"
@@ -107,12 +108,17 @@ test("#12 #13 #14 #19 #20 #21 #29 the three live products, read only", async ({ 
     await window.getByRole("button", { name: "Routines", exact: true }).click()
     const list = window.getByRole("region", { name: "Routines", exact: true })
     const rows = list.getByRole("listitem")
-    await expect(list.getByText("Checking…")).toBeHidden({ timeout: 30_000 })
-    await expect(rows.first().or(list.getByText("No routines yet."))).toBeVisible()
+    await expect(list.getByRole("tab").filter({ hasText: "Checking…" })).toHaveCount(0, { timeout: 30_000 })
     // Neither product failed, refused the account or counts as signed out.
     await expect(list.getByRole("alert")).toHaveCount(0)
-    await expect(list.getByText("to see its routines.")).toHaveCount(0)
-    const names = await rows.evaluateAll(items => items.map(item => item.querySelector("strong")?.textContent ?? ""))
+    const names: string[] = []
+    for (const { label } of LIVE_PRODUCTS) {
+      await openProduct(window, label)
+      await expect(rows.first().or(list.getByRole("tabpanel").getByText("No routines yet."))).toBeVisible()
+      await expect(list.getByRole("alert")).toHaveCount(0)
+      await expect(list.getByRole("tab").filter({ hasText: "Signed out" })).toHaveCount(0)
+      names.push(...await rows.evaluateAll(items => items.map(item => item.getAttribute("aria-label") ?? "")))
+    }
     // Each names its product and where it belongs. Only Mentat has one that belongs to no project, for its administrators.
     // A failed check may not print the names, so only yes or no is compared.
     expect(names.every(name => /^(Mentat|Fuseki|Benevox) · .+ · .+/.test(name) || /^Mentat · [^·]+$/.test(name))).toBe(true)

@@ -29,6 +29,7 @@ export function benevoxAt({ site, gateway, toolServer }: BenevoxAddresses): Prod
     membership: `${gateway}/tenancy/me`,
     toolServer,
     runners: [{ id: "benevox", url: `${gateway}/studio/routine-runner` }],
+    routinesPer: "channel",
     pluginEntry: { marker: "benevox", task: "Benevox", folder: "Benevox" },
     reads: benevoxReads,
     memberOnly: {

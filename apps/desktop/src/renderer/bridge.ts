@@ -105,6 +105,11 @@ export function useTabKeys(hear: (key: TabKey) => void): void {
   useEffect(() => window.workbench.hearKeys(key => heard(key)), [])
 }
 
+/** Asks every product for its routines again. They arrive as an event. */
+export function refreshRoutines(): void {
+  void window.workbench.routines({ action: "refresh" })
+}
+
 /** Agents and the helper belong to the computer. Everything else belongs to one agent's profile. */
 export function rowKey(tool: Tool, agent: string): string {
   return tool === TOOL.claudeCode || tool === TOOL.codex || tool === TOOL.routines ? tool : `${agent}/${tool}`

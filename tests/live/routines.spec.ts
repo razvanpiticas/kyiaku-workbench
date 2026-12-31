@@ -1,5 +1,5 @@
 import { AGENTS } from "../e2e/agent-session.ts"
-import { openRoutines, routineList, rowOf } from "../e2e/routines.ts"
+import { openProduct, openRoutines, routineList, rowOf } from "../e2e/routines.ts"
 import { expect, test } from "../e2e/workbench.ts"
 import { LIVE_PRODUCTS } from "./accounts.ts"
 import { answerOf, OWN, refuseServiceWrites, signInTo, siteOf, type Ask } from "./steps.ts"
@@ -26,6 +26,7 @@ for (const product of LIVE_PRODUCTS) {
     await window.getByRole("button", { name: "Set up later" }).click()
     await signInTo(app, window, [product])
     await openRoutines(window)
+    await openProduct(window, product.label)
     const rows = routineList(window).getByRole("listitem")
     await expect(rows.first()).toBeVisible({ timeout: 45_000 })
     const labels = await rows.evaluateAll(elements => elements.map(element => element.getAttribute("aria-label") ?? ""))

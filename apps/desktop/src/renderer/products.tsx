@@ -136,7 +136,8 @@ function SiteSlot({ pane, product, label, hasPage, children }: SiteSlotProps) {
   >{children}</div>
 }
 
-function Mark({ product }: { product: string }) {
+/** The product's own sign, beside its name. */
+export function Mark({ product }: { product: string }) {
   switch (product) {
     case "mentat":
       return <img alt="" src={mentat} />

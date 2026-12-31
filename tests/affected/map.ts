@@ -186,7 +186,7 @@ export const MAP: readonly Entry[] = [
   },
   {
     why: "The Routines screen",
-    sources: ["apps/desktop/src/renderer/{routines.tsx,routine-row.tsx,routine-panel.tsx,routine-words.ts,schedule-words.ts,finish-setup.ts}"],
+    sources: ["apps/desktop/src/renderer/{routines.tsx,routine-list.tsx,routine-groups.ts,routine-row.tsx,routine-panel.tsx,routine-words.ts,schedule-words.ts,finish-setup.ts}"],
     e2e: ["presence", "routine-rows", "routine-choice", "setup", "pointer"], native: ["presence", "presence.linux", "pointer.linux"], live: ["sites"],
   },
   {

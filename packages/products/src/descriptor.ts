@@ -54,6 +54,8 @@ export interface ProductDescriptor {
   readonly toolServer: string
   /** Where the product answers which routines there are and which computer runs them. */
   readonly runners: readonly RoutineRunnerAddress[]
+  /** What its routines belong to, in the word that its own pages use. */
+  readonly routinesPer: "project" | "channel"
   readonly pluginEntry: PluginEntryNames
   /** What Workbench reads there itself. */
   readonly reads: ProductReads

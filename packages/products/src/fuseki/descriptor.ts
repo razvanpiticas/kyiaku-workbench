@@ -14,6 +14,7 @@ export const fuseki: ProductDescriptor = {
   membership: "https://gateway.fuseki.dev/tenancy/me",
   toolServer: "https://mcp.fuseki.dev/mcp",
   runners: [{ id: "fuseki", url: "https://gateway.fuseki.dev/projectmanagement/routine-runner" }],
+  routinesPer: "project",
   pluginEntry: { marker: "fuseki", task: "Fuseki", folder: "Fuseki" },
   reads: fusekiReads,
   memberOnly: {

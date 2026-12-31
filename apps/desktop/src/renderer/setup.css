@@ -73,38 +73,82 @@
 .state[data-on=true]::before{background:var(--success);border-color:var(--success)}
 .helper>button{min-width:104px}
 .helper .review{flex:1 0 100%;margin:0}
-.helper .review p,.row .review p{margin-top:.5em;color:var(--dim)}
+.helper .review p,.row .review p,.routine .review p{margin-top:.5em;color:var(--dim)}
 .problem{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px;color:var(--dim)}
 .unread,.none{padding:14px 0;border-top:1px solid var(--rule);color:var(--dim)}
 .sheet section>.about{margin:0 0 .4em;color:var(--dim)}
 .kept{flex:1 0 100%;margin:0;color:var(--quiet)}
-.source>h3{margin:1.3em 0 .45em;font-size:1em;font-weight:600}
-.source>ul{border-top:1px solid var(--rule)}
-.source>.problem+ul{border-top:0}
-/* However long a state is, the name keeps half of the row. */
-.row.routine{grid-template-columns:minmax(0,1fr) fit-content(50%)}
-.routine{gap:4px 24px;padding:14px 0}
-.routine strong{min-width:0;overflow-wrap:anywhere}
-.routine .state{justify-self:end;max-width:22em;white-space:normal}
-.when,.last{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 1.4em;color:var(--dim)}
-.last{color:var(--quiet)}
+/* Routines: what needs the member, a tab for each product, and in it one part for each project. */
+.sheet.routines{width:min(100%,1120px);padding-top:clamp(20px,3.4vh,36px)}
+.sheet.routines>.helper{margin-top:.8em;padding:.8em 0}
+.sheet.routines .about{max-width:96ch;text-wrap:pretty}
+.page-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 24px}
+.page-head .computer{margin:0;overflow-wrap:anywhere}
+.state[data-mark=you]{color:var(--text)}
+.state[data-mark=you]::before{background:var(--line);border-color:var(--line)}
+.state[data-mark=on]::before{background:var(--success);border-color:var(--success)}
+.state[data-mark=running]::before{width:10px;height:10px;border:2px solid var(--success);border-right-color:transparent}
+.news{margin-top:1em}
+.sheet .news ul{border:1px solid var(--split);border-radius:7px;background:var(--panel);overflow:hidden}
+.news li+li{border-top:1px solid var(--rule)}
+.news li>button{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) fit-content(24em) auto;justify-content:stretch;gap:2px 16px;width:100%;min-height:42px;padding:7px 14px;border-radius:0;text-align:left;white-space:normal}
+.news strong,.news .where{overflow-wrap:anywhere;font-weight:600}
+.news .where{color:var(--quiet);font-weight:500}
+.news .state{white-space:normal}
+.news li svg{color:var(--quiet)}
+.news>.link{margin-top:8px}
+.product-tabs{display:flex;margin-top:1em;border:1px solid var(--rule);border-width:1px 0;background:var(--bar)}
+.product-tabs>button{position:relative;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:2px;min-width:12em;padding:9px 20px 9px 16px;border-radius:0;border-inline:1px solid transparent;color:var(--dim);text-align:left}
+.product-tabs strong{display:flex;align-items:center;gap:10px;font-size:1.045em;font-weight:500}
+.product-tabs svg,.product-tabs img{width:1.18em;height:1.18em}
+.product-tabs .state{gap:7px;color:var(--quiet);font-size:.94em;white-space:normal}
+.product-tabs .state span span{white-space:nowrap}
+.product-tabs .state[data-mark=you]{color:var(--text)}
+.product-tabs>[aria-selected=true]{margin-bottom:-1px;border-color:var(--rule);background:var(--base);box-shadow:inset 0 2px var(--line);color:var(--text)}
+.product-tabs>[aria-selected=true]:first-child{border-left-color:transparent}
+.product-tabs>[aria-selected=true] strong{font-weight:600}
+.product-tabs .out strong{color:var(--quiet)}
+[role=tabpanel]>.unread,[role=tabpanel]>.none,.project:first-child{border-top:0}
+.project{display:grid;grid-template-columns:clamp(120px,17%,180px) minmax(0,1fr);gap:0 24px;padding:9px 0;border-top:1px solid var(--rule)}
+.project:last-of-type{border-bottom:1px solid var(--rule)}
+.project header{padding-top:8px}
+.project h3{font-size:1.06em;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.project header p{color:var(--quiet);font-size:.94em}
+.project[data-off=true] h3{color:var(--quiet)}
+/* The name and the schedule stand in the same place in every row, and a long state takes room from the schedule only. */
+.routine{display:grid;grid-template-columns:32px minmax(0,9.5em) minmax(0,1fr) fit-content(14em) 7.6em;align-items:start;gap:0 14px;padding:4px 0;border-radius:5px;scroll-margin:12px}
+/* The first line of each stands level with the tick and the button, however many follow. */
+.routine>:is(strong,.state,.when){padding-block:calc(16px - .7em)}
+.routine:focus{outline:1px solid var(--strong);outline-offset:5px;background:var(--hover);box-shadow:0 0 0 5px var(--hover)}
+.routine:focus-visible{outline:2px solid var(--focus)}
+.routine strong{grid-area:1/2;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.routine .state{grid-area:1/4;align-items:baseline;min-width:3.4em;white-space:normal}
+.when{grid-area:1/3;color:var(--dim)}
+.last,.scope{grid-column:3/-1;color:var(--quiet)}
+.last{display:flex;flex-wrap:wrap;gap:0 1.4em;padding-bottom:4px}
 .last>span{min-width:0;overflow-wrap:anywhere}
-.tick{display:inline-flex;grid-column:1;justify-self:start;align-items:center;gap:10px;min-height:32px;color:var(--text);cursor:pointer}
-.run{grid-column:2;justify-self:end}
+.last [data-failed=true]{color:var(--text)}
+.last [data-failed=true]::before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;background:var(--line)}
+.scope{padding-bottom:4px}
+.tick{grid-area:1/1;display:grid;place-items:center;width:32px;height:32px;cursor:pointer}
+.run,.way{justify-self:stretch}
+.run{grid-area:1/5}
+.way{grid-area:2/5/span 2;align-self:start;margin-top:3px}
+.way~.last,.way~.scope{grid-column:3/5}
+/* What is off stays quiet beside what runs. */
+.routine[data-off=true] :is(strong,.when,.state){color:var(--quiet)}
+.routine[data-off=true] .run{border-color:var(--split);color:var(--dim)}
 .tick input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--action);cursor:pointer}
 .tick input:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
-.tick:has(input:disabled){color:var(--quiet);cursor:default}
+.tick:has(input:disabled){cursor:default}
 .tick input:disabled{cursor:default}
-.routine .problem{grid-column:1/-1}
+.routine :is(.problem,.needs){grid-column:2/-1;padding-bottom:4px}
 .plan .picker{margin:0 0 .3em}
 .sheet .plan p{margin:0}
 .review .refused{color:var(--text)}
 .sheet .review>.missing{margin:.4em 0 0;padding:0;border-top:1px solid var(--rule);list-style:none;color:var(--text)}
 .missing li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:8px 0;border-bottom:1px solid var(--rule)}
 .review .choices p{flex:1 1 10em;align-self:center;margin:0;color:var(--quiet)}
-.way{grid-column:2;grid-row:2;align-self:start;justify-self:end}
-.way:has(~.last){grid-row:2/span 2}
-.way~.when,.way~.last{grid-column:1}
 [aria-disabled=true],[aria-disabled=true]:hover{cursor:default;color:var(--quiet);background:none}
 .sheet footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:12px 18px;margin-top:1.8em}
 .sheet footer p{flex:1 1 20em;margin:0;color:var(--quiet)}
@@ -123,4 +167,28 @@
   .review{padding:1em}
   .review dl>div{grid-template-columns:1fr;gap:0}
   .review .choices button{min-width:0;flex:1}
+}
+@media(max-width:940px){
+  .project{display:block;padding:12px 0 8px}
+  .project header{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;padding:0 0 4px}
+}
+@media(max-width:745px){
+  .news li>button{grid-template-columns:minmax(0,1fr) auto}
+  .news li svg{grid-area:1/2/span 3}
+  .news :is(strong,.where,.state){grid-column:1;justify-self:start}
+  .product-tabs>button{flex:1 1 0;min-width:0;padding:8px 4px 8px 10px}
+  .product-tabs strong{gap:7px}
+  /* The name keeps the row with its button, and everything else stands below it. */
+  .routine{grid-template-columns:32px auto minmax(0,1fr) auto;gap:0 10px;padding:6px 0}
+  .routine strong{grid-area:1/2/2/4}
+  .routine>:is(.state,.when){padding-block:0}
+  .routine .run{grid-area:1/4}
+  .routine :is(.state,.when,.last,.scope){grid-area:auto/2/auto/-1;justify-self:start}
+  .routine .state:has(+.way){grid-area:2/2/3/4}
+  .routine .way{grid-area:2/4/3/5}
+  .routine[data-off=true] .state{grid-area:2/2}
+  .routine[data-off=true] .when{grid-area:2/3/3/-1}
+}
+@media(prefers-reduced-motion:no-preference){
+  .state[data-mark=running]::before{animation:turn 1.2s linear infinite}
 }

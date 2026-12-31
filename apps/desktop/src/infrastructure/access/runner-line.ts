@@ -54,6 +54,7 @@ export class RunnerLine implements RunnerSource, StartSource {
   readonly id: string
   readonly product: string
   readonly label: string
+  readonly routinesPer: string
   readonly adminOnly: boolean
   readonly #deps: RunnerLineDependencies
 
@@ -61,6 +62,7 @@ export class RunnerLine implements RunnerSource, StartSource {
     this.id = deps.runner.id
     this.product = deps.product.id
     this.label = deps.product.label
+    this.routinesPer = deps.product.routinesPer
     this.adminOnly = deps.runner.adminOnly ?? false
     this.#deps = deps
   }

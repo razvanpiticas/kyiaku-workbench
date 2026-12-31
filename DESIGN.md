@@ -257,6 +257,18 @@ In this local sample, the target can be a row, list item or article. Its inset o
 
 An agent's marks use the same vermilion and no line to the console: a highlight fills the words at 22% opacity, an underline (2px) runs one pixel below them, and an outline (2px) draws around the whole part. Like the record's outline they lie above the site, take no clicks, stop where something of the site covers them and follow scrolling and layout.
 
+### Routines
+
+The page answers three questions in this order: does this computer run routines, does anything need me, and what does each project have.
+
+- **Right now** — What needs the member and what runs, of every product, in one panel (`panel`, 1px `split` border, 7px corners) above the tabs. Each line names the routine, the product with the project, and the state, and leads to the row. Without either, the panel isn't there. Up to five lines stand open, and of more the first four with **Show 3 more**.
+- **Tabs** — One for each product that can have routines, in the order Mentat, Benevox, Fuseki. They look like the product tabs. Under the name a second line says the most urgent thing in words: **2 need you · 1 running**, **Signed out**, **Couldn’t load**, **7 on here**, **7 paused** or **None on here**.
+- **Projects** — In a tab each project has its name on the left with **Mentat project** in `quiet` under it, because a project may have the name of a product. Its routines stand on the right with their own name only. What belongs to no project comes last under **General**. A rule separates projects, and none separates routines.
+- **Row** — Tick, name, schedule, state and button stand in the same columns in every row. A second line says the next time and what came of the last run. A routine that is off is in `quiet` with a fainter button and takes one line, because it has no next time. Only a run that it had, or the projects that it works on, add a second.
+- **Dots** — Vermilion needs the member, a turning green ring runs, green is on and hollow is everything else. A failed last run has the vermilion dot before its words while the routine is on here. The words beside it always say the same.
+
+Up to 940px a project's name stands above its routines. Up to 745px the state, schedule and times stand below a routine's name, and the tabs share the width.
+
 ### Messages of the window
 
 One line under the title bar, the same on every screen, says what a restart for an update would end, with **Restart now** filled and **Not now** outlined. Its buttons stand beside the words, and below them up to 745px. The question takes the keyboard on **Not now**, Escape answers it the same way, and the keyboard goes back to **Restart**.

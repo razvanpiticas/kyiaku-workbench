@@ -22,6 +22,7 @@ class FakeSource implements RunnerSource {
   readonly id = "mentat"
   readonly product = "mentat"
   readonly label = "Mentat"
+  readonly routinesPer = "project"
   adminOnly = false
   routine: ProductRoutine = ROUTINE
   refusal: ProductAnswer<never> | undefined
@@ -101,7 +102,7 @@ test("a routine is off until the member turns it on here, with the account that 
   await routines.refresh()
   expect(row()).toEqual({
     id: "mentat/linker", source: "mentat", label: "Mentat · Shop · Nightly linker", name: "Nightly linker", schedule: "0 1 * * *", timeZone: "Europe/Bucharest",
-    nextUtc: "2026-12-22T23:00:00.000Z", isTicked: false, canManage: true, state: { kind: "off" },
+    adminOnly: false, nextUtc: "2026-12-22T23:00:00.000Z", isOn: false, isTicked: false, canManage: true, state: { kind: "off" },
   })
 
   expect(await routines.plan("mentat/linker")).toEqual({ ok: true, value: {
@@ -378,6 +379,17 @@ test.each<[string, Partial<ProductRoutine>, string[] | undefined]>([
   source.routine = { ...ROUTINE, ...given }
   await routines.refresh()
   expect(row()?.projects).toEqual(projects)
+})
+
+test.each<[string, Partial<ProductRoutine>, { id: string, name: string } | undefined]>([
+  ["belongs to its project", { projectId: "a" }, { id: "a", name: "Shop" }],
+  ["for all projects belongs to none", { scope: "All projects", projects: [{ id: "a", name: "Shop" }] }, undefined],
+  ["that is the product's own belongs to none", { scope: null }, undefined],
+])("a routine %s", async (_, given, project) => {
+  const { source, routines, row } = await page()
+  source.routine = { ...ROUTINE, ...given }
+  await routines.refresh()
+  expect(row()?.project).toEqual(project)
 })
 
 test("one for all projects runs now on each that it covers, and on none when it covers none", async () => {

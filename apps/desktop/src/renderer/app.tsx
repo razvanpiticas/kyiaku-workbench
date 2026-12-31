@@ -17,6 +17,7 @@ type Screen = "workspace" | "routines" | "tools"
 
 export function App() {
   const [screen, setScreen] = useState<Screen>("workspace")
+  const [routinesTab, setRoutinesTab] = useState<string>()
   const state = useWorkbench(() => setScreen("workspace"))
   const restarting = useRestart()
   const starting = useOpening(() => setScreen("workspace"))
@@ -91,7 +92,8 @@ export function App() {
       {restarting.effects.length > 0 && <RestartNotice restarting={restarting} />}
     </div>
     {first || screen === "tools" ? checklist : screen === "routines" ? <Routines
-      computer={state.computer} event={state.device} routines={state.routines} panel={finishing.panel} goToSite={() => show("workspace")}
+      computer={state.computer} event={state.device} routines={state.routines} tab={routinesTab} chooseTab={setRoutinesTab}
+      panel={finishing.panel} goToSite={() => show("workspace")}
       finishSetup={(need, panel) => {
         finishing.begin(need, panel)
         setScreen("tools")

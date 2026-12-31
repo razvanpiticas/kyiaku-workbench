@@ -17,6 +17,7 @@ export const mentat: ProductDescriptor = {
     { id: "mentat", url: "https://gateway.mentat.business/business-intelligence/routine-runner" },
     { id: "mentat-platform", url: "https://gateway.mentat.business/opportunity-scanner/routine-runner", adminOnly: true },
   ],
+  routinesPer: "project",
   pluginEntry: { marker: "mentat", task: "Mentat", folder: "Mentat" },
   reads: mentatReads,
   memberOnly: {

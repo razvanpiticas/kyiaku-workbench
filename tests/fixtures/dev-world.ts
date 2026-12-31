@@ -30,9 +30,17 @@ export const WORLD_HOOK = join(import.meta.dirname, "dev-world.mjs")
 export const WORLD_VARIABLE = "WORKBENCH_DEV_WORLD"
 
 const MENTAT_PROJECT = "11111111-1111-4111-8111-111111111111"
-const NIGHTLY = { project: "Workbench", schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: false }
+const NIGHTLY = { schedule: "0 2 * * *", timeZone: "Europe/Bucharest", isEnabled: false }
+const RUNS = { ...NIGHTLY, isEnabled: true, runner: DESKTOP_2 }
 /** The report of a routine's last run. */
-const RAN = { startId: "0199f0d0-0000-7000-8000-0000000000d1", kind: "Scheduled", state: "Completed", reason: null, endedBy: null, atUtc: "2026-12-21T00:04:00Z" } as const
+const RAN = { startId: "0199f0d0-0000-7000-8000-0000000000d1", kind: "Scheduled", state: "Completed", reason: null, endedBy: null, atUtc: "2026-12-21T00:04:00Z", url: "https://mentat.business/dashboard/business-intelligence/runs?runId=1" } as const
+/** What goes on now, as another computer does it. */
+const NOW = { startId: "0199f0d0-0000-7000-8000-0000000000d2", kind: "Scheduled", computerName: DESKTOP_2.computerName, startedBy: DESKTOP_2.account.name, waitsFor: null, url: "https://mentat.business/dashboard/inbox?item=1" } as const
+const HEARTBEAT = { name: "Heartbeat", schedule: "0 8,16 * * *" }
+const LINKER = { name: "Nightly linker", schedule: "0 1 * * *" }
+const DISTILLER = { name: "Nightly distiller" }
+/** Some have the name of a product, as a member's own do. */
+const FUSEKI_PROJECTS = ["Benevox", "Fuseki", "Mentat", "Website", "Workbench"]
 
 /**
  * The same fakes as the e2e tests, with a member who is signed in everywhere and has something to look at: projects,
@@ -45,11 +53,16 @@ export async function startWorld(within: string): Promise<DevWorld> {
   const realms = { mentat: new ProductRealm("mentat"), fuseki: new ProductRealm("fuseki"), benevox: new ProductRealm("benevox") }
   for (const realm of Object.values(realms)) realm.member = "member"
   realms.mentat.projects = [{ id: MENTAT_PROJECT, name: "Workbench", records: ["Freelance designers", "Small agencies", "Solo founders"] }]
+  const since = new Date(Date.now() - 20 * 60_000).toISOString()
   realms.mentat.routines = [
-    { ...NIGHTLY, name: "Nightly canvas review", last: { ...RAN, url: "https://mentat.business/dashboard/business-intelligence/runs?runId=1" } },
-    { ...NIGHTLY, name: "Heartbeat", schedule: "0 8,16 * * *", isEnabled: true, runner: DESKTOP_2 },
-    { ...NIGHTLY, name: "Price watch", schedule: "0 7 * * 1-5", isEnabled: true, paidServices: ["Treg"], last: { ...RAN, state: "Missed", reason: "Computer was not available", url: null } },
-    { ...NIGHTLY, project: "All projects", onProjects: ["Workbench"], name: "Environment Scanner", schedule: "0 6 * * *", isEnabled: true },
+    { ...RUNS, ...HEARTBEAT, project: "Benevox", last: RAN },
+    { ...RUNS, ...DISTILLER, project: "Benevox", last: { ...RAN, state: "Failed", reason: "The agent ended without a report. What it saved stays." } },
+    { ...RUNS, ...LINKER, project: "Benevox", current: { ...NOW, state: "Running", sinceUtc: since }, last: RAN },
+    { ...RUNS, ...HEARTBEAT, project: "Mentat", current: { ...NOW, state: "WaitingForYou", sinceUtc: since }, last: RAN },
+    { ...RUNS, ...DISTILLER, project: "Mentat", last: RAN },
+    { ...NIGHTLY, ...LINKER, project: "Mentat", isEnabled: true, last: { ...RAN, state: "Missed", reason: "Computer was not available", url: null } },
+    ...[HEARTBEAT, DISTILLER, LINKER].map(routine => ({ ...NIGHTLY, ...routine, project: "Youtube" })),
+    { ...NIGHTLY, project: "All projects", onProjects: ["Benevox", "Mentat"], name: "Environment Scanner", schedule: "0 6 * * *", paidServices: ["Treg"] },
   ]
   realms.mentat.isAdministrator = true
   realms.mentat.adminRoutines = [{ name: "World scanner", schedule: "0 6 * * *", timeZone: "Europe/Bucharest", isEnabled: false, last: { ...RAN, url: "https://mentat.business/dashboard/platform/opportunity-scanner/scans" } }]
@@ -57,9 +70,12 @@ export async function startWorld(within: string): Promise<DevWorld> {
   for (const [code, title] of [["KWB-1", "The nightly payroll export to the bank times out"], ["KWB-2", "Approve the new canteen menu for spring"], ["KWB-3", "Dev mode with hot reload"]] as const) {
     realms.fuseki.records.set(code, { title })
   }
-  realms.fuseki.routines = [{ ...NIGHTLY, name: "Weekly linker", schedule: "0 3 * * 1" }]
+  realms.fuseki.routines = FUSEKI_PROJECTS.flatMap(project => [
+    { ...(project === "Workbench" ? RUNS : NIGHTLY), project, name: "Weekly distiller", schedule: "0 2 * * 1", timeZone: "UTC" },
+    { ...NIGHTLY, project, name: "Weekly linker", schedule: "0 1 * * 1", timeZone: "UTC" },
+  ])
   realms.benevox.projects = [{ id: "builders", name: "Builders", records: ["From first build to first customer"] }]
-  realms.benevox.routines = [{ ...NIGHTLY, project: "Builders", name: "Nightly distiller", schedule: "0 1 * * *", timeZone: "UTC" }]
+  realms.benevox.routines = [DISTILLER, LINKER].map(routine => ({ ...NIGHTLY, ...routine, project: "Builders", timeZone: "UTC" }))
   realms.benevox.page = "<h1>Videos</h1><p>From first build to first customer</p>"
   const server = await RealmServer.start(Object.values(realms))
   const publishers = join(computer.temp, "publishers.json")

@@ -38,6 +38,10 @@ export const routineRowSchema = z.strictObject({
   /** The product, what it works on and its name. */
   label: z.string().min(1),
   name: z.string().min(1),
+  /** The project or channel that it belongs to. Missing for one that works on all of them, or on none. */
+  project: z.strictObject({ id: z.string().min(1), name: z.string().min(1) }).optional(),
+  /** Only the product's administrators see it. */
+  adminOnly: z.boolean(),
   /** Five cron fields, read in `timeZone`. */
   schedule: z.string().min(1),
   timeZone: z.string().min(1),
@@ -45,6 +49,8 @@ export const routineRowSchema = z.strictObject({
   projects: z.array(z.string().min(1)).optional(),
   /** When it is due next, as the product says, whether it is on or off. */
   nextUtc: z.iso.datetime().optional(),
+  /** It is on in its product, whichever computer runs it. */
+  isOn: z.boolean(),
   /** It is on, and its computer is this one. */
   isTicked: z.boolean(),
   /** False for a member who may only read the project's routines. */
@@ -149,6 +155,8 @@ export const routineSourceSchema = z.strictObject({
   /** The product's id, for its sign-in. */
   product: z.string().min(1),
   label: z.string().min(1),
+  /** What the product calls the thing that a routine belongs to, such as a project. */
+  routinesPer: z.string().min(1),
   /** It is being asked, and its last answer was none or a problem. A list that is only brought up to date isn't said. */
   reading: z.boolean(),
   /** Why the rows are missing, or older than now. */

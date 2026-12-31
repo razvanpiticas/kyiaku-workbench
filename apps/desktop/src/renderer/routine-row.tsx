@@ -2,6 +2,7 @@ import { needWords, type Agent, type Failure, type RoutineNeed, type RoutineRow 
 import { useRef, useState, type RefObject } from "react"
 
 import { RoutinePanel } from "./routine-panel.tsx"
+import { hasFailed, markOf } from "./routine-groups.ts"
 import { lastWords, moment, stateWords } from "./routine-words.ts"
 import { scheduleWords } from "./schedule-words.ts"
 
@@ -40,7 +41,7 @@ const FAILED: Readonly<Record<Step, string>> = {
 
 /** One routine of a product: when it runs, where, what came of it, and whether this computer runs it. */
 export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, goToSite, signIn }: RoutineRowProps) {
-  const { id, label, schedule, timeZone, nextUtc, isTicked, canManage, state, last, leftEntry } = row
+  const { id, label, name, schedule, timeZone, projects, nextUtc, isOn, isTicked, adminOnly, canManage, state, last, leftEntry } = row
   const tick = useRef<HTMLInputElement>(null)
   const report = useRef<HTMLButtonElement>(null)
   const question = useRef<HTMLButtonElement>(null)
@@ -87,21 +88,10 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
   const isOpening = busy.includes("openReport")
   const run = state.kind === "running" || busy.includes("stop") ? "stop" : "runNow"
   const isAtIt = busy.includes(run)
+  const hasNext = isOn && nextUtc !== undefined
   const reason = `${id}-reason`
-  return <li className="row routine" aria-label={label}>
-    <strong>{label}</strong>
-    <span className="state" data-on={state.kind === "on" || state.kind === "running"}>{busy.includes("turnOff") ? "Turning off…" : stateWords(state)}</span>
-    {state.kind === "signedOut" && <button type="button" className="outlined way" onClick={signIn}>Sign in</button>}
-    {state.kind === "question" && <button type="button" ref={question} className="outlined way" aria-disabled={busy.includes("openQuestion")} onClick={() => void ask("openQuestion")}>{busy.includes("openQuestion") ? "Opening…" : "Open question"}</button>}
-    <span className="when">
-      {scheduleWords(schedule, timeZone)}
-      {nextUtc !== undefined && <span>Next <time dateTime={nextUtc}>{moment(nextUtc)}</time></span>}
-    </span>
-    {last && <span className="last">
-      <span>{lastWords(last)}</span>
-      {last.hasReport && <button type="button" ref={report} className="link" aria-disabled={isOpening} onClick={() => void ask("openReport")}>{isOpening ? "Opening…" : "Open report"}</button>}
-    </span>}
-    <label className="tick">
+  return <li className="routine" id={id} aria-label={label} tabIndex={-1} data-off={state.kind === "off"}>
+    <label className="tick" title="Run automatically on this computer">
       <input
         type="checkbox"
         ref={tick}
@@ -111,8 +101,20 @@ export function RoutineRow({ row, isOpen, open, agent, standing, finishSetup, go
         aria-describedby={canManage ? undefined : reason}
         onChange={change}
       />
-      <span>Run automatically on this computer</span>
     </label>
+    <strong>{name}</strong>
+    <span className="state" data-mark={markOf(row)}>{busy.includes("turnOff") ? "Turning off…" : stateWords(state)}</span>
+    {state.kind === "signedOut" && <button type="button" className="outlined way" onClick={signIn}>Sign in</button>}
+    {state.kind === "question" && <button type="button" ref={question} className="outlined way" aria-disabled={busy.includes("openQuestion")} onClick={() => void ask("openQuestion")}>{busy.includes("openQuestion") ? "Opening…" : "Open question"}</button>}
+    <span className="when">{scheduleWords(schedule, timeZone)}</span>
+    {/* One that is off has no next time. */}
+    {(hasNext || last) && <span className="last">
+      {hasNext && <span>Next <time dateTime={nextUtc}>{moment(nextUtc)}</time></span>}
+      {last && <span data-failed={hasFailed(row)}>{lastWords(last)}</span>}
+      {last?.hasReport && <button type="button" ref={report} className="link" aria-disabled={isOpening} onClick={() => void ask("openReport")}>{isOpening ? "Opening…" : "Open report"}</button>}
+    </span>}
+    {projects && projects.length > 0 && <span className="scope">Works on {projects.join(", ")}</span>}
+    {adminOnly && <span className="scope">Only administrators see this one</span>}
     <button
       type="button"
       ref={runOrStop}

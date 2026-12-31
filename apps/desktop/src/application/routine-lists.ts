@@ -17,6 +17,8 @@ export interface RunnerSource {
   readonly id: string
   readonly product: string
   readonly label: string
+  /** What the product calls the thing that a routine belongs to. */
+  readonly routinesPer: string
   /** Only the product's administrators have it. Whoever isn't one reads nothing about it, not even that it was refused. */
   readonly adminOnly: boolean
   /** Without an account it is the one that the product's site works as. */

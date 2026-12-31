@@ -78,6 +78,16 @@ export function routineList(window: Page) {
   return window.getByRole("region", { name: "Routines", exact: true })
 }
 
+/** Shows a product's routines. Only one product's are on screen at a time. */
+export async function openProduct(window: Page, label: string): Promise<void> {
+  const tab = productTab(window, label)
+  await tab.click()
+  await expect(tab).toHaveAttribute("aria-selected", "true")
+}
+
+/** Its name says as well what goes on there. */
+export const productTab = (window: Page, label: string) => routineList(window).getByRole("tab", { name: label })
+
 /** Goes to Routines from wherever Workbench opened. */
 export async function openRoutines(window: Page): Promise<void> {
   const later = window.getByRole("button", { name: "Set up later" })

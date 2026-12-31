@@ -1,15 +1,21 @@
-import { DEVICE_ACTION, type Agent, type Device, type DeviceAction, type DeviceEvent, type RoutineNeed, type RoutineRow as Row, type RoutinesEvent, type RoutineSource } from "@workbench/contracts"
+import { DEVICE_ACTION, type Device, type DeviceAction, type DeviceEvent, type RoutineNeed, type RoutinesEvent } from "@workbench/contracts"
 import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 
+import { refreshRoutines } from "./bridge.ts"
 import type { OpenPanel } from "./finish-setup.ts"
 import { Review } from "./review.tsx"
-import { RoutineRow } from "./routine-row.tsx"
+import { productsOf } from "./routine-groups.ts"
+import { RoutineNews, RoutineTabs } from "./routine-list.tsx"
 import { moment } from "./routine-words.ts"
 
 interface RoutinesProps {
   readonly computer: string
   readonly event: DeviceEvent | undefined
   readonly routines: RoutinesEvent | undefined
+  /** The product whose tab the member chose. It stays theirs while they are elsewhere. */
+  readonly tab: string | undefined
+  readonly chooseTab: (product: string) => void
   /** The panel that the member left to finish setup. It opens again. */
   readonly panel: OpenPanel | undefined
   /** Goes to the row in Settings that the routine needs. */
@@ -34,15 +40,15 @@ const WORKING: Readonly<Record<DeviceAction, string>> = {
 }
 
 /** Turns the helper on this computer on and off, and chooses which of the products' routines run here. */
-export function Routines({ computer, event, routines, panel, finishSetup, goToSite }: RoutinesProps) {
+export function Routines({ computer, event, routines, tab, chooseTab, panel, finishSetup, goToSite }: RoutinesProps) {
   const [consenting, setConsenting] = useState(false)
   const change = useRef<HTMLButtonElement>(null)
   useEffect(() => ask(DEVICE_ACTION.status), [])
   // Turning the helper on or off changes what the rows say.
   const enabled = event?.device?.enabled
   useEffect(() => {
-    refresh()
-    const timer = setInterval(() => { if (document.visibilityState === "visible") refresh() }, REFRESH_MS)
+    refreshRoutines()
+    const timer = setInterval(() => { if (document.visibilityState === "visible") refreshRoutines() }, REFRESH_MS)
     return () => clearInterval(timer)
   }, [enabled])
   const device = event?.device
@@ -55,21 +61,39 @@ export function Routines({ computer, event, routines, panel, finishSetup, goToSi
     ask(DEVICE_ACTION.enable)
   }
 
+  const products = routines ? productsOf(routines) : []
+  // Until the member chooses, a product without any routine isn't the one to begin with.
+  const begun = products.find(({ source, rows }) => rows.length > 0 || source.reading) ?? products[0]
+  const active = products.find(({ source }) => source.product === tab)?.source.product ?? begun?.source.product
+  // A product that is read later doesn't take the place of the one that they look at.
+  const settled = tab === undefined && begun && begun.rows.length > 0 ? begun.source.product : undefined
+  useEffect(() => { if (settled !== undefined) chooseTab(settled) }, [settled, chooseTab])
+  const goTo = (product: string, row: string) => {
+    flushSync(() => chooseTab(product))
+    const place = document.getElementById(row)
+    place?.scrollIntoView({ block: "center" })
+    place?.focus({ preventScroll: true })
+  }
+
   return <main className="setup">
-    <div className="sheet">
-      <h1>Background routines</h1>
-      <p className="computer">This computer <b>{computer}</b></p>
+    <div className="sheet routines">
+      <div className="page-head">
+        <h1>Background routines</h1>
+        <p className="computer">This computer <b>{computer}</b></p>
+      </div>
       <section className="helper" aria-label="Helper on this computer" aria-busy={event?.working ?? true}>
         {device && <Status device={device} />}
         {event && device ? <Change event={event} device={device} button={change} enable={() => setConsenting(true)} /> : !event?.failure && <p>{WORKING.status}</p>}
+        {device?.enabled === false && <p className="kept">While this is disabled, no routine starts by itself on this computer.</p>}
         {device?.enabled && <Kept count={routines?.rows.filter(({ isTicked }) => isTicked).length ?? 0} />}
         {event && !event.working && <Problem event={event} />}
         {consenting && <BackgroundConsent enable={enable} close={closeConsent} />}
       </section>
+      <RoutineNews products={products} goTo={goTo} />
       <section aria-labelledby="routines">
         <h2 id="routines">Routines</h2>
-        <p className="about">Tick a routine and this computer runs it at its times, also while this window is closed. The computer has to be on and signed in.</p>
-        {routines && <RoutineList event={routines} enabled={enabled} panel={panel} finishSetup={finishSetup} goToSite={goToSite} />}
+        <p className="about">A routine is work that your agent does at set times. Each project or channel has its own. Tick one and this computer runs it, also while this window is closed, as long as it is on and signed in.</p>
+        {routines && <RoutineTabs event={routines} products={products} active={active} choose={chooseTab} panel={panel} enabled={enabled} finishSetup={finishSetup} goToSite={goToSite} />}
       </section>
       <p className="spoken" role="status">{event && spoken(event)}</p>
     </div>
@@ -141,73 +165,6 @@ function Kept({ count }: { count: number }) {
     : `Stop keeps ${count} routines on this computer from starting. They start again once you enable this.`}</p>
 }
 
-interface RoutineListProps extends Pick<RoutinesProps, "panel" | "finishSetup" | "goToSite"> {
-  readonly event: RoutinesEvent
-  /** Background routines are on. Unknown until the helper was looked at. */
-  readonly enabled: boolean | undefined
-}
-
-/** The routines under their products. A product without any is left out, unless it has something to say. */
-function RoutineList({ event: { sources, rows, unsaved }, enabled, panel, finishSetup, goToSite }: RoutineListProps) {
-  const [opened, setOpened] = useState(panel?.routine)
-  const isEmpty = rows.length === 0 && sources.every(({ reading, problem }) => !reading && !problem)
-  return <>
-    {isEmpty && <p className="none">No routines yet. Projects in Mentat and Fuseki and channels in Benevox bring their own.</p>}
-    {byProduct(sources).map(source => {
-      const own = rows.filter(row => sources.some(({ id, product }) => id === row.source && product === source.product))
-      return (own.length > 0 || source.problem !== undefined || source.reading) && <SourceRoutines
-        key={source.product} source={source} rows={own} opened={opened} open={setOpened} goToSite={goToSite}
-        agentOf={row => panel?.routine === row ? panel.agent : undefined} standing={`${enabled} ${source.problem?.recovery}`}
-        finishSetup={(need, routine, agent) => finishSetup(need, agent && { routine, agent })}
-      />
-    })}
-    {unsaved && <div className="problem unread" role="alert">
-      <p>Workbench couldn’t write to its folder, so nothing starts while this window is closed. Check the free disk space.</p>
-      <button type="button" className="outlined" onClick={refresh}>Retry</button>
-    </div>}
-  </>
-}
-
-/** One entry for each product, however many of its services have routines. The first that has something to say speaks for it. */
-function byProduct(sources: readonly RoutineSource[]): RoutineSource[] {
-  return [...Map.groupBy(sources, ({ product }) => product).values()].flatMap(own => own.find(({ problem }) => problem) ?? own.find(({ reading }) => reading) ?? own.slice(0, 1))
-}
-
-interface SourceRoutinesProps {
-  readonly source: RoutineSource
-  readonly rows: readonly Row[]
-  /** The row whose panel is open. One at a time. */
-  readonly opened: string | undefined
-  readonly open: (row: string | undefined) => void
-  readonly goToSite: () => void
-  /** The agent that the row's panel had before. */
-  readonly agentOf: (row: string) => Agent | undefined
-  readonly standing: string
-  readonly finishSetup: (need: RoutineNeed, row: string, agent: Agent | undefined) => void
-}
-
-/** One product's routines. Those that were read before stay while it doesn't answer. */
-function SourceRoutines({ source: { product, label, reading, problem }, rows, opened, open, goToSite, agentOf, standing, finishSetup }: SourceRoutinesProps) {
-  const heading = `routines-${product}`
-  const signIn = () => {
-    void window.workbench.signIn(product)
-    goToSite()
-  }
-  return <div className="source" role="group" aria-labelledby={heading}>
-    <h3 id={heading}>{label}</h3>
-    {problem && <div className="problem unread" role={problem.recovery === "signIn" ? undefined : "alert"}>
-      <p>{problem.reason}</p>
-      {problem.recovery === "signIn" && <button type="button" className="outlined" aria-label={`Sign in to ${label}`} onClick={signIn}>Sign in</button>}
-      {problem.recovery === "retry" && <button type="button" className="outlined" aria-disabled={reading} onClick={() => !reading && refresh()}>Retry</button>}
-    </div>}
-    {rows.length > 0 && <ul>{rows.map(row => <RoutineRow
-      key={row.id} row={row} isOpen={opened === row.id} open={isOpen => open(isOpen ? row.id : undefined)} goToSite={goToSite} signIn={signIn}
-      agent={agentOf(row.id)} standing={standing} finishSetup={(need, agent) => finishSetup(need, row.id, agent)}
-    />)}</ul>}
-    {reading && rows.length === 0 && !problem && <p className="none">{WORKING.status}</p>}
-  </div>
-}
-
 function availability({ available }: Device): string {
   return available ? "Available" : "Unavailable"
 }
@@ -221,8 +178,4 @@ function spoken({ action, working, device, failure }: DeviceEvent): string {
 
 function ask(action: DeviceAction): void {
   void window.workbench.helper(action)
-}
-
-function refresh(): void {
-  void window.workbench.routines({ action: "refresh" })
 }
