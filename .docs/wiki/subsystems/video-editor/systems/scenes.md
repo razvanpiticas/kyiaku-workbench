@@ -177,7 +177,7 @@ erDiagram
 - Invalid media is reported per file. A folder refusal reaches the agent with the affected paths. A request with an uncertain commit leaves its media in place.
 - An open project can report transcript progress for up to 90 seconds. A closed project starts writing words on its next opening.
 - Missing scene files travel in the open reply. A renderer crash or memory reclamation ends that window. A replacement gets its own port.
-- `apps/desktop/src/infrastructure/editor/closed-window.ts:ClosedSessions` destroys the scene window on Windows, which also ends a renderer caught in a loop. Asking Electron to crash that renderer first can block the main process for several seconds. Programs and the other systems keep the explicit renderer shutdown before the window is destroyed. Workbench clears storage before it reuses a session.
+- `apps/desktop/src/infrastructure/editor/closed-window.ts:ClosedSessions` destroys the scene or program window on Windows, which also ends a renderer caught in a loop. Asking Electron to crash that renderer first can block the main process for several seconds. Other operating systems keep the explicit renderer shutdown before the window is destroyed. Workbench clears storage before it reuses a session.
 - The tool caller can cancel inspection. A video tool sends elapsed seconds every 15 seconds only when the caller supplied an MCP progress token.
 
 ## Constants and Enums

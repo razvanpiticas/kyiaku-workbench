@@ -159,12 +159,25 @@ test("a program reaches nothing outside its window, and one that never ends is c
   await expect.poll(() => windowsOf(app)).toBe(0)
 
   const stuck = await site.evaluate(inPage.open, DOCUMENT)
+  const renderer = await app.evaluate(({ webContents }) =>
+    webContents.getAllWebContents().find(view => view.getURL().startsWith("kyiaku-program:"))?.getOSProcessId() ?? 0)
+  expect(renderer).toBeGreaterThan(0)
   const others = await Promise.all(Array.from({ length: 7 }, () => site.evaluate(inPage.open, DOCUMENT)))
   expect(await site.evaluate(inPage.open, DOCUMENT)).toBe("NoRoom")
   void site.evaluate(inPage.ask, [stuck, { code: "for (;;) {}" }] as [string, object]).catch(() => undefined)
   expect(await site.evaluate(inPage.ask, [others[0] ?? "", { html: HTML }] as [string, object])).toEqual(["200,30,20,255", "20,30,200,255"])
   await site.evaluate(inPage.close, stuck)
   await expect.poll(() => windowsOf(app)).toBe(7)
+  // Closing a window must also end its looping renderer.
+  await expect.poll(() => {
+    try {
+      process.kill(renderer, 0)
+      return false
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return true
+      throw error
+    }
+  }).toBe(true)
   // It ends without anybody closing it, and the page hears of it.
   await endPageAt(app, "kyiaku-program:")
   await expect.poll(() => site.evaluate(() => (window as unknown as { programs: Programs }).programs.ended)).toEqual(["Crashed"])

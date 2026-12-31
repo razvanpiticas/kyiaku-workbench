@@ -118,9 +118,9 @@ export class ClosedSessions {
       signal?.removeEventListener("abort", close)
       place.root = ""
       delete place.reply
-      // On Windows destroying a scene's window releases its renderer even in an endless loop. Crashing it first
-      // can block Workbench for several seconds per scene. Keep Electron's existing shutdown for programs and other systems.
-      if (!contents.isDestroyed() && (process.platform !== "win32" || this.#scheme === PROGRAM_SCHEME)) contents.forcefullyCrashRenderer()
+      // On Windows destroying the window releases its renderer even in an endless loop. Crashing it first
+      // can block every control in Workbench for several seconds per window.
+      if (process.platform !== "win32" && !contents.isDestroyed()) contents.forcefullyCrashRenderer()
       if (!window.isDestroyed()) window.destroy()
       // Only a session that was cleared may ever be used by another document.
       void place.session.clearStorageData().then(() => { place.isTaken = false }, (error: unknown) => console.error("Could not clear a closed window: " + safeCause(error)))
