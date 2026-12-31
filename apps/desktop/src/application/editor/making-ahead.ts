@@ -17,7 +17,7 @@ interface MakingAheadDependencies {
   /** How much is free where the parts lie. */
   readonly freeBytes: () => Promise<number>
   /** Tells one page which stretches it draws. */
-  readonly tell: (page: object, event: Extract<LinkEvent, { kind: "stretches" }>) => void
+  readonly tell: (page: object, event: Extract<LinkEvent, { kind: "stretches" | "ahead" }>) => void
   /** Nothing is drawn any more, for now or for good. */
   readonly rested: () => void
   readonly failed: (error: unknown) => void
@@ -44,6 +44,8 @@ const LOOK_AGAIN_MS = 60_000
 export class MakingAhead {
   readonly #deps: MakingAheadDependencies
   #standing: Standing | undefined
+  /** An offer can be played even after its last stretch was made. */
+  #playable: { readonly page: object, readonly id: string, readonly keys: Set<string> } | undefined
   /** Stops what is drawn now. */
   #stop: AbortController | undefined
   #working: Promise<void> = Promise.resolve()
@@ -56,6 +58,7 @@ export class MakingAhead {
   /** Takes the place of an earlier offer. */
   begin(offer: Offer, page: object): void {
     this.#forget()
+    this.#playable = offer.tellsKept ? { page, id: offer.id, keys: new Set() } : undefined
     const { engine, kept, tell } = this.#deps
     this.#standing = {
       offer, page,
@@ -71,13 +74,21 @@ export class MakingAhead {
   }
 
   /** Nothing more of an offer is wanted, or of whichever stands when none is named. What is whole stays. */
-  stop(id = this.#standing?.offer.id): void {
-    if (this.#standing?.offer.id === id) this.#forget()
+  stop(id?: string, keepsPlaying = false): void {
+    if (id === undefined || this.#standing?.offer.id === id) this.#forget()
+    if (!keepsPlaying && (id === undefined || this.#playable?.id === id)) this.#playable = undefined
+  }
+
+  /** Only a stretch already offered to this very page. A file may since have gone to make room. */
+  part(page: object, key: string): string | undefined {
+    const current = this.#playable
+    return current?.page === page && current.keys.has(key) ? this.#deps.kept.find(key)?.file : undefined
   }
 
   /** A page is gone. */
   left(page: object): void {
     if (this.#standing?.page === page) this.#forget()
+    if (this.#playable?.page === page) this.#playable = undefined
   }
 
   /** Something that goes first may have begun, or ended. */
@@ -111,7 +122,7 @@ export class MakingAhead {
 
   /** Everything ends, until a page offers a film again. */
   async stopAll(): Promise<void> {
-    this.#forget()
+    this.stop()
     await this.#working
   }
 
@@ -151,10 +162,28 @@ export class MakingAhead {
     const { kept, copied } = this.#deps
     const { offer, offer: { projectId, stretches }, drawn } = standing
     const keys = stretches.map(({ key }) => key)
-    if (!await this.#hasRoom()) return
     await kept.open()
     stop.signal.throwIfAborted()
     kept.use(projectId, keys)
+    const began = Date.now()
+    let frames = 0
+    const report = (index?: number) => {
+      const current = this.#playable
+      if (!current || current.id !== offer.id || this.#standing !== standing) return
+      if (index === undefined) {
+        current.keys.clear()
+        for (const key of new Set(keys)) if (kept.find(key)) current.keys.add(key)
+      } else {
+        const stretch = stretchOf(offer, index)
+        current.keys.add(stretch.key)
+        frames += stretch.frames
+      }
+      const ready = keys.flatMap((key, index) => current.keys.has(key) ? [index] : [])
+      this.#deps.tell(current.page, { kind: "ahead", id: offer.id, kept: ready, share: ready.length / keys.length, msAPicture: frames ? Math.max(0, Date.now() - began) / frames : 0 })
+    }
+    report()
+    if (!await this.#hasRoom()) return
+    stop.signal.throwIfAborted()
     // What a recording has as it should be needs no making.
     const sources = await copied.of(stretches)
     stop.signal.throwIfAborted()
@@ -164,7 +193,10 @@ export class MakingAhead {
       // Whoever exports has it drawn again, and hears then that something stands in it.
       if (isMakeshift) await kept.discard(stretchOf(offer, index).key, "h264")
       else if (!await this.#keep(offer, index, written, keys)) this.#forget(standing)
-      else if (!await this.#hasRoom()) stop.abort(new Error("The disk is nearly full"))
+      else {
+        report(index)
+        if (!await this.#hasRoom()) stop.abort(new Error("The disk is nearly full"))
+      }
     })
     this.#forget(standing)
   }

@@ -40,6 +40,7 @@ let sources: CopySources
 /** Whether something else goes first. */
 let isBusy: () => boolean
 let events: (readonly [page: object, event: Extract<LinkEvent, { kind: "stretches" }>])[]
+let reports: Extract<LinkEvent, { kind: "ahead" }>[]
 let faults: unknown[]
 let ahead: MakingAhead
 const rested = vi.fn()
@@ -74,6 +75,7 @@ beforeEach(() => {
   sources = NOTHING_COPIED
   isBusy = () => false
   events = []
+  reports = []
   faults = []
   rested.mockClear()
   ahead = new MakingAhead({
@@ -92,7 +94,8 @@ beforeEach(() => {
       },
       discard: key => Promise.resolve(void disk.delete(key[0] ?? "")),
     },
-    isBusy: () => isBusy(), freeBytes: () => Promise.resolve(freeBytes), tell: (page, event) => events.push([page, event]), failed: error => faults.push(error),
+    isBusy: () => isBusy(), freeBytes: () => Promise.resolve(freeBytes),
+    tell: (page, event) => event.kind === "ahead" ? reports.push(event) : events.push([page, event]), failed: error => faults.push(error),
   })
 })
 afterEach(async () => {
@@ -127,6 +130,22 @@ test("the page that offers a film is asked for what isn't here, each picture onc
   ahead.begin(offerOf("abc", NEXT_OFFER), PAGE)
   await ahead.makeWay()
   expect([lists(), faults]).toEqual([[[0, 2]], []])
+})
+
+test("the page can play all stretches with a kept key immediately, including repeats, until it leaves", async () => {
+  const key = "a".repeat(64)
+  kept.set(key, { key, file: "a.h264", bytes: 42, sha256: "", about: "" })
+  ahead.begin({ ...offerOf("aba"), tellsKept: true }, PAGE)
+  await asked([1])
+  expect(reports).toEqual([{ kind: "ahead", id: OFFER, kept: [0, 2], share: 2 / 3, msAPicture: 0 }])
+  expect(ahead.part(OTHER_PAGE, key)).toBeUndefined()
+  expect(ahead.part(PAGE, key)).toBe("a.h264")
+  await draw(1)
+  await vi.waitFor(() => expect(rested).toHaveBeenCalledOnce())
+  expect(reports.at(-1)).toMatchObject({ kept: [0, 1, 2], share: 1 })
+  expect(ahead.part(PAGE, key)).toBe("a.h264")
+  ahead.left(PAGE)
+  expect(ahead.part(PAGE, key)).toBeUndefined()
 })
 
 test("whatever somebody waits for goes first: the page stops at once, and is asked for the rest when that is over", async () => {

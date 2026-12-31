@@ -5,7 +5,7 @@ import { basename, join } from "node:path"
 import { parseArgs } from "node:util"
 
 import react from "@vitejs/plugin-react"
-import { VIDEO_TOOLS_FILE } from "@workbench/contracts"
+import { PERSON_TOOLS_FILE, VIDEO_TOOLS_FILE } from "@workbench/contracts"
 import { LOCAL_BENEVOX } from "@workbench/products/benevox-local"
 import electron from "electron"
 import { build, createServer, type Rolldown } from "vite"
@@ -16,12 +16,15 @@ import { currentChannel } from "./channel.ts"
 import { readBuiltVideoTools, VIDEO_TOOLS_OUTPUT } from "./video-tools/built.ts"
 
 /**
- * `pnpm dev [--fake]`: the window's page comes from Vite's development server and changes as a file is saved, the main
+ * `pnpm dev [--fake] [--disable-gpu]`: the window's page comes from Vite's development server and changes as a file is saved, the main
  * process and the preload are built again on every change, and Electron starts again by itself after a main change.
  * `--fake` starts it with the fake products, agents and computer of tests/fixtures instead of the real ones. Without it, the
  * Benevox tab opens the local Benevox when one answers on this computer.
+ * `--disable-gpu` exercises the editor on a computer that must draw on the processor.
  */
-const { values: { fake } } = parseArgs({ options: { fake: { type: "boolean", default: false } } })
+const { values: { fake, "disable-gpu": disableGpu } } = parseArgs({
+  options: { fake: { type: "boolean", default: false }, "disable-gpu": { type: "boolean", default: false } },
+})
 const root = join(import.meta.dirname, "..")
 /** Ignored by git, and the profile of a dev Workbench stays here, apart from the member's installed one. */
 const own = join(root, ".dev")
@@ -56,6 +59,7 @@ if (!fake) log(hasLocalBenevox ? `the Benevox tab opens ${LOCAL_BENEVOX.site}` :
 
 // A package that was made here left its own list, which names a release that may not be there yet.
 await rm(join(dist, "main", VIDEO_TOOLS_FILE), { force: true })
+await rm(join(dist, "main", PERSON_TOOLS_FILE), { force: true })
 const tools = await offerVideoTools()
 const world = fake ? await (await import("../tests/fixtures/dev-world.ts")).startWorld(own) : undefined
 const data = world?.computer.data ?? join(own, "profile")
@@ -107,6 +111,7 @@ function start(): void {
     },
   }
   const args = ["-r", HOOK, desktop, `--user-data-dir=${data}`, `--remote-debugging-port=${debugPort}`, ...world ? ["--proxy-server=http://127.0.0.1:9"] : []]
+  if (disableGpu) args.push("--disable-gpu")
   const child = spawn(electron as unknown as string, args, { env, stdio: ["ignore", "pipe", "inherit"] })
   const copy: Copy = { child }
   if (child.pid !== undefined) copies.set(child.pid, copy)
@@ -221,7 +226,7 @@ function end(copy: ChildProcess | undefined): void {
 async function offerVideoTools(): Promise<VideoToolsHost | undefined> {
   const { platform, arch } = process
   const built = (platform === "win32" || platform === "linux") && (arch === "x64" || arch === "arm64") ? await readBuiltVideoTools(platform, arch) : undefined
-  if (built) return VideoToolsHost.start(join(VIDEO_TOOLS_OUTPUT, basename(built.url)), built)
+  if (built) return (await VideoToolsHost.start(join(VIDEO_TOOLS_OUTPUT, basename(built.url)), built)).offerPeople()
   log("no video tools were made here, so none are offered. `pnpm video-tools` makes them")
   return undefined
 }

@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 
 import { PROGRAM_CHANNEL, PROGRAM_SWITCH } from "@workbench/contracts/editor-wire"
-import { app, BrowserWindow, MessageChannelMain, type Session } from "electron"
+import { app, BrowserWindow, MessageChannelMain, type Session, type WebContents } from "electron"
 
 import type { ClosedWindow, ClosedWindows, WhyEnded } from "../../application/editor/program-pages.ts"
 import { ownSession } from "../own-session.ts"
+import { safeCause } from "../safe-cause.ts"
 
 /** Its addresses answer with the document of a window and with nothing else. WebGPU is only there on a page that counts as secure. */
 export const PROGRAM_SCHEME = "kyiaku-program"
@@ -20,32 +21,78 @@ const MOST_MEMORY_KB = 2_000_000
 const NO_NET = { proxyRules: "http://127.0.0.1:9", proxyBypassRules: "<-loopback>" }
 
 /** A place for one window, with browser storage in memory alone. Electron never lets go of a session, so the next window takes it over, under an address of its own. */
+type Reply = (request: Request) => Response | Promise<Response>
+
 interface Place {
   readonly session: Session
-  document: string
+  root: string
+  reply?: Reply
   isTaken: boolean
 }
 
 interface Open {
-  readonly window: BrowserWindow
+  readonly contents: WebContents
   readonly end: (why: WhyEnded) => void
 }
 
 /** Windows for code that somebody wrote for a look: hidden, each a process of its own in Chromium's sandbox, without net, links, storage that lasts or rights. */
 export class ProgramWindows implements ClosedWindows {
-  readonly #preload: string
-  readonly #places: Place[] = []
+  readonly #sessions: ClosedSessions
   readonly #open = new Set<Open>()
   #watch: NodeJS.Timeout | undefined
 
   /** @param folder Where the built preload of the pages that edit videos lies. */
   constructor(folder: string) {
-    this.#preload = join(folder, "editor.cjs")
+    this.#sessions = new ClosedSessions(folder, PROGRAM_SCHEME, PICTURES_A_SECOND)
   }
 
   async open(document: string, ended: (why: WhyEnded) => void): Promise<ClosedWindow> {
+    const state: { open?: Open } = {}
+    const closed = await this.#sessions.open(() => new Response(document, { headers: { "content-type": "text/html; charset=utf-8" } }), () => {
+      if (state.open) state.open.end("Crashed")
+      else ended("Crashed")
+    })
+    const close = () => {
+      if (!this.#open.delete(open)) return
+      if (this.#open.size === 0) clearInterval(this.#watch)
+      closed.close()
+    }
+    const open: Open = { contents: closed.contents, end: why => {
+      if (!this.#open.has(open)) return
+      close()
+      ended(why)
+    } }
+    state.open = open
+    if (this.#open.size === 0) this.#watch = setInterval(() => this.#look(), WATCH_EVERY_MS)
+    this.#open.add(open)
+    return { port: closed.port, close }
+  }
+
+  /** One that takes too much memory would take it from everything else on this computer. */
+  #look(): void {
+    const taken = new Map(app.getAppMetrics().map(({ pid, memory }) => [pid, memory.workingSetSize]))
+    for (const { contents, end } of [...this.#open]) if ((taken.get(contents.getOSProcessId()) ?? 0) > MOST_MEMORY_KB) end("TookTooMuch")
+  }
+}
+
+/** Both a piece of a look and a scene run behind these same limits. Each kind has a separate pool of empty sessions. */
+export class ClosedSessions {
+  readonly #preload: string
+  readonly #scheme: string
+  readonly #rate: number
+  readonly #places: Place[] = []
+
+  constructor(folder: string, scheme: string, rate: number) {
+    this.#preload = join(folder, "editor.cjs")
+    this.#scheme = scheme
+    this.#rate = rate
+  }
+
+  async open(reply: Reply, crashed: () => void, signal?: AbortSignal): Promise<ClosedWindow & { readonly contents: WebContents, readonly root: string }> {
+    signal?.throwIfAborted()
     const place = await this.#freePlace()
-    place.document = document
+    place.root = this.#scheme + "://" + randomUUID() + "/"
+    place.reply = reply
     const window = new BrowserWindow({
       show: false, width: SIDE, height: SIDE,
       webPreferences: {
@@ -58,42 +105,43 @@ export class ProgramWindows implements ClosedWindows {
     })
     const { webContents: contents } = window
     contents.setAudioMuted(true)
-    contents.setFrameRate(PICTURES_A_SECOND)
+    contents.setFrameRate(this.#rate)
     contents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp")
     contents.setWindowOpenHandler(() => ({ action: "deny" }))
     contents.on("will-navigate", event => event.preventDefault())
     // The document puts each program into a frame of its own, which is written out in it.
     contents.on("will-frame-navigate", event => { if (event.url !== "about:srcdoc") event.preventDefault() })
+    let closed = false
     const close = () => {
-      if (!this.#open.delete(open)) return
-      if (this.#open.size === 0) clearInterval(this.#watch)
-      // A loop that never ends hears nothing, so its process ends. Electron ends it, although Linux writes a crash report then: when
-      // the system ended it, the page of Benevox that held the other end of the port crashed with it.
-      if (!contents.isDestroyed()) contents.forcefullyCrashRenderer()
-      window.destroy()
-      place.document = ""
-      void place.session.clearStorageData().finally(() => { place.isTaken = false })
+      if (closed) return
+      closed = true
+      signal?.removeEventListener("abort", close)
+      place.root = ""
+      delete place.reply
+      // On Windows destroying a scene's window releases its renderer even in an endless loop. Crashing it first
+      // can block Workbench for several seconds per scene. Keep Electron's existing shutdown for programs and other systems.
+      if (!contents.isDestroyed() && (process.platform !== "win32" || this.#scheme === PROGRAM_SCHEME)) contents.forcefullyCrashRenderer()
+      if (!window.isDestroyed()) window.destroy()
+      // Only a session that was cleared may ever be used by another document.
+      void place.session.clearStorageData().then(() => { place.isTaken = false }, (error: unknown) => console.error("Could not clear a closed window: " + safeCause(error)))
     }
-    const open: Open = {
-      window,
-      end: why => {
-        if (!this.#open.has(open)) return
-        close()
-        ended(why)
-      },
-    }
-    if (this.#open.size === 0) this.#watch = setInterval(() => this.#look(), WATCH_EVERY_MS)
-    this.#open.add(open)
-    contents.on("render-process-gone", () => open.end("Crashed"))
+    contents.once("render-process-gone", () => {
+      if (closed) return
+      close()
+      crashed()
+    })
+    signal?.addEventListener("abort", close, { once: true })
     try {
-      await window.loadURL(`${PROGRAM_SCHEME}://${randomUUID()}/`)
+      signal?.throwIfAborted()
+      await window.loadURL(place.root)
+      signal?.throwIfAborted()
+      const { port1, port2 } = new MessageChannelMain()
+      contents.postMessage(PROGRAM_CHANNEL, null, [port1])
+      return { port: port2, close, contents, root: place.root }
     } catch (error) {
       close()
       throw error
     }
-    const { port1, port2 } = new MessageChannelMain()
-    contents.postMessage(PROGRAM_CHANNEL, null, [port1])
-    return { port: port2, close }
   }
 
   async #freePlace(): Promise<Place> {
@@ -102,11 +150,12 @@ export class ProgramWindows implements ClosedWindows {
       free.isTaken = true
       return free
     }
-    const session = ownSession(`program-${this.#places.length + 1}`)
-    const place: Place = { session, document: "", isTaken: true }
+    const session = ownSession(this.#scheme + "-" + (this.#places.length + 1))
+    const place: Place = { session, root: "", isTaken: true }
     this.#places.push(place)
-    session.protocol.handle(PROGRAM_SCHEME, () => new Response(place.document, { headers: { "content-type": "text/html; charset=utf-8" } }))
-    session.webRequest.onBeforeRequest(({ url }, decide) => decide({ cancel: ![`${PROGRAM_SCHEME}:`, "data:", "blob:"].some(own => url.startsWith(own)) }))
+    const own = (url: string) => place.root.length > 0 && url.startsWith(place.root)
+    session.protocol.handle(this.#scheme, request => own(request.url) && place.reply ? place.reply(request) : new Response(null, { status: 404 }))
+    session.webRequest.onBeforeRequest(({ url }, decide) => decide({ cancel: !own(url) && !url.startsWith("data:") && !url.startsWith("blob:") }))
     session.setPermissionRequestHandler((_contents, _permission, decide) => decide(false))
     session.setPermissionCheckHandler(() => false)
     session.on("will-download", event => event.preventDefault())
@@ -114,9 +163,4 @@ export class ProgramWindows implements ClosedWindows {
     return place
   }
 
-  /** One that takes too much memory would take it from everything else on this computer. */
-  #look(): void {
-    const taken = new Map(app.getAppMetrics().map(({ pid, memory }) => [pid, memory.workingSetSize]))
-    for (const { window, end } of [...this.#open]) if ((taken.get(window.webContents.getOSProcessId()) ?? 0) > MOST_MEMORY_KB) end("TookTooMuch")
-  }
 }
