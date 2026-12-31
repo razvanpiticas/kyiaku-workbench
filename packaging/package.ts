@@ -14,6 +14,7 @@ import { latestManifest, signRelease } from "./release.ts"
 import { fileStem } from "./release-files.ts"
 import { linuxBeforeRemove, windowsInstallerHooks } from "./remove.ts"
 import { loadSigning, type Signing } from "./signing.ts"
+import { listPersonTools } from "./person-tools/built.ts"
 import { readBuiltVideoTools } from "./video-tools/built.ts"
 import { signVideoTools } from "./video-tools/list.ts"
 
@@ -137,6 +138,7 @@ export async function packageWorkbench(options: Package): Promise<void> {
   }
   await writeFile(join(desktop, "dist", "main", RELEASE_TRUST_FILE), JSON.stringify(trust))
   await listVideoTools(signing, os, arch)
+  await listPersonTools(desktop, signing.releaseKey, currentChannel.released, os, arch)
 
   // electron-builder reuses the last Windows program, which holds the integrity hash of the last app.asar.
   await rm(join(options.output, ".cache"), { recursive: true, force: true })

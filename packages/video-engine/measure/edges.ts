@@ -42,7 +42,7 @@ for (const name of sounds.filter((name) => names.length === 0 || names.includes(
   const work = await mkdtemp(join(tmpdir(), "measure-edges-"))
   try {
     const sound = { heard: join(work, "heard"), levels: join(work, "levels") }
-    await writeSound({ path: join(folder, name + ENDING), track: 0, ...sound }, tools, never)
+    await writeSound({ path: join(folder, name + ENDING), kind: "Recording", track: 0, ...sound }, tools, never)
     const lengthMs = Math.floor((await stat(sound.heard)).size / SAMPLE_BYTES / HEARD_RATE * 1000)
     const parts: HeardPart[] = []
     await hearRecording({ ...sound, lengthMs, language: LANGUAGE, after: -1 }, listener, never, (part) => parts.push(part))

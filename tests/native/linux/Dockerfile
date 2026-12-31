@@ -21,10 +21,17 @@ FROM packages AS build
 COPY . .
 # The released channel with throwaway keys. It comes first, because the test build that the other tests use takes its place.
 # Every Linux file it makes must carry a good detached signature, and the rpm its own one.
-# A released package needs the list of the video tools. Nothing downloads them here, so this one only has the right form.
-RUN mkdir -p artifacts/video-tools \
-  && node -e 'const { arch } = process; console.log(JSON.stringify({ kind: "video-tools", version: "1.0.0", os: "linux", arch, url: "https://release.test/video-tools", digest: "0".repeat(64), size: 1, unpacked: 1 }))' \
-    > "artifacts/video-tools/video-tools-linux-$(node -p process.arch).json"
+# Released packages sign both tool lists. The Linux tests never download these files.
+RUN mkdir -p artifacts/video-tools artifacts/person-tools && node --input-type=module <<'JS'
+import { writeFileSync } from "node:fs"
+const part = kind => ({
+  kind, version: "1.0.0", os: "linux", arch: process.arch, url: "https://release.test/" + kind,
+  digest: "0".repeat(64), size: 1, unpacked: 1,
+})
+const list = (name, data) => writeFileSync("artifacts/" + name + "/" + name + "-linux-" + process.arch + ".json", JSON.stringify(data))
+list("video-tools", part("video-tools"))
+list("person-tools", { clips: part("person-tools"), photographs: part("person-photographs") })
+JS
 RUN openssl genpkey -algorithm ed25519 -out /tmp/release.pem \
   && gpg --batch --passphrase '' --quick-gen-key "Workbench Container Releases" ed25519 sign never \
   && touch /tmp/gpg-passphrase \

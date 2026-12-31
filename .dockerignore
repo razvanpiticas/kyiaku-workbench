@@ -6,3 +6,5 @@ test-results
 .fuseki
 .impeccable
 .dev
+.playwright-cli
+.claude

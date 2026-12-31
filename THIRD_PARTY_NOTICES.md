@@ -19,6 +19,16 @@ The app holds this model in `packages/video-engine/src/voice-model.ts`, compress
 | --- | --- | --- | --- |
 | RNNoise's own model | `std.rnnn` of [arnndn-models](https://github.com/richardpl/arnndn-models), which took it from [RNNoise](https://github.com/xiph/rnnoise) | Copyright (c) 2017 Mozilla, 2007-2017 Jean-Marc Valin, 2005-2017 Xiph.Org Foundation, 2003-2004 Mark Borgerding | BSD 3-Clause, `packaging/resources/licenses/rnnoise-BSD-3-Clause.txt` |
 
+## Changing the speed and pitch of sound
+
+The video engine bundles `signalsmith-stretch` 1.3.2, the JavaScript and WebAssembly release of [Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch.git). The app installs the notices beside Workbench in `licenses/`.
+
+| Work | Copyright | License in `packaging/resources/licenses/` |
+| --- | --- | --- |
+| Signalsmith Stretch | Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd. | MIT, `signalsmith-stretch-MIT.txt` |
+| Signalsmith DSP | Copyright (c) 2021 Geraint Luff / Signalsmith Audio Ltd. | MIT, `signalsmith-dsp-MIT.txt` |
+| Signalsmith Linear | Copyright (c) 2025 Signalsmith Audio | MIT, `signalsmith-linear-MIT.txt` |
+
 ## The approved mock
 
 `.impeccable/mocks/approved/workbench/index.html` is one built page. It bundles the fonts and libraries below; their own license comments stay in the page.
@@ -100,6 +110,17 @@ The other libraries come under permissive terms. `ffmpeg -buildconf` lists what 
 **libgomp.** On Linux `whisper-cli` uses GCC's OpenMP runtime, `libgomp.so.1`, under the GNU General Public License 3 with the GCC Runtime Library Exception. The archives for Linux don't hold it: the deb and rpm packages of Workbench name it as a dependency, and it comes from the member's own system. The Windows build of ffmpeg for x64 has it built in.
 
 **The sample.** `packaging/video-tools/sample.mp4`, which the archive holds too, was recorded for Workbench by its maker and comes under the Apache License 2.0, as Workbench.
+
+## Cutting out a person
+
+Workbench offers the clip tools as an optional download. Photographs use the same runtime and a separate model. `packaging/person-tools/sources.ts` records the sources and exact file digests. The clip archive includes the texts under `packaging/person-tools/licenses/`, including the photograph model's license.
+
+| Work | Publisher or copyright | Notices in the archive |
+| --- | --- | --- |
+| [Longpipe XL](https://huggingface.co/Longpipe/longpipe/tree/521aefefe13e238aeb8bab0916e6dfe2456bbdd1/onnx/xl) matting and motion models | Copyright (c) 2026 Sam Bhattacharyya | MIT, `licenses/weights.txt` and `licenses/longpipe.txt` |
+| [BiRefNet portrait](https://huggingface.co/onnx-community/BiRefNet-portrait-ONNX/tree/dd7167f6a8b54ff7efc29a4c988938d79866464f/onnx) in half precision | Copyright (c) 2024 ZhengPeng | MIT, `licenses/photograph.txt` |
+| ONNX Runtime, `onnxruntime-node` and `onnxruntime-common` 1.31.1 | Copyright (c) Microsoft Corporation | MIT, `licenses/runtime.txt` and dependencies in `licenses/third-party.txt` |
+| DirectML and the DirectX shader compiler on Windows | Microsoft and the respective contributors | `licenses/directml.txt` and `licenses/dxcompiler.txt` |
 
 ## Publisher files kept as test data
 

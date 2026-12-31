@@ -9,6 +9,7 @@
     "./folder-size": "./folder-size.ts",
     "./install": "./install.ts",
     "./layout": "./layout.ts",
+    "./person-tools": "./person-tools/list.ts",
     "./release": "./release.ts",
     "./release-files": "./release-files.ts",
     "./remove": "./remove.ts",

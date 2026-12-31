@@ -38,6 +38,8 @@ jobs:
       tested: ${{ steps.tested.outputs.tested }}
       video-tools: ${{ steps.video-tools.outputs.tag }}
       video-tools-made: ${{ steps.video-tools.outputs.made }}
+      person-tools: ${{ steps.person-tools.outputs.tag }}
+      person-tools-made: ${{ steps.person-tools.outputs.made }}
     steps:
       # The whole history and its tags: the plan reads the last production tag and the commits since it.
       - uses: actions/checkout@v4
@@ -65,6 +67,11 @@ jobs:
             count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?branch=dev&head_sha=$GITHUB_SHA&status=success" --jq .total_count)
           fi
           echo "tested=$([ "$count" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - id: person-tools
+        name: Find the release of the person tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/person-tools/find-release.sh
       - id: video-tools
         name: Find the release of the video tools
         env:
@@ -298,13 +305,63 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  build-person-tools:
+    needs: plan
+    if: needs.plan.outputs.person-tools-made != 'true'
+    strategy:
+      matrix:
+        include:
+          - { runner: windows-latest, os: win, arch: x64 }
+          - { runner: windows-11-arm, os: win, arch: arm64 }
+          - { runner: ubuntu-24.04, os: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, os: linux, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm person-tools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: person-tools-${{ matrix.os }}-${{ matrix.arch }}
+          path: |
+            artifacts/person-tools/*.zip
+            artifacts/person-tools/*.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - if: matrix.os == 'linux' && matrix.arch == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: person-tools-photograph
+          path: artifacts/person-tools/photo.onnx
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: person-tools-list-${{ matrix.os }}-${{ matrix.arch }}
+          path: artifacts/person-tools/*.json
+          retention-days: 7
+          if-no-files-found: error
+
   package:
-    needs: [plan, test-windows, test-linux, build-video-tools]
+    needs: [plan, test-windows, test-linux, build-video-tools, build-person-tools]
     # Tests skipped because dev passed this commit count as passed, and so do video tools that were made before. Any
     # failure or cancellation stops the release.
     if: >-
       !cancelled() && needs.plan.result == 'success' &&
       contains(fromJSON('["success","skipped"]'), needs.build-video-tools.result) &&
+      contains(fromJSON('["success","skipped"]'), needs.build-person-tools.result) &&
       contains(fromJSON('["success","skipped"]'), needs.test-windows.result) &&
       contains(fromJSON('["success","skipped"]'), needs.test-linux.result)
     strategy:
@@ -369,6 +426,18 @@ jobs:
         with:
           name: video-tools-list-${{ env.TOOLS_FOR }}
           path: artifacts/video-tools
+      - if: needs.plan.outputs.person-tools-made == 'true'
+        name: Fetch the list of the published person tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.person-tools }}
+        run: gh release download "$TAG" --pattern "person-tools-$TOOLS_FOR.json" --dir artifacts/person-tools
+      - if: needs.plan.outputs.person-tools-made != 'true'
+        name: Fetch the list of the person tools that this run built
+        uses: actions/download-artifact@v4
+        with:
+          name: person-tools-list-${{ env.TOOLS_FOR }}
+          path: artifacts/person-tools
       - name: Package
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -415,6 +484,7 @@ jobs:
       TITLE: ${{ needs.plan.outputs.title }}
       PRERELEASE: ${{ needs.plan.outputs.prerelease }}
       VIDEO_TOOLS: ${{ needs.plan.outputs.video-tools }}
+      PERSON_TOOLS: ${{ needs.plan.outputs.person-tools }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -461,6 +531,23 @@ jobs:
             echo "$(jq -r .digest "$list")  $file" | sha256sum --check -
             [ "$(jq -r '"video-tools-" + .version' "$list")" = "$VIDEO_TOOLS" ]
           done
+      - if: needs.plan.outputs.person-tools-made != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: person-tools-*
+          path: person-tools
+          merge-multiple: true
+      - if: needs.plan.outputs.person-tools-made != 'true'
+        name: Check four person tools and the one photograph model
+        run: |
+          [ "$(find person-tools -type f | wc -l)" -eq 9 ]
+          for list in person-tools/person-tools-{win,linux}-{x64,arm64}.json; do
+            for part in clips photographs; do
+              file="person-tools/$(basename "$(jq -r ".$part.url" "$list")")"
+              echo "$(jq -r ".$part.digest" "$list")  $file" | sha256sum --check -
+              [ "person-tools-$(jq -r ".$part.version" "$list")" = "$PERSON_TOOLS" ]
+            done
+          done
       - name: Create the release as a draft
         run: |
           if [ "$PRERELEASE" = true ]; then kind=--prerelease; else kind=--latest; fi
@@ -485,6 +572,19 @@ jobs:
           for list in video-tools/*.json; do
             if ! cmp "$list" "published/$(basename "$list")"; then echo "Another run published $VIDEO_TOOLS with other files. Run all jobs again."; exit 1; fi
           done
+      - if: needs.plan.outputs.person-tools-made != 'true'
+        name: Publish the person tools
+        run: |
+          found=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$PERSON_TOOLS" --jq "map(select(.ref == \"refs/tags/$PERSON_TOOLS\")) | length")
+          if [ "$found" -eq 0 ]; then
+            notes="The local tools to cut a person out of a clip or photograph in Benevox. Each archive holds the licences and the source addresses, also for the separate photograph model."
+            gh release create "$PERSON_TOOLS" --draft --latest=false --target "$GITHUB_SHA" --title "Person tools ${PERSON_TOOLS#person-tools-}" --notes "$notes" person-tools/*
+            gh release edit "$PERSON_TOOLS" --draft=false --latest=false
+          fi
+          gh release download "$PERSON_TOOLS" --pattern "person-tools-*.json" --dir published-person-tools
+          for list in person-tools/*.json; do
+            if ! cmp "$list" "published-person-tools/$(basename "$list")"; then echo "Another run published $PERSON_TOOLS with other files. Run all jobs again."; exit 1; fi
+          done
       - name: Publish
         run: |
           if [ "$PRERELEASE" = true ]; then
@@ -495,6 +595,6 @@ jobs:
       - if: failure() || cancelled()
         name: Delete the drafts
         run: |
-          for tag in "$TAG" "$VIDEO_TOOLS"; do
+          for tag in "$TAG" "$VIDEO_TOOLS" "$PERSON_TOOLS"; do
             if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then gh release delete "$tag" --yes; fi
           done

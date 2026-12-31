@@ -12,7 +12,7 @@ import { macUpdates } from "./macos/install.ts"
  * which Benevox has too. They take gigabytes and are worth nothing without Workbench. The member's own settings and finished videos stay, and so do the pictures that were pasted into a video
  * ("pasted"): they are nowhere else.
  */
-const VIDEO_FOLDERS = ["tools", "cache", "sample", "exports", "parts", "looks"]
+const VIDEO_FOLDERS = ["tools", "cache", "sample", "exports", "parts", "looks", "person"]
 
 /** How often a removal looks again for the program's file, which Windows holds for a moment, and how long it waits in between. */
 const REMOVE_TRIES = 120
